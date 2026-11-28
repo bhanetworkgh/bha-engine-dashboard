@@ -1,0 +1,76 @@
+/* Tagged links on Media Twin posts and the measurement page's revision chains (28 Nov 2026). No database. */
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const dist = process.env.DIST || path.join(__dirname, '..', '..', 'server-dist');
+const links = require(path.join(dist, 'mediaLinks.js'));
+const measure = require(path.join(dist, 'mediaMeasure.js'));
+const posts = require(path.join(dist, 'mediaPosts.js'));
+
+let n = 0;
+const check = (name, fn) => { fn(); n++; console.log(`ok ${n} ${name}`); };
+const ID = 'MTP-1795797158240-BOQ6';
+
+check('the tagged link carries platform, MTP id and format', () => {
+  const u = new URL(links.taggedLink('linkedin', ID, 'image'));
+  assert.equal(u.origin + u.pathname, 'https://bhanetwork.org/vfarm');
+  assert.equal(u.searchParams.get('utm_source'), 'linkedin');
+  assert.equal(u.searchParams.get('utm_medium'), 'social');
+  assert.equal(u.searchParams.get('utm_campaign'), ID);
+  assert.equal(u.searchParams.get('utm_content'), 'image');
+});
+
+check('every plain vFarm link in the text is replaced, other links left alone', () => {
+  const t = links.tagText('Join early access: bhanetwork.org/vfarm. Also https://www.bhanetwork.org/vfarm/ and https://bhanetwork.org/support', 'x', ID, 'text');
+  assert.equal(t.tagged, 2);
+  assert.ok(t.text.includes('https://bhanetwork.org/support'));
+  assert.equal((t.text.match(/utm_campaign=MTP-1795797158240-BOQ6/g) || []).length, 2);
+  assert.ok(t.text.includes('/vfarm?utm_source=x&utm_medium=social&utm_campaign=MTP-1795797158240-BOQ6&utm_content=text.'));
+});
+
+check('a link already tagged for an older draft is retagged to this one', () => {
+  const old = links.taggedLink('facebook', 'MTP-1795000000000-AAAA', 'image');
+  const t = links.tagText(`See ${old}`, 'facebook', ID, 'image');
+  assert.equal(t.tagged, 1);
+  assert.equal(links.campaignOf(t.text), ID);
+});
+
+check('Instagram text is left as written; the link is stored', () => {
+  const t = links.tagText('Link in bio: bhanetwork.org/vfarm', 'instagram', ID, 'image');
+  assert.equal(t.tagged, 0);
+  assert.equal(t.text, 'Link in bio: bhanetwork.org/vfarm');
+  assert.equal(links.campaignOf(t.link), ID);
+});
+
+check('text with no vFarm link gets none added', () => {
+  const t = links.tagText('No link here.', 'linkedin', ID, 'text');
+  assert.equal(t.tagged, 0);
+  assert.equal(t.text, 'No link here.');
+});
+
+check('format: given, else image with a card, else text', () => {
+  assert.equal(links.formatOf('video', {}), 'video');
+  assert.equal(links.formatOf(null, { headline: 'Rack 1' }), 'image');
+  assert.equal(links.formatOf('', {}), 'text');
+  assert.equal(links.formatOf('gif', null), 'text');
+});
+
+check('a tagged link is never read as a performance claim', () => {
+  const plain = posts.claimCheck('Join more growers on early access: bhanetwork.org/vfarm');
+  const tagged = posts.claimCheck(`Join more growers on early access: ${links.taggedLink('linkedin', ID, 'image')}`);
+  assert.equal(plain.status, 'clean');
+  assert.equal(tagged.status, 'clean');
+});
+
+check('revision chains: one row per chain, named by its newest draft', () => {
+  const c = measure.chains([
+    { post_id: 'A', parent_post_id: null, created_at: '2026-11-20T10:00:00Z' },
+    { post_id: 'B', parent_post_id: 'A', created_at: '2026-11-20T12:00:00Z' },
+    { post_id: 'C', parent_post_id: 'B', created_at: '2026-11-20T14:00:00Z' },
+    { post_id: 'D', parent_post_id: null, created_at: '2026-11-21T10:00:00Z' },
+    { post_id: 'E', parent_post_id: 'MISSING', created_at: '2026-11-22T10:00:00Z' },
+  ]);
+  assert.deepEqual([...c.keys()].sort(), ['C', 'D', 'E']);
+  assert.deepEqual(c.get('C').sort(), ['A', 'B', 'C']);
+});
+
+console.log(`media links: ${n} checks pass`);

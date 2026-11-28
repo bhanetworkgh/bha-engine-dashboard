@@ -28,6 +28,7 @@ import { record } from './engineEvents';
 import * as events from './events';
 import * as n8n from './n8n';
 import * as slack from './slack';
+import { formatOf, tagText, type Format } from './mediaLinks';
 
 export const SCHEMA = 'media.post.v1';
 export const JASON = 'U0A9V97949F';
@@ -102,6 +103,9 @@ function sentences(text: string): string[] {
 /** The claim check for one piece of text. Pure. */
 export function claimCheck(text: string): { status: ClaimStatus; findings: ClaimFinding[] } {
   const findings: ClaimFinding[] = [];
+  // A link is not a claim (28 Nov 2026): a tagged link carries the MTP id's digits, which beside a word like "more"
+  // would read as a performance number.
+  text = String(text || '').replace(/https?:\/\/\S+/gi, ' ');
   for (const b of BLOCKED) {
     const m = String(text || '').match(b.re);
     if (m) findings.push({ status: 'blocked', rule: b.id, text: m[0], why: b.why });
@@ -218,6 +222,10 @@ export interface PlatformDraft {
   posted_id: string | null;
   posted_url: string | null;
   posted_at: string | null;
+  /** The tagged link this platform's CTA uses (28 Nov 2026, mediaLinks.ts); on Instagram it is stored, not in the text. */
+  tagged_link?: string | null;
+  /** text, image or video: the utm_content the link carries. */
+  format?: Format;
   /**
    * This platform's own Slack card (7 Nov 2026, Destiny): its ts, and the thread it sits in (its own ts for a card
    * posted at the top of the channel). A rewrite posts this platform's new card in that thread, and an Approve's
@@ -397,6 +405,10 @@ export interface CreateInput {
   sources?: Record<string, unknown> | null;
   /** The two doctrine questions per platform, an occasion exemption and any tension (see doctrineCheck). */
   doctrine_check?: unknown;
+  /** text, image or video; defaults to image when the draft carries a card. The tagged links' utm_content. */
+  format?: string | null;
+  /** A v1 asset this draft makes (engine_media_assets), so the measurement page puts it on that asset's row. */
+  asset_key?: string | null;
   drafted_by?: string | null;
   test?: boolean;
   dry_run?: boolean;
@@ -491,6 +503,17 @@ export async function create(input: CreateInput) {
     const overall = worst(Object.values(platforms).map((p) => p!.claim_check_status));
     const id = newId();
     const now = new Date().toISOString();
+    // Every platform's CTA names this draft (Jason's step 1): source = platform, campaign = id, content = format.
+    // A platform carried over from the parent is re-tagged too while it has not gone out, so the live link names
+    // the draft that is live. Tagging runs after the claim check, and claimCheck ignores links.
+    const format = formatOf(input.format, card);
+    for (const [k, v] of Object.entries(platforms)) {
+      if (!v || v.posted_at) continue;
+      const t = tagText(v.text, k, id, format);
+      platforms[k as Platform] = { ...v, text: t.text, tagged_link: t.link, format };
+    }
+    // A rewrite stays on its asset's row.
+    const assetKey = s(input.asset_key, 60) ?? s((parent?.sources as Record<string, unknown> | undefined)?.asset_key, 60);
     const post: MediaPost = {
       post_id: id,
       run_date: parent?.run_date ?? runDate,
@@ -504,7 +527,7 @@ export async function create(input: CreateInput) {
       images: [],
       platforms,
       claim_check_status: overall,
-      sources: (() => { const x = { ...((input.sources && typeof input.sources === 'object' ? input.sources : {}) as Record<string, unknown>) }; delete x.doctrine_check; return x; })(),
+      sources: (() => { const x = { ...((input.sources && typeof input.sources === 'object' ? input.sources : {}) as Record<string, unknown>) }; delete x.doctrine_check; if (assetKey) x.asset_key = assetKey; return x; })(),
       doctrine: doc.record,
       drafted_by: s(input.drafted_by, 80) ?? 'media_twin',
       slack_channel: null,
@@ -780,7 +803,8 @@ export async function editText(postId: string, input: EditInput) {
     if (!p) refuse('not_found', `${postId} has no ${platform} draft.`, 404);
     if (p!.decision !== 'pending') refuse('already_decided', `The ${platform} draft is already ${p!.decision}, so its words cannot change.`, 409);
     if (p!.posted_at) refuse('already_posted', `The ${platform} draft has been posted.`, 409);
-    const nextText = text ?? p!.text;
+    // An edit keeps the draft's tagged link: a plain vFarm link in the new words is tagged again.
+    const nextText = tagText(text ?? p!.text, platform, postId, p!.format ?? formatOf(null, before!.card)).text;
     const nextThread = input.thread != null ? input.thread.map((t) => String(t).trim()) : p!.thread;
     if (platform === 'x') {
       const long = [nextText, ...nextThread].findIndex((t) => t.length > 280);

@@ -5466,6 +5466,45 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
         WHERE agent_id = 'kjj4cf1wYANoNBVk' AND retired_at IS NULL`,
     ],
   },
+  {
+    // 28 Nov 2026 (Destiny): the Media Twin v1 asset set Jason locked in #bha-media-twin (1794945605.309419), one row
+    // each, read by the measurement page (server/src/mediaMeasure.ts). A row is planned until a Media Twin draft names
+    // it (sources.asset_key); its numbers come from that draft's tagged links, platform readings and leads.
+    id: 168,
+    name: 'engine_media_assets: the Media Twin v1 asset set',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_media_assets (
+         asset_key   text PRIMARY KEY,
+         set_label   text NOT NULL,
+         title       text NOT NULL,
+         format      text NOT NULL CHECK (format IN ('text', 'image', 'video')),
+         what        text NOT NULL,
+         made_from   text NOT NULL,
+         offer       text NOT NULL,
+         needs       text,
+         registered_by text NOT NULL,
+         registered_at timestamptz NOT NULL DEFAULT now(),
+         retired_at  timestamptz
+       )`,
+      `INSERT INTO engine_media_assets (asset_key, set_label, title, format, what, made_from, offer, needs, registered_by) VALUES
+         ('rack1-parts-to-greens', 'A. Sovereign hardware', 'Rack 1: from parts to live greens', 'video',
+          'Real footage of rack 1 being assembled, filled and running, with overlays: what the rack is (two-tray greens rack, Shibu v1 BOM), where it lives (Utica, vFarm Pilot 1 lane), and the sensors and controls it has now, in plain language.',
+          'Real rack footage', 'vFarm Early Access', 'Footage of rack 1 from Jegan', 'U0AEW3TBYH1'),
+         ('rack-out-of-range', 'B. Engine and Monitoring Twin', 'When a rack goes out of range', 'video',
+          'Real screen recording: a Monitoring Twin alert fires, an incident opens, the operator report arrives, BHA makes the change. Captions say what actually happens, no autonomy claims.',
+          'Screen recording of a real incident', 'vFarm Early Access', NULL, 'U0AEW3TBYH1'),
+         ('cst-real-rack', 'B. Engine and Monitoring Twin', 'Asking CST about a real rack', 'video',
+          'Real CST interaction: a question about a specific rack''s status, answered from that rack''s data and logs. Caption: CST is our internal assistant, here is how it helps us run vFarm Pilot 1.',
+          'Screen recording of a real CST answer', 'vFarm Early Access', 'The 0SNO real call (allowlist set 28 Nov)', 'U0AEW3TBYH1'),
+         ('rover-camera-scout', 'C. Rover (under test)', 'Rover as camera and scout', 'video',
+          'The official RVAG clip 1, labelled AI-generated, with on-screen text and caption: it photographs the plants on a schedule, flags what it sees, a person reviews every flag, no unattended operation or auto-fix.',
+          'RVAG clip 1 (Veo 3.1 Lite, AI-generated)', 'vFarm Early Access', NULL, 'U0AEW3TBYH1'),
+         ('why-farm-plus-twin', 'D. Sovereign engine story', 'Why we pair a physical farm with a digital twin', 'video',
+          'Short rack shots, the Monitoring Twin dashboard, an incident timeline and the pilot offer summary (5 racks, monitored, first Pilot 1): we are building the full stack, hardware, Monitoring Twin, CST and subscription.',
+          'Existing screen recordings and rack shots', 'vFarm Early Access', 'Optional for v1', 'U0AEW3TBYH1')
+       ON CONFLICT (asset_key) DO NOTHING`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

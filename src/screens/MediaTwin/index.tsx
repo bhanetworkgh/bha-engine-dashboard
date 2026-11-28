@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useData } from '../../app/useData';
-import { getHeroBay, getMediaDoctrine, getMediaDrafts, getMediaPostLog, type DoctrineChange, type DoctrineData, type MediaPostLogData } from '../../data';
+import { getHeroBay, getMediaDoctrine, getMediaDrafts, getMediaMeasure, getMediaPostLog, type DoctrineChange, type DoctrineData, type MediaPostLogData } from '../../data';
 import { Drafts } from './Drafts';
 import { HeroBay } from './HeroBay';
+import { Measurement } from './Measurement';
 import {
   Card,
   CardHeader,
@@ -40,12 +41,15 @@ import {
  * (server/src/mediaPostLog.ts holds the rules). Clips and the weekly platform
  * report are not here yet, and the page does not pretend they are.
  *
+ * **Measurement** (2026-11-28, Jason's Media Twin v1 order): one row per asset with what it did and the tagged
+ * signups it brought in, from server/src/mediaMeasure.ts.
+ *
  * Its third tab is **Hero bay** (2026-10-30, FOCB): the Halloween story asset, one bay
  * (P1.0 Tray A) read from vFarm's snapshot and the crop profile, every field marked real,
  * simulated or not verified by `server/src/heroBay.ts`. Read only.
  */
 
-const TABS = ['Drafts', 'Doctrine', 'Posts', 'Hero bay'] as const;
+const TABS = ['Drafts', 'Measurement', 'Doctrine', 'Posts', 'Hero bay'] as const;
 type Tab = (typeof TABS)[number];
 
 const when = (iso: string | null) => (iso ? iso.slice(0, 16).replace('T', ' ') : '—');
@@ -59,6 +63,7 @@ export default function MediaTwin() {
   const posts = useData(getMediaPostLog, [], { kinds: ['media_post_log'] });
   const hero = useData(getHeroBay, [], { kinds: ['monitoring_twin', 'vfarm_state'] });
   const drafts = useData(getMediaDrafts, [], { kinds: ['media_posts'] });
+  const measure = useData(getMediaMeasure, [], { kinds: ['media_posts', 'vfarm_leads'] });
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -74,6 +79,14 @@ export default function MediaTwin() {
           <Loading />
         ) : (
           <Drafts data={drafts.data} />
+        )
+      ) : tab === 'Measurement' ? (
+        measure.status === 'error' && !measure.data ? (
+          <LoadFailed error={measure.error} />
+        ) : !measure.data ? (
+          <Loading />
+        ) : (
+          <Measurement data={measure.data} />
         )
       ) : tab === 'Hero bay' ? (
         hero.status === 'error' && !hero.data ? (

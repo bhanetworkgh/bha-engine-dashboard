@@ -843,6 +843,33 @@ export interface TwinDraftsData {
 }
 export const getMediaDrafts = () => api<TwinDraftsData>('/api/media-posts');
 
+/** The Media Twin measurement page (2026-11-28): server/src/mediaMeasure.ts. One row per asset. */
+export interface MeasureTotals { impressions: number; reach: number; likes: number; comments: number; shares: number; saves: number; clicks: number }
+export interface MeasureRow {
+  asset: string;
+  revisions: number;
+  registered_asset: { asset_key: string; set: string; title: string } | null;
+  what: { title: string; occasion: string; format: string | null; platforms: string[]; status: string; run_date: string | null; description?: string };
+  how_made: { drafted_by?: string; execution?: unknown; clip?: unknown; made_from?: string; needs?: string | null };
+  came_from: { codex: string[]; loops: string[]; news: number };
+  points_to: { offer: string; tagged_platforms: string[]; tagged_in_text: string[]; untagged: string | null };
+  did: MeasureTotals & { read: boolean; per_platform: Record<string, MeasureTotals & { read_at: string | null }>; live: { post_id: string; platform: string; posted_at: string; posted_url: string | null }[] };
+  brought_in: { signups: number; toward_pilot_1: number; leads: { buyer_intake_id: string | null; created_at: string | null; stage: number; source: string | null; closed: boolean }[] };
+  working: boolean;
+  first_live_at: string | null;
+}
+export interface MeasureData {
+  schema: string;
+  read_at: string;
+  window_days: number;
+  totals_30d: MeasureTotals & { assets_posted: number; signups_tagged: number; signups_untagged: number; toward_pilot_1: number };
+  tagged_links_since: string | null;
+  registered_assets: { asset_key: string; set: string; title: string; format: string; made: boolean; needs: string | null }[];
+  rows: MeasureRow[];
+  rules: string[];
+}
+export const getMediaMeasure = () => api<MeasureData>('/api/media-measure');
+
 /**
  * A lead's status, or its notes, or both. Nothing else about a lead is
  * editable, and the server refuses anything else rather than ignoring it.

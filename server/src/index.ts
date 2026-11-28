@@ -147,6 +147,7 @@ import * as vfarmGates from './vfarmGates';
 import * as vfarmGateAuto from './vfarmGateAuto';
 import * as mediaPostLog from './mediaPostLog';
 import * as mediaPosts from './mediaPosts';
+import * as mediaMeasure from './mediaMeasure';
 import * as helpPages from './helpPages';
 import * as cstHelp from './cstHelp';
 import * as evidence from './evidence';
@@ -2715,6 +2716,8 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         return send(res, 200, await mediaPostLog.read({ limit: 500 }));
       case '/api/media-posts':
         return send(res, 200, await mediaPosts.read({ limit: 200 }));
+      case '/api/media-measure':
+        return send(res, 200, await mediaMeasure.read());
       case '/api/media-doctrine': {
         // Media Twin renders the history and consumes the exact same resolved
         // T0NO gate as HTTP/MCP readers. The history remains presentation;
