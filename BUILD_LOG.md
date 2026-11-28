@@ -16616,3 +16616,10 @@ Files:      server/src/earlyAccess.ts (correctEmail), server/src/mcp/leadMoveToo
 Problem:    Genie searched commercial cards for "Kamath" and found nothing; a lead's details were editable only as status and notes.
 Fix:        close (the page's close) and correct_email (old address kept on form_a.email_corrections and the timeline; an address on another open lead refused). Person only, never an agent token.
 Decision:   Close Agilitas first, then correct Kamath, so the one-lead-per-email rule holds. No invite sent: the Stage 1 hold stands.
+
+## 2026-11-28 23:00 — The lead edit reached through n8n, and Shibu's Pilot 1 card wired
+Intent:     Run the two lead changes Jason asked for, and wire Pilot 1's commercial card to his confidence gate and agreement (C0ASMPYQLG3 1795851174.556059).
+Files:      server/src/index.ts (POST /api/engine/vfarm-lead-edit, POST /api/vfarm/leads/:id/email), CLAUDE.md; n8n: Engine — vFarm Lead Edit Runner (EruQY5CPi5l4frCY, unpublished, Engine Monitoring Twin folder)
+Problem:    The connector in the session never listed edit_vfarm_lead after the deploy; RefreshMcpTools made no tools/list call to the server.
+Fix:        The tool's own handler on an engine route behind x-dashboard-key, called by a small n8n runner on the BHA Dashboard — Inbound Key credential. Runs 122717 (dry run), 122718 (Agilitas VFBUYER-FORMA-VQSNR0 closed not_a_fit, audit 8658) and 122719 (Kamath VFBUYER-FORMA-19RS5Q3 email corrected to shibu.kamath@gmail.com, old address kept, audit 8659). CARD-1791464134711-KT61 (Client 2, score 0, Low) carries Pilot Contract, Pilot Gates, Pilot Lead and Pilot Decision (audit 8662).
+Decision:   When Stage 1 passes, Form 2 goes with resend: the Kamath lead holds an invite made for the old address, so a plain move would answer already_sent. Noted on U902.
