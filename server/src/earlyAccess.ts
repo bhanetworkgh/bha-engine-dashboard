@@ -1087,6 +1087,43 @@ export async function close(id: string, reason: string, note: string | null, by?
   return one(id);
 }
 
+/**
+ * Corrects a lead's email (28 Nov 2026, Destiny; Jason in C0ASMPYQLG3 1795849839.141269: Shibu's Pilot 1
+ * invites go to one address). A lead's details are what the person told us, so this is the one change to
+ * them, and only for a person who says why: the old address is kept on `form_a.email_corrections` and on the
+ * timeline, never lost. One open lead per email: an address another open lead holds is refused, naming it.
+ * Moves no stage and sends nothing; the next invite goes to the new address.
+ */
+export async function correctEmail(id: string, email: string, reason: string, by: string): Promise<{ lead: Lead; from: string | null; to: string }> {
+  const to = String(email ?? '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new SubmissionError(422, 'That is not an email address.');
+  const why = String(reason ?? '').trim();
+  if (why.length < 3) throw new SubmissionError(422, 'Say why the address is being corrected.');
+  const out = await withTransaction(async (db) => {
+    const cur = await db.query<{ email: string | null }>(`SELECT email FROM engine_vfarm_leads WHERE id::text = $1 FOR UPDATE`, [id]);
+    if (!cur.rows.length) throw new SubmissionError(404, 'No lead with that id.');
+    const from = cur.rows[0].email;
+    if ((from ?? '').toLowerCase() === to) throw new SubmissionError(409, `The lead already has ${to}.`);
+    const other = await db.query<{ buyer: string | null; org: string | null }>(
+      `SELECT form_a->>'buyer_intake_id' AS buyer, organization_name AS org FROM engine_vfarm_leads WHERE lower(email) = $1 AND id::text <> $2 AND closed_at IS NULL`,
+      [to, id],
+    );
+    if (other.rows.length) throw new SubmissionError(409, `${to} is already on an open lead (${other.rows.map((r) => `${r.buyer ?? 'no id'}, ${r.org ?? 'no organisation'}`).join('; ')}). Close that lead first: one open lead per email.`);
+    const at = new Date().toISOString();
+    const a: LeadActivity = { at, by: who(by), kind: 'contact_corrected', text: `Email corrected from ${from ?? '(none)'} to ${to}. ${why}`.slice(0, 2000) };
+    await db.query(
+      `UPDATE engine_vfarm_leads
+          SET email = $2,
+              form_a = jsonb_set(COALESCE(form_a, '{}'::jsonb), '{email_corrections}', COALESCE(form_a->'email_corrections', '[]'::jsonb) || $3::jsonb),
+              activity = activity || $4::jsonb
+        WHERE id::text = $1`,
+      [id, to, JSON.stringify([{ at, by: a.by, from, to, reason: why }]), JSON.stringify([a])],
+    );
+    return from;
+  });
+  return { lead: await one(id), from: out, to };
+}
+
 /** Opens a closed lead again in the column its stage puts it in. The close stays on the timeline. */
 export async function reopen(id: string, by?: string): Promise<Lead> {
   const a: LeadActivity = { at: new Date().toISOString(), by: who(by), kind: 'reopened', text: null };

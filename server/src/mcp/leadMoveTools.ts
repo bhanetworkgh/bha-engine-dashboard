@@ -279,4 +279,85 @@ export const teamTestLeadTool: ToolDefinition = {
   },
 };
 
-export const LEAD_MOVE_WRITE_TOOLS: ToolDefinition[] = [moveBuyerToForm2Tool, teamTestLeadTool];
+/**
+ * edit_vfarm_lead (28 Nov 2026, Destiny; Jason in C0ASMPYQLG3 1795849839.141269): the two CRM changes a
+ * person makes to a real lead, from the connector. `close` is the Early Access page's own close (a reason
+ * from CLOSE_REASONS, a note for Other). `correct_email` is earlyAccess.correctEmail: the old address kept
+ * on the lead, an address another open lead holds refused. Neither moves a stage or sends anything. Jason or
+ * Destiny, refused on any agent token, a reason, dry_run. Audited on engine_mcp_writes, kind vfarm_leads.
+ */
+export const editVfarmLeadTool: ToolDefinition = {
+  name: 'edit_vfarm_lead',
+  description:
+    'Close a real vFarm lead, or correct its email, from the connector. action "close": reason one of unresponsive, not_a_fit, timing, price, other (other needs a note), the page\'s own close. action "correct_email": email the corrected address; the old one is kept on the lead and its timeline, and an address another open lead holds is refused (close that one first: one open lead per email). Neither moves a stage or sends anything; the next Form 2 invite goes to the address on the lead. lead: the buyer_intake_id (VFBUYER-…). Jason or Destiny only, refused on any agent token, a reason of 3 to 1,000 characters. dry_run changes nothing. Audited on engine_mcp_writes.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['close', 'correct_email'] },
+      lead: { type: 'string', description: 'The buyer_intake_id (VFBUYER-…).' },
+      requester_user_id: { type: 'string', description: 'Destiny or Jason.' },
+      reason: { type: 'string', description: 'Why, in a sentence. For close it is the note on the close.' },
+      close_reason: { type: 'string', enum: ['unresponsive', 'not_a_fit', 'timing', 'price', 'other'] },
+      email: { type: 'string', description: 'correct_email: the corrected address.' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['action', 'lead', 'requester_user_id', 'reason'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Close a vFarm lead or correct its email' },
+  handler: async (args, deps) => {
+    const requester = typeof args.requester_user_id === 'string' ? args.requester_user_id.trim() : null;
+    const dry = args.dry_run === true;
+    const ref = typeof args.lead === 'string' ? args.lead.trim() : '';
+    const reason = typeof args.reason === 'string' ? args.reason.trim() : '';
+    const audit = await auditOpen({ tool: 'edit_vfarm_lead', args, access: deps.access, kind: 'vfarm_leads', requester, dry_run: dry });
+    const refuse = async (why: string, message: string) => {
+      await auditClose(audit, { outcome: 'refused', detail: `${why}: ${message}`, guard_result: { reason: why } });
+      return { ok: false, reason: why, message: `${message} Nothing changed.`, audit_id: audit };
+    };
+    if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Jason or Destiny can close a lead or correct its email.');
+    if (deps.agent) return refuse('not_permitted', 'A lead is closed or corrected by a person on the connector, never on an agent token.');
+    if (reason.length < 3 || reason.length > 1000) return refuse('reason_required', 'Give a reason of 3 to 1,000 characters.');
+    if (!/^VFBUYER-/i.test(ref)) return refuse('no_lead_named', 'Name the lead by its buyer_intake_id (VFBUYER-…).');
+    const found = await findLead(ref);
+    if (!found.ok) return refuse(found.reason, found.message);
+    const lead = found.lead;
+    const who = label(lead);
+    const by = `${requester} (edit_vfarm_lead)`;
+    try {
+      if (args.action === 'close') {
+        const cr = typeof args.close_reason === 'string' ? args.close_reason : '';
+        if (!['unresponsive', 'not_a_fit', 'timing', 'price', 'other'].includes(cr)) return refuse('close_reason_required', 'Send close_reason: unresponsive, not_a_fit, timing, price or other.');
+        if (lead.closed_at) return refuse('already_closed', `${who} is already closed.`);
+        if (dry) {
+          await auditClose(audit, { outcome: 'dry_run', detail: `would close ${who} (${cr})`, record_id: lead.id, natural_id: lead.buyer });
+          return { ok: true, dry_run: true, would: { close: who, close_reason: cr, note: reason }, audit_id: audit };
+        }
+        await earlyAccess.close(lead.id, cr, reason, by);
+        await auditClose(audit, { outcome: 'applied', detail: `closed ${who} (${cr})`, record_id: lead.id, natural_id: lead.buyer, after: { closed: true, close_reason: cr } });
+        return { ok: true, closed: true, buyer_intake_id: lead.buyer, close_reason: cr, audit_id: audit };
+      }
+      if (args.action === 'correct_email') {
+        const email = typeof args.email === 'string' ? args.email.trim().toLowerCase() : '';
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return refuse('bad_email', 'Send email: the corrected address.');
+        if (dry) {
+          const other = await query<{ buyer: string | null }>(`SELECT form_a->>'buyer_intake_id' AS buyer FROM engine_vfarm_leads WHERE lower(email) = $1 AND id::text <> $2 AND closed_at IS NULL`, [email, lead.id]);
+          await auditClose(audit, { outcome: 'dry_run', detail: `would correct ${who} to ${email}`, record_id: lead.id, natural_id: lead.buyer });
+          return { ok: other.rows.length === 0, dry_run: true, would: { lead: who, email }, ...(other.rows.length ? { reason: 'email_in_use', message: `${email} is on open lead ${other.rows.map((r) => r.buyer).join(', ')}; close it first.` } : {}), audit_id: audit };
+        }
+        const r = await earlyAccess.correctEmail(lead.id, email, reason, by);
+        await auditClose(audit, { outcome: 'applied', detail: `email of ${who} corrected`, record_id: lead.id, natural_id: lead.buyer, before: { email: r.from }, after: { email: r.to } });
+        return { ok: true, corrected: true, buyer_intake_id: lead.buyer, from: r.from, to: r.to, audit_id: audit };
+      }
+      return refuse('bad_action', 'action is close or correct_email.');
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      const message = e instanceof Error ? e.message : String(e);
+      if (status && status < 500) return refuse('refused_by_the_flow', message);
+      await auditClose(audit, { outcome: 'failed', detail: message, record_id: lead.id, natural_id: lead.buyer });
+      return { ok: false, reason: 'error', message, raise: true, audit_id: audit };
+    }
+  },
+};
+
+export const LEAD_MOVE_WRITE_TOOLS: ToolDefinition[] = [moveBuyerToForm2Tool, teamTestLeadTool, editVfarmLeadTool];
