@@ -57,12 +57,29 @@ const text = e.reportText({
   gates: [{ ...item('STAGE1_PASSED', null), kind: 'gate' }],
   priorities: p,
 });
-for (const s of ['*What moved*', '*What is blocked, and on whom*', "*Tomorrow's priorities*", 'Ahad: 1 log', 'Closed:', '<@U0A9V97949F>', '3d late', 'Gates still false: STAGE1_PASSED', '2 days late (was 2026-11-22)', 'Ready for the first paid Pilot 1 rack: *No*']) {
+for (const s of ['*What moved*', '*What is blocked, and on whom*', "*Tomorrow's priorities*", 'Ahad: 1 log', 'Closed:', 'Waiting on Jason Bays', '3d late', 'Gates still false: STAGE1_PASSED', '2 days late (was 2026-11-22)', 'Ready for the first paid Pilot 1 rack: *No*']) {
   assert.ok(text.includes(s), `missing: ${s}`);
 }
 const quiet = e.reportText({ date: '2026-11-24', ready: 'No', logs: [], moves: [], blocked: [], gates: [], priorities: [] });
 assert.ok(quiet.includes('Nothing was logged or moved in the last 24 hours.'));
 assert.ok(quiet.includes('No open loop is marked blocked on a person.'));
-ok('the text has the three sections, tags who is waited on, and says when nothing moved');
+ok('the text has the three sections, names who is waited on, and says when nothing moved');
+
+const data = {
+  date: '2026-11-24', ready: 'No',
+  logs: [{ builder: 'Ahad', id: 'U_1', title: 'Traces live', link: 'https://x/codex/U_1' }],
+  moves: Array.from({ length: 13 }, (_, i) => ({ id: `LOOP-X-${String(i).padStart(4, '0')}`, kind: 'completion', title: `Closed ${i}`, owner: 'Jegan', changes: [], link: `https://x/${i}` })),
+  blocked: [{ person: { id: 'U0A9V97949F', name: 'Jason Bays' }, loops: Array.from({ length: 5 }, (_, i) => ({ loop_id: `LOOP-Y-${i}AAA`, title: 'Needs Jason', link: 'https://x/y', late: i === 0, days_late: 3, owner: 'Ahad' })) }],
+  gates: [{ ...item('STAGE1_PASSED', null), kind: 'gate' }],
+  priorities: p,
+};
+const blocks = e.reportBlocks(data);
+assert.equal(blocks[0].type, 'header');
+assert.ok(blocks.length <= 50);
+const json = JSON.stringify(blocks);
+for (const s of ['rich_text_list', '"indent":1', 'What moved', 'What is blocked, and on whom', "Tomorrow's priorities", 'Waiting on Jason Bays', 'STAGE1_PASSED', 'and 3 more on the ', 'and 2 more on the ', '(3d late)']) assert.ok(json.includes(s), `blocks missing: ${s}`);
+const fb = e.fallbackText(data);
+assert.ok(fb.length < 400 && fb.includes('13 closed'));
+ok('one post: header, nested rich text lists, long lists cut with a link to the rest, and a short fallback');
 
 console.log(`\neod-report: ${passed} checks passed`);

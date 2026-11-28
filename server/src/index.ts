@@ -1228,11 +1228,12 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       '/api/engine/eod-report': {
         kind: 'loops',
         store: async (b) => {
-          const r = await eodReport.run(new Date(), { force: b.force === true, dry_run: b.dry_run !== false });
+          const preview = typeof b.preview_channel === 'string' && /^[CG][A-Z0-9]{6,}$/.test(b.preview_channel) ? b.preview_channel : undefined;
+          const r = await eodReport.run(new Date(), { force: b.force === true, dry_run: preview ? false : b.dry_run !== false, preview_channel: preview });
           return { ...r, ok: !r.error, dry_run: b.dry_run !== false, inserted: 0, updated: r.posted ? 1 : 0, unchanged: r.posted ? 0 : 1 };
         },
         describe: (r) => `end of day report: ${r.posted ? `posted ${String(r.ts)}` : r.already ? 'already posted today' : r.error ? `not posted: ${String(r.error)}` : r.dry_run ? 'built, not posted (dry run)' : 'not due yet'}`.slice(0, 400),
-        hint: 'POST { dry_run? (default true: returns the text), force? (post now, before 17:00 New York; still once per day) }.',
+        hint: 'POST { dry_run? (default true: returns the text and blocks), force? (post now, before 17:00 New York; still once per day), preview_channel? (post today\'s report as Genie to that channel, e.g. the sandbox, without claiming the day) }.',
       },
       /** /held-pay (15 Nov 2026, Destiny; heldPay.ts): the asker's held pay, why, and what proof releases it, for Bays to post only to them. Reads; writes nothing. */
       '/api/engine/held-pay': {

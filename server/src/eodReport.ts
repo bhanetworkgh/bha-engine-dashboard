@@ -120,6 +120,88 @@ export function reportText(r: {
   return out.join('\n');
 }
 
+/**
+ * The report as Block Kit (29 Nov 2026, Destiny: the 28 Nov report arrived split into three posts, because Slack cuts
+ * a long plain message, and read as walls of text). One post: a header, the readiness line, and each section a
+ * rich_text block of real bulleted lists, with the items nested one level under the person or group they belong to.
+ * The plain text goes only as the notification fallback, kept short so Slack never splits it. Pure.
+ */
+type RT = { type: 'text'; text: string; style?: { bold?: boolean; italic?: boolean; code?: boolean } } | { type: 'link'; url: string; text: string; style?: { bold?: boolean } };
+const tx = (text: string, style?: { bold?: boolean; italic?: boolean; code?: boolean }): RT => (style ? { type: 'text', text, style } : { type: 'text', text });
+const lk = (url: string, text: string, bold = false): RT => (bold ? { type: 'link', url, text, style: { bold: true } } : { type: 'link', url, text });
+const rsec = (...elements: RT[]) => ({ type: 'rich_text_section', elements });
+const rlist = (items: RT[][], indent = 0) => ({ type: 'rich_text_list', style: 'bullet', indent, elements: items.map((e) => rsec(...e)) });
+const rich = (...elements: Record<string, unknown>[]) => ({ type: 'rich_text', elements });
+const title = (t: string) => rsec(tx(t, { bold: true }));
+const refRt = (id: string, link: string | null): RT => (link ? lk(link, id.slice(-4), true) : tx(id.slice(-4), { bold: true }));
+const more = (n: number, url: string): RT[] => [tx(`and ${n} more on the `, { italic: true }), lk(url, 'dashboard')];
+const SHOW_MOVES = 10;
+const SHOW_BLOCKED = 3;
+
+export function reportBlocks(r: Parameters<typeof reportText>[0]): Record<string, unknown>[] {
+  const X: Record<string, unknown>[] = [];
+  X.push({ type: 'header', text: { type: 'plain_text', text: `End of day report · ${r.date}`, emoji: true } });
+  X.push({ type: 'context', elements: [{ type: 'mrkdwn', text: `Ready for the first paid Pilot 1 rack: *${r.ready}*  ·  17:00 New York  ·  last 24 hours of Codex logs, loop and watch changes, and the <${BASE}/income-board|Income Board>` }] });
+  X.push({ type: 'divider' });
+
+  // What moved
+  const moved: Record<string, unknown>[] = [title('What moved')];
+  if (!r.logs.length && !r.moves.length) moved.push(rlist([[tx('Nothing was logged or moved in the last 24 hours.')]]));
+  const byBuilder = new Map<string, Log[]>();
+  for (const l of r.logs) byBuilder.set(l.builder, [...(byBuilder.get(l.builder) ?? []), l]);
+  for (const [b, ls] of byBuilder) {
+    moved.push(rlist([[tx(b, { bold: true }), tx(`: ${ls.length} log${ls.length === 1 ? '' : 's'}`)]]));
+    const items = ls.slice(0, RULE.max_logs_per_person).map((l) => [lk(l.link, cut(l.title, 110))]);
+    if (ls.length > RULE.max_logs_per_person) items.push(more(ls.length - RULE.max_logs_per_person, `${BASE}/codex`));
+    moved.push(rlist(items, 1));
+  }
+  for (const [label, list, url] of [
+    ['Closed', r.moves.filter((m) => m.kind === 'completion'), `${BASE}/open-loops`],
+    ['Moved', r.moves.filter((m) => m.kind !== 'completion'), `${BASE}/open-loops`],
+  ] as const) {
+    if (!list.length) continue;
+    moved.push(rlist([[tx(label, { bold: true }), tx(`: ${list.length}`)]]));
+    const items: RT[][] = list.slice(0, SHOW_MOVES).map((m) => [refRt(m.id, m.link), tx(` ${cut(m.title, 80)}`), ...(m.owner ? [tx(` (${m.owner})`, { italic: true })] : [])]);
+    if (list.length > SHOW_MOVES) items.push(more(list.length - SHOW_MOVES, url));
+    moved.push(rlist(items, 1));
+  }
+  X.push(rich(...moved));
+
+  // What is blocked, and on whom
+  const blocked: Record<string, unknown>[] = [title('What is blocked, and on whom')];
+  const openGates = r.gates.filter((g) => g.open);
+  const top: RT[][] = [];
+  if (openGates.length) top.push([tx('Gates still false: ', { bold: true }), tx(openGates.map((g) => g.id).join(', '), { code: true })]);
+  if (!r.blocked.length) top.push([tx('No open loop is marked blocked on a person.')]);
+  if (top.length) blocked.push(rlist(top));
+  for (const { person, loops } of r.blocked) {
+    const late = loops.filter((l) => l.late).length;
+    blocked.push(rlist([[tx(`Waiting on ${person.name}`, { bold: true }), tx(`: ${loops.length} loop${loops.length === 1 ? '' : 's'}${late ? `, ${late} late` : ''}`)]]));
+    const items: RT[][] = loops.slice(0, SHOW_BLOCKED).map((l) => [refRt(l.loop_id, l.link), tx(` ${cut(l.title, 80)}`), ...(l.late ? [tx(` (${l.days_late}d late)`, { italic: true })] : [])]);
+    if (loops.length > SHOW_BLOCKED) items.push(more(loops.length - SHOW_BLOCKED, `${BASE}/income-board?tab=blockers`));
+    blocked.push(rlist(items, 1));
+  }
+  X.push(rich(...blocked));
+
+  // Tomorrow's priorities
+  const pri: Record<string, unknown>[] = [title("Tomorrow's priorities")];
+  if (!r.priorities.length) pri.push(rlist([[tx('No open Pilot 1 item has an owner on the board.')]]));
+  for (const p of r.priorities) {
+    pri.push(rlist([[tx(p.label, { bold: true })]]));
+    pri.push(rlist(p.items.map((i) => [refRt(i.id, i.link), tx(` ${cut(i.title, 90)} `), tx(`(${when(i)})`, { italic: true })]), 1));
+  }
+  X.push(rich(...pri));
+
+  X.push({ type: 'context', elements: [{ type: 'mrkdwn', text: "_Priorities are each person's open Pilot 1 items on the Income Board: late first, then soonest date, then work already in progress. To change one, change it on the board._" }] });
+  return X;
+}
+
+/** The notification fallback: short, so Slack never splits the post. Pure. */
+export function fallbackText(r: Parameters<typeof reportText>[0]): string {
+  const closed = r.moves.filter((m) => m.kind === 'completion').length;
+  return `End of day report, ${r.date}: ready for the first paid Pilot 1 rack: ${r.ready}. ${r.logs.length} log${r.logs.length === 1 ? '' : 's'}, ${closed} closed, ${r.moves.length - closed} moved, ${r.blocked.length} people being waited on.`;
+}
+
 async function people(): Promise<Person[]> {
   const r = await query<{ id: string; name: string }>(`SELECT fields->>'user_id' AS id, fields->>'name' AS name FROM engine_builder_profiles WHERE coalesce(fields->>'user_id','') <> ''`);
   return r.rows.filter((p) => p.name && !FORMER_BUILDERS.includes(p.id)).map((p) => ({ id: p.id, name: p.name }));
@@ -168,7 +250,7 @@ export async function build(now = new Date()) {
   const [board, b, ppl, ls, ms] = await Promise.all([readBoard(now), blockers(now), people(), logs(since), moves(since)]);
   const grouped = [...byBlocker(b.rows, ppl).values()].sort((x, y) => y.loops.filter((l) => l.late).length - x.loops.filter((l) => l.late).length || y.loops.length - x.loops.length);
   const data = { date: nyClock(now).date, logs: ls, moves: ms, blocked: grouped, gates: board.gates, priorities: priorities(board.items), ready: board.ready };
-  return { ...data, text: reportText(data) };
+  return { ...data, text: reportText(data), blocks: reportBlocks(data), fallback: fallbackText(data) };
 }
 
 async function alertRefused(day: string, error: string): Promise<void> {
@@ -185,15 +267,20 @@ async function alertRefused(day: string, error: string): Promise<void> {
 }
 
 /** One report per New York day, from 17:00 New York. dry_run builds it and posts nothing. */
-export async function run(now = new Date(), opts: { force?: boolean; dry_run?: boolean } = {}): Promise<{ due: boolean; posted: boolean; already?: boolean; ts?: string; error?: string; text?: string }> {
-  if (!opts.force && !opts.dry_run && !isDue(now)) return { due: false, posted: false };
+export async function run(now = new Date(), opts: { force?: boolean; dry_run?: boolean; preview_channel?: string } = {}): Promise<{ due: boolean; posted: boolean; already?: boolean; ts?: string; error?: string; text?: string; blocks?: Record<string, unknown>[] }> {
+  if (!opts.force && !opts.dry_run && !opts.preview_channel && !isDue(now)) return { due: false, posted: false };
   const day = nyClock(now).date;
   const report = await build(now);
-  if (opts.dry_run) return { due: true, posted: false, text: report.text };
+  if (opts.dry_run) return { due: true, posted: false, text: report.text, blocks: report.blocks };
+  // A preview posts the same post to another channel (the sandbox) and claims nothing, so the real report still goes.
+  if (opts.preview_channel) {
+    const pv = await postAsGenie(opts.preview_channel, report.fallback, report.blocks, undefined, { guarded: true });
+    return pv.ok ? { due: true, posted: true, ts: pv.ts } : { due: true, posted: false, error: pv.error };
+  }
   const key = `eod_report:${day}`;
   const claim = await record({ event_type: 'eod_report_sent', subject_id: day, lane: 'ENGINE', actor: 'eod-report', detail: { channel: CHANNEL(), logs: report.logs.length, moves: report.moves.length, blocked_people: report.blocked.length, priorities: report.priorities.map((p) => ({ person: p.label, items: p.items.map((i) => i.id) })) }, dedupe_key: key });
   if (!claim.recorded) return { due: true, posted: false, already: true };
-  const r = await postAsGenie(CHANNEL(), report.text, [], undefined, { guarded: true });
+  const r = await postAsGenie(CHANNEL(), report.fallback, report.blocks, undefined, { guarded: true });
   if (!r.ok) {
     await query(`DELETE FROM engine_events WHERE dedupe_key = $1`, [key]);
     await alertRefused(day, r.error);
