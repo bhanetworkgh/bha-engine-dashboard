@@ -2921,7 +2921,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       throw e;
     }
   }
-  const crm = p.match(/^\/api\/vfarm\/leads\/([^/]+)\/(note|next-step|close|reopen)$/);
+  const crm = p.match(/^\/api\/vfarm\/leads\/([^/]+)\/(note|next-step|close|reopen|email)$/);
   if (crm && method === 'POST') {
     const body = await readJson(req);
     const id = decodeURIComponent(crm[1]);
@@ -2931,6 +2931,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       if (crm[2] === 'note') return send(res, 200, await earlyAccess.addNote(id, str(body.text) ?? '', by));
       if (crm[2] === 'next-step') return send(res, 200, await earlyAccess.setNextStep(id, str(body.step), str(body.due), by));
       if (crm[2] === 'close') return send(res, 200, await earlyAccess.close(id, str(body.reason) ?? '', str(body.note), by));
+      if (crm[2] === 'email') return send(res, 200, await earlyAccess.correctEmail(id, str(body.email) ?? '', str(body.reason) ?? '', by ?? 'the dashboard login'));
       return send(res, 200, await earlyAccess.reopen(id, by));
     } catch (e) {
       if (e instanceof earlyAccess.SubmissionError) throw new HttpError(e.status, e.message);
