@@ -33,7 +33,7 @@ type Dict = Record<string, unknown>;
 async function resolveAgentIds(raw: string): Promise<string[]> {
   const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (key !== 'all') return [Object.hasOwn(KNOWN_AGENTS, key) ? KNOWN_AGENTS[key] : raw.trim()];
-  const held = await query<{ agent_id: string }>(`SELECT agent_id FROM engine_agent_inventory ORDER BY agent_id`);
+  const held = await query<{ agent_id: string }>(`SELECT agent_id FROM engine_agent_inventory WHERE retired_at IS NULL ORDER BY agent_id`);
   return [...new Set([...Object.values(KNOWN_AGENTS), ...held.rows.map((r) => r.agent_id)])];
 }
 

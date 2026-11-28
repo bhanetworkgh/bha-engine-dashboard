@@ -16595,3 +16595,10 @@ Files:      server/src/watchClassify.ts, server/src/decisionWatch.ts, server/src
 Problem:    168 watches carry no lane; 34 of them can take it from their linked loop. Hardik left (31 open, 5 escalated, more closed without proof) and Kaiqi's closed-without-proof ones still sat under him.
 Fix:        laneOf/laneGroup/byLane in the classifier (own lane, else the record's, else unrouted); `sop` block on an owner read; reassign() plus reassign_decision_watches, preview then confirm, lane owner else Destiny.
 Decision:   Only watches that need action move (open, closed without proof, escalated); a compliant closed watch is history and keeps its owner. The heir is the lane owner because that is who owns the work now (Destiny, 28 Nov: "up to you").
+
+## 2026-11-28 21:10 — Retired agents are not read by the skill watch
+Intent:     stop the daily "Could not read the skills of 1 live agent" alert for Media Twin (OpenRouter backup) kjj4cf1wYANoNBVk (#bha-engine-alerts 1795897220.661879).
+Files:      server/src/migrations.ts (167), server/src/skillWatch.ts, server/src/mcp/inventoryTools.ts, server/src/providers.ts, server/src/scheduledRuns.ts, server/test/skill-watch.test.cjs, CLAUDE.md
+Problem:    n8n's get_agent failed: {"ok":false,"code":"agent_tool_error","error":"Agent \"kjj4cf1wYANoNBVk\" is archived and cannot be accessed."}. The inventory held two Media Twin backups; the old one was archived when oqahGbB45yxiTXcA replaced it and never left the list, so every pass reported it unread.
+Fix:        engine_agent_inventory gains retired_at and retired_reason; migration 167 retires kjj4. When n8n says an agent is archived, the watch retires it (one agent_retired event) instead of counting it unread. The watch, record_agent_inventory all, read_providers and scheduled runs read only rows not retired.
+Decision:   retire, not delete: the row is history and the agent maturity page still shows it.

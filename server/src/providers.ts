@@ -105,7 +105,7 @@ export const elevenProvider = (m: string | null) => {
 export async function read(fetcher: typeof fetch = fetch) {
   const at = new Date().toISOString();
   const [inv, fallbacks, evalRun, bridge, ...cst] = await Promise.all([
-    query<InvRow>(`SELECT agent_id, name, model, published, read_at FROM engine_agent_inventory ORDER BY name`),
+    query<InvRow>(`SELECT agent_id, name, model, published, read_at FROM engine_agent_inventory WHERE retired_at IS NULL ORDER BY name`),
     query<{ primary_agent: string; at: string; forced: boolean; ok: boolean }>(
       `SELECT DISTINCT ON (detail->>'primary_agent') detail->>'primary_agent' AS primary_agent,
               to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at,

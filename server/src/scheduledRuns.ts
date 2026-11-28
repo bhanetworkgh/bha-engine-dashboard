@@ -131,7 +131,7 @@ export async function scheduledRuns(now = Date.now()) {
   const logSince = Date.parse(RUN_LOG_SINCE);
 
   const [inv, asks, wf, posts] = await Promise.all([
-    query<{ name: string; tasks: unknown; read_at: string }>(`SELECT name, tasks, read_at FROM engine_agent_inventory ORDER BY name`),
+    query<{ name: string; tasks: unknown; read_at: string }>(`SELECT name, tasks, read_at FROM engine_agent_inventory WHERE retired_at IS NULL ORDER BY name`),
     query<AskRow>(`SELECT fields FROM engine_bays_asks WHERE fields->>'Source' = 'scheduled' AND created_time >= $1 ORDER BY created_time DESC LIMIT 3000`, [since]),
     query<{ execution_id: string; workflow_id: string; workflow_name: string | null; status: string; started_at: string; stopped_at: string | null; duration_ms: string | null }>(
       `SELECT execution_id, workflow_id, workflow_name, status, started_at, stopped_at, duration_ms FROM engine_execution_runs WHERE mode = 'trigger' AND started_at >= $1 ORDER BY started_at DESC LIMIT 3000`,

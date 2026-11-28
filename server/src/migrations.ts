@@ -5451,6 +5451,21 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE TRIGGER engine_excused_sessions_no_delete BEFORE DELETE ON engine_excused_sessions FOR EACH ROW EXECUTE FUNCTION engine_excused_sessions_no_delete()`,
     ],
   },
+  {
+    // 28 Nov 2026 (Destiny): an agent archived in n8n is retired here, not deleted. The skill watch
+    // alerted daily that it could not read "Media Twin (OpenRouter backup)" kjj4cf1wYANoNBVk, archived
+    // when oqahGbB45yxiTXcA replaced it. A retired row stays as history and is read by no check.
+    id: 167,
+    name: 'agent inventory: retired agents',
+    statements: [
+      `ALTER TABLE engine_agent_inventory ADD COLUMN IF NOT EXISTS retired_at timestamptz`,
+      `ALTER TABLE engine_agent_inventory ADD COLUMN IF NOT EXISTS retired_reason text`,
+      `UPDATE engine_agent_inventory
+          SET retired_at = now(),
+              retired_reason = 'archived in n8n; replaced by Media Twin (OpenRouter backup) oqahGbB45yxiTXcA (migration 167)'
+        WHERE agent_id = 'kjj4cf1wYANoNBVk' AND retired_at IS NULL`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

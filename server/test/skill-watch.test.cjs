@@ -45,4 +45,9 @@ assert.deepEqual(j.baseline, { version: 'v1', skills: ['A'] });
 assert.deepEqual(pg.droppedSkills([{ name: 'Open loops' }, { name: 'Gone' }], [{ id: 's1', name: 'Open loops (Bays (OpenRouter backup))' }], 'Bays (OpenRouter backup)'), ['Gone']);
 assert.deepEqual(pg.droppedSkills([{ name: 'Open loops' }], [{ id: 's1', name: 'Open loops' }]), []);
 
-console.log('skill watch: 5 checks pass');
+// 6. n8n's answer for an archived agent is a retirement, not an unread agent (28 Nov 2026).
+assert.equal(sw.isArchived('n8n\'s get_agent failed: {"ok":false,"code":"agent_tool_error","error":"Agent \\"kjj4cf1wYANoNBVk\\" is archived and cannot be accessed."}'), true);
+assert.equal(sw.isArchived('unreachable: fetch failed'), false);
+assert.equal(sw.isArchived('not_found: no agent with that id'), false);
+
+console.log('skill watch: 6 checks pass');

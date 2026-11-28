@@ -71,9 +71,14 @@ export function liveSkills(result: Dict): string[] {
   });
 }
 
-export async function pass(read: Read = n8nMcp.getAgent): Promise<{ checked: number; lost: string[]; unread: string[] }> {
-  const rows = (await query<{ agent_id: string; name: string }>(`SELECT agent_id, name FROM engine_agent_inventory ORDER BY name`)).rows;
-  const out = { checked: 0, lost: [] as string[], unread: [] as string[] };
+/** n8n's answer for an agent that has been archived: retired, not unread. Pure. */
+export function isArchived(message: string): boolean {
+  return /\bis archived\b/i.test(message);
+}
+
+export async function pass(read: Read = n8nMcp.getAgent): Promise<{ checked: number; lost: string[]; unread: string[]; retired: string[] }> {
+  const rows = (await query<{ agent_id: string; name: string }>(`SELECT agent_id, name FROM engine_agent_inventory WHERE retired_at IS NULL ORDER BY name`)).rows;
+  const out = { checked: 0, lost: [] as string[], unread: [] as string[], retired: [] as string[] };
 
   for (const row of rows) {
     try {
@@ -95,7 +100,21 @@ export async function pass(read: Read = n8nMcp.getAgent): Promise<{ checked: num
       }
       if (!j.keep_baseline) await setMeta(KEY(row.agent_id), JSON.stringify(j.baseline satisfies Baseline));
     } catch (e) {
-      out.unread.push(`${row.name}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300));
+      const message = e instanceof Error ? e.message : String(e);
+      if (isArchived(message)) {
+        // Archived in n8n: nothing runs on it, so it is retired here and never read again. Said once.
+        await query(
+          `UPDATE engine_agent_inventory SET retired_at = now(), retired_reason = $2 WHERE agent_id = $1 AND retired_at IS NULL`,
+          [row.agent_id, `archived in n8n (skill watch, ${new Date().toISOString().slice(0, 10)})`],
+        );
+        await engineEvents.record({
+          event_type: 'agent_retired', subject_id: row.agent_id, lane: 'ENGINE', actor: 'skill watch',
+          detail: { name: row.name, reason: message.slice(0, 300) }, dedupe_key: `agent_retired:${row.agent_id}`,
+        });
+        out.retired.push(row.name);
+        continue;
+      }
+      out.unread.push(`${row.name}: ${message}`.slice(0, 300));
     }
   }
 
@@ -132,7 +151,7 @@ async function tick(): Promise<void> {
     if (last && Date.now() - new Date(last).getTime() < RULE.every_hours * 3_600_000) return;
     const r = await pass();
     if (!r.unread.length) await setMeta('skill_watch.last_run', new Date().toISOString());
-    console.log(`[skill-watch] ${r.checked} checked, ${r.lost.length} lost, ${r.unread.length} unread`);
+    console.log(`[skill-watch] ${r.checked} checked, ${r.lost.length} lost, ${r.unread.length} unread, ${r.retired.length} retired`);
   } catch (e) {
     console.error(`[skill-watch] pass failed: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
