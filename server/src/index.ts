@@ -54,6 +54,7 @@ import * as slackAppUpdateTools from './mcp/slackAppUpdateTools';
 import * as submitLogTestTools from './mcp/submitLogTestTools';
 import * as logstreamE2eTools from './mcp/logstreamE2eTools';
 import * as un9dTools from './mcp/un9dTools';
+import * as leadMoveTools from './mcp/leadMoveTools';
 import * as slackDeleteTools from './mcp/slackDeleteTools';
 import * as recovery from './recovery';
 import * as scorecard from './scorecard';
@@ -802,6 +803,14 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       const body = decodeBodyB64(await readJson(req, 64 * 1024));
       const out = (await slackDeleteTools.deleteSlackMessagesTool.handler(body as Record<string, unknown>, { access: 'write' } as never)) as { ok: boolean; reason?: string; message?: string; deleted_count?: number; found_count?: number };
       await mirror.logWrite({ endpoint, kind: 'slack', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: null, outcome: out.ok ? 'updated' : 'rejected', detail: `${out.deleted_count != null ? `deleted ${out.deleted_count}` : `preview ${out.found_count ?? 0}`}${out.ok ? '' : `: ${out.reason ?? 'failed'} ${out.message ?? ''}`}`.slice(0, 400), ms: Date.now() - t0 });
+      return send(res, 200, out);
+    }
+    // edit_vfarm_lead (28 Nov 2026), the same handler, for when the connector's tool list has not picked it up.
+    if (p === '/api/engine/vfarm-lead-edit') {
+      if (method !== 'POST') throw new HttpError(405, 'POST {action, lead, requester_user_id, reason, close_reason | email, dry_run}.');
+      const body = decodeBodyB64(await readJson(req, 64 * 1024));
+      const out = (await leadMoveTools.editVfarmLeadTool.handler(body as Record<string, unknown>, { access: 'write' } as never)) as { ok: boolean; reason?: string; message?: string };
+      await mirror.logWrite({ endpoint, kind: 'vfarm_leads', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: typeof body.lead === 'string' ? body.lead : null, outcome: out.ok ? 'updated' : 'rejected', detail: `${String(body.action)}${out.ok ? '' : `: ${out.reason ?? 'failed'} ${out.message ?? ''}`}`.slice(0, 400), ms: Date.now() - t0 });
       return send(res, 200, out);
     }
     // A file's text, for Genie (21 Nov 2026, Destiny): Genie downloads a file attached in Slack with its own bot
