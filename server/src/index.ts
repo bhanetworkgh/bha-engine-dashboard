@@ -1462,6 +1462,13 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         const log = (outcome: string, detail: string, id: string | null = postId ?? null) =>
           mirror.logWrite({ endpoint, kind: 'media_posts', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: id, outcome: outcome as never, detail: detail.slice(0, 300), ms: Date.now() - t0 });
         try {
+          // 29 Nov 2026: every waiting draft brought onto its tagged /vfarm links (mediaPosts.retagWaiting).
+          if (postId === 'retag' && !sub && method === 'POST') {
+            const body = (await readJson(req, 16 * 1024)) ?? {};
+            const r = await mediaPosts.retagWaiting({ dry_run: body?.dry_run === true });
+            await log(r.retagged && !r.dry_run ? 'updated' : 'unchanged', `retag: ${r.checked} checked, ${r.retagged} ${r.dry_run ? 'would be ' : ''}retagged`, null);
+            return send(res, 200, r);
+          }
           if (!postId && method === 'GET') {
             const slackTs = url.searchParams.get('slack_ts');
             const r = await mediaPosts.read({ post_id: url.searchParams.get('post_id'), status: url.searchParams.get('status'), include_test: url.searchParams.get('include_test') === '1', limit: Number(url.searchParams.get('limit')) || undefined });
@@ -3835,6 +3842,12 @@ async function boot(): Promise<void> {
     .catch((e: unknown) => console.error(`  pay:      boot reconcile failed: ${e instanceof Error ? e.message : String(e)}`));
 
   // VFARM_CONFIDENCE_SCORING_V0 backfill once per boot (28 Nov 2026, confidenceScore.ts).
+  void mediaPosts.retagWaiting()
+    .then(async (r) => {
+      console.log(`  media: ${r.checked} draft(s) checked for tagged /vfarm links at boot, ${r.retagged} retagged`);
+      await mirror.logWrite({ endpoint: 'boot', kind: 'media_posts', method: 'RETAG', key_label: null, outcome: r.retagged ? 'updated' : 'unchanged', detail: `${r.checked} checked, ${r.retagged} retagged: ${r.posts.map((x) => `${x.post_id} (${x.platforms.join(', ')})`).join('; ')}`.slice(0, 600) });
+    })
+    .catch((e: unknown) => console.error(`  media: boot retag failed: ${e instanceof Error ? e.message : String(e)}`));
   void runConfidenceBackfill('boot')
     .then((r) => console.log(`  confidence: ${r.checked} card(s) scored at boot, ${r.updated} updated, ${r.unchanged} unchanged (High ${r.bands.High}, Medium ${r.bands.Medium}, Low ${r.bands.Low})${r.failed.length ? `, ${r.failed.length} FAILED` : ''}`))
     .catch((e: unknown) => console.error(`  confidence: boot backfill failed: ${e instanceof Error ? e.message : String(e)}`));

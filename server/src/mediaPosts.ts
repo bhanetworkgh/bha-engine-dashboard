@@ -28,7 +28,7 @@ import { record } from './engineEvents';
 import * as events from './events';
 import * as n8n from './n8n';
 import * as slack from './slack';
-import { formatOf, tagText, type Format } from './mediaLinks';
+import { formatOf, tagText, untaggedLinks, TAG_IN_TEXT, type Format } from './mediaLinks';
 
 export const SCHEMA = 'media.post.v1';
 export const JASON = 'U0A9V97949F';
@@ -351,6 +351,20 @@ export function statusOf(p: Pick<MediaPost, 'platforms'>, superseded = false): s
 
 const newId = (now = Date.now()) => `MTP-${now}-${Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X')}`;
 
+/**
+ * One platform brought onto its tagged link (29 Nov 2026, Destiny — Jason's lock in #bha-media-twin 1794945605.309419:
+ * "no plain /vfarm links on Media Twin posts going forward"). Tagging used to run only when a draft was written, so the
+ * drafts already waiting on Jason (1 to 24 Nov) still carried the plain link, and an Approve would have posted it.
+ * Pure: returns the platform with its text tagged, tagged_link and format set, and whether anything changed.
+ */
+export function tagPlatform(p: PlatformDraft, platform: string, postId: string, card: Record<string, unknown> | null | undefined): { next: PlatformDraft; changed: boolean } {
+  const format = p.format ?? formatOf(null, card);
+  const t = tagText(p.text, platform, postId, format);
+  const thread = (p.thread ?? []).map((x) => tagText(x, platform, postId, format).text);
+  const next: PlatformDraft = { ...p, text: t.text, ...(p.thread ? { thread } : {}), tagged_link: t.link, format };
+  return { next, changed: next.text !== p.text || thread.some((x, i) => x !== p.thread?.[i]) || p.tagged_link !== t.link || p.format !== format };
+}
+
 const COLS = `post_id, run_date, occasion, occasion_label, angle, revision, parent_post_id, pattern_ref, status, card, images, platforms,
   claim_check_status, sources, doctrine, drafted_by, slack_channel, slack_ts, test, created_at, updated_at`;
 
@@ -623,6 +637,14 @@ export async function decide(postId: string, input: DecideInput) {
       refuse('claim_blocked', `The ${platform} draft carries a blocked claim (${p!.claim_findings.filter((f) => f.status === 'blocked').map((f) => f.text).join('; ')}), so it cannot be approved. Reject it with a note and the Media Twin will rewrite it.`);
     // The claim rules run again at the click, on the stored text, so a card drawn before a rule existed cannot pass it.
     let effective: string = p!.claim_check_status;
+    // Approve posts the tagged link and nothing else: a platform still on the plain link is tagged here, in the same
+    // transaction, and one whose text still names another link to the vFarm page after that is refused.
+    let draft: PlatformDraft = p!;
+    if (decision === 'approve' && !p!.posted_at) {
+      draft = tagPlatform(p!, platform, postId, before!.card).next;
+      const left = (TAG_IN_TEXT as readonly string[]).includes(platform) ? [draft.text, ...(draft.thread ?? [])].flatMap((t) => untaggedLinks(t, postId)) : [];
+      if (left.length) refuse('untagged_link', `The ${platform} draft still links to the vFarm page without its tracked link (${left[0]}), so it cannot be approved. Every Media Twin post carries its own tagged /vfarm link.`);
+    }
     if (decision === 'approve') {
       const card = before!.card ?? {};
       const again = claimCheck([...['kicker', 'headline', 'sub', 'foot'].map((k) => String(card[k] ?? '')), p!.text, ...(p!.thread ?? [])].join('\n'));
@@ -636,7 +658,7 @@ export async function decide(postId: string, input: DecideInput) {
       } else if (effective === 'target') effective = 'flagged';
     }
     const now = new Date().toISOString();
-    const nextPlatform: PlatformDraft = { ...p!, decision: decision === 'approve' ? 'approved' : 'rejected', decided_by: by, decided_at: now, note: note ?? p!.note };
+    const nextPlatform: PlatformDraft = { ...draft, decision: decision === 'approve' ? 'approved' : 'rejected', decided_by: by, decided_at: now, note: note ?? p!.note };
     const platforms = { ...before!.platforms, [platform]: nextPlatform };
     const status = statusOf({ platforms });
     await db.query(`UPDATE engine_media_posts SET platforms = $2::jsonb, status = $3, updated_at = now() WHERE post_id = $1`, [postId, JSON.stringify(platforms), status]);
@@ -804,7 +826,8 @@ export async function editText(postId: string, input: EditInput) {
     if (p!.decision !== 'pending') refuse('already_decided', `The ${platform} draft is already ${p!.decision}, so its words cannot change.`, 409);
     if (p!.posted_at) refuse('already_posted', `The ${platform} draft has been posted.`, 409);
     // An edit keeps the draft's tagged link: a plain vFarm link in the new words is tagged again.
-    const nextText = tagText(text ?? p!.text, platform, postId, p!.format ?? formatOf(null, before!.card)).text;
+    const tagged = tagPlatform({ ...p!, text: text ?? p!.text }, platform, postId, before!.card).next;
+    const nextText = tagged.text;
     const nextThread = input.thread != null ? input.thread.map((t) => String(t).trim()) : p!.thread;
     if (platform === 'x') {
       const long = [nextText, ...nextThread].findIndex((t) => t.length > 280);
@@ -823,7 +846,7 @@ export async function editText(postId: string, input: EditInput) {
     }
     const now = new Date().toISOString();
     const edits = [...(p!.edits ?? []), { at: now, by: by!, reason: reason!, before_text: p!.text, before_thread: p!.thread }];
-    const next: PlatformDraft = { ...p!, text: nextText, thread: nextThread, claim_check_status: status, claim_findings: findings, edits, ...(target_gate ? { target_gate } : {}) };
+    const next: PlatformDraft = { ...p!, text: nextText, tagged_link: tagged.tagged_link, format: tagged.format, thread: nextThread, claim_check_status: status, claim_findings: findings, edits, ...(target_gate ? { target_gate } : {}) };
     const platforms = { ...before!.platforms, [platform]: next };
     const overall = worst(Object.values(platforms).map((x) => x!.claim_check_status));
     if (input.dry_run) return { ok: true, dry_run: true, written: false, platform: next, claim_check_status: overall };
@@ -835,6 +858,41 @@ export async function editText(postId: string, input: EditInput) {
     events.changed('media_posts', postId, db);
     return { ok: true, written: true, platform: next, claim_check_status: overall };
   });
+}
+
+/**
+ * Every draft still waiting brought onto its tagged links (29 Nov 2026). Runs once at every boot and on
+ * POST /api/engine/media-posts/retag; safe to repeat, because a platform already tagged is left unchanged. Only a
+ * platform that has not gone out and is not rejected is touched, and only its link: the claim check ignores links, so
+ * no decision or check is redone. Each draft changed keeps its old text on the platform's edits and writes one
+ * media_post_retagged event.
+ */
+export async function retagWaiting(input: { dry_run?: boolean } = {}) {
+  const ids = (await query<{ post_id: string }>(`SELECT post_id FROM engine_media_posts WHERE status <> 'superseded' ORDER BY created_at`)).rows.map((r) => r.post_id);
+  const changed: { post_id: string; platforms: string[] }[] = [];
+  for (const id of ids) {
+    await withTransaction(async (db) => {
+      const before = await one(db, id, true);
+      if (!before || before.status === 'superseded') return;
+      const platforms = { ...before.platforms };
+      const touched: string[] = [];
+      for (const [k, v] of Object.entries(before.platforms)) {
+        if (!v || v.posted_at || v.decision === 'rejected') continue;
+        const t = tagPlatform(v, k, id, before.card);
+        if (!t.changed) continue;
+        const edits = t.next.text !== v.text ? [...(v.edits ?? []), { at: new Date().toISOString(), by: 'engine', reason: 'Tagged /vfarm link added (Jason, 28 Nov 2026: no plain /vfarm links on Media Twin posts)', before_text: v.text, before_thread: v.thread }] : v.edits;
+        platforms[k as Platform] = { ...t.next, ...(edits ? { edits } : {}) };
+        touched.push(k);
+      }
+      if (!touched.length) return;
+      changed.push({ post_id: id, platforms: touched });
+      if (input.dry_run) return;
+      await db.query(`UPDATE engine_media_posts SET platforms = $2::jsonb, updated_at = now() WHERE post_id = $1`, [id, JSON.stringify(platforms)]);
+      await record({ event_type: 'media_post_retagged', subject_id: id, lane: 'MEDIA', actor: 'engine', source_ref: before.slack_ts, detail: { schema: SCHEMA, platforms: touched, test: before.test } }, db);
+      events.changed('media_posts', id, db);
+    });
+  }
+  return { ok: true, dry_run: input.dry_run === true, checked: ids.length, retagged: changed.length, posts: changed };
 }
 
 /* ----------------------------------------------------------------- posted */

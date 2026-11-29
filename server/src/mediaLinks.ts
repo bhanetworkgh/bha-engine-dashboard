@@ -49,6 +49,11 @@ export function tagText(text: string, platform: string, postId: string, format: 
   return { text: out, tagged, link };
 }
 
+/** The vFarm links in a text that do not name the given draft (a plain link, or one tagged for another draft). */
+export function untaggedLinks(text: string, postId: string): string[] {
+  return (String(text ?? '').match(VFARM_LINK) ?? []).filter((l) => campaignOf(l) !== postId);
+}
+
 /** The MTP id a tagged link carries, or null. */
 export function campaignOf(url: string): string | null {
   const m = String(url ?? '').match(/[?&]utm_campaign=(MTP-\d+-[A-Z0-9]{4})/);

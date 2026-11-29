@@ -73,4 +73,29 @@ check('revision chains: one row per chain, named by its newest draft', () => {
   assert.deepEqual(c.get('C').sort(), ['A', 'B', 'C']);
 });
 
+check('a waiting draft on the plain link is brought onto its tagged link, text and X thread, once', () => {
+  const p = { text: 'Early access: bhanetwork.org/vfarm', thread: ['More: https://bhanetwork.org/vfarm'], decision: 'pending' };
+  const a = posts.tagPlatform(p, 'x', ID, { headline: 'Rack 1' });
+  assert.equal(a.changed, true);
+  assert.equal(links.campaignOf(a.next.text), ID);
+  assert.equal(links.campaignOf(a.next.thread[0]), ID);
+  assert.equal(a.next.tagged_link, links.taggedLink('x', ID, 'image'));
+  assert.deepEqual(links.untaggedLinks(a.next.text, ID), []);
+  const b = posts.tagPlatform(a.next, 'x', ID, { headline: 'Rack 1' });
+  assert.equal(b.changed, false, 'a platform already tagged is left as it is');
+});
+
+check('a link for another draft, or a plain one, counts as untagged', () => {
+  assert.equal(links.untaggedLinks('Go: bhanetwork.org/vfarm', ID).length, 1);
+  assert.equal(links.untaggedLinks(`Go: ${links.taggedLink('x', 'MTP-1795000000000-AAAA', 'text')}`, ID).length, 1);
+  assert.equal(links.untaggedLinks(`Go: ${links.taggedLink('x', ID, 'text')} and https://bhanetwork.org/support`, ID).length, 0);
+});
+
+check('Instagram keeps its words and still gets its stored tagged link', () => {
+  const a = posts.tagPlatform({ text: 'Link in bio: bhanetwork.org/vfarm', decision: 'pending' }, 'instagram', ID, null);
+  assert.equal(a.next.text, 'Link in bio: bhanetwork.org/vfarm');
+  assert.equal(a.next.tagged_link, links.taggedLink('instagram', ID, 'text'));
+  assert.equal(a.changed, true);
+});
+
 console.log(`media links: ${n} checks pass`);
