@@ -613,7 +613,7 @@ export const reopenDecisionWatch: ToolDefinition = {
 export const reassignDecisionWatches: ToolDefinition = {
   name: 'reassign_decision_watches',
   description:
-    'Hand the watches of someone who has left BHA to an active owner, so they count under that person and they can close them (Jason, C0ASMPYQLG3 1795642017.292079). from_owner_user_id takes every watch of that leaver that needs action (open, or breaking the closure SOP: closed without proof or escalated); watch_ids names them instead. Each goes to to_owner_user_id, or by default to its lane\'s owner (writeGuards LANE_OWNERS), else Destiny. A compliant closed watch is history and stays under its old owner. Same id, thread and history; an open one gets the full wait again under its new owner. Destiny or Jason only, never on an agent token. Without confirm it is a preview listing each watch and where it would go; it moves them only with confirm "REASSIGN <n>", n the number found now. Each move is a history line and a decision_watch_reassigned event. Audited on engine_mcp_writes.',
+    'Hand the watches of someone who has left BHA to an active owner, so they count under that person and they can close them (Jason, C0ASMPYQLG3 1795642017.292079). from_owner_user_id takes every watch of that leaver that needs action (open, or breaking the closure SOP: closed without proof or escalated); watch_ids names them instead. Each goes to to_owner_user_id, or by default to its lane\'s owner (writeGuards LANE_OWNERS), else Destiny. A compliant closed watch is history and stays under its old owner. Same id, thread and history; an open one gets the full wait again under its new owner. Destiny or Jason only, never on an agent token. Without confirm it is a preview listing each watch and where it would go; it moves them only with confirm "REASSIGN <n>", n the number found now. Each move is a history line and a decision_watch_reassigned event. An open watch whose new owner already holds an open watch on the same thread and record is not moved (failed, new_owner_holds_one, naming the held watch): add its ask to that watch and close it as folded into it. One watch that fails never stops the rest, and every outcome is listed. Audited on engine_mcp_writes.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -656,11 +656,17 @@ export const reassignDecisionWatches: ToolDefinition = {
         return { outcome: 'dry_run', detail: `${plan.length} would move`, target: from || null, answer: { ok: true, preview: true, found: plan.length, by_new_owner: byTo, ...(notMovable.length ? { not_movable: notMovable } : {}), watches: plan, confirm_with: confirmWith, message: `Nothing moved. ${plan.length} watch${plan.length === 1 ? '' : 'es'} would be handed over; call again with confirm "${confirmWith}".` } };
       }
       const moved: Array<{ id: string; to: string }> = [];
-      const failed: Array<{ id: string; reason: string; message: string }> = [];
+      const failed: Array<{ id: string; reason: string; message: string; held?: string }> = [];
+      // One watch that throws never ends the run: on 29 Nov the fifth of 36 threw and the audit line read
+      // "error" with eleven already moved and none of them named. Each is tried, and each outcome is listed.
       for (const p of plan) {
-        const x = await dw.reassign(p.id, p.to, by, reason);
-        if (x.ok) moved.push({ id: p.id, to: x.to });
-        else failed.push({ id: p.id, reason: x.reason, message: x.message });
+        try {
+          const x = await dw.reassign(p.id, p.to, by, reason);
+          if (x.ok) moved.push({ id: p.id, to: x.to });
+          else failed.push({ id: p.id, reason: x.reason, message: x.message, ...(x.held ? { held: x.held } : {}) });
+        } catch (e) {
+          failed.push({ id: p.id, reason: 'error', message: `${p.id} was not handed over: ${(e as Error).message}` });
+        }
       }
       return {
         outcome: moved.length ? 'applied' : 'refused',

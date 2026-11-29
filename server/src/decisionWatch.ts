@@ -464,7 +464,29 @@ export async function reopen(watchId: string, by: string, reason: string, now = 
  * new owner (reminders from nothing); a closed one keeps its status, so one that breaks the closure SOP now breaks it
  * under someone who can fix it.
  */
-export type ReassignResult = { ok: true; watch: WatchRow; from: string; to: string } | { ok: false; reason: string; message: string };
+export type ReassignResult = { ok: true; watch: WatchRow; from: string; to: string } | { ok: false; reason: string; message: string; held?: string };
+
+/**
+ * The open watch the new owner already holds in the same slot (29 Nov 2026, Destiny). One open
+ * watch per thread, owner and linked record is the table's own rule (migration 142), so a
+ * leaver's open watch cannot be handed to someone who already holds one there: on 29 Nov
+ * handing Hardik's 36 over threw on the fifth such watch and left the audit line saying "error"
+ * with eleven already moved. Pure: the caller folds the leaver's ask into the watch named here.
+ * A closed watch, or one with no thread, never collides.
+ */
+export function heldSlot(
+  w: Pick<WatchRow, 'watch_id' | 'status' | 'channel_id' | 'thread_ts' | 'record_id'>,
+  to: string,
+  others: Array<Pick<WatchRow, 'watch_id' | 'status' | 'channel_id' | 'thread_ts' | 'record_id' | 'owner_user_id'>>,
+): string | null {
+  if (w.status !== 'watching' || !w.thread_ts) return null;
+  const hit = others.find((o) => o.watch_id !== w.watch_id && o.status === 'watching' && o.owner_user_id === to
+    && o.channel_id === w.channel_id && o.thread_ts === w.thread_ts && (o.record_id ?? '') === (w.record_id ?? ''));
+  return hit ? hit.watch_id : null;
+}
+const heldMessage = (watchId: string, to: string, held: string): string =>
+  `${watchId} was not handed over: <@${to}> already holds an open watch on the same thread and record (${held}), and a person holds one open watch per thread and record. Add what ${watchId} asks to ${held} with update_decision_watch, then close ${watchId} as folded into it (close_decision_watch, outcome cancelled, proof ${held}).`;
+
 export async function reassign(watchId: string, to: string, by: string, reason: string, now = new Date()): Promise<ReassignResult> {
   if (!(APPROVERS as readonly string[]).includes(by)) return { ok: false, reason: 'not_permitted', message: 'Only Destiny or Jason can hand a watch to someone else.' };
   if (reason.trim().length < 3) return { ok: false, reason: 'reason_required', message: 'Say why it is being handed over.' };
@@ -478,18 +500,34 @@ export async function reassign(watchId: string, to: string, by: string, reason: 
   if (!name && !(APPROVERS as readonly string[]).includes(to)) return { ok: false, reason: 'no_profile', message: `<@${to}> has no Builder Profile, so a watch cannot wait on them.` };
   const toName = name ?? (to === 'U0A9V97949F' ? 'Jason Bays' : 'Destiny Arupi');
   const open = w.status === 'watching';
+  if (open && w.thread_ts) {
+    const same = await query<WatchRow>(
+      `SELECT watch_id, status, channel_id, thread_ts, record_id, owner_user_id FROM engine_decision_watches
+        WHERE status = 'watching' AND owner_user_id = $1 AND channel_id = $2 AND thread_ts = $3`,
+      [to, w.channel_id, w.thread_ts],
+    );
+    const held = heldSlot(w, to, same.rows);
+    if (held) return { ok: false, reason: 'new_owner_holds_one', message: heldMessage(watchId, to, held), held };
+  }
   const line = `handed from ${w.owner_name ?? w.owner_user_id} (left BHA) to ${toName} by ${by}: ${clip(reason, 300)}`;
-  const r = await query<WatchRow>(
-    `UPDATE engine_decision_watches
-        SET owner_user_id = $2, owner_name = $3,
-            reminders_sent = CASE WHEN status = 'watching' THEN 0 ELSE reminders_sent END,
-            last_reminder_at = CASE WHEN status = 'watching' THEN NULL ELSE last_reminder_at END,
-            quiet_since = CASE WHEN status = 'watching' THEN $4::timestamptz ELSE quiet_since END,
-            history = history || $5::jsonb
-      WHERE watch_id = $1 AND owner_user_id = $6
-      RETURNING *`,
-    [watchId, to, toName, now.toISOString(), JSON.stringify([{ at: now.toISOString(), what: line }]), w.owner_user_id],
-  );
+  let r: { rows: WatchRow[] };
+  try {
+    r = await query<WatchRow>(
+      `UPDATE engine_decision_watches
+          SET owner_user_id = $2, owner_name = $3,
+              reminders_sent = CASE WHEN status = 'watching' THEN 0 ELSE reminders_sent END,
+              last_reminder_at = CASE WHEN status = 'watching' THEN NULL ELSE last_reminder_at END,
+              quiet_since = CASE WHEN status = 'watching' THEN $4::timestamptz ELSE quiet_since END,
+              history = history || $5::jsonb
+        WHERE watch_id = $1 AND owner_user_id = $6
+        RETURNING *`,
+      [watchId, to, toName, now.toISOString(), JSON.stringify([{ at: now.toISOString(), what: line }]), w.owner_user_id],
+    );
+  } catch (e) {
+    // The same rule, lost to a race: the new owner opened a watch in that slot between the read and the write.
+    if ((e as { code?: string }).code === '23505') return { ok: false, reason: 'new_owner_holds_one', message: `${watchId} was not handed over: <@${to}> already holds an open watch on the same thread and record. Fold ${watchId} into it and close ${watchId} with that watch's id as proof.` };
+    throw e;
+  }
   if (!r.rows[0]) return { ok: false, reason: 'changed', message: `${watchId} changed owner just now; read it again.` };
   await event('decision_watch_reassigned', r.rows[0], `dw:${watchId}:reassigned:${to}`, { by, from: w.owner_user_id, from_name: w.owner_name, to, to_name: toName, reason: clip(reason, 300), was_open: open });
   return { ok: true, watch: r.rows[0], from: w.owner_user_id, to };

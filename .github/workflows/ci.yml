@@ -58,6 +58,8 @@ jobs:
       - run: npm run test:income-board-v2
       - run: npm run test:watch-penalty
       - run: npm run test:decision-watch-search
+      # 29 Nov 2026: a leaver's open watch is never handed to someone who already holds one in that slot.
+      - run: npm run test:watch-proof-gate
       - run: npm run test:update-append
       - run: npm run test:slack-thread
       - run: npm run test:sop-source-link
@@ -133,6 +135,12 @@ jobs:
           npm run test:help-pages 2>&1 | tee help-pages.log
           if grep -qi 'skipped' help-pages.log; then echo "::error::test:help-pages skipped its database half."; exit 1; fi
           grep -q 'back to draft with a delete that fails is loud' help-pages.log || { echo "::error::test:help-pages did not reach its failed-delete check."; exit 1; }
+      # Decision Watch end to end against the job's own database, Slack stood in (LOOP-1795129089359-0VI5:
+      # test 1b, one watch per decision, had only ever run by hand).
+      - name: test:decision-watch (against the job's database)
+        run: |
+          npm run test:decision-watch 2>&1 | tee decision-watch.log
+          grep -q 'checks passed' decision-watch.log || { echo "::error::test:decision-watch did not report its checks."; exit 1; }
       # A check from outside the tests: the migrations they ran left the two tables behind.
       - name: The database half really wrote to the database
         run: |

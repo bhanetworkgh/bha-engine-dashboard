@@ -17,4 +17,15 @@ ok(dw.gateRefusal({ ...gated, proof_gate: null }, DESTINY) === null, 'no gate, t
 const w = { watch_id: 'DW-X3UK', status: 'watching', owner_name: 'Destiny', owner_user_id: DESTINY, thread_ts: '1.1', thread_link: 'https://x', record_id: 'LOOP-1', record_kind: 'loops', proof_gate: gated.proof_gate, proof_gate_by: JASON, reminders_sent: 0, max_reminders: 3, snoozed_until: null };
 const t = dw.movesText(w, new Date(Date.now() + 3600e3));
 ok(/does not close with it/.test(t) && /only they close it/.test(t), 'how_it_moves says the gate and that the loop does not close it');
+// 29 Nov 2026: a leaver's open watch is not handed to someone who already holds one in the same slot.
+const HARDIK = 'U0BKT6MAW2Y';
+const leaver = { watch_id: 'DW-ORVU', status: 'watching', channel_id: 'C1', thread_ts: '10.1', record_id: null, owner_user_id: HARDIK };
+const mine = { watch_id: 'DW-7RZT', status: 'watching', channel_id: 'C1', thread_ts: '10.1', record_id: null, owner_user_id: DESTINY };
+ok(dw.heldSlot(leaver, DESTINY, [mine]) === 'DW-7RZT', 'the new owner holds an open watch on the same thread and record: named');
+ok(dw.heldSlot(leaver, DESTINY, [{ ...mine, record_id: 'LOOP-1' }]) === null, 'a different linked record is a different slot');
+ok(dw.heldSlot(leaver, DESTINY, [{ ...mine, status: 'answered' }]) === null, 'a closed watch never collides');
+ok(dw.heldSlot(leaver, DESTINY, [{ ...mine, owner_user_id: JASON }]) === null, 'someone else holding one is no collision');
+ok(dw.heldSlot(leaver, DESTINY, [{ ...mine, thread_ts: '10.2' }]) === null, 'another thread is no collision');
+ok(dw.heldSlot({ ...leaver, status: 'escalated' }, DESTINY, [mine]) === null, 'a closed leaver watch moves freely');
+ok(dw.heldSlot({ ...leaver, thread_ts: null }, DESTINY, [{ ...mine, thread_ts: null }]) === null, 'a watch with no thread has no slot');
 console.log(`watch proof gate: ${n} checks passed`);
