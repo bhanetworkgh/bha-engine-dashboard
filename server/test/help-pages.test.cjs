@@ -29,7 +29,8 @@ const reason = async (p, r) => assert.rejects(p, (x) => { assert.equal(x.reason,
   ok('a gap needs an id, an owner and a note; an id is listed once');
   assert.equal(h.stageLabel({ stage: 'draft', gaps: [{}, {}] }), 'Draft, 2 gaps open');
   assert.equal(h.stageLabel({ stage: 'draft', gaps: [] }), 'Draft');
-  assert.equal(h.stageLabel({ stage: 'checked', gaps: [] }), 'Checked by Hardik');
+  assert.equal(h.stageLabel({ stage: 'checked', gaps: [], checked_by: DESTINY }), 'Checked by Destiny');
+  assert.equal(h.stageLabel({ stage: 'checked', gaps: [], checked_by: HARDIK }), 'Checked by Hardik');
   assert.equal(h.stageLabel({ stage: 'in_corpus', gaps: [] }), 'In cst-help-manuals');
   ok('the stage reads in words, and a draft with gaps says how many');
   {
