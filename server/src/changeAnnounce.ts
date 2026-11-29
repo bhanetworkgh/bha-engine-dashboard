@@ -286,6 +286,18 @@ export function handoverItem(
   };
 }
 
+/**
+ * Whether a handover's rows may be announced: only once the tool call that wrote them has closed its audit
+ * line. A call still pending is still moving loops. With no audit line at all (it could not be read), the
+ * rows are announced once the newest of them is ten minutes old, so they are never held for good. Pure.
+ */
+export function handoverSettled(outcome: string | null, rowTimes: string[], windowEnd: string): boolean {
+  if (outcome && outcome !== 'pending') return true;
+  const newest = rowTimes.slice().sort().at(-1);
+  if (!newest) return false;
+  return new Date(windowEnd).getTime() - new Date(newest).getTime() >= 10 * 60_000;
+}
+
 const label = (i: Item) => (i.bulk ? 'a loop handover' : `${i.record === 'loop' ? 'loop' : 'decision watch'} ${i.id}`);
 
 /** One change, as its own post. */
@@ -445,8 +457,8 @@ export async function collect(now: Date, sinceKey: string, isHeld: (keys: string
   }
 
   if (bulk.length) {
-    const a = await query<{ from: string | null; reason: string | null; by: string | null }>(
-      `SELECT natural_id AS from, arguments->>'reason' AS reason, COALESCE(requester_user_id, arguments->>'requester_user_id') AS by
+    const a = await query<{ from: string | null; reason: string | null; by: string | null; outcome: string }>(
+      `SELECT lower(arguments->>'from_builder') AS from, arguments->>'reason' AS reason, COALESCE(requester_user_id, arguments->>'requester_user_id') AS by, outcome
          FROM engine_mcp_writes
         WHERE tool = 'reassign_loops' AND NOT COALESCE(dry_run, false) AND outcome NOT IN ('refused', 'failed', 'dry_run', 'preview')
           AND at > $1::timestamptz - interval '15 minutes' AND at <= $2::timestamptz + interval '15 minutes'
@@ -454,8 +466,13 @@ export async function collect(now: Date, sinceKey: string, isHeld: (keys: string
       [from, to],
     );
     const row = a.rows[0];
-    const it = handoverItem(bulk, { from: row?.from ?? null, reason: (row?.reason ?? '').trim(), by: row?.by ?? null, by_name: row?.by ? name(row.by) : null });
-    if (it) items.push(it);
+    // A handover still running is not announced yet: its rows stay unclaimed until the tool's audit line is
+    // closed, so the one post carries the whole count. On 29 Nov the first real run (125 loops, about two and a
+    // half minutes) was caught mid-way by a pass and announced as "23 open loops from A leaver's table".
+    if (handoverSettled(row?.outcome ?? null, bulk.map((b) => b.at), to)) {
+      const it = handoverItem(bulk, { from: row?.from ?? null, reason: (row?.reason ?? '').trim(), by: row?.by ?? null, by_name: row?.by ? name(row.by) : null });
+      if (it) items.push(it);
+    }
   }
 
   const byWatch = new Map<string, WatchEvent[]>();

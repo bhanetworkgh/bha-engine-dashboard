@@ -151,6 +151,11 @@ ok('only the added text is quoted, and the date stamp is dropped');
   assert.equal(ca.handoverItem([], { from: 'hardik', reason: '', by: null, by_name: null }), null);
   assert.equal(ca.handoverItem(rows.slice(0, 2), { from: null, reason: '', by: null, by_name: null }).why, 'no reason recorded');
   assert.equal(ca.BULK_VIA, 'mcp:reassign_loops');
+  // A handover still running is held, so one post carries the whole count (the first real run was announced part-way).
+  assert.equal(ca.handoverSettled('pending', ['2026-11-29T18:21:00.000Z'], '2026-11-29T18:21:16.000Z'), false);
+  assert.equal(ca.handoverSettled('updated', ['2026-11-29T18:23:00.000Z'], '2026-11-29T18:26:00.000Z'), true);
+  assert.equal(ca.handoverSettled(null, ['2026-11-29T18:21:00.000Z'], '2026-11-29T18:22:00.000Z'), false, 'no audit line read: wait');
+  assert.equal(ca.handoverSettled('pending', ['2026-11-29T18:21:00.000Z'], '2026-11-29T18:31:00.000Z'), true, 'never held for good');
   ok('125 loops handed over are one announcement, with the count per new owner and every row claimed');
 }
 
