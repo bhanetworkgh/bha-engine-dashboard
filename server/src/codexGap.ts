@@ -160,7 +160,7 @@ export async function builders(now = new Date()): Promise<Builder[]> {
      HAVING max(at) > $1::timestamptz - make_interval(days => $2)`,
     [now.toISOString(), RULE.lookback_days],
   );
-  const out = r.rows.map((x) => ({ user_id: x.user_id, name: x.name, days_logged: Number(x.days_logged), last_log_at: new Date(x.last_log_at).toISOString(), excused_until: null as string | null }));
+  const out = r.rows.map((x) => ({ user_id: x.user_id, name: x.name, days_logged: Number(x.days_logged), last_log_at: new Date(x.last_log_at).toISOString(), excused_until: null as string | null, excused_session: null as Builder['excused_session'] }));
   const { approvedFor, coveredUntil } = await import('./excusedSessions');
   for (const b of out) {
     const rows = await approvedFor(b.user_id, new Date(b.last_log_at)).catch(() => []);
