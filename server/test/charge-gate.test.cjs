@@ -14,7 +14,7 @@ let n = 0;
 const ok = (m) => { n += 1; console.log('  ok  ' + m); };
 
 const LINK = 'https://bayshorizonnetwork.slack.com/archives/C0AFPJ5S1C1/p1792686055908889?thread_ts=1792680780.486439&cid=C0AFPJ5S1C1';
-const PASS = { kind: 'acceptance_pass', verdict: 'green', decided_by: g.HARDIK, evidence_link: LINK, recorded_by: g.DESTINY, bundle_ref: 'TEST honest gate bundle' };
+const PASS = { kind: 'acceptance_pass', verdict: 'green', decided_by: g.OWNER.acceptance_pass, evidence_link: LINK, recorded_by: g.DESTINY, bundle_ref: 'TEST honest gate bundle' };
 // The bundle is held in the evidence store (28 Oct 2026); its own checks are in evidence.test.cjs.
 const okBundle = async (id) => ({ ok: true, record: { evidence_id: id, name: 'test-bundle', version: 1, superseded_by: null } });
 const OFFER = { kind: 'offer_approval', verdict: 'approved', decided_by: g.JASON, evidence_link: LINK, recorded_by: g.DESTINY, scope: 'TEST scope', offer_id: 'OFFER-TEST-1', loop_id: 'LOOP-1792528168754-FVA9', conditions: { price: 'TEST', for: 'Client 2 pilot' } };
@@ -39,9 +39,14 @@ const refused = (input, reason) => assert.throws(() => g.check(input), (e) => { 
   refused({ ...PASS, decided_by: g.JASON }, 'not_the_owner');
   refused({ ...OFFER, decided_by: g.HARDIK }, 'not_the_owner');
   refused({ ...OFFER, decided_by: g.DESTINY }, 'not_the_owner');
-  ok("the pass is Hardik's alone and the offer Jason's alone; Destiny cannot decide either");
+  // 28 Nov 2026 (Jason): the pass moved from Hardik to Destiny. A new pass by Hardik is refused; his rows stand.
+  assert.equal(g.OWNER.acceptance_pass, g.DESTINY);
+  refused({ ...PASS, decided_by: g.HARDIK }, 'not_the_owner');
+  assert.throws(() => g.check({ ...PASS, decided_by: g.HARDIK }), /Hardik's until he left/);
+  assert.deepEqual([...g.PASS_DECIDERS].sort(), [g.DESTINY, g.HARDIK].sort());
+  ok("the pass is Destiny's alone from 28 Nov 2026 (Hardik's before, refused now) and the offer Jason's alone");
 
-  assert.equal(g.check({ ...PASS, recorded_by: g.HARDIK }).recorded_by, g.HARDIK);
+  refused({ ...PASS, recorded_by: g.HARDIK }, 'not_permitted');
   assert.equal(g.check({ ...OFFER, recorded_by: g.JASON }).recorded_by, g.JASON);
   refused({ ...PASS, recorded_by: 'U0AF011R821' }, 'not_permitted');
   refused({ ...OFFER, recorded_by: g.HARDIK }, 'not_permitted');
@@ -65,7 +70,7 @@ const refused = (input, reason) => assert.throws(() => g.check(input), (e) => { 
 
   const row = (kind, verdict, at = '2026-10-22T10:00:00.000Z') => ({ gate_id: 'X', kind, rail: 'vfarm_stripe_live', verdict, decided_by: g.OWNER[kind], evidence_link: LINK, evidence_channel: 'C', evidence_ts: '1', scope: kind === 'offer_approval' ? 'TEST scope' : null, notes: null, recorded_by: g.DESTINY, via: 't', test: false, offer_id: kind === 'offer_approval' ? 'OFFER-TEST-1' : null, loop_id: kind === 'offer_approval' ? 'LOOP-1792528168754-FVA9' : null, conditions: kind === 'offer_approval' ? { price: 'TEST' } : null, bundle_ref: kind === 'acceptance_pass' ? 'TEST bundle' : null, created_at: at });
   assert.equal(g.decide('vfarm_stripe_live', null, null).can_charge_live, false);
-  assert.match(g.decide('vfarm_stripe_live', null, null).answer, /Hardik's acceptance pass \(on an acceptance bundle\) has not been recorded; Jason's offer_approved event has not been recorded/);
+  assert.match(g.decide('vfarm_stripe_live', null, null).answer, /Destiny's acceptance pass \(on an acceptance bundle\) has not been recorded; Jason's offer_approved event has not been recorded/);
   assert.equal(g.decide('vfarm_stripe_live', row('acceptance_pass', 'green'), null).can_charge_live, false);
   assert.equal(g.decide('vfarm_stripe_live', null, row('offer_approval', 'approved')).can_charge_live, false);
   assert.equal(g.decide('vfarm_stripe_live', row('acceptance_pass', 'red'), row('offer_approval', 'approved')).can_charge_live, false);
@@ -93,7 +98,7 @@ const refused = (input, reason) => assert.throws(() => g.check(input), (e) => { 
   };
   await wipe();
 
-  const hardikSays = async () => ({ ok: true, user: g.HARDIK });
+  const hardikSays = async () => ({ ok: true, user: g.OWNER.acceptance_pass }); // the acceptance owner (Destiny from 28 Nov 2026)
   const jasonSays = async () => ({ ok: true, user: g.JASON });
   const someoneElse = async () => ({ ok: true, user: 'U0AF011R821' });
   const gone = async () => ({ ok: false, reason: 'not_found', message: 'Slack has no message.' });
@@ -187,7 +192,7 @@ const refused = (input, reason) => assert.throws(() => g.check(input), (e) => { 
   assert.equal(await events(), 1);
   ok('an identical retry returns the same gate_id and writes no row and no event');
 
-  const sameDecision = await g.recordGate({ ...A, evidence_link: `${A.evidence_link}?thread_ts=1792699999.000001&cid=C0AFPJ5S1C1`, notes: 'retried', recorded_by: g.HARDIK }, asHardik);
+  const sameDecision = await g.recordGate({ ...A, evidence_link: `${A.evidence_link}?thread_ts=1792699999.000001&cid=C0AFPJ5S1C1`, notes: 'retried', recorded_by: g.DESTINY }, asHardik);
   assert.equal(sameDecision.row.gate_id, first.row.gate_id);
   assert.equal(sameDecision.duplicate, true);
   assert.equal(sameDecision.row.recorded_by, g.DESTINY, 'the row already held is returned unchanged');
@@ -299,7 +304,7 @@ const refused = (input, reason) => assert.throws(() => g.check(input), (e) => { 
     const path = require('node:path');
     const g = require(path.join(${JSON.stringify(DIST)}, 'server/src', 'chargeGate.js'));
     const { closePool } = require(path.join(${JSON.stringify(DIST)}, 'server/src', 'pg.js'));
-    g.recordGate(${JSON.stringify(D)}, { via: 'test-restart', checkBundle: async (id) => ({ ok: true, record: { evidence_id: id, name: 'test-bundle', version: 1, superseded_by: null } }), checkMessage: async () => ({ ok: true, user: g.HARDIK }) })
+    g.recordGate(${JSON.stringify(D)}, { via: 'test-restart', checkBundle: async (id) => ({ ok: true, record: { evidence_id: id, name: 'test-bundle', version: 1, superseded_by: null } }), checkMessage: async () => ({ ok: true, user: g.OWNER.acceptance_pass }) })
       .then(async (r) => { process.stdout.write(JSON.stringify({ gate_id: r.row.gate_id, written: r.written, duplicate: r.duplicate })); await closePool(); })
       .catch((e) => { console.error(e); process.exit(1); });`], { env: process.env, encoding: 'utf8' });
   const restarted = JSON.parse(child.trim().split('\n').pop());

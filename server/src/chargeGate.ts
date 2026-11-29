@@ -4,7 +4,11 @@
  * green in the engine, and I have explicitly approved a live offer in a first-class record").
  *
  * Two kinds of record, append-only, one table (`engine_charge_gate`, migration 89):
- *   - acceptance_pass  — Hardik's verdict on the payment path: green or red.
+ *   - acceptance_pass  — the acceptance owner's verdict on the payment path: green or red. Hardik's until he
+ *     left (25 Nov 2026); Destiny's from 28 Nov 2026 (Jason, #bha-coordination 1795851174.556059 and
+ *     1795906879.154849: "You are the new owner for the acceptance pass recording"). Hardik's earlier
+ *     rows stand as recorded; a new pass is Destiny's alone, and any change to the payment path needs
+ *     a fresh pass he records.
  *   - offer_approval   — Jason's approval of a live offer on the rail: approved or withdrawn.
  *
  * Real buyers may be charged on a rail only while the newest acceptance_pass is green AND the
@@ -12,7 +16,7 @@
  * charges anyone, moves a stage or opens a checkout: it is the record the answer is read from.
  *
  * Who decides is held here, in code:
- *   - decided_by must be the kind's owner (Hardik for the pass, Jason for the offer);
+ *   - decided_by must be the kind's owner (Destiny for the pass, Jason for the offer);
  *   - evidence_link must be that person's own Slack message saying it, and Slack is asked:
  *     the message must exist and be posted by decided_by. Slack that cannot say is a refusal;
  *   - the person recording is the owner or Destiny (recording the owner's own words);
@@ -34,8 +38,14 @@ export const HARDIK = 'U0BKT6MAW2Y';
 export const JASON = 'U0A9V97949F';
 export const DESTINY = 'U0AEW3TBYH1';
 
-export const OWNER: Record<Kind, string> = { acceptance_pass: HARDIK, offer_approval: JASON };
-export const OWNER_NAME: Record<Kind, string> = { acceptance_pass: 'Hardik', offer_approval: 'Jason' };
+/** Who decides each kind now. The pass moved from Hardik to Destiny on 28 Nov 2026 (Jason's ruling). */
+export const OWNER: Record<Kind, string> = { acceptance_pass: DESTINY, offer_approval: JASON };
+export const OWNER_NAME: Record<Kind, string> = { acceptance_pass: 'Destiny', offer_approval: 'Jason' };
+/** Everyone who has ever decided a pass: the table's CHECK (migration 169) allows these, so Hardik's rows stand. */
+export const PASS_DECIDERS = [HARDIK, DESTINY] as const;
+const NAMES: Record<string, string> = { [HARDIK]: 'Hardik', [DESTINY]: 'Destiny', [JASON]: 'Jason' };
+/** The name of the person a row says decided it. A row is never relabelled to its kind's current owner. */
+export const nameOf = (id: string | null | undefined): string => (id && NAMES[id]) || 'the owner';
 export const VERDICTS: Record<Kind, readonly string[]> = {
   acceptance_pass: ['green', 'red'],
   offer_approval: ['approved', 'withdrawn'],
@@ -116,7 +126,8 @@ export function check(i: GateInput): { kind: Kind; rail: Rail; verdict: string; 
   if (!VERDICTS[kind].includes(verdict)) throw new ChargeGateError('unknown_verdict', `A ${kind} verdict is one of: ${VERDICTS[kind].join(', ')}.`);
   const decided_by = clean(i.decided_by, 20).replace(/^<@?([A-Z0-9]+)(\|[^>]*)?>$/, '$1');
   if (decided_by !== OWNER[kind]) {
-    throw new ChargeGateError('not_the_owner', `A ${kind} is ${OWNER_NAME[kind]}'s alone (${OWNER[kind]}); decided_by was ${decided_by || 'empty'}.`);
+    const moved = kind === 'acceptance_pass' && decided_by === HARDIK ? " It was Hardik's until he left; from 28 Nov 2026 Jason made it Destiny's, and Hardik's earlier passes stand as recorded." : '';
+    throw new ChargeGateError('not_the_owner', `A ${kind} is ${OWNER_NAME[kind]}'s alone (${OWNER[kind]}); decided_by was ${decided_by || 'empty'}.${moved}`);
   }
   const recorded_by = clean(i.recorded_by, 20).replace(/^<@?([A-Z0-9]+)(\|[^>]*)?>$/, '$1');
   if (recorded_by !== OWNER[kind] && recorded_by !== DESTINY) {
@@ -387,9 +398,9 @@ export interface RailStatus {
 /** The pure decision from the newest real row of each kind. */
 export function decide(rail: Rail, pass: GateRow | null, offer: GateRow | null): RailStatus {
   const missing: string[] = [];
-  if (!pass) missing.push("Hardik's acceptance pass (on an acceptance bundle) has not been recorded");
-  else if (pass.verdict !== OPEN_VERDICT.acceptance_pass) missing.push(`Hardik's newest acceptance pass is ${pass.verdict} (${pass.created_at.slice(0, 10)})`);
-  else if (!pass.bundle_ref) missing.push("Hardik's newest green pass names no acceptance bundle");
+  if (!pass) missing.push(`${OWNER_NAME.acceptance_pass}'s acceptance pass (on an acceptance bundle) has not been recorded`);
+  else if (pass.verdict !== OPEN_VERDICT.acceptance_pass) missing.push(`The newest acceptance pass, ${nameOf(pass.decided_by)}'s, is ${pass.verdict} (${pass.created_at.slice(0, 10)})`);
+  else if (!pass.bundle_ref) missing.push(`The newest green pass, ${nameOf(pass.decided_by)}'s, names no acceptance bundle`);
   if (!offer) missing.push("Jason's offer_approved event has not been recorded");
   else if (offer.verdict !== OPEN_VERDICT.offer_approval) missing.push(`Jason's newest offer approval is ${offer.verdict} (${offer.created_at.slice(0, 10)})`);
   else if (!offer.offer_id || !offer.loop_id || offer.conditions === null) missing.push("Jason's newest offer approval is not a complete offer_approved event (offer_id, loop_id and a conditions snapshot)");
@@ -401,7 +412,7 @@ export function decide(rail: Rail, pass: GateRow | null, offer: GateRow | null):
     offer_approval: offer,
     missing,
     answer: can
-      ? `Yes, within what Jason approved: offer ${offer?.offer_id ?? '(unnamed)'}, "${offer?.scope ?? ''}". Hardik's pass is green on ${pass?.bundle_ref ?? 'his acceptance bundle'} (${pass?.created_at.slice(0, 10)}) and Jason approved the offer (${offer?.created_at.slice(0, 10)}).`
+      ? `Yes, within what Jason approved: offer ${offer?.offer_id ?? '(unnamed)'}, "${offer?.scope ?? ''}". ${nameOf(pass?.decided_by)}'s pass is green on ${pass?.bundle_ref ?? 'the acceptance bundle'} (${pass?.created_at.slice(0, 10)}) and Jason approved the offer (${offer?.created_at.slice(0, 10)}).`
       : `No. The offer is not approved for live charging yet. ${missing.join('; ')}. Real buyers can't be charged until both are recorded.`,
   };
 }
@@ -428,7 +439,8 @@ export async function history(opts: { rail?: Rail; include_test?: boolean; limit
 
 export const RULES = [
   'Real buyers may be charged on a rail only while the newest acceptance_pass is green AND the newest offer_approval is approved. Nothing recorded means no.',
-  "acceptance_pass is Hardik's (U0BKT6MAW2Y) and offer_approval is Jason's (U0A9V97949F). Each counts only on that person's own Slack message, which Slack confirms they posted.",
+  "acceptance_pass is Destiny's (U0AEW3TBYH1) from 28 Nov 2026, by Jason's ruling after Hardik left; Hardik's earlier passes stand as recorded. offer_approval is Jason's (U0A9V97949F). Each counts only on that person's own Slack message, which Slack confirms they posted.",
+  'Any change to the payment path needs a fresh acceptance pass, recorded by the acceptance owner, before it is relied on (Jason, 28 Nov 2026).',
   'Rows are never edited or deleted: a red pass or a withdrawn approval is a new row, and the newest row of each kind is the one that counts.',
   'A test row never counts. No agent may record either kind.',
   "A green pass names the acceptance bundle it rests on (bundle_ref), a record in the evidence store (EV-…) that every system can read. An approved offer is Jason's offer_approved event: offer_id, loop_id, approver_id, timestamp and a conditions snapshot. A withdrawal names the offer_id.",

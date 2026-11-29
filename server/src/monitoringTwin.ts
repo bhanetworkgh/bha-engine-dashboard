@@ -881,6 +881,28 @@ export function unionMs(intervals: Interval[], lo: number, hi: number): number {
   return total;
 }
 
+/**
+ * A farm's uptime figure, pure (29 Nov 2026, Destiny; Jason's Rule-1 checklist ask on the 28 Nov log,
+ * #workflow-logs-destiny 1794599763.338649: a partly wired farm must never be smoothed over).
+ * Uptime is the share of observed time with no device OFFLINE, and only a device that has reported
+ * can ever be OFFLINE. So: no devices, or none that has ever reported, is null, never 100; and when
+ * some devices have never reported, the figure says it covers only the others (`partial`), by count.
+ */
+export function uptimeOf(observedMs: number, downMs: number, states: Array<string | null | undefined>): { pct: number | null; devices: number; covered: number; never_reported: number; partial: boolean; covers: string } {
+  const devices = states.length;
+  const never = states.filter((x) => !x || x === 'NOT_WIRED' || x === 'NO_FEED').length;
+  const covered = devices - never;
+  const pct = observedMs > 0 && covered > 0 ? Math.round((1 - Math.min(downMs, observedMs) / observedMs) * 1000) / 10 : null;
+  const covers = !devices
+    ? 'vFarm lists no devices on this farm, so there is no uptime to state.'
+    : !covered
+      ? `None of the ${devices} listed device(s) has ever reported, so there is no uptime to state.`
+      : never
+        ? `Covers ${covered} of ${devices} listed devices: ${never} ${never === 1 ? 'has' : 'have'} never reported and ${never === 1 ? 'is' : 'are'} not in this figure. It is not the whole farm's uptime.`
+        : `Covers all ${devices} listed devices.`;
+  return { pct, devices, covered, never_reported: never, partial: never > 0 && covered > 0, covers };
+}
+
 const ISO = (col: string) => `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 
 /* ------------------------------------------------------------------ the twin envelope (LOOP-…-3FP4) */
@@ -1126,7 +1148,8 @@ export async function monitoringData(db: Queryable = { query }) {
         offline_s: Math.round(down / 1000),
         // No devices on the farm: nothing could be offline, so 100% would be a claim about
         // nothing (28 Nov 2026, DW-1794181771227-53O8). Unknown, never 100.
-        pct: observed > 0 && devs.length > 0 ? Math.round((1 - Math.min(down, observed) / observed) * 1000) / 10 : null,
+        // 29 Nov 2026: nor is it a farm-wide figure while some devices have never reported (uptimeOf).
+        ...uptimeOf(observed, down, devs.map((d) => d.state)),
         note: `Share of the observed time (the last ${UPTIME_WINDOW_H} h, or since the twin started watching this farm if later, less any time the feed was silent) with no device OFFLINE.`,
       },
       state_counts: counts,

@@ -118,6 +118,20 @@ const reason = async (p, r) => assert.rejects(p, (x) => { assert.equal(x.reason,
     assert.equal(ev.rows[0].n, 5);
     ok('back to draft needs a reason; every change is a history line and one engine event');
 
+    // 29 Nov 2026 (Jason's Rule-1 checklist ask on the 28 Nov log): a delete that fails is loud. The page
+    // still goes back to draft, and the answer names the copy still in the library, never "removed".
+    s = await h.setStage({ page_id: 'what-cst-can-do', action: 'checked', evidence_link: HARDIK_MSG, requester_user_id: DESTINY }, { checkMessage: slack });
+    s = await h.setStage({ page_id: 'what-cst-can-do', action: 'in_corpus', bharag_doc_id: 'doc-2', requester_user_id: DESTINY });
+    assert.equal(s.page.stage, 'in_corpus');
+    s = await h.setStage({ page_id: 'what-cst-can-do', action: 'back_to_draft', note: 'test: the delete fails', requester_user_id: DESTINY }, { retire: { find: async () => ({ ids: ['doc-2'], complete: true }), remove: async () => ({ ok: false, detail: 'BHARAG answered 500' }), exists: async () => true } });
+    assert.equal(s.page.stage, 'draft');
+    assert.equal(s.removed_from_library.ok, false);
+    assert.deepEqual(s.removed_from_library.removed, []);
+    assert.equal(JSON.stringify(s.removed_from_library).includes('doc-2'), true);
+    assert.match(s.message, /NOT fully removed from cst-help-manuals/);
+    assert.match(s.message, /doc-2/);
+    ok('back to draft with a delete that fails is loud: the copy still in the library is named, and nothing reads as removed');
+
     // ---------------------------------------------------------------- the tools
     const { readHelpPages, writeHelpPage } = require(path.join(DIST, 'server/src/mcp', 'helpPageTools.js'));
     const deps = { access: 'read', startedAt: new Date().toISOString(), dispatch: async () => ({ status: 200, body: {} }) };

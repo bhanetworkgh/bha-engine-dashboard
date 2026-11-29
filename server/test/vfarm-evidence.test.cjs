@@ -42,6 +42,31 @@ assert.equal(s.state, 'absent'); assert.equal(s.reportable, false); assert.deepE
 assert.match(s.fallback, /lists no devices/); assert.doesNotMatch(s.fallback, /reporting on all/);
 ok('a feed arriving with no devices on the farm is absent, never live (an empty farm never looks green)');
 
+// 29 Nov 2026 (Jason's Rule-1 checklist ask on the 28 Nov log): a partly wired farm is never smoothed over.
+s = ev.evidenceStatus(farm({ devices: [{ device_id: 'a', state: 'LIVE' }, { device_id: 'b', state: 'NOT_WIRED' }, { device_id: 'c', state: null }] }));
+assert.equal(s.state, 'degraded'); assert.equal(s.degraded, true); assert.equal(s.reportable, true);
+assert.deepEqual(s.reportable_devices, ['a']);
+assert.deepEqual(s.not_reportable_devices, [{ device_id: 'b', state: 'NOT_WIRED' }, { device_id: 'c', state: null }]);
+assert.match(s.fallback, /2 of its 3 devices are not, so I can only speak for 1/); assert.doesNotMatch(s.fallback, /reporting on all/);
+ok('a partly wired farm (one device LIVE, others never reported or not judged) is degraded, never live, and only the LIVE device is reportable');
+
+{
+  const tw = require(path.join(DIST, 'server/src', 'monitoringTwin.js'));
+  const H = 3_600_000;
+  let u = tw.uptimeOf(24 * H, 0, ['LIVE', 'LIVE']);
+  assert.equal(u.pct, 100); assert.equal(u.partial, false); assert.match(u.covers, /all 2 listed devices/);
+  u = tw.uptimeOf(24 * H, 0, []);
+  assert.equal(u.pct, null); assert.match(u.covers, /no devices/);
+  u = tw.uptimeOf(24 * H, 0, ['NOT_WIRED', 'NOT_WIRED', null]);
+  assert.equal(u.pct, null); assert.equal(u.covered, 0); assert.match(u.covers, /None of the 3 listed device\(s\) has ever reported/);
+  u = tw.uptimeOf(24 * H, 0, ['LIVE', 'NOT_WIRED', 'NOT_WIRED']);
+  assert.equal(u.pct, 100); assert.equal(u.partial, true); assert.equal(u.covered, 1); assert.equal(u.never_reported, 2);
+  assert.match(u.covers, /Covers 1 of 3 listed devices: 2 have never reported/); assert.match(u.covers, /not the whole farm's uptime/);
+  u = tw.uptimeOf(24 * H, 6 * H, ['LIVE', 'OFFLINE', 'STALE']);
+  assert.equal(u.pct, 75); assert.equal(u.partial, false);
+  ok('uptime: null with no devices or none that ever reported; with some never reported it says it covers only the others, never the whole farm');
+}
+
 s = ev.noRealFarm();
 assert.equal(s.state, 'absent'); assert.equal(s.degraded, true);
 ok('no real farm held is absent, never "no problems"');

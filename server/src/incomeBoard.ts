@@ -5,7 +5,7 @@
  *
  * Two kinds of blocker, and nothing else decides the answer:
  *   - two gates read live from records that already exist: a real (non-fixture) Stage 1 record that has passed,
- *     and the charge gate (Hardik's green pass and Jason's approved offer, chargeGate.status().can_charge_live);
+ *     and the charge gate (a green acceptance pass and Jason's approved offer, chargeGate.status().can_charge_live);
  *   - the board's items: loops and Decision Watches Destiny or Jason put on it (engine_income_board_items,
  *     migration 146). An item blocks while its loop is Open or In Progress, or its watch is still open.
  * Ready is Yes only when both gates pass, at least one item is held and none is open. No item held is No, with
@@ -197,7 +197,7 @@ async function gates(today: string): Promise<{ list: Blocker[]; errors: string[]
     )).rows[0];
     const paid = Number(pay?.n ?? 0) > 0;
     const parts = [
-      cg.can_charge_live ? "Jason's offer approval and Hardik's acceptance pass are recorded." : `Charge gate: ${cg.missing.join('; ')}.`,
+      cg.can_charge_live ? "Jason's offer approval and a green acceptance pass are recorded." : `Charge gate: ${cg.missing.join('; ')}.`,
       paid ? `A live end-to-end payment above $1 is recorded (largest $${(Number(pay?.biggest) / 100).toFixed(2)}).` : 'No live end-to-end payment above the $1 team tests is recorded yet.',
     ];
     list.push(gateRow('CHARGE_GATE_OPEN', "Real buyers may be charged: Jason's offer_approved recorded, the charge gate open, and one live end-to-end payment beyond the $1 team test",
@@ -366,7 +366,7 @@ export async function read(now = new Date()) {
     },
     cst,
     read_errors: [...g.errors, ...(cstError ? [`CST summary: ${cstError}`] : [])],
-    rule: 'Ready is Yes only when STAGE1_PASSED (a real passed Stage 1 record for both H9KF and L4WA) and CHARGE_GATE_OPEN (Jason\'s offer_approved and Hardik\'s pass recorded, and one live end-to-end payment above the $1 team tests) are both true, read from the records and never set by hand, and every item marked BLOCKS_PILOT_1 is closed. QUALITY_OF_LIFE items never hold it at No. An item with no label counts as blocking; an item that cannot be read counts as open.',
+    rule: 'Ready is Yes only when STAGE1_PASSED (a real passed Stage 1 record for both H9KF and L4WA) and CHARGE_GATE_OPEN (Jason\'s offer_approved and a green acceptance pass recorded, and one live end-to-end payment above the $1 team tests) are both true, read from the records and never set by hand, and every item marked BLOCKS_PILOT_1 is closed. QUALITY_OF_LIFE items never hold it at No. An item with no label counts as blocking; an item that cannot be read counts as open.',
     page: PAGE,
     read_at: now.toISOString(),
   };

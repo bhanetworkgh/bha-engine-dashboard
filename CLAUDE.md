@@ -1386,7 +1386,7 @@ same day. **The vFarm read follows BP-INFRA-002** (21 Oct 2026, Destiny — LOOP
 `server/src/vfarmEvidence.ts`): every farm carries `evidence_status` (live, degraded, absent or
 simulated, `reportable_devices`, an instruction and a fallback sentence, the open incidents that
 record why), and a read that fails answers `ok: false, degraded: true, raise: true` with the
-error and one `vfarm_read_degraded` event, never an empty success. `npm run test:vfarm-evidence`. Uptime was already counted only from the twin's own offline and
+error and one `vfarm_read_degraded` event, never an empty success. `npm run test:vfarm-evidence`. **A partly wired farm is never smoothed over** (29 Nov 2026, Destiny — Jason's Rule-1 checklist ask on the 28 Nov log): `monitoringTwin.uptimeOf` (pure) gives null when no listed device has ever reported, and when some never reported the figure carries `partial`, `covered`, `never_reported` and `covers` ("Covers 1 of 3 listed devices…"), shown on the page; `test:vfarm-evidence` pins it with the LIVE + never-reported case, and CI runs it (unit job) beside `test:help-pages` (database job, which must reach its failed-delete check: back to draft with a delete that fails names the copy still in the library). Uptime was already counted only from the twin's own offline and
 feed-silent incidents at 90 s and 900 s; nothing was changed there.
 
 **CAPITAL is a lane** (2026-10-11, Destiny — LOOP-1791470987539-CAFQ; Jason, 8
@@ -1528,6 +1528,7 @@ no new event); the same message and verdict with a different `bundle_ref`, `offe
 `conditions` or `scope` is `decision_conflict`. A different verdict on the same message keeps its own
 row, and replaying an older verdict returns its old row, so it never becomes the newest. ROQY calls the
 verdict the "decision score"; that reading awaits the loop owner's confirmation.
+**The acceptance pass is Destiny's from 28 Nov 2026** (29 Nov 2026, Destiny — Jason in #bha-coordination 1795851174.556059 and 1795906879.154849, after Hardik left: "You are the new owner for the acceptance pass recording"). `OWNER.acceptance_pass` is Destiny (`U0AEW3TBYH1`); a new pass naming Hardik is refused `not_the_owner`; Hardik's rows stand as recorded and each answer names who decided the row it reads (`nameOf`). Migration 169 replaces migration 89's CHECK with `engine_charge_gate_owner`, which allows both ids for a pass. Any change to the payment path needs a fresh pass Destiny records. Wherever this file says the pass is Hardik's, read it as the acceptance owner's.
 **`read_buyer_flow` carries it as `charge_gate`**, so Genie and every agent read it with the flow, and a
 charge gate it cannot read is "do not know, treat as no". It charges nobody, moves no stage and opens no
 checkout. **Jason's offer_approved fields** (23 Oct 2026, #workflow-logs-destiny 1792769106.709119;

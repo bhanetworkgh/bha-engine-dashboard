@@ -4294,7 +4294,7 @@ export interface MonitoringFarm {
     before_start: boolean;
     after_end: boolean;
   } | null;
-  uptime: { window_h: number; observed_s: number; offline_s: number; pct: number | null; note: string };
+  uptime: { window_h: number; observed_s: number; offline_s: number; pct: number | null; devices?: number; covered?: number; never_reported?: number; partial?: boolean; covers?: string; note: string };
   /** The twin envelope (3FP4). Optional: an older server does not send it. */
   envelope?: {
     farm_id: string;

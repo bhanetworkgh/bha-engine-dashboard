@@ -23,8 +23,8 @@ Why, from the records:
 
 How Genie answers:
 - Read read_buyer_flow. Quote counts.payments with the mode every time ("1 live internal test payment, 1 test-mode payment, 2 expired test checkouts").
-- The two records live in the engine's charge gate (from 22 Oct 2026), and read_buyer_flow carries it as charge_gate. Say yes only when charge_gate.can_charge_live is true: Hardik's newest acceptance pass is green AND Jason's newest offer approval is approved, each recorded from that person's own Slack message. Quote charge_gate.answer. If charge_gate.ok is false, say you do not know and treat it as no.
-- Until then: "No. The rail works in a controlled internal test; real buyers can't be charged until Hardik's acceptance pass is green and Jason approves a live offer."
+- The two records live in the engine's charge gate (from 22 Oct 2026), and read_buyer_flow carries it as charge_gate. Say yes only when charge_gate.can_charge_live is true: the newest acceptance pass is green (the pass is Destiny's from 28 Nov 2026 by Jason's ruling; Hardik's earlier pass stands as recorded) AND Jason's newest offer approval is approved, each recorded from that person's own Slack message. Quote charge_gate.answer. If charge_gate.ok is false, say you do not know and treat it as no.
+- Until then: "No. The rail works in a controlled internal test; real buyers can't be charged until the acceptance pass is green and Jason approves a live offer."
 
 Must never say:
 - "We're taking payments", "buyers can pay", "deposits are open", or give a checkout or payment link.

@@ -61,6 +61,9 @@ jobs:
       - run: npm run test:update-append
       - run: npm run test:slack-thread
       - run: npm run test:sop-source-link
+      # Rule-1 regression guards (29 Nov 2026): an empty or partly wired farm is never shown as live, and
+      # its uptime never as a farm-wide figure. Pure, no database.
+      - run: npm run test:vfarm-evidence
       # The M1 decision core (PR #26) is not on main. Its tests run on any branch that defines the
       # script, and this step says so, by name, where it does not.
       - name: test:acceptance-decision (M1, where the branch has it)
@@ -123,6 +126,13 @@ jobs:
           npm run test:evidence 2>&1 | tee evidence.log
           if grep -q 'part 2 skipped' evidence.log; then echo "::error::test:evidence skipped its database half."; exit 1; fi
           grep -q 'a dry run reads the document and writes nothing' evidence.log || { echo "::error::test:evidence did not reach its database checks."; exit 1; }
+      # Rule-1 regression guard (29 Nov 2026): a help page taken back to draft leaves the library, and a
+      # delete that fails is loud. Its database half must run.
+      - name: test:help-pages (database half must run)
+        run: |
+          npm run test:help-pages 2>&1 | tee help-pages.log
+          if grep -qi 'skipped' help-pages.log; then echo "::error::test:help-pages skipped its database half."; exit 1; fi
+          grep -q 'back to draft with a delete that fails is loud' help-pages.log || { echo "::error::test:help-pages did not reach its failed-delete check."; exit 1; }
       # A check from outside the tests: the migrations they ran left the two tables behind.
       - name: The database half really wrote to the database
         run: |

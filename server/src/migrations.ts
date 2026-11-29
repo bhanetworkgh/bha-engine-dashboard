@@ -5505,6 +5505,31 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        ON CONFLICT (asset_key) DO NOTHING`,
     ],
   },
+  {
+    // 29 Nov 2026 (Destiny): Jason moved the acceptance pass from Hardik to Destiny (#bha-coordination
+    // 1795851174.556059 and 1795906879.154849, 28 Nov). Migration 89's CHECK held decided_by to Hardik
+    // alone. Hardik's rows stand, so the new CHECK allows both ids; chargeGate.ts holds who may decide now.
+    id: 169,
+    name: 'engine_charge_gate: the acceptance pass is Destiny\'s from 28 Nov 2026; Hardik\'s rows stand',
+    statements: [
+      `DO $$
+       DECLARE c record;
+       BEGIN
+         FOR c IN SELECT conname FROM pg_constraint
+                   WHERE conrelid = 'engine_charge_gate'::regclass AND contype = 'c'
+                     AND conname <> 'engine_charge_gate_owner'
+                     AND pg_get_constraintdef(oid) LIKE '%decided_by%'
+         LOOP
+           EXECUTE format('ALTER TABLE engine_charge_gate DROP CONSTRAINT %I', c.conname);
+         END LOOP;
+         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'engine_charge_gate_owner') THEN
+           ALTER TABLE engine_charge_gate ADD CONSTRAINT engine_charge_gate_owner CHECK (
+             (kind = 'acceptance_pass' AND decided_by IN ('U0BKT6MAW2Y', 'U0AEW3TBYH1') AND verdict IN ('green', 'red'))
+             OR (kind = 'offer_approval' AND decided_by = 'U0A9V97949F' AND verdict IN ('approved', 'withdrawn')));
+         END IF;
+       END $$`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
