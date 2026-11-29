@@ -36,5 +36,14 @@ ok(gap.findGaps([b], new Date('2026-11-28T08:00:00Z')).length === 1, 'without an
 ok(gap.findGaps([{ ...b, excused_until: until.toISOString() }], new Date('2026-11-28T08:00:00Z')).length === 0, 'with an approved excused day, it is not a missed log');
 ok(gap.findGaps([{ ...b, excused_until: until.toISOString() }], new Date('2026-11-28T19:00:00Z')).length === 1, 'the day after the excused one counts as normal');
 
+const held = { ...b, excused_until: until.toISOString(), excused_session: { session_id: 'EXS-1', incident_id: 'INC-BAYS.CODEX-099', day: '2026-11-27', test: false } };
+const h = gap.excusedHolds([held], new Date('2026-11-28T08:00:00Z'));
+ok(h.length === 1 && h[0].session_id === 'EXS-1' && h[0].incident_id === 'INC-BAYS.CODEX-099', 'a builder held back only by the excused day is named with its EXS and incident ids');
+ok(h[0].excused_until === '2026-11-28T00:00:00.000Z' && h[0].next_reminder_due_at === '2026-11-28T18:00:00.000Z' && h[0].hours_since_last_log === 38, 'before and after: 38 hours since the last log, next reminder due 18 hours after the excused day ends');
+ok(/No reminder was sent for the excused day/.test(gap.referenceText(h[0], false)) && /WAS sent/.test(gap.referenceText(h[0], true)), 'the reference proof says whether a reminder went out');
+ok(gap.excusedHolds([held], new Date('2026-11-28T19:00:00Z')).length === 0, 'once the gap passes the excused day too, it is a normal missed log, not a hold');
+ok(gap.excusedHolds([{ ...held, last_log_at: '2026-11-27T20:00:00Z' }], new Date('2026-11-28T08:00:00Z')).length === 0, 'a builder not yet past the line on their own log is not a hold');
+ok(gap.excusedHolds([{ ...held, excused_session: { ...held.excused_session, test: true } }], new Date('2026-11-28T08:00:00Z'))[0].test === true, 'a marked test session is carried as test, so the pass leaves it out');
+
 ok(ls.excludedReason({ workflow: ex.HARD_BLOCK_WORKFLOW, node: 'power_outage' }) === 'hard_block', 'a hard-block incident is never counted as an engine fault');
 console.log(`excused sessions: ${n} checks passed`);
