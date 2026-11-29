@@ -888,9 +888,14 @@ const ISO = (col: string) => `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"H
 /** Jason's three burn-in states (14 Sep 2026). Anything else on a snapshot is refused by the feed. */
 export const BURN_IN_STATES = ['not_started', 'burn_in', 'passed'] as const;
 export type BurnInState = (typeof BURN_IN_STATES)[number];
-/** An incident still open after this long has not healed itself: a person should look. */
-export const NEEDS_HUMAN_AFTER_S = 3600;
-export type RetryState = 'self_healed' | 'retrying' | 'needs_human' | 'closed_by_person' | 'not_listed';
+/**
+ * An incident still open after this long is no longer counted as retrying: it reads open.
+ * 29 Nov 2026 (Destiny; Jason in C0AFPJ5S1C1 1789344409.182359): the states follow the locked
+ * Customer Loop words (open, retrying, self_healed, manually_resolved); there is no state for
+ * "a person is needed", and manually_resolved is the human signal.
+ */
+export const STILL_OPEN_AFTER_S = 3600;
+export type RetryState = 'self_healed' | 'retrying' | 'open' | 'manually_resolved' | 'not_listed';
 
 const NOT_SENT = 'not sent by vFarm yet';
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : null);
@@ -943,10 +948,11 @@ export function identityOf(own: unknown, farm?: unknown) {
 }
 
 /**
- * Where an incident stands: self_healed (it cleared on its own, or the healer
- * or recovery watcher recovered it), retrying (open, and judged again every
- * minute), needs_human (the healer gave up, a recovery failed again, or it has
- * been open over an hour), closed_by_person.
+ * Where an incident stands, in the locked Customer Loop words: self_healed (it
+ * cleared on its own, or the healer or recovery watcher recovered it), retrying
+ * (open, and judged again every minute), open (the healer gave up, a recovery
+ * failed again, or it has been open over an hour; why says which),
+ * manually_resolved (a person closed it), not_listed (vFarm stopped listing it).
  */
 export function retryEnvelope(
   i: { closed_at: string | null; close_reason: string | null; opened_at: string },
@@ -956,14 +962,14 @@ export function retryEnvelope(
   const retry = String(healer.retry_status ?? '').toLowerCase();
   const recov = String(healer.recovery_status ?? '').toLowerCase();
   if (i.closed_at) {
-    if (/person|manual|human|close_incidents/i.test(i.close_reason ?? '')) return { state: 'closed_by_person', why: i.close_reason ?? 'closed by a person', open_for_s: null };
+    if (/person|manual|human|close_incidents/i.test(i.close_reason ?? '')) return { state: 'manually_resolved', why: i.close_reason ?? 'closed by a person', open_for_s: null };
     if (/stopped listing/i.test(i.close_reason ?? '')) return { state: 'not_listed', why: i.close_reason ?? 'vFarm stopped listing it', open_for_s: null };
     return { state: 'self_healed', why: i.close_reason ?? 'cleared on its own', open_for_s: null };
   }
   const openFor = Math.max(0, Math.round((now - Date.parse(i.opened_at)) / 1000));
-  if (retry === 'exhausted') return { state: 'needs_human', why: 'the healer used its three attempts', open_for_s: openFor };
-  if (recov === 'failed_again' || recov === 'data_gone') return { state: 'needs_human', why: `the recovery watcher ended at ${recov}`, open_for_s: openFor };
-  if (openFor > NEEDS_HUMAN_AFTER_S) return { state: 'needs_human', why: `open for over ${NEEDS_HUMAN_AFTER_S / 60} minutes without clearing`, open_for_s: openFor };
+  if (retry === 'exhausted') return { state: 'open', why: 'still open: the healer used its three attempts', open_for_s: openFor };
+  if (recov === 'failed_again' || recov === 'data_gone') return { state: 'open', why: `still open: the recovery watcher ended at ${recov}`, open_for_s: openFor };
+  if (openFor > STILL_OPEN_AFTER_S) return { state: 'open', why: `still open: over ${STILL_OPEN_AFTER_S / 60} minutes without clearing`, open_for_s: openFor };
   return { state: 'retrying', why: retry === 'retrying' ? 'the healer is retrying it' : 'open; the twin judges it again every minute and closes it when the fault clears', open_for_s: openFor };
 }
 
@@ -1075,7 +1081,7 @@ export async function monitoringData(db: Queryable = { query }) {
     const pipe = pipeOf.get(f.synthetic);
     const openInc = inc.filter((i) => !i.closed_at).map(({ opened_ms, closed_ms, ...i }) => withRetry(i));
     const recentInc = inc.filter((i) => i.closed_at).slice(0, 50).map(({ opened_ms, closed_ms, ...i }) => withRetry(i));
-    const retryCounts: Record<string, number> = { self_healed: 0, retrying: 0, needs_human: 0, closed_by_person: 0, not_listed: 0 };
+    const retryCounts: Record<string, number> = { self_healed: 0, retrying: 0, open: 0, manually_resolved: 0, not_listed: 0 };
     for (const i of [...openInc, ...recentInc]) retryCounts[i.retry_envelope.state]++;
     return {
       farm_id: f.farm_id,
@@ -1219,8 +1225,8 @@ export async function monitoringData(db: Queryable = { query }) {
       retry_states: {
         self_healed: 'it cleared on its own, or the healer or the recovery watcher recovered it',
         retrying: 'open; the twin judges it again every minute and closes it when the fault clears',
-        needs_human: `the healer used its attempts, a recovery failed again, or it has been open over ${NEEDS_HUMAN_AFTER_S / 60} minutes`,
-        closed_by_person: 'a person closed it',
+        open: `still open and no longer retrying: the healer used its attempts, a recovery failed again, or it has been open over ${STILL_OPEN_AFTER_S / 60} minutes`,
+        manually_resolved: 'a person closed it, the one human-resolution signal',
         not_listed: 'vFarm stopped listing the device or farm (removed or retired there); it did not recover and is not counted as healed',
       },
       note: 'Every farm carries envelope; every device carries cabinet_id, config_hash and burn_in_state (its own, else its farm\'s); every incident carries retry_envelope. cabinet_id, config_hash and burn_in_state are read from the vFarm snapshot and are null, with the source saying so, until vFarm sends them. Nothing here is guessed.',

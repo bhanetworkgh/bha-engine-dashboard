@@ -42,9 +42,9 @@ Every farm in `monitoring.twin.v1` carries `envelope`, six fields, always presen
 | `config_hash` | text, or `null` | the snapshot's optional `config_hash` |
 | `burn_in_state` | `not_started`, `burn_in`, `passed`, or `null` | the snapshot's optional `burn_in_state` |
 | `worker_health` | `state`: `healthy`, `unhealthy`, or `null` | `alert_pipeline.status` on the newest snapshot |
-| `retry_envelope` | counts of `self_healed`, `retrying`, `needs_human`, `closed_by_person` | this twin's incidents, open now and closed in 7 days |
+| `retry_envelope` | counts of `self_healed`, `retrying`, `open`, `manually_resolved` | this twin's incidents, open now and closed in 7 days |
 
-`envelope.sources` says where each identity value came from, and reads "not sent by vFarm yet" for one that is `null`. Every device carries `cabinet_id`, `config_hash` and `burn_in_state` too (its own, else its farm's). Every incident carries its own `retry_envelope`: `self_healed` when it cleared on its own or the healer or recovery watcher recovered it; `retrying` while it is open and judged again every minute; `needs_human` when the healer used its attempts, a recovery failed again, or it has been open over 60 minutes.
+`envelope.sources` says where each identity value came from, and reads "not sent by vFarm yet" for one that is `null`. Every device carries `cabinet_id`, `config_hash` and `burn_in_state` too (its own, else its farm's). Every incident carries its own `retry_envelope`: `self_healed` when it cleared on its own or the healer or recovery watcher recovered it; `retrying` while it is open and judged again every minute; `open` when the healer used its attempts, a recovery failed again, or it has been open over 60 minutes; `manually_resolved` when a person closed it. These are the locked Customer Loop words (Jason, 29 Nov 2026): there is no `needs_human` state, and `manually_resolved` is the human signal.
 
 ## Where day 0 is, and what the cabinet never runs (11 Oct 2026, LOOP-1790871612769-IMFX)
 

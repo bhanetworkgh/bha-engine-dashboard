@@ -4302,7 +4302,7 @@ export interface MonitoringFarm {
     config_hash: string | null;
     burn_in_state: 'not_started' | 'burn_in' | 'passed' | null;
     worker_health: { state: 'healthy' | 'unhealthy' | null; status: string | null; as_of: string | null; note: string };
-    retry_envelope: { self_healed: number; retrying: number; needs_human: number; closed_by_person: number; window: string };
+    retry_envelope: { self_healed: number; retrying: number; open: number; manually_resolved: number; window: string };
     sources: { cabinet_id: string; config_hash: string; burn_in_state: string };
   };
   state_counts: Record<string, number>;

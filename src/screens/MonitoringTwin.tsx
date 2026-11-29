@@ -139,7 +139,7 @@ function Farms({ data }: { data: MonitoringTwinData }) {
  * The twin envelope in one line (3FP4): the cabinet, its config, burn-in, the
  * alert worker and where the incidents stand. A value vFarm has not sent says
  * so; it is never drawn as a dash that could read as a value. Colour only on
- * an unhealthy worker and on incidents needing a person.
+ * an unhealthy worker and on incidents still open past retrying.
  */
 function EnvelopeLine({ e }: { e: NonNullable<MonitoringFarm['envelope']> }) {
   const burn = { not_started: 'not started', burn_in: 'in burn-in', passed: 'passed' } as const;
@@ -155,7 +155,7 @@ function EnvelopeLine({ e }: { e: NonNullable<MonitoringFarm['envelope']> }) {
         {e.worker_health.state === null ? missing : <span className={e.worker_health.state === 'unhealthy' ? 'text-degraded' : undefined}>{e.worker_health.state}</span>}
       </span>
       <span title={r.window}>
-        Incidents: {r.self_healed} self-healed, {r.retrying} retrying, <span className={r.needs_human ? 'text-degraded' : undefined}>{r.needs_human} needing a person</span>
+        Incidents: {r.self_healed} self-healed, {r.retrying} retrying, <span className={r.open ? 'text-degraded' : undefined}>{r.open} still open</span>, {r.manually_resolved} resolved by a person
       </span>
     </p>
   );

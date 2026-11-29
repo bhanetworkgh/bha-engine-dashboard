@@ -1357,8 +1357,10 @@ carries `envelope`: `farm_id`, `cabinet_id`, `config_hash`, `burn_in_state`
 from `alert_pipeline.status` on the newest snapshot) and `retry_envelope`
 (counts). Every device carries the three identity fields (its own, else its
 farm's) and every incident its own `retry_envelope`: `self_healed`, `retrying`,
-`needs_human` (the healer exhausted, a recovery failed again, or open over
-`NEEDS_HUMAN_AFTER_S`, 60 minutes) or `closed_by_person`. **The three identity
+`open` (the healer exhausted, a recovery failed again, or open over
+`STILL_OPEN_AFTER_S`, 60 minutes) or `manually_resolved` (29 Nov 2026: the locked
+Customer Loop words, Jason in C0AFPJ5S1C1 1789344409.182359; there is no
+`needs_human` state, `manually_resolved` is the human signal). **The three identity
 fields are read from the snapshot and never guessed**: null, with the source
 "not sent by vFarm yet", until vFarm sends them (optional fields in
 `docs/contracts/vfarm.md`). A `burn_in_state` outside the three is a 422. No

@@ -3,13 +3,14 @@
  * against a real database. The Monitoring Twin's read must carry, explicitly:
  * farm_id, cabinet_id, config_hash, burn-in state (not_started / burn_in /
  * passed), worker health (healthy / unhealthy) and the retry envelope
- * (self_healed / retrying / needs_human).
+ * (self_healed / retrying / open / manually_resolved, the locked Customer Loop words:
+ * there is no needs_human state, 29 Nov 2026).
  *
  *   - a farm that sends none of the three identity fields reads null, and says "not sent";
  *   - a farm that sends them reads them; a device falls back to its farm, and its own value wins;
  *   - alert_pipeline.status "ok" is healthy, anything else unhealthy, none sent is null;
  *   - an incident that cleared is self_healed; an open one is retrying; open over an hour,
- *     or one the healer exhausted, needs_human;
+ *     or one the healer exhausted, open;
  *   - a burn_in_state outside the three is refused with 422 and nothing is written.
  *
  * Run with:  npm run test:twin-envelope   (needs a LOCAL DATABASE_URL)
@@ -46,9 +47,10 @@ const req = (m) => require(path.join(DIST, 'server/src', m));
   const iso = (ms) => new Date(ms).toISOString();
   assert.equal(twin.retryEnvelope({ opened_at: iso(t - 60e3), closed_at: iso(t), close_reason: 'cleared on the next snapshot' }).state, 'self_healed');
   assert.equal(twin.retryEnvelope({ opened_at: iso(t - 60e3), closed_at: null, close_reason: null }, {}, t).state, 'retrying');
-  assert.equal(twin.retryEnvelope({ opened_at: iso(t - 2 * 3600e3), closed_at: null, close_reason: null }, {}, t).state, 'needs_human');
-  assert.equal(twin.retryEnvelope({ opened_at: iso(t - 60e3), closed_at: null, close_reason: null }, { retry_status: 'Exhausted' }, t).state, 'needs_human');
-  assert.equal(twin.retryEnvelope({ opened_at: iso(t - 60e3), closed_at: null, close_reason: null }, { recovery_status: 'failed_again' }, t).state, 'needs_human');
+  assert.equal(twin.retryEnvelope({ opened_at: iso(t - 2 * 3600e3), closed_at: null, close_reason: null }, {}, t).state, 'open');
+  assert.equal(twin.retryEnvelope({ opened_at: iso(t - 60e3), closed_at: null, close_reason: null }, { retry_status: 'Exhausted' }, t).state, 'open');
+  assert.equal(twin.retryEnvelope({ opened_at: iso(t - 60e3), closed_at: null, close_reason: null }, { recovery_status: 'failed_again' }, t).state, 'open');
+  assert.equal(twin.retryEnvelope({ opened_at: iso(t - 60e3), closed_at: iso(t), close_reason: 'closed by a person (close_incidents)' }).state, 'manually_resolved');
   ok('the three small rules: burn-in words, worker health, the retry envelope');
 
   const BARE = `TEST-ENV-BARE-${t}`;
@@ -115,12 +117,14 @@ const req = (m) => require(path.join(DIST, 'server/src', m));
     const state = (id) => [...full.open_incidents, ...full.recent_incidents].find((i) => i.incident_id === id).retry_envelope.state;
     assert.equal(state(`INC-TEST-ENV-${t}-1`), 'self_healed');
     assert.equal(state(`INC-TEST-ENV-${t}-2`), 'retrying');
-    assert.equal(state(`INC-TEST-ENV-${t}-3`), 'needs_human');
+    assert.equal(state(`INC-TEST-ENV-${t}-3`), 'open');
     assert.deepEqual(
-      { s: full.envelope.retry_envelope.self_healed, r: full.envelope.retry_envelope.retrying, n: full.envelope.retry_envelope.needs_human },
+      { s: full.envelope.retry_envelope.self_healed, r: full.envelope.retry_envelope.retrying, n: full.envelope.retry_envelope.open },
       { s: 1, r: 1, n: 1 },
     );
-    ok('each incident carries its retry state, and the farm counts them');
+    assert.equal(full.envelope.retry_envelope.needs_human, undefined);
+    assert.equal(full.envelope.retry_envelope.closed_by_person, undefined);
+    ok('each incident carries its retry state in the locked words, never needs_human, and the farm counts them');
 
     // The cycle boundary and the evidence rules (IMFX).
     const PROFILE = `test-env-profile-${t}`;
