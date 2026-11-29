@@ -74,9 +74,10 @@ const cardKey = (submission: string, part: string) => `held_pay_watch:card:${sub
 
 /** A changeAnnounce item as evidence. Its key is its first change key, so one action is checked once. */
 export function fromItem(i: changeAnnounce.Item): Evidence {
-  const builders = [...new Set([i.author, i.owner_id].filter((x): x is string => !!x))];
+  // A handover of many loops is never evidence for anyone's held pay, and its key is short: 250 row keys are not a key.
+  const builders = i.bulk ? [] : [...new Set([i.author, i.owner_id].filter((x): x is string => !!x))];
   return {
-    key: `item:${i.keys.join(',')}`,
+    key: i.bulk ? `item:${i.id}:${i.at}` : `item:${i.keys.join(',')}`,
     builders,
     source: `${i.record === 'loop' ? 'loop' : 'decision watch'} ${i.id}`,
     // The note itself first: a long loop title must never push the proof out of the card (18 Nov 2026).

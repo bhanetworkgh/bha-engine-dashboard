@@ -55,6 +55,7 @@ import * as submitLogTestTools from './mcp/submitLogTestTools';
 import * as logstreamE2eTools from './mcp/logstreamE2eTools';
 import * as un9dTools from './mcp/un9dTools';
 import * as leadMoveTools from './mcp/leadMoveTools';
+import * as loopTools from './mcp/loopTools';
 import * as slackDeleteTools from './mcp/slackDeleteTools';
 import * as recovery from './recovery';
 import * as scorecard from './scorecard';
@@ -811,6 +812,18 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       const body = decodeBodyB64(await readJson(req, 64 * 1024));
       const out = (await leadMoveTools.editVfarmLeadTool.handler(body as Record<string, unknown>, { access: 'write' } as never)) as { ok: boolean; reason?: string; message?: string };
       await mirror.logWrite({ endpoint, kind: 'vfarm_leads', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: typeof body.lead === 'string' ? body.lead : null, outcome: out.ok ? 'updated' : 'rejected', detail: `${String(body.action)}${out.ok ? '' : `: ${out.reason ?? 'failed'} ${out.message ?? ''}`}`.slice(0, 400), ms: Date.now() - t0 });
+      return send(res, 200, out);
+    }
+    // reassign_loops (29 Nov 2026, S0AD), the same handler, for when the connector's tool list has not picked it up.
+    // The tool's own call context is set here, so every row it writes carries via mcp:reassign_loops and the
+    // change announcer says the handover once.
+    if (p === '/api/engine/reassign-loops') {
+      if (method !== 'POST') throw new HttpError(405, 'POST {from_builder, reason, requester_user_id, to_builder?, confirm?}.');
+      const body = decodeBodyB64(await readJson(req, 64 * 1024));
+      const who = typeof body.requester_user_id === 'string' ? body.requester_user_id : null;
+      const out = (await changeContext.run({ actor: who, run_id: changeContext.newRunId('mcp'), via: 'mcp:reassign_loops', handler: null }, () =>
+        loopTools.reassignLoopsTool.handler(body as Record<string, unknown>, { access: 'write' } as never))) as { ok: boolean; moved?: number; found?: number; reason?: string; message?: string };
+      await mirror.logWrite({ endpoint, kind: 'loops', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: typeof body.from_builder === 'string' ? body.from_builder : null, outcome: out.ok ? (out.moved ? 'updated' : 'read') : 'rejected', detail: String(out.message ?? out.reason ?? '').slice(0, 300), ms: Date.now() - t0 });
       return send(res, 200, out);
     }
     // A file's text, for Genie (21 Nov 2026, Destiny): Genie downloads a file attached in Slack with its own bot

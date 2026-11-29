@@ -132,4 +132,26 @@ ok('only the added text is quoted, and the date stamp is dropped');
   ok('80 changes go out as posts Slack accepts, @channel on the first only');
 }
 
+// A leaver's loops handed over together are one item, never one per loop (29 Nov 2026, S0AD).
+{
+  const rows = [];
+  for (let k = 0; k < 125; k += 1) {
+    const to = k < 118 ? 'destiny' : k < 122 ? 'jegan' : 'ahad';
+    rows.push({ history_id: String(9000 + 2 * k), at: '2026-11-29T19:00:00.000Z', loop_id: `LOOP-${k}-HAND`, to });
+    rows.push({ history_id: String(9001 + 2 * k), at: '2026-11-29T19:00:01.000Z', loop_id: `LOOP-${k}-HAND`, to });
+  }
+  const it = ca.handoverItem(rows, { from: 'hardik', reason: 'Hardik left BHA on 25 Nov.', by: 'U0AEW3TBYH1', by_name: 'Destiny Arupi' });
+  assert.equal(it.bulk, true);
+  assert.equal(it.title, "125 open loops handed over from Hardik's table");
+  assert.deepEqual(it.changes, ['118 now with Destiny', '4 now with Jegan', '3 now with Ahad']);
+  assert.equal(it.keys.length, 250, 'every history row is claimed, so none is announced on its own later');
+  assert.equal(it.why, 'Hardik left BHA on 25 Nov.');
+  assert.match(ca.render(it), /Progress report\* <!channel> on a loop handover/);
+  assert.ok(JSON.stringify(ca.blocks(it)).length < 3500 && ca.blocks(it).length < 10, 'one short post');
+  assert.equal(ca.handoverItem([], { from: 'hardik', reason: '', by: null, by_name: null }), null);
+  assert.equal(ca.handoverItem(rows.slice(0, 2), { from: null, reason: '', by: null, by_name: null }).why, 'no reason recorded');
+  assert.equal(ca.BULK_VIA, 'mcp:reassign_loops');
+  ok('125 loops handed over are one announcement, with the count per new owner and every row claimed');
+}
+
 console.log(`\n${n} checks passed`);

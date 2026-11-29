@@ -72,6 +72,8 @@ export interface Item {
   changed_by?: string | null;
   /** The loop's lane, where it has one. */
   lane?: string | null;
+  /** One line standing for many loops moved together (a leaver's loops handed over), never one post per loop. */
+  bulk?: boolean;
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -243,7 +245,48 @@ export function watchItem(w: WatchRow, events: WatchEvent[], byName: (id: string
   };
 }
 
-const label = (i: Item) => `${i.record === 'loop' ? 'loop' : 'decision watch'} ${i.id}`;
+/** The MCP tool whose writes are one handover, announced once (29 Nov 2026, Destiny, LOOP-1795831817336-S0AD). */
+export const BULK_VIA = 'mcp:reassign_loops';
+
+/**
+ * A leaver's loops handed over, as ONE item: 125 loops moved together are one piece of news, and 125
+ * progress reports (seven combined posts, the first tagging the channel) would bury every real change.
+ * Pure. `rows` are the history rows that tool call wrote; `a` is its audit line.
+ */
+export function handoverItem(
+  rows: Array<{ history_id: string; at: string; loop_id: string; to: string | null }>,
+  a: { from: string | null; reason: string; by: string | null; by_name: string | null },
+): Item | null {
+  if (!rows.length) return null;
+  const perLoop = new Map<string, string | null>();
+  for (const r of rows) perLoop.set(r.loop_id, r.to);
+  const byTo = new Map<string, number>();
+  for (const to of perLoop.values()) byTo.set(to ?? 'no table', (byTo.get(to ?? 'no table') ?? 0) + 1);
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+  const from = a.from ? cap(a.from) : 'a leaver';
+  const n = perLoop.size;
+  return {
+    kind: 'progress',
+    record: 'loop',
+    id: `HANDOVER-${(a.from ?? 'leaver').toUpperCase()}`,
+    title: `${n} open loop${n === 1 ? '' : 's'} handed over from ${from}'s table`,
+    owner: 'the new owners',
+    changes: [...byTo.entries()].sort((x, y) => y[1] - x[1]).map(([to, k]) => `${k} now with ${cap(to)}`),
+    why: a.reason.trim() || 'no reason recorded',
+    stands: 'Each loop keeps its id, status and history, and now sits with someone who can act on it',
+    next: 'each new owner goes through theirs, closes what is done and keeps what is live',
+    link: `${DASHBOARD()}/open-loops`,
+    keys: rows.map((r) => `change_announce:loop_history:${r.history_id}`),
+    at: rows.map((r) => r.at).sort().at(-1) as string,
+    author: a.by,
+    owner_id: null,
+    changed_by: a.by_name,
+    lane: null,
+    bulk: true,
+  };
+}
+
+const label = (i: Item) => (i.bulk ? 'a loop handover' : `${i.record === 'loop' ? 'loop' : 'decision watch'} ${i.id}`);
 
 /** One change, as its own post. */
 export function render(i: Item): string {
@@ -284,7 +327,7 @@ const utc = (iso: string): string => {
 
 /** One change as Block Kit: header, the record, its facts, what changed as a list, why, next, a button. */
 export function blocks(i: Item): Block[] {
-  const what = i.record === 'loop' ? 'Loop' : 'Decision watch';
+  const what = i.bulk ? 'Handover' : i.record === 'loop' ? 'Loop' : 'Decision watch';
   const facts: Block[] = [
     { type: 'mrkdwn', text: `*Owner*\n${i.owner_id ? `<@${i.owner_id}>` : i.owner}` },
     { type: 'mrkdwn', text: `*Changed by*\n${i.changed_by || 'not recorded'}` },
@@ -304,7 +347,7 @@ export function blocks(i: Item): Block[] {
     const next = i.next ? `${i.next.replace(/[.\s]+$/, '')}. Close it once that lands.` : 'Keep it moving and close it once it is done.';
     out.push({ type: 'rich_text', elements: [section(txt('Next: ', { bold: true }), txt(clip(next, 400)))] });
   }
-  out.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: i.record === 'loop' ? 'Open the loop' : 'Open the watch' }, url: i.link, action_id: 'change_announce_open' }] });
+  out.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: i.bulk ? 'Open loops' : i.record === 'loop' ? 'Open the loop' : 'Open the watch' }, url: i.link, action_id: 'change_announce_open' }] });
   return out;
 }
 
@@ -355,8 +398,8 @@ export async function collect(now: Date, sinceKey: string, isHeld: (keys: string
   const nm = await names();
   const name = (id: string) => nm.get(id) || id;
 
-  const h = await query<{ id: string; row_id: string; at: string; before: Record<string, unknown>; changed_keys: string[]; loop_id: string; fields: Record<string, unknown> }>(
-    `SELECT h.id::text, h.row_id, h.changed_at AS at, h.before_fields AS before, h.changed_keys, l.natural_id AS loop_id, l.fields
+  const h = await query<{ id: string; row_id: string; at: string; before: Record<string, unknown>; changed_keys: string[]; loop_id: string; fields: Record<string, unknown>; via: string | null; builder: string | null }>(
+    `SELECT h.id::text, h.row_id, h.changed_at AS at, h.before_fields AS before, h.changed_keys, l.natural_id AS loop_id, l.fields, h.change_via AS via, l.builder_id AS builder
        FROM engine_record_history h JOIN engine_loops l ON l.id::text = h.row_id
       WHERE h.table_name = 'engine_loops' AND h.op = 'update' AND h.changed_at > $1 AND h.changed_at <= $2
       ORDER BY h.changed_at`,
@@ -372,8 +415,11 @@ export async function collect(now: Date, sinceKey: string, isHeld: (keys: string
 
   const items: Item[] = [];
   const byLoop = new Map<string, { fields: Record<string, unknown>; changes: LoopChange[] }>();
+  const bulk: Array<{ history_id: string; at: string; loop_id: string; to: string | null }> = [];
   for (const r of h.rows) {
     if (already.has(`change_announce:loop_history:${r.id}`)) continue;
+    // A leaver's loops handed over together are one announcement, never one per loop.
+    if (r.via === BULK_VIA) { bulk.push({ history_id: r.id, at: new Date(r.at).toISOString(), loop_id: r.loop_id, to: r.builder }); continue; }
     const g = byLoop.get(r.loop_id) ?? { fields: r.fields, changes: [] };
     g.changes.push({ history_id: r.id, at: new Date(r.at).toISOString(), before: r.before ?? {}, changed_keys: r.changed_keys ?? [] });
     byLoop.set(r.loop_id, g);
@@ -395,6 +441,20 @@ export async function collect(now: Date, sinceKey: string, isHeld: (keys: string
   }
   for (const [loopId, g] of byLoop) {
     const it = loopItem(loopId, g.fields, g.changes, name, audits.get(loopId) ?? []);
+    if (it) items.push(it);
+  }
+
+  if (bulk.length) {
+    const a = await query<{ from: string | null; reason: string | null; by: string | null }>(
+      `SELECT natural_id AS from, arguments->>'reason' AS reason, COALESCE(requester_user_id, arguments->>'requester_user_id') AS by
+         FROM engine_mcp_writes
+        WHERE tool = 'reassign_loops' AND NOT COALESCE(dry_run, false) AND outcome NOT IN ('refused', 'failed', 'dry_run', 'preview')
+          AND at > $1::timestamptz - interval '15 minutes' AND at <= $2::timestamptz + interval '15 minutes'
+        ORDER BY at DESC LIMIT 1`,
+      [from, to],
+    );
+    const row = a.rows[0];
+    const it = handoverItem(bulk, { from: row?.from ?? null, reason: (row?.reason ?? '').trim(), by: row?.by ?? null, by_name: row?.by ? name(row.by) : null });
     if (it) items.push(it);
   }
 

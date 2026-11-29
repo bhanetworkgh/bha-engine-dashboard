@@ -22,9 +22,11 @@
 import { query } from '../pg';
 import * as store from '../store';
 import * as loops from '../loops';
+import * as engineWrite from '../engineWrite';
+import * as handover from '../loopHandover';
 import { LOOP_TABLES } from '../sources';
 import { ADMIN_IDS } from '../writeGuards';
-import { auditClose, auditOpen } from './writeTools';
+import { appendTo, auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
 
 const OWNERS = LOOP_TABLES.map((t) => t.owner);
@@ -109,4 +111,125 @@ export const moveLoopTool: ToolDefinition = {
   },
 };
 
-export const LOOP_WRITE_TOOLS: ToolDefinition[] = [moveLoopTool];
+/**
+ * reassign_loops (29 Nov 2026, Destiny, LOOP-1795831817336-S0AD): every open loop on a leaver's table
+ * goes to an active owner in one confirmed call. Which loops and to whom is loopHandover.plan (pure);
+ * each move is store.editLoop, the function move_loop and the page use, so the loop_id, the assignee,
+ * the status events, the note and the write log follow the row. One loop that fails never stops the
+ * rest, and every outcome is listed on the answer and on the audit line.
+ */
+const LABEL = (owner: string): string => LOOP_TABLES.find((t) => t.owner === owner)?.label ?? owner;
+const NAME_OF: Record<string, string> = { U0AEW3TBYH1: 'Destiny', U0A9V97949F: 'Jason' };
+
+export const reassignLoopsTool: ToolDefinition = {
+  name: 'reassign_loops',
+  description:
+    `Hand every open loop on the table of someone who has left BHA to an active owner, so reminders, digests and the blocker round reach a person who can act. from_builder: the leaver's builder table (${OWNERS.filter((o) => handover.isLeaverTable(o)).join(', ')}). Every loop on it whose status is Open or In Progress moves; a closed loop is history and stays. Each goes to its lane's owner when that person is still at BHA (the Decision Watch heir rule), else Destiny; to_builder names one destination for all of them instead (one of ${OWNERS.filter((o) => !handover.isLeaverTable(o)).join(', ')}). Destiny or Jason only, never on an agent token. reason: why, in a sentence (written on each loop). Without confirm it is a preview: counts by new owner and by lane, and each loop with where it would go. It moves them only with confirm "REASSIGN <n>", n the number the preview found now. Each move is the Open loops page's own builder change (the same function as move_loop): the loop_id is unchanged, the assignee becomes the new owner, the history follows, and one dated line is added to the loop's Progress Note. A loop held twice under one loop_id is never picked between: it is listed under not_moved with its rows. One loop that fails never stops the rest; every outcome is listed (moved, failed with the reason). Returns {ok, moved, handed, failed, not_moved}. Audited on engine_mcp_writes.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      from_builder: { type: 'string', description: 'The builder table of the person who has left, e.g. hardik.' },
+      to_builder: { type: 'string', description: 'One new owner for all of them. Left out: each goes to its lane owner, else Destiny.' },
+      reason: { type: 'string', description: 'Why, in a sentence. Written on each moved loop.' },
+      requester_user_id: { type: 'string', description: 'Slack id of the person asking: Destiny or Jason.' },
+      confirm: { type: 'string', description: '"REASSIGN <n>", n the number the preview found.' },
+    },
+    required: ['from_builder', 'reason', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Hand a leaver\'s open loops over' },
+  handler: async (args, deps) => {
+    const text = (k: string) => (typeof args[k] === 'string' ? (args[k] as string).trim() : '');
+    const from = text('from_builder').toLowerCase();
+    const to = text('to_builder').toLowerCase() || null;
+    const requester = text('requester_user_id').replace(/^<@|>$/g, '') || null;
+    const reason = text('reason');
+    const confirm = text('confirm');
+    const audit = await auditOpen({ tool: 'reassign_loops', args, access: deps.access, kind: 'loops', requester, dry_run: !confirm });
+    const refuse = async (why: string, message: string, extra: Record<string, unknown> = {}) => {
+      await auditClose(audit, { outcome: 'refused', detail: `${why}: ${message}`, guard_result: { reason: why, ...extra } });
+      return { ok: false, moved: 0, reason: why, message: `${message} Nothing was moved.`, ...extra, audit_id: audit };
+    };
+    try {
+      if (deps.agent) return await refuse('not_permitted', 'Handing a leaver\'s loops over is a person\'s call, through the connector.');
+      if (!requester || !ADMIN_IDS.includes(requester)) return await refuse('not_permitted', 'Only Destiny or Jason can hand a leaver\'s loops over. Send requester_user_id.');
+      if (reason.length < 3) return await refuse('reason_required', 'Say why, in a sentence.');
+      if (!OWNERS.includes(from)) return await refuse('unknown_builder', `"${text('from_builder')}" is not a builder with a loop table. One of: ${OWNERS.join(', ')}.`, { builders: OWNERS });
+      if (!handover.isLeaverTable(from)) return await refuse('owner_active', `${LABEL(from)} is still at BHA. Only a leaver's loops are handed over here; use move_loop for one loop.`);
+      if (to && !OWNERS.includes(to)) return await refuse('unknown_builder', `"${text('to_builder')}" is not a builder with a loop table. One of: ${OWNERS.join(', ')}.`, { builders: OWNERS });
+      if (to && handover.isLeaverTable(to)) return await refuse('owner_former', `${LABEL(to)} has left BHA too.`);
+
+      const held = await query<handover.HandoverRow>(
+        `SELECT id, natural_id, builder_id, fields->>'Status' AS status, fields->>'lane_tag' AS lane, left(fields->>'What', 160) AS what
+           FROM engine_loops
+          WHERE builder_id = $1
+             OR natural_id IN (SELECT natural_id FROM engine_loops WHERE builder_id = $1 AND natural_id IS NOT NULL AND natural_id <> '')
+          ORDER BY id`,
+        [from],
+      );
+      const p = handover.plan(held.rows, from, to);
+      const confirmWith = `REASSIGN ${p.moves.length}`;
+      if (confirm !== confirmWith) {
+        const wrong = confirm ? ` The confirm sent ("${confirm}") does not match what is there now.` : '';
+        const answer = { ok: true, preview: true, found: p.moves.length, by_new_owner: p.by_new_owner, by_lane: p.by_lane, loops: p.moves, not_moved: p.not_moved, confirm_with: confirmWith, message: `Nothing moved.${wrong} ${p.moves.length} open loop${p.moves.length === 1 ? '' : 's'} on ${LABEL(from)}'s table would be handed over${p.not_moved.length ? `, and ${p.not_moved.length} would not (see not_moved)` : ''}; call again with confirm "${confirmWith}".` };
+        await auditClose(audit, { outcome: 'dry_run', detail: `${p.moves.length} would move, ${p.not_moved.length} would not`, natural_id: from, guard_result: { by_new_owner: p.by_new_owner, by_lane: p.by_lane, not_moved: p.not_moved.map((x) => ({ loop_id: x.loop_id, reason: x.reason })) } });
+        return { ...answer, audit_id: audit };
+      }
+
+      const byName = NAME_OF[requester] ?? requester;
+      const actor = `mcp:${deps.access} reassign_loops (${requester}) — ${reason.slice(0, 300)}`;
+      const ctx: engineWrite.WriteCtx = { endpoint: 'mcp:reassign_loops', method: 'MCP', key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', t0: Date.now(), note: 'via MCP reassign_loops' };
+      const moved: Array<{ loop_id: string; to: string; assignee: string | null; note_added: boolean; note_error?: string }> = [];
+      const failed: Array<{ loop_id: string; to: string; reason: string; message: string }> = [];
+      for (const m of p.moves) {
+        try {
+          await store.editLoop(`row-${m.row_id}`, { builder: m.to }, actor);
+          const after = await query<{ id: string; builder_id: string | null; assignee: string | null; note: unknown }>(
+            `SELECT id, builder_id, fields->>'Assignee Slack User ID' AS assignee, fields->'Progress Note' AS note FROM engine_loops WHERE natural_id = $1 ORDER BY id`,
+            [m.loop_id],
+          );
+          const now = after.rows.length === 1 && after.rows[0].builder_id === m.to ? after.rows[0] : null;
+          if (!now) {
+            failed.push({ loop_id: m.loop_id, to: m.to, reason: 'not_moved', message: `The move was asked for, but ${m.loop_id} now reads ${after.rows.map((r) => `row ${r.id} on ${r.builder_id ?? 'no table'}`).join(', ') || 'no row'}.` });
+            continue;
+          }
+          // The dated line. It never undoes the move: a note that does not land is said beside it.
+          let noteAdded = false;
+          let noteError: string | undefined;
+          try {
+            const next = appendTo(now.note, [handover.handoverLine(LABEL(from), LABEL(m.to), byName, reason)]);
+            if (next.ok) {
+              await engineWrite.patchRecord('loops', String(now.id), { 'Progress Note': next.value }, ctx);
+              noteAdded = true;
+            } else noteError = next.message;
+          } catch (e) {
+            noteError = e instanceof Error ? e.message : String(e);
+          }
+          moved.push({ loop_id: m.loop_id, to: m.to, assignee: now.assignee, note_added: noteAdded, ...(noteError ? { note_error: noteError } : {}) });
+        } catch (e) {
+          const refusal = e instanceof loops.LoopError || e instanceof store.StoreError;
+          failed.push({ loop_id: m.loop_id, to: m.to, reason: refusal ? 'refused' : 'error', message: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      const byTo: Record<string, number> = {};
+      for (const x of moved) byTo[x.to] = (byTo[x.to] ?? 0) + 1;
+      const noNote = moved.filter((x) => !x.note_added).length;
+      const ok = failed.length === 0 && noNote === 0;
+      const message = `${moved.length} loop${moved.length === 1 ? '' : 's'} handed over from ${LABEL(from)}'s table${failed.length ? `, ${failed.length} not (see failed)` : ''}${noNote ? `; ${noNote} moved without their dated line (see note_error)` : ''}${p.not_moved.length ? `; ${p.not_moved.length} were never tried (see not_moved)` : ''}. Each loop id is unchanged.`;
+      await auditClose(audit, {
+        outcome: moved.length ? 'updated' : failed.length ? 'failed' : 'refused',
+        detail: `${moved.length} handed over, ${failed.length} failed, ${p.not_moved.length} not tried: ${reason.slice(0, 200)}`,
+        natural_id: from,
+        before: { builder: from, found: p.moves.length },
+        after: { by_new_owner: byTo, handed: moved, failed, not_moved: p.not_moved.map((x) => ({ loop_id: x.loop_id, reason: x.reason })) },
+      });
+      return { ok, moved: moved.length, by_new_owner: byTo, handed: moved, failed, not_moved: p.not_moved, message, ...(failed.length ? { raise: true } : {}), audit_id: audit };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      await auditClose(audit, { outcome: 'failed', detail: message });
+      return { ok: false, moved: 0, reason: 'error', message, raise: true, audit_id: audit };
+    }
+  },
+};
+
+export const LOOP_WRITE_TOOLS: ToolDefinition[] = [moveLoopTool, reassignLoopsTool];
