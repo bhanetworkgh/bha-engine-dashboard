@@ -335,6 +335,8 @@ export async function handle(b: Row): Promise<Row> {
       return approvals.setCard(b);
     case 'approval_decide':
       return approvals.decide(b);
+    case 'protected_check':
+      return approvals.protectedCheck(b);
     case 'approval_finish':
       return approvals.finish(b);
     case 'approval_expire':
@@ -363,7 +365,7 @@ export async function handle(b: Row): Promise<Row> {
     case 'activity':
       return shared.activity(b);
     default:
-      throw new GenieControlError(422, 'op is one of channel, set_channel, remember, forget, usage, followed, create_task, list_tasks, cancel_task, due_tasks, task_result, log_nudge, people, approval_request, approval_card, approval_decide, approval_finish, approval_expire, build_rate, build_rate_card, reuse_check, pattern_trust, shared_remember, shared_recall, shared_forget, activity.');
+      throw new GenieControlError(422, 'op is one of channel, set_channel, remember, forget, usage, followed, create_task, list_tasks, cancel_task, due_tasks, task_result, log_nudge, people, approval_request, approval_card, approval_decide, protected_check, approval_finish, approval_expire, build_rate, build_rate_card, reuse_check, pattern_trust, shared_remember, shared_recall, shared_forget, activity.');
   }
 }
 

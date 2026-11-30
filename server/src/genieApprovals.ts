@@ -127,6 +127,13 @@ export async function consumeForProtected(id: string, tool: string, args: Record
   return { ok: true, decided_by: String(row.decided_by), why: String(row.decision_why) };
 }
 
+/** Whether Genie should hold this dashboard call on its own card: a protected record (30 Nov 2026). */
+export async function protectedCheck(b: Row): Promise<Row> {
+  if (str(b.server, 40) !== 'dashboard' || !previewHook) return { ok: true, protected: false };
+  const p = await previewHook(str(b.tool, 120), (b.args && typeof b.args === 'object' ? b.args : {}) as Row);
+  return { ok: true, protected: !!p, ...(p ? { held_because: p.held_because, target: p.target } : {}) };
+}
+
 /** The same server, tool and arguments are the same request. Pure. */
 export function digestOf(server: string, tool: string, args: unknown): string {
   return createHash('sha256').update(JSON.stringify([server, tool, args ?? {}])).digest('hex');

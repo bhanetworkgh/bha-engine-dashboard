@@ -346,8 +346,11 @@ export async function request(input: RequestInput): Promise<RequestResult> {
   const digest = digestOf(input.tool, input.args);
   const agent = currentAgent();
   const requester = clean(input.args.requester_user_id);
-  const originChannel = clean(input.args.channel_id);
-  const originThread = clean(input.args.thread_ts);
+  // Genie and Bays pass the thread inside `ask` (30 Nov 2026: a protected-record card went to the alerts
+  // channel because only top-level channel_id and thread_ts were read).
+  const ask = (input.args.ask && typeof input.args.ask === 'object' ? input.args.ask : {}) as Record<string, unknown>;
+  const originChannel = clean(input.args.channel_id) ?? clean(ask.channel_id);
+  const originThread = clean(input.args.thread_ts) ?? clean(ask.thread_ts) ?? clean(ask.message_ts);
 
   const held = await query<ApprovalRow>(`SELECT ${COLS} FROM engine_approvals WHERE args_digest = $1 AND status = 'pending' AND expires_at > now()`, [digest]);
   if (held.rows[0]?.card_channel && held.rows[0].card_ts) {
