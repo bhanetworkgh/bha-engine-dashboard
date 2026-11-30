@@ -65,6 +65,7 @@ jobs:
       - run: npm run test:reassign-loops
       - run: npm run test:change-announce
       - run: npm run test:update-append
+      - run: npm run test:multi-loop-write
       - run: npm run test:slack-thread
       - run: npm run test:sop-source-link
       # Rule-1 regression guards (29 Nov 2026): an empty or partly wired farm is never shown as live, and

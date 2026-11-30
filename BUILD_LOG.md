@@ -16842,3 +16842,11 @@ Files:      server/src/mediaPosts.ts, server/test/media-claims.test.cjs, CLAUDE.
 Problem:    A dry-run edit with Jason's LinkedIn v1 (audit 9126) still read target, and the only finding was "[card] Not another science project." The card's sub ("We're designing vFarm to be grab-and-go, and testing that in Stage 1.") frames it, but the framing rule only looks at the sentence and the next one, and "Most vertical farms collect dust." sits between.
 Fix:        cardClaimCheck drops target findings on a card with any framed line (blocked and flagged stay); postClaimCheck checks card and post separately, used on create, edit_media_post and Approve.
 Decision:   Card only, not the post text: a framed card never clears a claim in the post itself (test pins it). X v1 is 471 characters raw, over the 280 a tweet allows, so it goes in as two tweets with every word kept: paragraph 1 and the tagged link, then paragraph 2.
+
+## 2026-11-30 20:45 — update_records: the multi-loop preflight and per-loop report (Jason, 1795594306.198129)
+Intent:     Jason asked on 25 and 27 Nov for "apply this to these N loops" to preflight every loop, write nothing if one fails, and return one report with each loop's audit id or error, after Genie wrote an SOP reference to MKBZ, then 0SNO and D5MM, then T3GE in three separate runs. Logging SOP 29477df9 changed nothing at run time, so this is the build.
+Files:      server/src/mcp/multiLoopTools.ts (new), server/src/mcp/tools.ts, server/src/mcp/index.ts (Bays' and Genie's scope), server/src/intentCheck.ts (describe + CHECKED), server/test/multi-loop-write.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    No tool took a list of loops; an agent looped update_record and could stop part way with no record of which loops it skipped.
+Fix:        update_records preflights each target through update_record's own handler as a dry run, adds a Closed-status check and the protected-record check on agent tokens, writes only after a clean preflight, and reports per loop. One multi_loop_write engine event per run.
+Decision:   Per-loop writes with a full report, not one transaction, as the SOP says: each loop's audit id is its proof. Preflight dry runs are audited like any dry run.
+

@@ -196,6 +196,15 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       const set = Object.keys(f).length ? `Fields set: ${clip(fieldChanges(l ? l.fields : null, f), 2400)}.` : '';
       return `${verb} ${loopLine(l, str(args.natural_id) || str(args.id))}. ${[set, adds ? `Adds: ${adds}.` : ''].filter(Boolean).join(' ')}`;
     }
+    case 'update_records': {
+      const list = Array.isArray(args.natural_ids) ? (args.natural_ids as unknown[]).map(String) : [];
+      const lines = await Promise.all(list.slice(0, 25).map(async (id) => loopLine(await loopRow({ natural_id: id }), id)));
+      const f = (args.fields && typeof args.fields === 'object' ? args.fields : {}) as Args;
+      const ap = args.append && typeof args.append === 'object' ? (args.append as Args) : null;
+      const adds = ap ? Object.entries(ap).map(([k, v]) => `${k} gains, below everything it holds now (which stays word for word): ${shown(v, 3000)}`).join('; ') : '';
+      const set = Object.keys(f).length ? `Fields set on each: ${clip(JSON.stringify(f), 2400)}.` : '';
+      return `Make the same change on ${list.length} loops: ${lines.join('; ')}. ${[set, adds ? `Adds to each: ${adds}.` : ''].filter(Boolean).join(' ')}`;
+    }
     case 'create_record': {
       if (args.kind !== 'loops') return null;
       const f = (args.fields && typeof args.fields === 'object' ? args.fields : {}) as Args;
@@ -258,7 +267,7 @@ export async function describe(tool: string, args: Args): Promise<string | null>
 }
 
 export const CHECKED: ReadonlyArray<string> = [
-  'update_record', 'create_record', 'archive_record', 'move_loop',
+  'update_record', 'update_records', 'create_record', 'archive_record', 'move_loop',
   'open_decision_watch', 'update_decision_watch', 'close_decision_watch', 'snooze_decision_watch',
   'send_nudge', 'post_file', 'edit_sop',
   // 23 Nov 2026: Genie logs SOPs and specs when Destiny or Jason asks.
