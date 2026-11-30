@@ -101,6 +101,7 @@
     "test:model-spend": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/model-spend.test.cjs",
     "test:draft-eval": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/draft-eval.test.cjs",
     "test:intake2": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/intake2.test.cjs",
+    "test:builder-trail": "npm run build:server --silent && node server/test/builder-trail.test.cjs",
     "test:decision-watch": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch.test.cjs",
     "test:decision-watch-unlink": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-unlink.test.cjs",
     "test:decision-watch-add": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-add.test.cjs",

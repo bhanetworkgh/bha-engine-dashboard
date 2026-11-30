@@ -5567,6 +5567,14 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        END $$`,
     ],
   },
+  {
+    id: 173,
+    name: 'engine_genie_builder_interactions: the SOP gate check on every build (30 Nov 2026, LOOP-1795644054401-YUTA)',
+    statements: [
+      `ALTER TABLE engine_genie_builder_interactions ADD COLUMN IF NOT EXISTS sop_checks jsonb`,
+      `ALTER TABLE engine_genie_builder_interactions ADD COLUMN IF NOT EXISTS sop_override jsonb`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

@@ -51,6 +51,7 @@
 import { query, type Queryable } from './pg';
 import * as sameDay from './sameDay';
 import * as watchPenalty from './watchPenalty';
+import * as builderTrail from './builderTrail';
 
 type Obj = Record<string, unknown>;
 const str = (v: unknown, max = 600): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : v == null ? '' : String(v).slice(0, max));
@@ -755,7 +756,9 @@ export async function annotate(fields: Obj, db: Queryable = { query } as Queryab
   } catch {
     watch_penalty = null;
   }
-  const flags = watch_penalty ? [String(watch_penalty.flag), ...(flags0 ?? [])] : flags0;
+  const trailFlag = builderTrail.cardFlag(fields);
+  const flags1 = trailFlag ? [trailFlag, ...(flags0 ?? [])] : flags0;
+  const flags = watch_penalty ? [String(watch_penalty.flag), ...(flags1 ?? [])] : flags1;
   return { ...fields, 'Pay Suggestion': JSON.stringify({ ...base, flags, releases, ...(watch_penalty ? { watch_penalty } : {}) }) };
 }
 

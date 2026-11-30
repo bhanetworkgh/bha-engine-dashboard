@@ -17,6 +17,7 @@ import * as reuseCheck from './reuseCheck';
 import * as layer0Notice from './layer0Notice';
 import * as codeReview from './codeReview';
 import * as paySuggest from './paySuggest';
+import * as builderTrail from './builderTrail';
 import * as confidenceScore from './confidenceScore';
 import { query } from './pg';
 import * as mirror from './mirror';
@@ -116,6 +117,9 @@ export async function postRecord(kind: mirror.MirrorKind, body: mirror.MirrorInp
     if (kind === 'codex') await guardRejected({ submissionId: submissionOf(body.fields) }, (body.fields as Record<string, unknown> | null) ?? null);
     // A voided parked log is closed to the engine too (2026-10-25, layer0Void.ts).
     if (kind === 'layer0') await guardVoided({ submissionId: submissionOf(body.fields) }, (body.fields as Record<string, unknown> | null) ?? null);
+    // The Builder trail (30 Nov 2026, SOP 0e0128ce, builderTrail.ts): a serious build from 1 Dec 2026 with no
+    // Genie Builder record is flagged on Jason's card. Before the pay suggestion, so the card carries the flag.
+    if (kind === 'codex' && body.fields && typeof body.fields === 'object') body = { ...body, fields: await builderTrail.onSubmission(body.fields as Record<string, unknown>) };
     // LogStream (9 Nov 2026): a Codex write carrying the review's work parts gets its suggested pay note.
     if (kind === 'codex' && body.fields && typeof body.fields === 'object') body = { ...body, fields: await paySuggest.annotate(body.fields as Record<string, unknown>) };
     // The code review at submission (14 Nov 2026, codeReview.ts): its answer becomes the Codex entry's code check fields.

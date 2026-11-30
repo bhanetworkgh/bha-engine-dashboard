@@ -57,7 +57,16 @@ import { FeedError } from './systemFeeds';
 type Obj = Record<string, unknown>;
 
 export const SCHEMA = 'genie.builder.interaction.v1';
-export const STAGES = ['queued', 'approval', 'terminal', 'review', 'not_used', 'production'] as const;
+export const STAGES = ['queued', 'approval', 'terminal', 'review', 'not_used', 'production', 'sop_check'] as const;
+/**
+ * SOP 0e0128ce (every serious build goes through Genie Builder, from 1 Dec 2026), rule 3, wired 30 Nov 2026
+ * (LOOP-1795644054401-YUTA): before a build counts as done, the SOPs that apply to its area are logged, each
+ * satisfied, violated or not_applicable (with a reason). A build that violates one cannot be marked production
+ * without an explicit override by Destiny or Jason.
+ */
+export const SOP_RESULTS = ['satisfied', 'violated', 'not_applicable'] as const;
+export const SOP_GATE = { sop_id: '0e0128ce-81ad-42d6-a257-ef84afc4ff68', effective: '2026-12-01T00:00:00.000Z' } as const;
+const OVERRIDERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
 export type Stage = (typeof STAGES)[number];
 export const PROOF_TYPES = ['test_forced', 'live_natural'] as const;
 export const INTENTS = ['create_workflow', 'modify_workflow', 'publish_workflow', 'github_change', 'infra_change', 'dashboard_change', 'other_build'] as const;
@@ -122,6 +131,22 @@ export interface StageRow {
   payload: Obj;
 }
 
+/** The SOP gate check (rule 3 of SOP 0e0128ce). Exported for the test. */
+export function parseSopChecks(v: unknown, w: string): string {
+  if (!Array.isArray(v) || !v.length) throw new FeedError(422, `${w}: sop_checks is required: a list of { sop, result: satisfied | violated | not_applicable, reason }, one per SOP that applies to this build's area (SOP 0e0128ce, rule 3). Find them with read_sop or a BHARAG search before the build counts as done.`);
+  if (v.length > 50) throw new FeedError(413, `${w}: ${v.length} SOP checks; at most 50.`);
+  const out = v.map((c, i) => {
+    if (!isObj(c)) throw new FeedError(422, `${w}: sop_checks[${i}] is not an object.`);
+    const sop = text(c.sop, 300);
+    if (!sop) throw new FeedError(422, `${w}: sop_checks[${i}].sop is required: the SOP's BHARAG id or exact title.`);
+    const result = oneOf(c.result, SOP_RESULTS, w, `sop_checks[${i}].result`, true) as string;
+    const reason = text(c.reason, 1000);
+    if (result !== 'satisfied' && !reason) throw new FeedError(422, `${w}: sop_checks[${i}] is ${result}, so its reason is required.`);
+    return { sop, title: text(c.title, 300), result, reason };
+  });
+  return JSON.stringify(out);
+}
+
 /** The reuse / dedupe check, required before a build (Jason, 21 Nov). Exported for the test. */
 export function parseReuse(v: unknown, w: string): { json: string; result: (typeof REUSE_RESULTS)[number] } {
   if (!isObj(v)) throw new FeedError(422, `${w}: reuse_check is required: { result: reused | extended | forked | built_new, matches: [...], justification }. No build is planned or recorded without the dedupe check logged.`);
@@ -181,6 +206,17 @@ export function parseStage(m: unknown, where = 'The message'): StageRow {
     cols.reuse_check = reuse.json;
     cols.reuse_result = reuse.result;
     cols.used_genie = false;
+  } else if (stage === 'sop_check') {
+    at = iso(m.checked_at, w, 'checked_at') ?? now;
+    cols.sop_checks = parseSopChecks(m.sop_checks, w);
+    if (m.sop_override !== undefined && m.sop_override !== null) {
+      if (!isObj(m.sop_override)) throw new FeedError(422, `${w}: sop_override is { by, reason }.`);
+      const by = need(text(m.sop_override.by, 40), w, 'sop_override.by');
+      if (!OVERRIDERS.has(by)) throw new FeedError(422, `${w}: only Destiny or Jason may override a violated SOP (sop_override.by).`);
+      const reason = text(m.sop_override.reason, 1000);
+      if (!reason || reason.length < 10) throw new FeedError(422, `${w}: sop_override.reason is required, at least 10 characters.`);
+      cols.sop_override = JSON.stringify({ by, reason, at });
+    }
   } else if (stage === 'production') {
     cols.production_marked_by = need(text(m.marked_by, 40), w, 'marked_by');
     at = iso(m.marked_at, w, 'marked_at') ?? now;
@@ -212,6 +248,7 @@ export function parseStage(m: unknown, where = 'The message'): StageRow {
     cols.submission = json(m.submission ?? null);
     if (cols.submission === null && !stop) throw new FeedError(422, `${w}: submission is required: what was actually shipped back (G3).`);
     cols.evidence_links = json(Array.isArray(m.evidence_links) ? m.evidence_links : []);
+    if (m.sop_checks !== undefined) cols.sop_checks = parseSopChecks(m.sop_checks, w);
     if (m.tools_invoked !== undefined) {
       if (!Array.isArray(m.tools_invoked) || m.tools_invoked.some((t) => typeof t !== 'string')) throw new FeedError(422, `${w}: tools_invoked must be a list of tool names.`);
       cols.tools_invoked = json((m.tools_invoked as string[]).slice(0, 100));
@@ -233,12 +270,13 @@ export function parseStage(m: unknown, where = 'The message'): StageRow {
 const STAGE_COLS: Record<Stage, string[]> = {
   queued: ['requester_id', 'queued_at', 'intent', 'live_touching', 'live_touching_reason', 'genie_plan_id', 'plan_summary', 'context_sources', 'subagent_query', 'surface', 'reuse_check', 'reuse_result', 'build_ref'],
   approval: ['approver_id', 'approved_at', 'approvals_required', 'two_builder_check', 'approval_decision'],
-  terminal: ['finished_at', 'status', 'backend_artifact_id', 'backend_artifact_version', 'backend_debrief', 'submission', 'live_effect', 'evidence_links', 'tools_invoked'],
+  terminal: ['finished_at', 'status', 'backend_artifact_id', 'backend_artifact_version', 'backend_debrief', 'submission', 'live_effect', 'evidence_links', 'tools_invoked', 'sop_checks'],
   review: ['rater_id', 'reviewed_at', 'builder_decision', 'usefulness_rating', 'review_note'],
   not_used: ['requester_id', 'queued_at', 'surface', 'intent', 'build_ref', 'plan_summary', 'not_used_category', 'not_used_reason', 'reuse_check', 'reuse_result', 'used_genie'],
   production: ['production_marked_by', 'production_marked_at'],
+  sop_check: ['sop_checks', 'sop_override'],
 };
-const JSON_COLS = new Set(['context_sources', 'subagent_query', 'backend_debrief', 'submission', 'evidence_links', 'tools_invoked', 'reuse_check']);
+const JSON_COLS = new Set(['context_sources', 'subagent_query', 'backend_debrief', 'submission', 'evidence_links', 'tools_invoked', 'reuse_check', 'sop_checks', 'sop_override']);
 
 interface HeldRow {
   rail_id: string;
@@ -252,6 +290,26 @@ interface HeldRow {
   finished_at?: string | null;
   builder_decision?: string | null;
   queued_at?: string | null;
+  sop_checks?: unknown;
+  sop_override?: unknown;
+}
+
+/** What the SOP gate check says about a build. Pure, exported for the test. */
+export function sopState(h: { queued_at?: string | null; sop_checks?: unknown; sop_override?: unknown }): { state: 'before_rule' | 'missing' | 'met' | 'violated' | 'overridden'; violated: string[] } {
+  type Check = { sop: string; result: string };
+  let list: Check[] | null = null;
+  try {
+    list = Array.isArray(h.sop_checks) ? (h.sop_checks as Check[]) : typeof h.sop_checks === 'string' ? (JSON.parse(h.sop_checks) as Check[]) : null;
+  } catch {
+    list = null;
+  }
+  const violated = (list ?? []).filter((c) => c.result === 'violated').map((c) => c.sop);
+  if (!list || !list.length) {
+    const t = h.queued_at ? Date.parse(h.queued_at) : NaN;
+    return { state: !Number.isNaN(t) && t < Date.parse(SOP_GATE.effective) ? 'before_rule' : 'missing', violated };
+  }
+  if (violated.length) return { state: h.sop_override ? 'overridden' : 'violated', violated };
+  return { state: 'met', violated };
 }
 
 /** Why a build may not be marked production yet; empty when it may. Exported for the test. */
@@ -259,6 +317,9 @@ export function productionBlockers(h: Partial<HeldRow> | null): string[] {
   if (!h) return ['no Genie Builder record exists for this build'];
   const out: string[] = [];
   if (!h.reuse_result) out.push('no reuse check is logged');
+  const sop = sopState(h);
+  if (sop.state === 'missing') out.push(`no SOP gate check is logged (SOP ${SOP_GATE.sop_id.slice(0, 8)}, rule 3: each SOP that applies, satisfied, violated or not applicable)`);
+  if (sop.state === 'violated') out.push(`it violates ${sop.violated.join(', ')} and no override by Destiny or Jason is recorded`);
   if (h.used_genie === false) {
     if (!h.not_used_reason) out.push('Genie was not used and no reason is recorded');
   } else {
@@ -275,6 +336,7 @@ export function crossCheck(s: StageRow, held: HeldRow | null): void {
   if (s.stage === 'not_used' && held && held.used_genie !== false && held.queued_at) {
     throw new FeedError(422, `${w}: this interaction was opened as a Genie build; a build done without Genie is its own record with its own interaction_id.`);
   }
+  if (s.stage === 'sop_check' && !held) throw new FeedError(422, `${w}: no build is held under this interaction_id; record the build first, then its SOP check.`);
   if (['approval', 'terminal', 'review'].includes(s.stage) && held?.used_genie === false) {
     throw new FeedError(422, `${w}: this record says Genie was not used, so it has no ${s.stage} stage.`);
   }
@@ -306,7 +368,7 @@ export async function store(body: Obj): Promise<{ received: number; inserted: nu
     let updated = 0;
     for (const s of rows) {
       const h = await db.query<HeldRow>(
-        `SELECT rail_id, requester_id, live_touching, approval_decision, two_builder_check, used_genie, reuse_result, not_used_reason, finished_at, builder_decision, queued_at FROM engine_genie_builder_interactions WHERE interaction_id = $1 FOR UPDATE`,
+        `SELECT rail_id, requester_id, live_touching, approval_decision, two_builder_check, used_genie, reuse_result, not_used_reason, finished_at, builder_decision, queued_at::text, sop_checks, sop_override FROM engine_genie_builder_interactions WHERE interaction_id = $1 FOR UPDATE`,
         [s.interaction_id],
       );
       const held = h.rows[0] ?? null;
@@ -320,7 +382,8 @@ export async function store(body: Obj): Promise<{ received: number; inserted: nu
       const n = cols.length;
       const colList = cols.join(', ');
       const valList = cols.map((c, i) => (JSON_COLS.has(c) ? `$${i + 4}::jsonb` : `$${i + 4}`)).join(', ');
-      const setList = cols.map((c) => `${c} = EXCLUDED.${c}`).join(', ');
+      // A stage that leaves the SOP check out (a terminal re-sent without it) never wipes one already logged.
+      const setList = cols.map((c) => (c === 'sop_checks' || c === 'sop_override' ? `${c} = coalesce(EXCLUDED.${c}, engine_genie_builder_interactions.${c})` : `${c} = EXCLUDED.${c}`)).join(', ');
       const r = await db.query<{ inserted: boolean }>(
         `INSERT INTO engine_genie_builder_interactions (interaction_id, rail_id, proof_type, ${colList}, stages, payload, error_or_stop_reason)
          VALUES ($1, $2, $3, ${valList}, $${n + 4}::jsonb, $${n + 5}::jsonb, $${n + 6})
@@ -404,6 +467,9 @@ export interface Interaction {
   build_ref: string | null;
   production_marked_at: string | null;
   production_marked_by: string | null;
+  /** SOP 0e0128ce rule 3: each SOP that applies, satisfied, violated or not_applicable (30 Nov 2026). */
+  sop_checks: unknown;
+  sop_override: unknown;
   /** The chat conversation or Slack thread the build was asked in. */
   thread_ref: string | null;
   /** Every approved change Genie made for this build, oldest first, added as it landed. */
@@ -411,6 +477,8 @@ export interface Interaction {
   last_action_at: string | null;
   /** Why this build may not be marked production yet; empty when it may (or already is). */
   production_blockers: string[];
+  /** before_rule (queued before 1 Dec 2026), missing, met, violated or overridden. */
+  sop_state: string;
   /** Reviewed with a rating, after a finish: the only interactions the proof counts (G2). */
   counts_toward_proof: boolean;
   /** Finished, no review, and the review window has passed. Never read as closed. */
@@ -420,7 +488,7 @@ export interface Interaction {
 }
 
 /** What a row adds up to. Exported for the test. */
-type Raw = Omit<Interaction, 'stage_reached' | 'counts_toward_proof' | 'feedback_failed' | 'production_blockers'>;
+type Raw = Omit<Interaction, 'stage_reached' | 'counts_toward_proof' | 'feedback_failed' | 'production_blockers' | 'sop_state'>;
 export function derive(r: Raw, now = Date.now()): Interaction {
   const used = r.used_genie !== false;
   const reviewed = r.usefulness_rating !== null && r.builder_decision !== null;
@@ -428,7 +496,7 @@ export function derive(r: Raw, now = Date.now()): Interaction {
   const stage_reached: Stage = r.production_marked_at ? 'production' : !used ? 'not_used' : reviewed ? 'review' : finished ? 'terminal' : r.approved_at ? 'approval' : 'queued';
   const late = used && finished && now - Date.parse(r.finished_at as string) > REVIEW_WINDOW_HOURS * 3600_000;
   const production_blockers = r.production_marked_at ? [] : productionBlockers({ ...r, used_genie: used });
-  return { ...r, used_genie: used, stage_reached, production_blockers, counts_toward_proof: used && reviewed && finished, feedback_failed: used && finished && !reviewed && late };
+  return { ...r, used_genie: used, stage_reached, production_blockers, sop_state: sopState(r).state, counts_toward_proof: used && reviewed && finished, feedback_failed: used && finished && !reviewed && late };
 }
 
 const ROW_SQL = `SELECT interaction_id, rail_id, proof_type, requester_id,
@@ -438,7 +506,7 @@ const ROW_SQL = `SELECT interaction_id, rail_id, proof_type, requester_id,
   backend_artifact_version, backend_debrief, submission, live_effect, evidence_links, error_or_stop_reason, rater_id,
   to_char(reviewed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS reviewed_at, builder_decision, usefulness_rating, review_note,
   surface, used_genie, not_used_category, not_used_reason, tools_invoked, reuse_check, reuse_result, build_ref,
-  to_char(production_marked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS production_marked_at, production_marked_by,
+  to_char(production_marked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS production_marked_at, production_marked_by, sop_checks, sop_override,
   thread_ref, actions, to_char(last_action_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_action_at,
   to_char(received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS received_at, to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
   FROM engine_genie_builder_interactions`;
@@ -467,6 +535,7 @@ export function summarise(rows: Interaction[]) {
       without_genie: xs.filter((r) => !r.used_genie).length,
       reuse: Object.fromEntries(REUSE_RESULTS.map((k) => [k, xs.filter((r) => r.reuse_result === k).length])) as Record<(typeof REUSE_RESULTS)[number], number>,
       no_reuse_check: xs.filter((r) => !r.reuse_result).length,
+      sop_gate: { missing: xs.filter((r) => r.sop_state === 'missing').length, met: xs.filter((r) => r.sop_state === 'met').length, violated: xs.filter((r) => r.sop_state === 'violated').length, overridden: xs.filter((r) => r.sop_state === 'overridden').length, before_rule: xs.filter((r) => r.sop_state === 'before_rule').length },
       not_used_by_category: Object.fromEntries(NOT_USED_CATEGORIES.map((k) => [k, xs.filter((r) => r.not_used_category === k).length])) as Record<(typeof NOT_USED_CATEGORIES)[number], number>,
       by_surface: Object.fromEntries([...SURFACES, 'not_sent'].map((k) => [k, xs.filter((r) => (r.surface ?? 'not_sent') === k).length])),
       marked_production: xs.filter((r) => r.production_marked_at).length,
@@ -505,6 +574,24 @@ export async function buildTrail() {
     ratings: { useful: n('useful'), partly: n('partly'), not_useful: n('not_useful'), not_rated_in_48h: n('not_rated'), awaiting: n('unrated') },
     reuse_check_ran: n('reuse_ran'), reuse_check_found_a_match: n('reuse_matched'),
     first_at: x?.first_at ?? null, last_at: x?.last_at ?? null,
+  };
+}
+
+/** The Builder trail on Codex logs (builderTrail.ts, 30 Nov 2026): how many serious builds carry one. */
+export async function builderTrailRecord() {
+  const r = await query<{ state: string | null; n: string }>(
+    `SELECT (fields->>'Builder Trail')::jsonb->>'state' AS state, count(*)::text AS n
+       FROM engine_codex_submissions WHERE fields ? 'Builder Trail' AND left(fields->>'Builder Trail', 1) = '{' GROUP BY 1`,
+  );
+  const by = Object.fromEntries(r.rows.map((x) => [x.state ?? 'unknown', Number(x.n)]));
+  const flagged = await query<{ id: string }>(
+    `SELECT coalesce(fields->>'Codex Entry ID', fields->>'Submission ID') AS id FROM engine_codex_submissions
+      WHERE left(fields->>'Builder Trail', 1) = '{' AND (fields->>'Builder Trail')::jsonb->>'state' = 'missing' ORDER BY created_time DESC LIMIT 20`,
+  );
+  return {
+    what: `SOP ${SOP_GATE.sop_id}: a Codex log from ${SOP_GATE.effective.slice(0, 10)} whose work includes code is a serious build, and is checked for a Genie Builder record by its builder. Missing means flagged on Jason's card and not counted as done unless an exemption is recorded. It never changes pay.`,
+    by_state: by,
+    missing: flagged.rows.map((x) => x.id),
   };
 }
 
@@ -554,6 +641,7 @@ export async function read(opts: { rail_id?: string | null; interaction_id?: str
     schema: SCHEMA,
     build_trail: await buildTrail(),
     reuse_check: await reuseCheckRecord(),
+    builder_trail: await builderTrailRecord(),
     filter_note: filtered && all.length === 0
       ? `Nothing in this record matches that filter; ${total} interaction(s) are held in all. An empty filtered read is not "no builds": the build trail below counts every Genie build.`
       : null,
@@ -573,6 +661,8 @@ export async function read(opts: { rail_id?: string | null; interaction_id?: str
       'No build is planned or recorded without the reuse check: reused, extended, forked or built_new, with what was found, and built_new says why.',
       'Every approved change Genie makes is added to its build as it lands (actions), and the facts it settles (published, active version, credential, last test and live run) are merged into backend_debrief. A change is linked by the conversation it was asked in, else the workflow it names, else the one open build the same person queued from the same place in the last 12 hours; otherwise it is left unlinked.',
       'A build is marked production only once its reuse check is logged and either its Genie build was reviewed accepted or modified, or Genie was not used and the reason is recorded. Cite a past build by its interaction_id.',
+      `SOP ${SOP_GATE.sop_id} (every serious build goes through Genie Builder, from 1 Dec 2026): every build queued from then logs its SOP gate check, one line per SOP that applies, satisfied, violated or not_applicable with a reason (stage sop_check, or sop_checks on terminal). A build with no SOP check, or with a violated SOP and no override by Destiny or Jason, cannot be marked production (sop_state, summary.sop_gate).`,
+      'A Codex log from 1 Dec 2026 whose work includes code is a serious build: with no Genie build, no not_used record and no Genie change request by its builder around the log, it carries a "No Genie Builder trail" flag on Jason\'s card and is not counted as done unless an exemption is recorded on the log (Builder Trail Exemption). The flag never changes pay (builder_trail).',
     ],
   };
 }
