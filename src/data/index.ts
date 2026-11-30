@@ -863,6 +863,7 @@ export interface MeasureData {
   read_at: string;
   window_days: number;
   totals_30d: MeasureTotals & { assets_posted: number; signups_tagged: number; signups_untagged: number; toward_pilot_1: number };
+  untagged_by_source?: Array<{ label: string; words: string; signups: number }>;
   tagged_links_since: string | null;
   registered_assets: { asset_key: string; set: string; title: string; format: string; made: boolean; needs: string | null }[];
   rows: MeasureRow[];

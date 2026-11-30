@@ -5529,6 +5529,13 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
          END IF;
        END $$`,
     ],
+  },  {
+    id: 170,
+    name: 'vFarm leads: where a website signup arrived from, as the browser reported it (30 Nov 2026)',
+    statements: [
+      `ALTER TABLE engine_vfarm_lead_attribution ADD COLUMN IF NOT EXISTS arrival jsonb`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS arrival jsonb`,
+    ],
   },
 ];
 

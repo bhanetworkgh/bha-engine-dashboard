@@ -69,6 +69,8 @@ jobs:
       # Rule-1 regression guards (29 Nov 2026): an empty or partly wired farm is never shown as live, and
       # its uptime never as a farm-wide figure. Pure, no database.
       - run: npm run test:vfarm-evidence
+      # Website signup arrival labels (30 Nov 2026). Pure, no database.
+      - run: npm run test:arrival-source
       # The M1 decision core (PR #26) is not on main. Its tests run on any branch that defines the
       # script, and this step says so, by name, where it does not.
       - name: test:acceptance-decision (M1, where the branch has it)
@@ -138,6 +140,11 @@ jobs:
           npm run test:help-pages 2>&1 | tee help-pages.log
           if grep -qi 'skipped' help-pages.log; then echo "::error::test:help-pages skipped its database half."; exit 1; fi
           grep -q 'back to draft with a delete that fails is loud' help-pages.log || { echo "::error::test:help-pages did not reach its failed-delete check."; exit 1; }
+      # Website signup attribution and arrival labels (30 Nov 2026). Its checks all need the database.
+      - name: test:vfarm-lead-attribution (database)
+        run: |
+          npm run test:vfarm-lead-attribution 2>&1 | tee lead-attribution.log
+          grep -q 'a signup whose site sent no arrival reads not_recorded, never direct' lead-attribution.log || { echo "::error::test:vfarm-lead-attribution did not reach its arrival checks."; exit 1; }
       # A check from outside the tests: the migrations they ran left the two tables behind.
       - name: The database half really wrote to the database
         run: |

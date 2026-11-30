@@ -28,6 +28,18 @@ export function Measurement({ data }: { data: MeasureData }) {
         <FigureCell label="Toward Pilot 1" value={t.toward_pilot_1} caption={`of ${t.signups_tagged} tagged`} note="Tagged signups past Interest: Form 2, proposal or further." />
         <FigureCell label="v1 assets made" value={made} caption={`of ${data.registered_assets.length} registered`} note="Jason's locked v1 set; a planned one has no draft yet." />
       </StatStrip>
+      {data.untagged_by_source && data.untagged_by_source.length > 0 && (
+        <p className="text-[12px] text-dim">
+          <span className="text-faint">Untagged signups by where they arrived from, last 30 days: </span>
+          {data.untagged_by_source.map((u, i) => (
+            <span key={u.label} title={u.label}>
+              {i > 0 ? ' · ' : ''}
+              {u.words} <span className="tabular">{u.signups}</span>
+            </span>
+          ))}
+          <span className="text-faint">. A fact about the visit, never credited to a post.</span>
+        </p>
+      )}
       {data.rows.length === 0 ? (
         <EmptyState>No asset yet. Each Media Twin draft becomes a row here the moment it is written.</EmptyState>
       ) : (

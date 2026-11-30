@@ -155,6 +155,7 @@
     "test:event-ingress": "node server/test/event-ingress.test.cjs",
     "test:genie-skip-warn": "node server/test/genie-skip-warn.test.cjs",
     "test:vfarm-lead-attribution": "node server/test/vfarm-lead-attribution.test.cjs",
+    "test:arrival-source": "node server/test/arrival-source.test.cjs",
     "test:codex-doc-delete": "node server/test/codex-doc-delete.test.cjs",
     "test:acceptance-check": "node server/test/acceptance-check.test.cjs",
     "test:outside-sources": "npm run build:server --silent && node server/test/outside-sources.test.cjs",

@@ -1565,6 +1565,8 @@ dashboard, not in a Drive folder). `server/src/evidence.ts`, migration 103, `eng
 - **The text may come as `text_b64`** (13 Nov 2026): base64 of its UTF-8, for a document that quotes a shell command, which Render's firewall refuses before it reaches this server (Kaiqi's handoff quotes `curl`). Both at once is refused.
 - **Not Codex**: nothing here feeds review or pay. `npm run test:evidence`.
 
+**Every website signup carries where it arrived from** (30 Nov 2026, Destiny). The /vfarm form sends `arrival` beside `utm`: the referring site's host as the browser reported it on the first page, `referrer_kind` (external, none, same_site) and the landing page, read once at start with no cookie or storage. n8n's `vFarm Early Access — Website Intake` passes it to `/api/engine/vfarm-lead-attribution`; the row keeps it (migration 170) and `earlyAccess.applyArrival` writes one label onto the lead once (`engine_vfarm_leads.arrival`, and `source_channel` where empty), whichever of the attribution and the lead lands first. `arrivalSource.arrivalLabel` (pure): tagged:<source> when the link carried tags, else search:<engine>, social:<network>, referral:<host>, direct (no referrer) or same_site; not_recorded when the site sent no arrival, never direct. The Measurement tab splits untagged signups by it. It never credits a post. `npm run test:arrival-source`, `npm run test:vfarm-lead-attribution`.
+
 **Buyer flow v2: five stages and the Stage 3 proposal page** (2026-10-17, Destiny — Jason in
 #bha-coordination the same day; SOPs 09cb58a7, the flow with its markings, and 66570ea2, Stage 3
 is non-transactional). `server/src/proposal.ts`, migration 81.

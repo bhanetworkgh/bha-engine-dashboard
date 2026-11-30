@@ -14,6 +14,7 @@
  * A read and nothing else. Jason's evaluation rule is printed with it: an asset is working only when it brings
  * tagged clicks and tagged signups, and some of those signups move toward Pilot 1.
  */
+import { arrivalWords } from './arrivalSource';
 import { query } from './pg';
 
 const DAY = 86_400_000;
@@ -74,8 +75,9 @@ export async function read(now: Date = new Date()) {
       `SELECT DISTINCT ON (post_id, platform) post_id, platform, read_at, impressions, reach, likes, comments, shares, saves, clicks
          FROM engine_media_post_metrics ORDER BY post_id, platform, read_at DESC`,
     ),
-    query<{ lead_id: string; buyer_intake_id: string | null; created_at: Date; stage: number; closed_at: Date | null; campaign: string | null; source: string | null; content: string | null }>(
+    query<{ lead_id: string; buyer_intake_id: string | null; created_at: Date; stage: number; closed_at: Date | null; campaign: string | null; source: string | null; content: string | null; arrival_label: string | null }>(
       `SELECT id::text AS lead_id, form_a->>'buyer_intake_id' AS buyer_intake_id, created_at, stage, closed_at,
+              arrival->>'label' AS arrival_label,
               coalesce(nullif(utm_campaign, ''), form_a->'utm'->>'utm_campaign') AS campaign,
               coalesce(nullif(utm_source, ''), form_a->'utm'->>'utm_source') AS source,
               form_a->'utm'->>'utm_content' AS content
@@ -179,6 +181,16 @@ export async function read(now: Date = new Date()) {
   t30.signups_tagged = recent.filter((l) => l.campaign && /^MTP-/.test(l.campaign)).length;
   t30.signups_untagged = recent.filter((l) => !(l.campaign && /^MTP-/.test(l.campaign))).length;
   t30.toward_pilot_1 = recent.filter((l) => l.campaign && /^MTP-/.test(l.campaign) && Number(l.stage) >= 2).length;
+  // 30 Nov 2026: untagged signups split by where the browser said they arrived from (arrivalSource.ts).
+  const bySource = new Map<string, number>();
+  for (const l of recent) {
+    if (l.campaign && /^MTP-/.test(l.campaign)) continue;
+    const label = l.arrival_label || 'not_recorded';
+    bySource.set(label, (bySource.get(label) ?? 0) + 1);
+  }
+  const untaggedBySource = [...bySource.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([label, signups]) => ({ label, words: arrivalWords(label), signups }));
 
   rows.sort((a, b) => String(b.first_live_at ?? (b.what as Record<string, unknown>).run_date ?? '').localeCompare(String(a.first_live_at ?? (a.what as Record<string, unknown>).run_date ?? '')));
   const tagStart = posts.filter((p) => Object.values(p.platforms ?? {}).some((v) => v?.tagged_link)).map((p) => iso(p.created_at)!).sort()[0] ?? null;
@@ -187,6 +199,7 @@ export async function read(now: Date = new Date()) {
     read_at: now.toISOString(),
     window_days: 30,
     totals_30d: t30,
+    untagged_by_source: untaggedBySource,
     tagged_links_since: tagStart,
     registered_assets: assetsR.rows.map((a) => ({ asset_key: a.asset_key, set: a.set_label, title: a.title, format: a.format, made: usedAssets.has(a.asset_key), needs: a.needs })),
     rows,
@@ -194,6 +207,7 @@ export async function read(now: Date = new Date()) {
       'Tagged link per platform: utm_source = platform, utm_campaign = the draft\'s MTP id, utm_content = text, image or video. Instagram keeps the link out of the caption (it is not clickable there) and stores it for the bio.',
       'An asset is working only when it brings tagged clicks and tagged signups, and some of those signups move toward Pilot 1 (past Interest).',
       'Team test leads (@bhanetwork.org) are left out of every figure. A signup with no MTP campaign is counted as untagged, never given to a post.',
+      'An untagged signup is split by where the browser said the visitor arrived from (search, social on a plain link, another site, direct). That is a fact about the visit and never credits a post; signups from before 30 Nov 2026 read not recorded.',
       'Clicks, impressions and the rest are the newest platform reading per draft and platform. An asset with no reading says not read, never nought.',
     ],
   };

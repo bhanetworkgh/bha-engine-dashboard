@@ -2018,7 +2018,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       try {
         const a = earlyAccess.readAttribution(body);
         const w = await earlyAccess.storeAttribution(a);
-        await mirror.logWrite({ endpoint, kind: 'vfarm_leads', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: 'inserted', detail: `attribution: ${w.utm_keys.length ? w.utm_keys.join(', ') : 'no utm tags'}${w.applied_to ? `, copied onto lead ${w.applied_to}` : ', no lead yet'}`, ms: Date.now() - t0 });
+        await mirror.logWrite({ endpoint, kind: 'vfarm_leads', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: 'inserted', detail: `attribution: ${w.utm_keys.length ? w.utm_keys.join(', ') : 'no utm tags'}${w.applied_to ? `, copied onto lead ${w.applied_to}` : ', no lead yet'}; label ${w.label}${w.label_applied_to ? ` on lead ${w.label_applied_to}` : ''}`, ms: Date.now() - t0 });
         return send(res, 201, { ok: true, ...w });
       } catch (e) {
         if (e instanceof earlyAccess.SubmissionError) {

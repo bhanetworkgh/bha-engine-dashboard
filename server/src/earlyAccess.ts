@@ -38,6 +38,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { query, withTransaction } from './pg';
 import * as leadFlow from './leadFlow';
+import { arrivalLabel, readArrival as readArrivalBlock, type Arrival } from './arrivalSource';
 import * as engineEvents from './engineEvents';
 import * as events from './events';
 import * as vfarmCustomerEvents from './vfarmCustomerEvents';
@@ -925,6 +926,7 @@ export async function storeFormA(body: Record<string, unknown>): Promise<FormAWr
     );
     // The link the signup came from, if the website intake has already posted it (10 Nov 2026).
     await applyAttribution(db as unknown as { query: typeof query }, email);
+    await applyArrival(db as unknown as { query: typeof query }, email);
     return { id: r.rows[0].id, inserted: r.rows[0].inserted, merged_into: null };
   });
 
@@ -970,7 +972,7 @@ export async function storeFormA(body: Record<string, unknown>): Promise<FormAWr
 export const ATTRIBUTION_WINDOW_H = 48;
 const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const;
 
-export interface Attribution { email: string; utm: Record<string, string>; page: string | null; at: string }
+export interface Attribution { email: string; utm: Record<string, string>; page: string | null; at: string; arrival: Arrival | null }
 
 export function readAttribution(body: Record<string, unknown>): Attribution {
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -982,7 +984,48 @@ export function readAttribution(body: Record<string, unknown>): Attribution {
     utm[k.slice(0, 40)] = v.trim().slice(0, MAX_TAG);
   }
   const at = typeof body.at === 'string' && Number.isFinite(Date.parse(body.at)) ? new Date(body.at).toISOString() : new Date().toISOString();
-  return { email, utm, page: text(body.page, MAX_TAG), at };
+  // 30 Nov 2026: where the visitor arrived from, as the browser reported it. Null when the site sent none.
+  return { email, utm, page: text(body.page, MAX_TAG), at, arrival: readArrivalBlock(body.arrival) };
+}
+
+/**
+ * The signup's arrival label (30 Nov 2026, Destiny). Every lead gets one, from the newest website
+ * attribution for its email: `tagged:<source>` when the link carried tags, else where the browser
+ * said it came from (arrivalSource.ts). Written once, on a lead with none, into `arrival` and, where
+ * empty, `source_channel`; a later visit never rewrites it. A signup the site sent no arrival for
+ * gets `not_recorded`, never `direct`: no referrer and an old site build are different facts.
+ */
+async function applyArrival(db: { query: typeof query }, email: string): Promise<{ lead_id: string; label: string } | null> {
+  const a = await db.query<{ utm: Record<string, string>; arrival: Arrival | null; page: string | null; at: Date }>(
+    `SELECT utm, arrival, page, at FROM engine_vfarm_lead_attribution
+      WHERE email = $1 AND at > now() - make_interval(hours => $2)
+      ORDER BY at DESC, id DESC LIMIT 1`,
+    [email, ATTRIBUTION_WINDOW_H],
+  );
+  if (!a.rows.length) return null;
+  const { utm, arrival, page, at } = a.rows[0];
+  const label = arrivalLabel(utm, arrival);
+  const block = {
+    label,
+    referrer: arrival?.referrer || null,
+    referrer_kind: arrival?.referrer_kind ?? null,
+    landing_page: arrival?.landing_page ?? null,
+    form_page: page,
+    visit_at: at instanceof Date ? at.toISOString() : at,
+    source: 'website intake (vFarm Early Access — Website Intake)',
+  };
+  const r = await db.query<{ id: string }>(
+    `UPDATE engine_vfarm_leads
+        SET arrival = $2::jsonb,
+            source_channel = COALESCE(NULLIF(source_channel, ''), $3)
+      WHERE id = (SELECT id FROM engine_vfarm_leads WHERE lower(email) = $1
+                   AND created_at > now() - make_interval(hours => $4)
+                   ORDER BY created_at, id LIMIT 1)
+        AND arrival IS NULL
+      RETURNING id::text AS id`,
+    [email, JSON.stringify(block), label, ATTRIBUTION_WINDOW_H],
+  );
+  return r.rows.length ? { lead_id: r.rows[0].id, label } : null;
 }
 
 /** Copies the newest attribution for this email onto a lead that has none yet. Returns true when it did. */
@@ -1010,14 +1053,26 @@ async function applyAttribution(db: { query: typeof query }, email: string): Pro
   return r.rows.length ? { lead_id: r.rows[0].id, utm } : null;
 }
 
-export async function storeAttribution(a: Attribution): Promise<{ stored: true; applied_to: string | null; utm_keys: string[] }> {
+export async function storeAttribution(a: Attribution): Promise<{ stored: true; applied_to: string | null; utm_keys: string[]; label: string; label_applied_to: string | null }> {
   const out = await withTransaction(async (db) => {
     await db.query(`SELECT pg_advisory_xact_lock(hashtext('vfarm_lead_email:' || $1))`, [a.email]);
-    await db.query(`INSERT INTO engine_vfarm_lead_attribution (email, utm, page, at) VALUES ($1, $2::jsonb, $3, $4)`, [a.email, JSON.stringify(a.utm), a.page, a.at]);
-    return applyAttribution(db as unknown as { query: typeof query }, a.email);
+    await db.query(
+      `INSERT INTO engine_vfarm_lead_attribution (email, utm, page, at, arrival) VALUES ($1, $2::jsonb, $3, $4, $5::jsonb)`,
+      [a.email, JSON.stringify(a.utm), a.page, a.at, a.arrival ? JSON.stringify(a.arrival) : null],
+    );
+    const tags = await applyAttribution(db as unknown as { query: typeof query }, a.email);
+    const label = await applyArrival(db as unknown as { query: typeof query }, a.email);
+    return { tags, label };
   });
-  if (out) events.changed('vfarm_leads', out.lead_id);
-  return { stored: true, applied_to: out?.lead_id ?? null, utm_keys: Object.keys(a.utm).filter((k) => (UTM_KEYS as readonly string[]).includes(k) || k.startsWith('utm_')) };
+  const changed = out.tags?.lead_id ?? out.label?.lead_id;
+  if (changed) events.changed('vfarm_leads', changed);
+  return {
+    stored: true,
+    applied_to: out.tags?.lead_id ?? null,
+    utm_keys: Object.keys(a.utm).filter((k) => (UTM_KEYS as readonly string[]).includes(k) || k.startsWith('utm_')),
+    label: arrivalLabel(a.utm, a.arrival),
+    label_applied_to: out.label?.lead_id ?? null,
+  };
 }
 
 /**
