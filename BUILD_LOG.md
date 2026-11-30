@@ -16777,3 +16777,10 @@ Intent:     LOOP-1795644054401-YUTA, due today: wire SOP 0e0128ce (every serious
 Files:      server/src/genieBuilder.ts, server/src/builderTrail.ts (new), server/src/engineWrite.ts, server/src/paySuggest.ts, server/src/migrations.ts (173), server/src/mcp/genieBuilderTools.ts, server/test/builder-trail.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md; genie: src/chat/chatAgent.ts, src/agent/openaiService.ts
 Fix:        Stage sop_check (or sop_checks on terminal), override by Destiny or Jason only; productionBlockers refuses production from 1 Dec without a clean SOP check. On a Codex write with work parts, a log from 1 Dec with code parts and no Builder record by its builder around it is stored Builder Trail missing and flagged on Jason's card; Builder Trail Exemption exempts it. Flag only, pay unchanged.
 Decision:   A serious build is read as a log with a code work part: the SOP names infra, workflows and engines, all of which Layer 1 grades as code; a non-code log is not held to it.
+
+## 2026-11-30 10:05 — test:decision-watch green in CI: the queue only counts reminders already sent
+Intent:     finish LOOP-1795976254387-Z5PW: the Decision Watch test back in the CI database job, passing.
+Files:      server/src/decisionWatch.ts (postQueue), BUILD_LOG.md
+Problem:    run 46384819377 (1af970e) failed at section 8: `assert.deepEqual(r.reminded, [C])` got `[]`. Section 7's watch B had reminders dated days after the pass, and the queue's one-per-person gap (`last_reminder_at > now - owner_gap_hours`) had no upper bound, so a reminder dated after the pass held the owner's next watch out of the queue (held_cap). The per-watch check already ignored it (`since >= 0`).
+Fix:        the gap CTE also needs `last_reminder_at <= now`, so the queue and the per-watch check agree. No change in production, where no reminder is dated after the pass.
+Decision:   fixed the query rather than reorder the test: a reminder after the pass is not a recent one. Proved on branch ci/z5pw-dw, run 46385781498, both jobs green, test:decision-watch reaching its last check; the branch is deleted after merge.
