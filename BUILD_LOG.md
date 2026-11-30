@@ -16716,3 +16716,10 @@ Files:      server/src/protectedRecords.ts (new), server/src/approvals.ts, serve
 Problem:    Nothing stopped an agent token writing straight to a Pilot offer card or a gate loop; the approval card existed only for sharing, granting and deleting. A Slack button also carries no text, so it cannot carry the why Jason asked for.
 Fix:        One list of protected records (six loops, KT61, any card with a Pilot field, any change to pilot_state or lane_state). On an agent token, update_record, archive_record, delete_record, write_commercial_card_fields, compute_lane_state and Research Twin's reach-back write nothing and post the approval card with the change field by field. The card asks for a thread reply "approve: <why>" (10 characters at least) or "deny"; a one-minute sweep reads those replies and decides through decide(); the button alone is refused why_required. Migration 171 adds requires_why and decision_why with a CHECK that an approved protected request carries its why.
 Decision:   Only agent tokens are held: Destiny and Jason on the connector are already a person acting. A change that alters no field is not held. The research job is still written when the card update is held, so a finding is never lost waiting on the card.
+
+## 2026-11-30 07:20 — The why-required note shows where the click was
+Intent:     Destiny clicked Approve on APR-1796019470492-OQRB and saw nothing, though the engine refused it correctly (attempts: why_required, twice).
+Files:      server/src/approvals.ts
+Problem:    The private note was posted with thread_ts set to the card's own ts, so Slack put it inside the card's thread, where nobody looking at the card sees it.
+Fix:        The note goes where the card is (its thread only when the card itself sits in one), like the other two private notes on decide.
+Decision:   None beyond the fix.

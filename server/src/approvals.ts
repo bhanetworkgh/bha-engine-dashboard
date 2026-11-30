@@ -523,7 +523,7 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
     await ephemeral(
       input.channel_id ?? row.card_channel,
       input.user_id,
-      row.card_thread_ts ?? row.card_ts,
+      row.card_thread_ts,
       `This is a protected record, so approving needs a why. Reply in the card's thread: \`approve: <why>\` (${MIN_WHY} characters or more). Nothing was changed.`,
     );
     return { status: 200, body: { ok: false, reason: 'why_required', raise: false, approval_id: row.approval_id, message: `Approving a change to a protected record needs a why of ${MIN_WHY} characters or more. Nothing was changed.` } };
