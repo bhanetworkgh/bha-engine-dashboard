@@ -16824,3 +16824,9 @@ Files:      server/src/protectedRecords.ts, server/test/protected-records.test.c
 Problem:    None of the nine carries Pilot Contract, Pilot Gates, Pilot Decision or Pilot Lead (only KT61 does, read from engine_commercial_cards), so the field rule did not cover them.
 Fix:        Listed by id in PROTECTED_CARDS with a why each; the test pins all nine and that GNFA is not protected. 10 of 10 pass.
 Decision:   write_vfarm_gate (Stage 1, Stage 2, offer records) is in Bays' and Genie's scope and is not held. It is a gate surface, but adding it needs Jason's yes first, so it is raised in the thread, not added.
+## 2026-11-30 20:45 — Instagram caption may not name the vFarm page (Jason's no-plain-/vfarm lock)
+Intent:     Jason accepted the tagging baseline in #bha-media-twin 1794945605.309419 with the rule "no plain /vfarm CTAs". Re-checking every draft that can still post before the tagged week starts.
+Files:      server/src/mediaLinks.ts, server/src/mediaPosts.ts, server/test/media-links.test.cjs, CLAUDE.md
+Problem:    MTP-1796056330589-8HKQ (drafted 30 Nov 16:32 UTC, after the 29 Nov audit) has an Instagram caption ending "Join vFarm Early Access: bhanetwork.org/vfarm". Instagram text is never tagged (TAG_IN_TEXT is linkedin, x, facebook), so the untagged_link guard skipped it and Approve would have posted a plain /vfarm address.
+Fix:        addressesInCaption (pure) finds any vFarm address in an Instagram caption; Approve refuses vfarm_address_in_caption, telling the approver to say "link in bio". test:media-links 12 checks (new check 12); test:media-claims 26, test:media-log 7, test:media-doctrine 7 pass.
+Decision:   Refuse rather than rewrite the words: adding or changing approved copy is not this code's job (same rule as tagText). The 8HKQ caption itself is corrected through edit_media_post, recorded on its edits.

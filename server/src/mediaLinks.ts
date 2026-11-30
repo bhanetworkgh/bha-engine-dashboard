@@ -54,6 +54,17 @@ export function untaggedLinks(text: string, postId: string): string[] {
   return (String(text ?? '').match(VFARM_LINK) ?? []).filter((l) => campaignOf(l) !== postId);
 }
 
+/**
+ * A vFarm address written into a platform whose text is never tagged (Instagram), tagged or not (30 Nov 2026, Destiny —
+ * Jason's lock in #bha-media-twin 1794945605.309419: "no plain /vfarm CTAs"). A caption link is not clickable, so a reader
+ * types the address and lands untagged; the tagged link goes in the bio, and the caption says "link in bio". Approve
+ * refuses a caption that still names the page.
+ */
+export function addressesInCaption(text: string, platform: string): string[] {
+  if ((TAG_IN_TEXT as readonly string[]).includes(platform)) return [];
+  return String(text ?? '').match(VFARM_LINK) ?? [];
+}
+
 /** The MTP id a tagged link carries, or null. */
 export function campaignOf(url: string): string | null {
   const m = String(url ?? '').match(/[?&]utm_campaign=(MTP-\d+-[A-Z0-9]{4})/);

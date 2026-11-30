@@ -29,7 +29,7 @@ import { record } from './engineEvents';
 import * as events from './events';
 import * as n8n from './n8n';
 import * as slack from './slack';
-import { formatOf, tagText, untaggedLinks, TAG_IN_TEXT, type Format } from './mediaLinks';
+import { formatOf, tagText, untaggedLinks, addressesInCaption, TAG_IN_TEXT, type Format } from './mediaLinks';
 
 export const SCHEMA = 'media.post.v1';
 export const JASON = 'U0A9V97949F';
@@ -658,6 +658,8 @@ export async function decide(postId: string, input: DecideInput) {
       draft = tagPlatform(p!, platform, postId, before!.card).next;
       const left = (TAG_IN_TEXT as readonly string[]).includes(platform) ? [draft.text, ...(draft.thread ?? [])].flatMap((t) => untaggedLinks(t, postId)) : [];
       if (left.length) refuse('untagged_link', `The ${platform} draft still links to the vFarm page without its tracked link (${left[0]}), so it cannot be approved. Every Media Twin post carries its own tagged /vfarm link.`);
+      const typed = [draft.text, ...(draft.thread ?? [])].flatMap((t) => addressesInCaption(t, platform));
+      if (typed.length) refuse('vfarm_address_in_caption', `The ${platform} caption names the vFarm page (${typed[0]}). A caption link is not clickable, so a reader would type it and arrive untagged. Say "link in bio" instead (the tagged link is stored for the bio), then approve.`);
     }
     if (decision === 'approve') {
       const card = before!.card ?? {};

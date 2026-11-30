@@ -98,4 +98,11 @@ check('Instagram keeps its words and still gets its stored tagged link', () => {
   assert.equal(a.changed, true);
 });
 
+check('an Instagram caption that names the vFarm page is caught; other platforms and clean captions are not', () => {
+  assert.deepEqual(links.addressesInCaption('Join vFarm Early Access: bhanetwork.org/vfarm', 'instagram'), ['bhanetwork.org/vfarm']);
+  assert.equal(links.addressesInCaption(`Tap the link in bio. ${links.taggedLink('instagram', ID, 'image')}`, 'instagram').length, 1);
+  assert.deepEqual(links.addressesInCaption('Join vFarm Early Access: link in bio', 'instagram'), []);
+  assert.deepEqual(links.addressesInCaption('Go: bhanetwork.org/vfarm', 'linkedin'), []);
+});
+
 console.log(`media links: ${n} checks pass`);
