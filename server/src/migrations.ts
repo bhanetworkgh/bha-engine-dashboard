@@ -5575,6 +5575,17 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_genie_builder_interactions ADD COLUMN IF NOT EXISTS sop_override jsonb`,
     ],
   },
+  {
+    // 30 Nov 2026, Destiny (Jason's ask of 27 Nov, C0AFR4BH9UH 1795485826.492839, LOOP-1795814597682-Y31Y): Ahad is
+    // backup approver on Media Twin cards. mediaPosts.APPROVERS is the one list in code; this CHECK holds the same ids.
+    // media-twin-reviewer stays allowed so the 24 to 26 Nov decisions written by the retired second review still pass.
+    id: 174,
+    name: 'media post decisions: Ahad as backup approver',
+    statements: [
+      `ALTER TABLE engine_media_post_decisions DROP CONSTRAINT IF EXISTS engine_media_post_decisions_decided_by_check`,
+      `ALTER TABLE engine_media_post_decisions ADD CONSTRAINT engine_media_post_decisions_decided_by_check CHECK (decided_by IN ('U0A9V97949F','U0AEW3TBYH1','U0AC6RFNP3P','media-twin-reviewer'))`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

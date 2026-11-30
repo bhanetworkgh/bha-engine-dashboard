@@ -310,6 +310,19 @@ export interface EngineStrain {
 }
 export const getEngineStrain = () => api<EngineStrain>('/api/engine-health/strain');
 
+/** BHARAG2's database as the watcher last read it (30 Nov 2026, V957): server/src/bharagDbWatch.ts. */
+export interface BharagDbState {
+  status: 'ok' | 'degraded' | 'down' | 'watching' | 'not_read';
+  headline: string;
+  for_cst: string;
+  for_vfarm: string;
+  stale: boolean;
+  last_read: { at: string; health: string; ms: number | null; detail: string } | null;
+  episode: { id: string; kind: string; started_at: string; incident: { local_id: string; ledger_id: string | null } } | null;
+  probe_url: string;
+}
+export const getBharagDb = () => api<BharagDbState>('/api/engine-health/bharag-db');
+
 
 /**
  * Puts one repair back: restores the workflow as it stood before it.
@@ -870,6 +883,47 @@ export interface MeasureData {
   rules: string[];
 }
 export const getMediaMeasure = () => api<MeasureData>('/api/media-measure');
+
+/** The Media Twin daily log and week counts (30 Nov 2026, Y31Y): server/src/mediaLog.ts. */
+export interface MediaLogPlatform {
+  platform: string;
+  draft_text: string;
+  edits: { at: string; by: string; by_name: string; reason: string; human: boolean }[];
+  decisions: { decision: string; by: string; by_name: string; human: boolean; reason: string; via: string | null; at: string }[];
+  decision_now: string;
+  final_text: string | null;
+  posted_url: string | null;
+  posted_at: string | null;
+  state: string;
+}
+export interface MediaLogWeek {
+  from: string;
+  to: string;
+  drafts: number;
+  originals: number;
+  rewrites: number;
+  platform_drafts: number;
+  blocked_by_human: number;
+  approved_by_human: number;
+  human_edits_before_approval: number;
+  platforms_edited_before_approval: number;
+  went_live: number;
+  by_reviewer_retired: number;
+  test_drafts_left_out: number;
+  by_platform: Record<string, { drafts: number; blocked_by_human: number; human_edits: number; approved_by_human: number; went_live: number }>;
+  by_approver: Record<string, { approved: number; blocked: number }>;
+}
+export interface MediaLogData {
+  day: string;
+  timezone: string;
+  drafts: { post_id: string; revision: number; replaces: string | null; status: string; headline: string; created_at: string; platforms: MediaLogPlatform[] }[];
+  test_drafts_left_out: number;
+  week: MediaLogWeek;
+  approvers: { id: string; name: string; backup: boolean }[];
+  reviewer_note: string;
+  note: string | null;
+}
+export const getMediaLog = (day: string) => api<MediaLogData>(`/api/media-log?day=${encodeURIComponent(day)}`);
 
 /**
  * A lead's status, or its notes, or both. Nothing else about a lead is

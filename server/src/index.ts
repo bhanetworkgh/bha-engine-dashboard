@@ -140,6 +140,8 @@ import * as logstream from './logstream';
 import * as researchSignals from './researchSignals';
 import * as vfarmCustomerEvents from './vfarmCustomerEvents';
 import * as creditOut from './creditOut';
+import * as bharagDbWatch from './bharagDbWatch';
+import * as mediaLog from './mediaLog';
 import * as apifyUsage from './apifyUsage';
 import * as genieSkipWarn from './genieSkipWarn';
 import * as modelSpend from './modelSpend';
@@ -1246,6 +1248,18 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         hint: 'POST { submission_id, answers: { <missing field>: <answer> }, requester_user_id (Destiny or Jason), dry_run? }.',
       },
       /** The end of day report (24 Nov 2026, eodReport.ts): dry_run builds today's report and posts nothing; force posts it now, once per New York day. */
+      /** BHARAG2 database watch (30 Nov 2026, V957): one look on demand. simulate (outage|slow|ok) is the forced path and never writes or posts. */
+      '/api/engine/bharag-db/check': {
+        kind: 'incidents',
+        store: async (b) => {
+          const sim = b.simulate === 'outage' || b.simulate === 'slow' || b.simulate === 'ok' ? b.simulate : undefined;
+          if (b.simulate != null && !sim) throw new systemFeeds.FeedError(422, 'simulate must be outage, slow or ok.');
+          const r = await bharagDbWatch.check({ simulate: sim, dry_run: b.dry_run !== false, streak: Number(b.streak) || undefined });
+          return { ...r, inserted: 0, updated: r.dry_run ? 0 : 1, unchanged: r.dry_run ? 1 : 0 };
+        },
+        describe: (r) => `bharag2 db: ${String((r.read as { health?: string })?.health)}${r.forced ? ' (forced)' : ''}${r.opened ? ', episode opened' : ''}${r.dry_run ? ', dry run' : ''}`.slice(0, 400),
+        hint: 'POST { dry_run? (default true: judges against a copy and writes nothing), simulate? (outage | slow | ok: a made-up read, always a dry run), streak? (1 to 5 made-up reads in a row) }.',
+      },
       '/api/engine/eod-report': {
         kind: 'loops',
         store: async (b) => {
@@ -1489,6 +1503,12 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
             const r = await mediaPosts.retagWaiting({ dry_run: body?.dry_run === true });
             await log(r.retagged && !r.dry_run ? 'updated' : 'unchanged', `retag: ${r.checked} checked, ${r.retagged} ${r.dry_run ? 'would be ' : ''}retagged`, null);
             return send(res, 200, r);
+          }
+          // 30 Nov 2026 (Y31Y): Jason's daily log and the week's counts (mediaLog.ts), for n8n's daily report.
+          if (postId === 'daily-log' && !sub && method === 'GET') {
+            const r = await mediaLog.dailyLog(url.searchParams.get('day'));
+            await log('read', `daily log ${r.day}: ${r.drafts.length} draft(s)`, null);
+            return send(res, 200, { ok: true, ...r });
           }
           if (!postId && method === 'GET') {
             const slackTs = url.searchParams.get('slack_ts');
@@ -2752,6 +2772,9 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         return send(res, 200, await codeChecks.read());
       case '/api/media-post-log':
         return send(res, 200, await mediaPostLog.read({ limit: 500 }));
+      /** The Media Twin daily log (30 Nov 2026, Y31Y): mediaLog.dailyLog, the Daily log tab and read_media_posts log_day share it. */
+      case '/api/media-log':
+        return send(res, 200, await mediaLog.dailyLog(url.searchParams.get('day')));
       case '/api/media-posts':
         return send(res, 200, await mediaPosts.read({ limit: 200 }));
       case '/api/media-measure':
@@ -2789,6 +2812,9 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       case '/api/engine-health/strain':
         return send(res, 200, await engineStrain.read(Number(url.searchParams.get('hours')) || 24));
       /** Which AI provider each part runs on (8 Nov 2026). The page route and read_providers share providers.read. */
+      /** BHARAG2's database state (30 Nov 2026, V957). The page's line and get_health share bharagDbWatch.read. */
+      case '/api/engine-health/bharag-db':
+        return send(res, 200, await bharagDbWatch.read());
       case '/api/engine-health/providers':
         return send(res, 200, await providers.read());
       case '/api/engine-health/metrics': {
@@ -4054,6 +4080,7 @@ async function boot(): Promise<void> {
       .then((n) => n && console.log(`[vfarm-customers] ${n} lead event(s) written for leads already held`))
       .catch((e) => console.error(`[vfarm-customers] lead backfill failed: ${(e as Error).message}`));
     creditOut.startWatching();
+    bharagDbWatch.startWatching();
     apifyUsage.startWatching();
     genieSkipWarn.startWatching();
     rssReports.startWatching();

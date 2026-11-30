@@ -92,6 +92,8 @@
     "test:n8n-mcp": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/n8n-mcp.test.cjs",
     "test:sops": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/sops.test.cjs",
     "test:pattern-capture": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/pattern-capture.test.cjs",
+    "test:bharag-db-watch": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/bharag-db-watch.test.cjs",
+    "test:media-log": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/media-log.test.cjs",
     "test:credit-out": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/credit-out.test.cjs",
     "test:logstream": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/logstream.test.cjs",
     "test:vfarm-lead-dedup": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/vfarm-lead-dedup.test.cjs",

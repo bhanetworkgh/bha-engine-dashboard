@@ -19,7 +19,8 @@
  *     until the live records say so: TU4O Closed, a real Stage 1 record passed, and a real cabinet log saved
  *     as evidence under TARGET_PROOF_GATE. The same line framed as what we are building or testing is fine.
  *   - clean: none of these.
- * No publish without a claim check and a recorded approver. Only Jason or Destiny decide.
+ * No publish without a claim check and a recorded approver. Jason or Destiny decide, and Ahad as their backup
+ * (30 Nov 2026, Jason's ask of 27 Nov, LOOP-1795814597682-Y31Y): APPROVERS below is the one list.
  *
  * `claimCheck()` is pure, so the rules are tested without a database; `targetGate()` reads the records.
  */
@@ -33,7 +34,20 @@ import { formatOf, tagText, untaggedLinks, TAG_IN_TEXT, type Format } from './me
 export const SCHEMA = 'media.post.v1';
 export const JASON = 'U0A9V97949F';
 export const DESTINY = 'U0AEW3TBYH1';
-export const APPROVERS: Record<string, string> = { [JASON]: 'Jason', [DESTINY]: 'Destiny' };
+export const AHAD = 'U0AC6RFNP3P';
+/**
+ * Who owns the Media Twin's drafts: marks a pattern, puts a draft on one, edits its words, records a live link by
+ * hand. Jason and Destiny only.
+ */
+export const OWNERS: Record<string, string> = { [JASON]: 'Jason', [DESTINY]: 'Destiny' };
+/**
+ * Who may Approve or Reject a card (decide, approve_media_post), the one list (30 Nov 2026, Destiny — Jason's ask
+ * of 27 Nov, C0AFR4BH9UH 1795485826.492839, LOOP-1795814597682-Y31Y): the owners, and Ahad as backup approver.
+ * The table's CHECK on engine_media_post_decisions.decided_by holds the same ids (migration 174); a change here is
+ * a change there.
+ */
+export const APPROVERS: Record<string, string> = { ...OWNERS, [AHAD]: 'Ahad' };
+export const BACKUP_APPROVERS: readonly string[] = [AHAD];
 
 export const PLATFORMS = ['linkedin', 'x', 'facebook', 'instagram'] as const;
 export type Platform = (typeof PLATFORMS)[number];
@@ -619,7 +633,7 @@ const deciderName = (by: string) => APPROVERS[by] ?? (by === REVIEWER_ID ? 'the 
 /** Records Jason's (or Destiny's) Approve or Reject for one platform. Append-only history beside the row. */
 export async function decide(postId: string, input: DecideInput) {
   const by = bare(s(input.by, 40));
-  if (!by || !APPROVERS[by]) refuse('not_permitted', `Only Jason or Destiny decide on a Media Twin post${by ? `; ${by} is not one of them` : ''}.`, 403);
+  if (!by || !APPROVERS[by]) refuse('not_permitted', `Only Jason or Destiny, or Ahad as backup approver, decide on a Media Twin post${by ? `; ${by} is not one of them` : ''}.`, 403);
   const platform = s(input.platform, 20) as Platform;
   if (!(PLATFORMS as readonly string[]).includes(platform)) refuse('bad_value', `platform must be one of ${PLATFORMS.join(', ')}.`);
   const decision = s(input.decision, 10);
@@ -758,7 +772,7 @@ export async function markPattern(input: { pattern_ref?: unknown; by?: unknown; 
   const ref = s(input.pattern_ref, 80);
   const by = bare(s(input.by, 40));
   const reason = s(input.reason, 500);
-  if (!by || !APPROVERS[by]) refuse('not_permitted', 'Only Jason or Destiny mark a pattern for automated reuse.', 403);
+  if (!by || !OWNERS[by]) refuse('not_permitted', 'Only Jason or Destiny mark a pattern for automated reuse.', 403);
   if (!ref) refuse('bad_value', 'pattern_ref is the Codex entry that holds the pattern.');
   if (!reason || reason.length < 3) refuse('bad_value', 'A reason is required.');
   return withTransaction(async (db) => {
@@ -775,7 +789,7 @@ export async function markPattern(input: { pattern_ref?: unknown; by?: unknown; 
 /** Says which pattern a draft belongs to, or clears it. Only a draft that names a pattern can reach the gate. */
 export async function setPattern(postId: string, input: { pattern_ref?: unknown; by?: unknown; dry_run?: unknown }) {
   const by = bare(s(input.by, 40));
-  if (!by || !APPROVERS[by]) refuse('not_permitted', 'Only Jason or Destiny put a draft on a pattern.', 403);
+  if (!by || !OWNERS[by]) refuse('not_permitted', 'Only Jason or Destiny put a draft on a pattern.', 403);
   const ref = s(input.pattern_ref, 80);
   return withTransaction(async (db) => {
     const row = await one(db, postId, true);
@@ -807,7 +821,7 @@ export interface EditInput {
  */
 export async function editText(postId: string, input: EditInput) {
   const by = bare(s(input.by, 40));
-  if (!by || !APPROVERS[by]) refuse('not_permitted', `Only Jason or Destiny edit a Media Twin post${by ? `; ${by} is not one of them` : ''}.`, 403);
+  if (!by || !OWNERS[by]) refuse('not_permitted', `Only Jason or Destiny edit a Media Twin post${by ? `; ${by} is not one of them` : ''}.`, 403);
   const platform = s(input.platform, 20) as Platform;
   if (!(PLATFORMS as readonly string[]).includes(platform)) refuse('bad_value', `platform must be one of ${PLATFORMS.join(', ')}.`);
   const reason = s(input.reason, 500);
@@ -908,7 +922,7 @@ export async function recordPosted(postId: string, input: { platform?: unknown; 
   const postedId = s(input.posted_id, 200);
   const postedUrl = s(input.posted_url, 500);
   const by = s(input.by, 40);
-  if (by && !APPROVERS[by]) refuse('not_permitted', `Only Jason or Destiny record a live link; ${by} is not one of them.`, 403);
+  if (by && !OWNERS[by]) refuse('not_permitted', `Only Jason or Destiny record a live link; ${by} is not one of them.`, 403);
   if (!postedId) refuse('bad_value', 'posted_id is required.');
   if (!postedUrl || !/^https:\/\//.test(postedUrl)) refuse('bad_value', 'posted_url must be the live https link.');
   return withTransaction(async (db) => {
@@ -1070,7 +1084,7 @@ export async function read(input: { post_id?: string | null; status?: string | n
       'Blocked: "sensor-driven irrigation" and "fully automated farm" are not true of vFarm yet; a blocked platform cannot be approved.',
       `Target: a reliability claim stated as today's behaviour ("no surprises", "only runs when needed", "feels like an appliance"); it cannot be approved until ${STAGE_GATE_LOOP} is Closed, a real Stage 1 record has passed and a real cabinet log is saved as evidence under ${TARGET_PROOF_GATE}. Framed as what we are building or testing, it is fine.`,
       'Flagged: a number about how the farm performs or what it earns; Jason checks it before approving.',
-      'Only Jason or Destiny decide; a reject carries a note, and the Media Twin rewrites the draft from it as the next revision.',
+      'Jason or Destiny decide, and Ahad as backup approver; a reject carries a note, and the Media Twin rewrites the draft from it as the next revision.',
       'Approve posts that platform live on LinkedIn, X, Facebook and Instagram, any day (the standard from 15 Nov 2026, LinkedIn from 18 Nov). A platform with a live link went out; one approved with no link has not posted yet.',
     ],
   };

@@ -9,6 +9,7 @@
  * `edit_media_post` — a person's exact words on a draft still waiting for its decision. Write connection, no agent's scope.
  */
 import * as posts from '../mediaPosts';
+import * as mediaLog from '../mediaLog';
 import * as n8n from '../n8n';
 import * as slack from '../slack';
 import { auditClose, auditOpen } from './writeTools';
@@ -19,7 +20,7 @@ const str = (args: Record<string, unknown>, key: string): string => (typeof args
 export const readMediaPosts: ToolDefinition = {
   name: 'read_media_posts',
   description:
-    'Read the Media Twin\'s drafts (media.post.v1), newest first: for each, the occasion and angle, the text for LinkedIn, X, Facebook and Instagram, the branded card and its image links, the claim check per platform (clean, flagged, target, blocked, with the sentence that tripped it and, on a target, which Stage 1 records are missing), Jason\'s Approve or Reject per platform with his note, the revision and the draft it replaced, the Slack card, and analytics once posting is on. Use it to see what is waiting on Jason, what he rejected and why (read the notes before rewriting a draft), and what has been approved. Each post\'s text comes back whole. Test drafts are left out unless include_test is true. Returns {schema, looked_at, summary, counts, posts, rules}: looked_at says how many drafts matched and whether all of them are in the answer, and summary gives one line per draft (status, headline, each platform live with its link or its decision) before the drafts in full. A plain read shows the NEWEST drafts only: to find a particular post, whatever its age, pass search (its words, e.g. "vertical farm twin") or post_id, or slack_ts (the ts of its Slack card or that card\'s thread). Never say a post was not done or not posted from a read that did not include it. For what went out (what was posted today, what went live on LinkedIn), pass posted_since (a date or time, e.g. today\'s date) and optionally platform: it answers one line per platform posted, with the live link and the whole text.',
+    'Read the Media Twin\'s drafts (media.post.v1), newest first: for each, the occasion and angle, the text for LinkedIn, X, Facebook and Instagram, the branded card and its image links, the claim check per platform (clean, flagged, target, blocked, with the sentence that tripped it and, on a target, which Stage 1 records are missing), Jason\'s Approve or Reject per platform with his note, the revision and the draft it replaced, the Slack card, and analytics once posting is on. Use it to see what is waiting on Jason, what he rejected and why (read the notes before rewriting a draft), and what has been approved. Each post\'s text comes back whole. Test drafts are left out unless include_test is true. Returns {schema, looked_at, summary, counts, posts, rules}: looked_at says how many drafts matched and whether all of them are in the answer, and summary gives one line per draft (status, headline, each platform live with its link or its decision) before the drafts in full. A plain read shows the NEWEST drafts only: to find a particular post, whatever its age, pass search (its words, e.g. "vertical farm twin") or post_id, or slack_ts (the ts of its Slack card or that card\'s thread). Never say a post was not done or not posted from a read that did not include it. For what went out (what was posted today, what went live on LinkedIn), pass posted_since (a date or time, e.g. today\'s date) and optionally platform: it answers one line per platform posted, with the live link and the whole text. For Jason\'s daily log (30 Nov 2026), pass log_day (YYYY-MM-DD, New York): each draft of that day per platform with the text the Media Twin wrote, every human edit, every decision with its reason, and the final posted text and link, plus that week\'s counts (drafts, blocked by a person, human edits before approval, approvals, went live).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -31,12 +32,15 @@ export const readMediaPosts: ToolDefinition = {
       platform: { type: 'string', enum: ['linkedin', 'x', 'facebook', 'instagram'], description: 'With posted_since, one platform only.' },
       search: { type: 'string', description: 'Words the draft contains (its text, headline, angle or id), e.g. "vertical farm twin". Every word must appear. Finds a draft whatever its age.' },
       slack_ts: { type: 'string', description: 'The ts of a Media Twin card in Slack, or of the thread it sits in: returns the draft that card belongs to.' },
+      log_day: { type: 'string', description: 'A New York day (YYYY-MM-DD): the daily log for that day and its week\'s counts instead of the drafts list.' },
     },
     additionalProperties: false,
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read the Media Twin drafts' },
   handler: async (args) =>
-    str(args, 'posted_since')
+    str(args, 'log_day')
+      ? { ok: true, ...(await mediaLog.dailyLog(str(args, 'log_day'))) }
+      : str(args, 'posted_since')
       ? { ok: true, ...(await posts.posted({ since: str(args, 'posted_since'), platform: str(args, 'platform') || null, limit: typeof args.limit === 'number' ? args.limit : 50 })) }
       : {
     ok: true,
@@ -245,7 +249,7 @@ async function markCardApproved(channel: string | null, ts: string | null, byNam
 export const approveMediaPost: ToolDefinition = {
   name: 'approve_media_post',
   description:
-    "Approve one or more platforms of a Media Twin draft, the same Approve the Slack card gives: the claim rules run again on the stored text, and an approved platform posts live (its link goes in that card's thread). Then each card is rewritten without its buttons, saying who approved it and when. HELD HERE: requester_user_id is Jason or Destiny (not_permitted); refused on any agent token; a blocked or uncleared target claim is refused. dry_run checks the draft and changes nothing. Audited on engine_mcp_writes.",
+    "Approve one or more platforms of a Media Twin draft, the same Approve the Slack card gives: the claim rules run again on the stored text, and an approved platform posts live (its link goes in that card's thread). Then each card is rewritten without its buttons, saying who approved it and when. HELD HERE: requester_user_id is Jason or Destiny, or Ahad as backup approver (not_permitted); refused on any agent token; a blocked or uncleared target claim is refused. dry_run checks the draft and changes nothing. Audited on engine_mcp_writes.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -265,7 +269,7 @@ export const approveMediaPost: ToolDefinition = {
     const postId = str(args, 'post_id');
     const list = Array.isArray(args.platforms) ? [...new Set((args.platforms as unknown[]).map(String))] : [];
     if (!list.length) return { ok: false, reason: 'bad_value', message: 'Name at least one platform.' };
-    if (!posts.APPROVERS[requester]) return { ok: false, reason: 'not_permitted', message: 'Only Jason or Destiny approve a Media Twin post.' };
+    if (!posts.APPROVERS[requester]) return { ok: false, reason: 'not_permitted', message: 'Only Jason or Destiny, or Ahad as backup approver, approve a Media Twin post.' };
     const audit = await auditOpen({ tool: 'approve_media_post', args, access: deps.access, kind: 'media_posts', requester, dry_run: dry });
     if (dry) {
       const read = await posts.read({ post_id: postId, status: null, include_test: true, limit: 1, search: null, slack_ts: null });

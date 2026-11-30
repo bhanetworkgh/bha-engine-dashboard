@@ -75,6 +75,8 @@ jobs:
       - run: npm run test:record-check
       - run: npm run test:protected-records
       - run: npm run test:builder-trail
+      - run: npm run test:bharag-db-watch
+      - run: npm run test:media-log
       # The M1 decision core (PR #26) is not on main. Its tests run on any branch that defines the
       # script, and this step says so, by name, where it does not.
       - name: test:acceptance-decision (M1, where the branch has it)

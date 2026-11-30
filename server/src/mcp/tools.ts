@@ -104,6 +104,7 @@ import { component, dataSources, pageByPath, pageData, pageFiles, pages, pageStr
 import { assertAgentSql, describeTables, DEFAULT_ROWS, MAX_ROWS, runSelect } from './sql';
 import { assertKind, diff, RESYNC_ROUTE, SOURCE_OF, status as mirrorStatus } from './inventory';
 import * as logs from './logs';
+import * as bharagDbWatch from '../bharagDbWatch';
 
 /** What the tools need from the server they are mounted on. */
 export interface ToolDeps {
@@ -628,6 +629,8 @@ const getHealth: ToolDefinition = {
       source_tree_readable: sourceAvailable(),
       probed: doProbe,
       sources: probes,
+      // 30 Nov 2026 (V957): BHARAG2's database as the watcher last read it, never probed again here.
+      bharag_db: await bharagDbWatch.read().catch((e) => ({ status: 'not_read', headline: `The BHARAG2 database watch could not be read: ${(e as Error).message}` })),
     };
   },
 };

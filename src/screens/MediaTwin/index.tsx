@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useData } from '../../app/useData';
 import { getHeroBay, getMediaDoctrine, getMediaDrafts, getMediaMeasure, getMediaPostLog, type DoctrineChange, type DoctrineData, type MediaPostLogData } from '../../data';
+import { DailyLog } from './DailyLog';
 import { Drafts } from './Drafts';
 import { HeroBay } from './HeroBay';
 import { Measurement } from './Measurement';
@@ -41,6 +42,9 @@ import {
  * (server/src/mediaPostLog.ts holds the rules). Clips and the weekly platform
  * report are not here yet, and the page does not pretend they are.
  *
+ * **Daily log** (2026-11-30, Y31Y): one New York day per platform, the drafted text, human edits, each decision with
+ * its reason, the final text and link, and the week's counts, from server/src/mediaLog.ts.
+ *
  * **Measurement** (2026-11-28, Jason's Media Twin v1 order): one row per asset with what it did and the tagged
  * signups it brought in, from server/src/mediaMeasure.ts.
  *
@@ -49,7 +53,7 @@ import {
  * simulated or not verified by `server/src/heroBay.ts`. Read only.
  */
 
-const TABS = ['Drafts', 'Measurement', 'Doctrine', 'Posts', 'Hero bay'] as const;
+const TABS = ['Drafts', 'Daily log', 'Measurement', 'Doctrine', 'Posts', 'Hero bay'] as const;
 type Tab = (typeof TABS)[number];
 
 const when = (iso: string | null) => (iso ? iso.slice(0, 16).replace('T', ' ') : '—');
@@ -80,6 +84,8 @@ export default function MediaTwin() {
         ) : (
           <Drafts data={drafts.data} />
         )
+      ) : tab === 'Daily log' ? (
+        <DailyLog />
       ) : tab === 'Measurement' ? (
         measure.status === 'error' && !measure.data ? (
           <LoadFailed error={measure.error} />

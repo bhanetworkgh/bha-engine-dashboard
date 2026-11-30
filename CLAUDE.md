@@ -3481,6 +3481,28 @@ meta `anthropic_out.state`, event `anthropic_credit_out`, same window and one al
 saying that with both out the agents cannot answer at all. Anthropic has no balance API, so it alerts
 on the first refusal, not before. `npm run test:credit-out` pins the first two watches.
 
+**The BHARAG2 database alarm** (30 Nov 2026, Destiny — LOOP-1795444282603-V957). `server/src/bharagDbWatch.ts`, a
+look every minute (timer `bharag2 db watch`; `BHARAG_DB_WATCH=off` stops it). It reads BHARAG2's own public
+`GET /ready` (`BHARAG_DB_PROBE_URL`, else BHARAG's API origin with `/ready`), which runs `SELECT 1` on its database
+and answers `checks.database`; it asks twice in a row and the faster read is the latency, because `/ready` also makes
+a real OpenAI call cached for 60 seconds. Only `checks.database` and that latency are judged: a 503 for OpenAI with
+database true is not this alarm's. **States** (`RULE`, nowhere else): ok; slow past 3,000 ms; down when the database
+check fails, BHARAG2 does not answer, or answers with no database check. **An episode** opens after 2 looks down in a
+row (`DB_OUTAGE`) or 3 slow (`DB_DEGRADED`), is upgraded in place if a degraded one goes down, and ends after 2 good
+looks. **Once per episode**: one alert in the engine alerts channel as Bays tagging `QUOTA_ALERT_MENTIONS`, with what
+it means for CST and vFarm in plain words, the upgrade and the recovery as replies in its thread; one incident, written
+into Engine health at once (`engine_incidents`, lane `bharag2` while the ledger has not taken it, so the ledger poll
+never closes it) and opened in BHARAG's ledger on the Bays lane, subsystem `PIPELINE`, error class `DB_OUTAGE` or
+`DB_DEGRADED` (the ledger lives in the database that may be down, so the open is retried every look and the row is
+re-keyed onto the ledger id when it lands), closed `self_healed` on recovery (opened first if it never landed); a
+`bharag_db_alarm` and a `bharag_db_recovered` event. State is `meta` `bharag_db.state`; a post Slack refuses is owed
+and tried again. It never restarts or changes BHARAG2. **The DB state signal** (`read()`: status, headline, for_cst,
+for_vfarm) is on `get_health` (`bharag_db`), `GET /api/engine-health/bharag-db` and a line under Engine health's
+strain line. `POST /api/engine/bharag-db/check` (`x-dashboard-key`) runs one look on demand, `dry_run` by default;
+`simulate` (outage, slow, ok) with `streak` (1 to 5) is the forced path: made-up reads through the same rules against a
+copy of the state, writing and posting nothing, answering the alert and ledger body it would send.
+`npm run test:bharag-db-watch` (unit job).
+
 ## 5. Design
 
 **Feel:** a modern consumer dashboard in the manner of Apple's account pages.
@@ -4711,6 +4733,8 @@ Twin's clips and weekly platform report are not on the page and it says so.
 **A rewrite keeps the records its draft rested on** (17 Nov 2026, Destiny — LOOP-1794859197285-VMZR: MTP-1794839176882-WKJK came back with `sources.codex` empty, losing the Codex log its failure story rested on). `mediaPosts.mergeSources`: on create with a `parent_post_id`, the parent's `codex`, `loops`, `news` and `slack` lists are carried onto the rewrite, the rewrite's own ids added after them, each once; everything else in `sources` is the rewrite's own. The failure-story check (Jason's rule 1) runs on the merged lists. `npm run test:media-rewrite-sources`.
 
 **The second review is retired; Approve posts** (26 Nov 2026, Destiny: back to the way it was). The Media Twin drafts, the Approve / Reject cards come to #bha-media-twin, and an Approve by Jason or Destiny posts that platform live (`autoPostFor`); Reject rewrites it from the note. The reviewer model, `mediaReview.ts`, `POST /api/engine/media-posts/:id/review`, the autopost pause (`/api/engine/media-autopost`, `set_media_autopost`, Genie's hold) and `test:media-review` are removed; n8n's Daily Draft and Rewrite Draft post the cards straight after saving (restore points 8b826514 and 72e7423f). Decisions written as `media-twin-reviewer` from 24 to 26 Nov stay on record (migration 157's constraint is kept, nothing writes it now).
+
+**Ahad is backup approver, and the daily log** (30 Nov 2026, Destiny — Jason's ask of 27 Nov, C0AFR4BH9UH 1795485826.492839, LOOP-1795814597682-Y31Y). `mediaPosts.APPROVERS` is the one list of who may Approve or Reject a card (`decide`, the Slack card through Media Twin — Front Door, `approve_media_post`): Jason, Destiny and Ahad (`U0AC6RFNP3P`, `BACKUP_APPROVERS`); migration 174's CHECK on `engine_media_post_decisions.decided_by` holds the same ids plus the retired `media-twin-reviewer`, and `test:media-log` fails if the two disagree. Editing a draft's words, marking a pattern, putting a draft on one and recording a live link by hand stay Jason's and Destiny's (`OWNERS`). The dashboard's own Approve button is behind the admin login, so it is still only theirs. **The daily log** is `server/src/mediaLog.ts`: one New York day, each draft platform by platform with the text the Media Twin wrote (before any edit), every edit (a person's, or the engine's link tagging, marked apart), every decision with its reason (an Approve says it carries none), and the final text and live link once it went out; and the week's counts (Monday to Sunday, New York): drafts, originals and rewrites, posts blocked by a person, human edits before approval, approvals, went live, per platform and per approver. **The AI reviewer path Jason named is dropped**: the second review was retired on 26 Nov, so every decision since is a person's; its 24 to 26 Nov decisions are listed as written and counted apart (`by_reviewer_retired`). Read on the Media Twin page's Daily log tab (`GET /api/media-log?day=`), `read_media_posts` with `log_day`, and `GET /api/engine/media-posts/daily-log?day=` (`x-dashboard-key`) for n8n's Daily Report. `npm run test:media-log` (unit job). Not done here: the Approval Card's footer still says only Jason or Destiny decide, and the cards tag only them; n8n's Daily Report does not read the log yet.
 
 **Each platform's card keeps its own thread** (7 Nov 2026, Destiny: a rewrite of RAN6 put all four new cards under the LinkedIn card). A draft posts one card per platform, and the dashboard held only the first card's ts, so `Media Twin — Rewrite Draft` posted every platform's new card in LinkedIn's thread. Now `Media Twin — Approval Card` PATCHes `slack_cards` (`[{platform, ts, thread_ts}]`) with every card it posts, stored as `slack_ts` and `slack_thread_ts` on each platform; a rewrite posts each platform's new card in that platform's own thread (`thread_ts_by_platform`), and an Approve's outcome is said there (`mediaPosts.threadFor`). A draft posted before this has no per-platform ts and falls back to its first card. `slack_ts` on the post is unchanged.
 
