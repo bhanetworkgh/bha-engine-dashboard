@@ -36,6 +36,17 @@ export const PROTECTED_LOOPS: Readonly<Record<string, Protection>> = {
 /** Commercial cards, by card_id. */
 export const PROTECTED_CARDS: Readonly<Record<string, Protection>> = {
   'CARD-1791464134711-KT61': { why: "Shibu's Pilot 1 card" },
+  // 30 Nov 2026, Jason in C0CMPB01EQN 1795924129.604279: these nine are Pilot offer or gate cards and join the
+  // set by id (none carries the Pilot fields above). CARD-1789481608916-GNFA stays off: Pilot-adjacent only.
+  'CARD-1794044103109-MMV1': { why: 'Pilot One deployment offer card' },
+  'CARD-1794000741842-WGOU': { why: 'Pilot One early access offer card' },
+  'CARD-1792683281971-KXFR': { why: 'Pilot onboarding rail: live telemetry and the Stripe deposit' },
+  'CARD-1794943159067-INWC': { why: 'Entitlement-backed plan priced into the pilot deployment fee' },
+  'CARD-1795202631466-5LIM': { why: 'Priced handover set on the Pilot One contract' },
+  'CARD-1791577913121-1FRW': { why: 'Stage-gate engine for the five-rack pilot agreement' },
+  'CARD-1794158303010-DCQT': { why: 'vFarm Assist front door and safety paging, priced as a support retainer' },
+  'CARD-1795463745323-MZDR': { why: 'Pilot 1 owner app on the Stripe offer' },
+  'CARD-1795459447611-O7C4': { why: 'Pilot One rack kit for the first paid buyer' },
 };
 
 /**

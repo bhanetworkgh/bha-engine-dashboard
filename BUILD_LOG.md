@@ -16817,3 +16817,10 @@ Files:      .github/workflows/ci.yml, BUILD_LOG.md
 Problem:    Of the Media and CST tests in package.json only test:media-log ran in CI. test:media-links failed locally (it looks for server-dist/mediaLinks.js, not server-dist/server/src); test:t0no failed on a circular import in this local build; test:monitoring-cst could not find its module path. Those three are left out until each is checked under the real build.
 Fix:        unit job runs test:media-claims (26 checks), test:media-doctrine (7), test:media-rewrite-sources (6) and test:vrfk (22), all pure and passing locally.
 Decision:   Media stays "unguarded" under Rule-1 until the mapping loop's full test set runs in CI. CST wiring is Ahad's and is not touched here.
+
+## 2026-11-30 20:45 — Nine Pilot cards join the protected set (self-improvement lane)
+Intent:     Jason's yes in C0CMPB01EQN 1795924129.604279: add the nine Pilot offer and gate cards to the protected set under KT61's hold, GNFA off.
+Files:      server/src/protectedRecords.ts, server/test/protected-records.test.cjs, CLAUDE.md
+Problem:    None of the nine carries Pilot Contract, Pilot Gates, Pilot Decision or Pilot Lead (only KT61 does, read from engine_commercial_cards), so the field rule did not cover them.
+Fix:        Listed by id in PROTECTED_CARDS with a why each; the test pins all nine and that GNFA is not protected. 10 of 10 pass.
+Decision:   write_vfarm_gate (Stage 1, Stage 2, offer records) is in Bays' and Genie's scope and is not held. It is a gate surface, but adding it needs Jason's yes first, so it is raised in the thread, not added.

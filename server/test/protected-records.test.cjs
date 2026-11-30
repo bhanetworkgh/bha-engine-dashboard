@@ -33,6 +33,11 @@ ok('the six named loops are protected and another loop is not');
 
 assert.match(pr.protectedReason('commercial', 'CARD-1791464134711-KT61', {}, { research_gleanings: 'x' }) ?? '', /KT61 is protected/);
 ok('KT61 is protected by id');
+for (const id of ['CARD-1794044103109-MMV1', 'CARD-1794000741842-WGOU', 'CARD-1792683281971-KXFR', 'CARD-1794943159067-INWC', 'CARD-1795202631466-5LIM', 'CARD-1791577913121-1FRW', 'CARD-1794158303010-DCQT', 'CARD-1795463745323-MZDR', 'CARD-1795459447611-O7C4']) {
+  assert.match(pr.protectedReason('commercial', id, {}, { research_gleanings: 'x' }) ?? '', /is protected/, id);
+}
+assert.equal(pr.protectedReason('commercial', 'CARD-1789481608916-GNFA', {}, { research_gleanings: 'x' }), null);
+ok('the nine Pilot cards Jason named on 30 Nov are protected by id, and GNFA is not');
 
 assert.match(pr.protectedReason('commercial', 'CARD-1', { 'Pilot Contract': 'v1' }, { notes: 'x' }) ?? '', /Pilot offer card/);
 assert.match(pr.protectedReason('commercial', 'CARD-1', {}, { 'Pilot Gates': 'G1' }) ?? '', /adds "Pilot Gates"/);
