@@ -16754,3 +16754,8 @@ Fix:        Genie asks protected_check before a dashboard update_record or archi
 Intent:     Live run GAP-1796022654387-JFEE (thread 1796022630.604389) gave the right thread shape (one card, the reason pop-up, done, rating), but Genie had sent the call as a dry run, so the approved call wrote nothing and Genie still said "Done: saved" (audit 8796). KT61 unchanged.
 Files:      server/src/genieApprovals.ts; genie: src/mcp/mcpToolAdapter.ts, src/integrations/genieApprovalCards.ts, src/integrations/slack.ts
 Fix:        A dry run is never held (Genie skips the check, protected_check answers false, approval_request refuses it 422); a dry-run answer is never reported as done.
+
+## 2026-11-30 08:35 — Protected records: the approval matches the call without its ask
+Intent:     Live run GAP-1796023416236-5432: Destiny approved with a reason, but the engine posted its own card in the alerts channel (APR-1796023512089-CPY8) and Genie said it failed.
+Problem:    consumeForProtected compared the approved args (with `ask`) against the call the tool handler saw (the intent check takes `ask` off first), so they never matched.
+Fix:        Neither side counts `ask` (where the request came from, not the change). Test added (protected-records, 9 pass).

@@ -119,9 +119,14 @@ export async function consumeForProtected(id: string, tool: string, args: Record
   if (!APPROVERS.has(String(row.decided_by ?? ''))) return { ok: false, reason: 'not approved by Destiny or Jason' };
   if (row.consumed_at) return { ok: false, reason: 'this approval was already used' };
   if (Date.now() - new Date(String(row.decided_at)).getTime() > 60 * 60 * 1000) return { ok: false, reason: 'the approval is over an hour old' };
+  // `ask` is where the request came from, not part of the change, and the intent check takes it off before the
+  // tool runs (30 Nov 2026: GAP-1796023416236-5432 was refused for that alone), so neither side counts it.
   const rest = { ...args };
   delete rest.genie_approval_id;
-  if (canon(rest) !== canon(row.args)) return { ok: false, reason: 'the call is not the one that was approved' };
+  delete rest.ask;
+  const approved = { ...((row.args as Row) ?? {}) };
+  delete approved.ask;
+  if (canon(rest) !== canon(approved)) return { ok: false, reason: 'the call is not the one that was approved' };
   const claimed = await query<Row>(`UPDATE engine_genie_approvals SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL RETURNING id`, [id]);
   if (!claimed.rows[0]) return { ok: false, reason: 'this approval was already used' };
   return { ok: true, decided_by: String(row.decided_by), why: String(row.decision_why) };

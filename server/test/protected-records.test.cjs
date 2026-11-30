@@ -82,6 +82,8 @@ ok('an approval needs a why of at least ten characters, and every held write run
   };
   let t = await run(base, args);
   assert.equal(t.r.ok, true); assert.equal(t.claimed, true);
+  t = await run({ ...base, args: { ...base.args, ask: { channel_id: 'C0ATTFED35E', thread_ts: '1.2' } } }, args);
+  assert.equal(t.r.ok, true, 'the ask the intent check took off does not make it a different call');
   t = await run(base, { ...args, append: { notes: 'a different line' } });
   assert.equal(t.r.ok, false); assert.equal(t.claimed, false);
   t = await run({ ...base, decision_why: 'short' }, args);
