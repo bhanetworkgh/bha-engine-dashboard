@@ -7,10 +7,11 @@
 # or a way to reach production (no secrets are read; the only database is the job's own).
 name: CI
 
+# Every push to every branch, and every pull request (30 Nov 2026, Jason: "every push and PR" is the
+# minimum bar; a branch pushed with no pull request open used to run nothing).
 on:
   pull_request:
   push:
-    branches: [main]
 
 # The workflow token can read the code and nothing else.
 permissions:
