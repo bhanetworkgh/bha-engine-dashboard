@@ -497,6 +497,9 @@ export function mapCodex(rec: AtRecord, owner: string, table: string, pending?: 
      */
     description_excerpt: firstLines(str(f['Session Description'])),
     paid: paidState(f.Paid),
+    // Why an unpaid log is not owed (30 Nov 2026, Ahad's reconciliation): an extra log of the day pays nothing,
+    // and a log whose pay note credits and holds nothing is docked. Docked is set by the store from the pay note.
+    no_pay: f['Merged Into Day'] === true || str(f['Merged Into Day'])?.toLowerCase() === 'true' ? 'extra_log' : null,
     /**
      * When Jason acted on the log. The field was created on 14 Sep 2026 and
      * there is no backfill and never will be — its own description in Airtable

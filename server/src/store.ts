@@ -863,12 +863,29 @@ export async function loops(): Promise<Loop[]> {
   return (await rows('loops')).map(hydrateLoop);
 }
 export async function codexEntries(): Promise<CodexEntry[]> {
-  return (await rows('codex')).map((r) => codexSummary(JSON.parse(r.json) as CodexEntryDetail));
+  const docked = await dockedSubmissions();
+  return (await rows('codex')).map((r) => withNoPay(codexSummary(JSON.parse(r.json) as CodexEntryDetail), docked));
+}
+/** Submission ids whose pay note credits, holds and releases nothing (30 Nov 2026). A read that fails marks none. */
+async function dockedSubmissions(): Promise<Set<string>> {
+  try {
+    const r = await db().query<{ submission_id: string }>(
+      `SELECT submission_id FROM engine_pay_notes WHERE credited_share + held_share + released_share = 0`,
+    );
+    return new Set(r.rows.map((x) => x.submission_id));
+  } catch (e) {
+    console.error(`[codex] docked pay notes not read: ${e instanceof Error ? e.message : String(e)}`);
+    return new Set();
+  }
+}
+function withNoPay<T extends CodexEntry>(e: T, docked: Set<string>): T {
+  if (e.no_pay === 'extra_log') return e;
+  return e.submission_id && docked.has(e.submission_id) ? { ...e, no_pay: 'docked' } : e;
 }
 export async function codexDetail(id: string): Promise<CodexEntryDetail | null> {
   const r = await rowById('codex', id);
   if (!r) return null;
-  const d = JSON.parse(r.json) as CodexEntryDetail;
+  const d = withNoPay(JSON.parse(r.json) as CodexEntryDetail, await dockedSubmissions());
   // The day this log belongs to (sameDay.ts, 14 Nov 2026): every log of the builder's New York day, the day entry first.
   // A read that fails leaves the entry as it is and says nothing about the day, rather than failing the page.
   try {

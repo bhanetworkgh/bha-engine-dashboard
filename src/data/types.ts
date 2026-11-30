@@ -686,6 +686,11 @@ export interface CodexEntry {
    * nothing backfills it. Null is rendered as "not recorded", never as unpaid.
    */
   paid: boolean | null;
+  /**
+   * Why an unpaid log is not owed: `extra_log`, a later log of a day already paid once (one paying log per UTC
+   * day), or `docked`, its pay note credits and holds nothing. Null is an ordinary log (30 Nov 2026).
+   */
+  no_pay?: 'extra_log' | 'docked' | null;
   processed_at: string | null;
   processed_date: string | null;
   note?: string | null;

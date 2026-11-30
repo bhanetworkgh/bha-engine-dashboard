@@ -16759,3 +16759,8 @@ Fix:        A dry run is never held (Genie skips the check, protected_check answ
 Intent:     Live run GAP-1796023416236-5432: Destiny approved with a reason, but the engine posted its own card in the alerts channel (APR-1796023512089-CPY8) and Genie said it failed.
 Problem:    consumeForProtected compared the approved args (with `ask`) against the call the tool handler saw (the intent check takes `ask` off first), so they never matched.
 Fix:        Neither side counts `ask` (where the request came from, not the change). Test added (protected-records, 9 pass).
+
+## 2026-11-30 08:55 — Ahad reconciliation: no log reads as owed when nothing is owed
+Intent:     Jason's bounded audit of Ahad's 12 approved-but-unpaid logs (C0ASMPYQLG3 1794939907.799579). Read from the ledger: 9 paid (seven half days = the $647.50, 14 Nov $111.00, 16 Nov $120.25, all marked by Jason 20 Nov 13:41-13:42 UTC), 3 correctly unpaid (30 Oct fully docked; 12 Nov failclose and 13 Nov dns-genie-qa extra logs). Owed $0; 35% still held on 16 Nov.
+Problem:    An extra or fully docked log reads "unpaid" forever, and the two extra logs' pay notes still credited 100% and 75% (decided before the one-log-per-day check covered those days); 12 Nov truncation-fix still showed a 20% hold on a day paid in full.
+Fix:        Pay notes corrected forward (audits 8808, 8809, 8810): both extra logs to 0% EXTRA_LOG, truncation-fix hold closed. Codex rows carry no_pay (extra_log from Merged Into Day, docked from a zero pay note); the Codex list, export and entry say "no pay: extra log" / "no pay: docked" instead of unpaid. Watch DW-1795021253435-RF34 closed on Destiny's word (audit 8807).

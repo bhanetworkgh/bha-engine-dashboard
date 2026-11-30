@@ -1,4 +1,4 @@
-import type { CodexTab } from '../data';
+import type { CodexEntry, CodexTab } from '../data';
 
 /**
  * What the Codex page's status words mean, read off the code that computes them
@@ -68,3 +68,15 @@ export const PAID_DEFS = {
 
 export const QUALITY_DEF =
   'Narration Quality exactly as the review step wrote it (best first: Excellent, Great, Good). This dashboard does not grade it, and nothing in its code defines the tiers.';
+
+/** What the paid column prints. An unpaid extra or docked log is not owed, so it never reads as unpaid (30 Nov 2026). */
+export function paidWord(e: Pick<CodexEntry, 'paid' | 'no_pay'>): string | null {
+  if (e.paid) return 'paid';
+  if (e.no_pay === 'extra_log') return 'no pay: extra log';
+  if (e.no_pay === 'docked') return 'no pay: docked';
+  return e.paid === null ? null : 'unpaid';
+}
+export const NO_PAY_DEF = {
+  extra_log: 'A later log of a day already paid once. One log pays per builder per UTC day; this one carries proof only, so nothing is owed.',
+  docked: 'Its pay note credits and holds nothing: the work was docked, with the reason on the pay note. Nothing is owed.',
+} as const;

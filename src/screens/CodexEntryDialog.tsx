@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useState } from 'react';
 import { deleteCodexEntry, getCodexDetail, payChoiceProblem, PAY_REASON_TAGS, rejectCodexLog, setCodexStatus, setPayNote, type CodexEntry, type CodexEntryDetail, type PayNoteChoice } from '../data';
 import { Button, Pill, NotLanded, unlanded } from '../components/ui';
-import { ENTRY_DEFS, JASON_STATUS_DEFS, PAID_DEFS, QUALITY_DEF, STAGE_DEFS } from './codexDefinitions';
+import { ENTRY_DEFS, JASON_STATUS_DEFS, NO_PAY_DEF, PAID_DEFS, QUALITY_DEF, STAGE_DEFS, paidWord } from './codexDefinitions';
 
 const CODE_CHECK_VERDICT: Record<string, string> = { matches: 'Matches the log', partly: 'Partly matches', overstated: 'Overstated' };
 const CODE_CHECK_PAY: Record<string, string> = { as_logged: 'Pay as logged', partly: 'Pay partly', hold: 'Hold' };
@@ -389,7 +389,11 @@ export function CodexEntryDialog({
               </div>
               <div className="min-w-0">
                 <div className="text-[11px] text-faint">paid</div>
-                {detail.paid === null ? (
+                {!detail.paid && detail.no_pay ? (
+                  <div className="text-ink" title={NO_PAY_DEF[detail.no_pay]}>
+                    {paidWord(detail)}
+                  </div>
+                ) : detail.paid === null ? (
                   <div className="text-faint" title="The field was added to the builder tables after this log was written and nothing backfills it.">
                     not recorded
                   </div>

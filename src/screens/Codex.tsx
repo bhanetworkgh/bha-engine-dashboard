@@ -51,11 +51,12 @@ import {
   useToast,
   writeWarning,
 } from '../components/ui';
-import { COMPLETENESS_DEFS, PAID_DEFS, QUALITY_DEF, STAGE_DEFS } from './codexDefinitions';
+import { COMPLETENESS_DEFS, NO_PAY_DEF, PAID_DEFS, QUALITY_DEF, STAGE_DEFS, paidWord } from './codexDefinitions';
 import { CodexEntryDialog, InputAddedPill, StagePill, when } from './CodexEntryDialog';
 
 /** The record kinds this page is built from: a change to one re-reads it (live since 2026-09-23). */
 const CODEX_KINDS = ['codex', 'layer0'] as const;
+
 
 /**
  * What a stage says when it holds nothing.
@@ -153,7 +154,7 @@ function matches(e: CodexEntry, q: string): boolean {
   const n = q.toLowerCase();
   // `paid` is searchable by the word the column prints, so "unpaid" finds the
   // rows the column calls unpaid rather than nothing.
-  const paid = e.paid === null ? null : e.paid ? 'paid' : 'unpaid';
+  const paid = paidWord(e);
   return [
     e.codex_entry_id,
     e.submission_id,
@@ -461,11 +462,11 @@ function codexColumns(open: (e: CodexEntry) => void): RecordColumn<CodexEntry>[]
       header: 'paid',
       card: 'meta',
       className: 'card-meta',
-      title: (e) => (e.paid === null ? 'Paid carries no value on this row. The field was added to the builder tables after this log was written and nothing backfills it.' : e.paid ? PAID_DEFS.paid : PAID_DEFS.unpaid),
+      title: (e) => (!e.paid && e.no_pay ? NO_PAY_DEF[e.no_pay] : e.paid === null ? 'Paid carries no value on this row. The field was added to the builder tables after this log was written and nothing backfills it.' : e.paid ? PAID_DEFS.paid : PAID_DEFS.unpaid),
       // Not coloured either way. Paid is not a healthy state and unpaid is not
       // a failing one — they are two ordinary facts about a log — so the pill
       // is the quiet default and amber and red stay meaning what they mean.
-      cell: (e) => (e.paid === null ? <span className="text-faint">not recorded</span> : <Pill>{e.paid ? 'paid' : 'unpaid'}</Pill>),
+      cell: (e) => (e.paid === null && !e.no_pay ? <span className="text-faint">not recorded</span> : <Pill>{paidWord(e)}</Pill>),
     },
     { key: 'quality', header: 'quality', className: 'text-faint', title: (e) => (e.narration_quality ? QUALITY_DEF : undefined), cell: (e) => e.narration_quality?.toLowerCase() ?? '—' },
     {
@@ -646,7 +647,7 @@ export default function Codex() {
               { header: 'jason_status', value: (e) => e.jason_status },
               { header: 'jason_reviewed_at', value: (e) => e.reviewed_at },
               { header: 'stage', value: (e) => e.stage },
-              { header: 'paid', value: (e) => (e.paid === null ? null : e.paid ? 'Yes' : 'No') },
+              { header: 'paid', value: (e) => (!e.paid && e.no_pay ? (e.no_pay === 'extra_log' ? 'No pay (extra log)' : 'No pay (docked)') : e.paid === null ? null : e.paid ? 'Yes' : 'No') },
               { header: 'session_description', value: (e) => e.description_excerpt },
               { header: 'session_type', value: (e) => e.session_type },
               { header: 'layer0_flagged', value: (e) => e.layer0_flagged },
