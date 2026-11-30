@@ -5595,6 +5595,18 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_media_post_decisions DROP CONSTRAINT IF EXISTS engine_media_post_decisions_decided_by_check`,
       `ALTER TABLE engine_media_post_decisions ADD CONSTRAINT engine_media_post_decisions_decided_by_check CHECK (decided_by IN ('U0A9V97949F','U0AEW3TBYH1','media-twin-reviewer'))`,
     ],
+  },  {
+    // 30 Nov 2026, Destiny (LOOP-1794079823001-0A9Z): builders read a key from the Render service that uses it,
+    // since almost every key is already an environment variable there. Each key row with no access path gets that
+    // pointer; the one row that named Kaiqi (who has left) names Destiny. Only empty paths are filled.
+    id: 176,
+    name: 'registry_keys: point builders to Render for a key',
+    statements: [
+      `UPDATE registry_keys SET access_request_path = 'Read it from the environment variables of the Render service that uses it. Ask Destiny or Jason for Render access if you do not have it. Never copy a key into Slack, a doc or code.', updated_at = now()
+        WHERE coalesce(trim(access_request_path), '') = ''`,
+      `UPDATE registry_keys SET access_request_path = replace(access_request_path, 'Questions go to Kaiqi as the owner.', 'Questions go to Destiny.'), updated_at = now()
+        WHERE access_request_path LIKE '%Questions go to Kaiqi as the owner.%'`,
+    ],
   },
 ];
 

@@ -365,7 +365,7 @@ function KeysTab({ rows, ...p }: TabProps & { rows: RegistryData['keys'] }) {
     <>
       <div className="shrink-0 space-y-3 px-6 pb-3 md:px-8">
         <div className="max-w-[104ch] text-[11.5px] leading-snug text-faint">
-          Bitwarden is the only place a key lives. This list says where it sits and how to ask for it. Never type a key here, and never send one through Slack.
+          A builder who needs a key reads it from the environment variables of the Render service that uses it; ask Destiny or Jason for Render access. Bitwarden holds the admin logins. This list says where each key sits and how to ask for it. Never type a key here, and never send one through Slack.
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <SearchBox value={q} onChange={setQ} placeholder="Search keys" />

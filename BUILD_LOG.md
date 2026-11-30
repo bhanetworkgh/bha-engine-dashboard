@@ -16857,3 +16857,10 @@ Files:      server/src/creditOut.ts, server/test/credit-out.test.cjs, .github/wo
 Problem:    the watch only counted failed runs. Anthropic is the primary now, so a credit refusal is followed by a backup answer and nothing fails. The refusal sat in engine_events as ai_provider_fallback, primary_error "Your credit balance is too low to access the Anthropic API", read by nothing.
 Fix:        anthropicHits also reads ai_provider_fallback events whose primary_error matches ANTHROPIC_CREDIT_TEXT (only the Anthropic watch; the OpenRouter watch never sees them). The alert says the backup answered and that Anthropic is the primary.
 Decision:   test:credit-out gains a fallback check and now runs in the CI database job, because no local pg driver was available to run it here.
+
+## 2026-11-30 21:25 — Key registry points builders to Render (0A9Z)
+Intent:     Destiny's later decision on LOOP-1794079823001-0A9Z: not every key moves into Bitwarden; builders read a key from the Render service that uses it.
+Files:      server/src/migrations.ts (176), src/screens/Registry/index.tsx, CLAUDE.md
+Problem:    121 of 122 key rows had no access path, and the one that did named Kaiqi, who has left.
+Fix:        migration 176 fills only the empty access paths with the Render pointer and swaps Kaiqi for Destiny on the one row; the Keys tab says where to read a key.
+Decision:   a migration, not 122 write_registry calls; only empty paths are touched, so nothing a person wrote is overwritten.
