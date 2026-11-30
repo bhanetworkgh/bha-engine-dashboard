@@ -16730,3 +16730,10 @@ Files:      server/src/approvals.ts, server/src/index.ts, CLAUDE.md; n8n Bays �
 Problem:    A Slack button carries no text, so the first build asked for "approve: <why>" in the card's thread, which nobody expects.
 Fix:        decide() takes the click's trigger_id; a protected Approve with no why calls views.open with callback engine_approval_why. Bays — Front Door already routes any engine_approval_* id, a pop-up submission included, to Approval Decision, whose Read The Click now reads the pop-up (approval id from private_metadata, the why from the view state) and passes trigger_id and why to /api/engine/approvals/decide. The thread reply stays as a fallback.
 Decision:   Front Door is not changed. A pop-up Slack will not open (an expired trigger) falls back to the private note.
+
+## 2026-11-30 07:30 — An approved protected write actually runs
+Intent:     APR-1796019470492-OQRB was approved through the pop-up with Destiny's why stored, and then failed: result not_a_gated_tool, "update_record is not an action that runs on approval."
+Files:      server/src/approvals.ts, server/src/mcp/tools.ts, server/test/protected-records.test.cjs
+Problem:    The approval executor runs only GATED_TOOLS and DESTINATION_GATED_TOOLS; the four tools the protected-records gate holds were on neither list.
+Fix:        PROTECTED_GATED_TOOLS (update_record, archive_record, write_commercial_card_fields, compute_lane_state), kept apart from GATED_TOOLS so the agent inventory does not count them as always held, and allowed by the executor. The test pins all four.
+Decision:   OQRB stays as recorded (approved, failed, nothing changed on KT61). The live proof is re-run on a fresh request.

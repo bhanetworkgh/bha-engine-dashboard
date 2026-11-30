@@ -63,6 +63,7 @@ assert.equal(approvals.readDecision('approvebot'), null);
 ok('the why is read from a thread reply, and anything else is no decision');
 
 assert.equal(approvals.MIN_WHY, 10);
-ok('an approval needs a why of at least ten characters');
+for (const tool of ['update_record', 'archive_record', 'write_commercial_card_fields', 'compute_lane_state']) assert.ok(approvals.PROTECTED_GATED_TOOLS.includes(tool), tool + ' runs on approval');
+ok('an approval needs a why of at least ten characters, and every held write runs once approved');
 
 console.log(`\n${passed} passed`);

@@ -62,6 +62,13 @@ export const ALERTS_ONLY_TOOLS: ReadonlyArray<string> = ['move_buyer_to_form_2']
  * behind approval.
  */
 export const DESTINATION_GATED_TOOLS: ReadonlyArray<string> = ['send_nudge', 'post_file', 'post_channel_message'];
+
+/**
+ * The writes held only when they touch a protected record (30 Nov 2026, protectedRecords.ts). Kept
+ * apart from GATED_TOOLS for the same reason as the destination list: they are not always held.
+ * Approving one runs the tool's own handler, as every approved request does.
+ */
+export const PROTECTED_GATED_TOOLS: ReadonlyArray<string> = ['update_record', 'archive_record', 'write_commercial_card_fields', 'compute_lane_state'];
 export const TTL_HOURS = 24;
 export const ACTION_APPROVE = 'engine_approval_approve';
 export const ACTION_DENY = 'engine_approval_deny';

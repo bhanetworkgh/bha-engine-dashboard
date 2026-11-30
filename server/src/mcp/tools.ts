@@ -1210,7 +1210,7 @@ export function toolByName(name: string, access: 'read' | 'write' = 'read'): Too
  * way, whatever a stored row says.
  */
 approvals.setExecutor(async (tool, args) => {
-  if (!approvals.GATED_TOOLS.includes(tool) && !approvals.DESTINATION_GATED_TOOLS.includes(tool)) return { ok: false, reason: 'not_a_gated_tool', message: `${tool} is not an action that runs on approval.` };
+  if (!approvals.GATED_TOOLS.includes(tool) && !approvals.DESTINATION_GATED_TOOLS.includes(tool) && !approvals.PROTECTED_GATED_TOOLS.includes(tool)) return { ok: false, reason: 'not_a_gated_tool', message: `${tool} is not an action that runs on approval.` };
   const t = toolByName(tool, 'write');
   if (!t) return { ok: false, reason: 'no_such_tool', message: `${tool} is not registered on the write connection.` };
   return (await t.handler(args, { access: 'write', startedAt: new Date().toISOString(), dispatch: async () => ({ status: 404, body: null }), agent: currentAgent() })) as Record<string, unknown>;
