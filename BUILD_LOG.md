@@ -16723,3 +16723,10 @@ Files:      server/src/approvals.ts
 Problem:    The private note was posted with thread_ts set to the card's own ts, so Slack put it inside the card's thread, where nobody looking at the card sees it.
 Fix:        The note goes where the card is (its thread only when the card itself sits in one), like the other two private notes on decide.
 Decision:   None beyond the fix.
+
+## 2026-11-30 07:35 — The why is asked in a pop-up
+Intent:     Destiny: "it should be a modal popup". Approve on a protected-record card opens a box for the why instead of asking for a thread reply.
+Files:      server/src/approvals.ts, server/src/index.ts, CLAUDE.md; n8n Bays — Approval Decision (WvjY5Gxy5FaHREC9)
+Problem:    A Slack button carries no text, so the first build asked for "approve: <why>" in the card's thread, which nobody expects.
+Fix:        decide() takes the click's trigger_id; a protected Approve with no why calls views.open with callback engine_approval_why. Bays — Front Door already routes any engine_approval_* id, a pop-up submission included, to Approval Decision, whose Read The Click now reads the pop-up (approval id from private_metadata, the why from the view state) and passes trigger_id and why to /api/engine/approvals/decide. The thread reply stays as a fallback.
+Decision:   Front Door is not changed. A pop-up Slack will not open (an expired trigger) falls back to the private note.

@@ -269,7 +269,7 @@ function footer(row: Pick<ApprovalRow, 'approval_id' | 'tool'>, extra?: string):
 export function cardBlocks(row: Pick<ApprovalRow, 'approval_id' | 'summary' | 'requester_user_id' | 'expires_at' | 'tool' | 'target'> & { agent?: string | null; requires_why?: boolean }, askApprovers: boolean): unknown[] {
   const approvers = APPROVERS.map(mention);
   const why = row.requires_why
-    ? `\n*This is a protected record, so approving needs a why.* Reply in this thread \`approve: <why>\` (${MIN_WHY} characters or more). Deny with the button or \`deny: <why>\`.`
+    ? `\n*This is a protected record, so approving needs a why.* Approve opens a box for it (${MIN_WHY} characters or more). A reply in this thread, \`approve: <why>\` or \`deny\`, works too.`
     : '';
   return [
     { type: 'section', text: { type: 'mrkdwn', text: `:lock: *Approval needed*${askApprovers ? `\n${approvers.join(' ')}, one of you needs to decide this.` : ''}\nNothing has been done yet.${why}` } },
@@ -397,7 +397,7 @@ export async function request(input: RequestInput): Promise<RequestResult> {
     const r = await slack.botCall('chat.postMessage', {
       channel: t.channel,
       thread_ts: t.thread ?? undefined,
-      text: `Approval needed: ${agentName(row.agent)} has been asked to ${row.summary.split('\n')[0]}${row.requires_why ? ' Approving needs a why: reply in the thread "approve: <why>".' : ''} Only Destiny or Jason can decide. (${approvalId})`,
+      text: `Approval needed: ${agentName(row.agent)} has been asked to ${row.summary.split('\n')[0]}${row.requires_why ? ' Approving needs a why: Approve opens a box for it.' : ''} Only Destiny or Jason can decide. (${approvalId})`,
       blocks: cardBlocks(row, !ownThread),
       unfurl_links: false,
       unfurl_media: false,
@@ -466,6 +466,40 @@ export interface DecideInput {
   channel_id?: string | null;
   /** Why the approver decided. Required to approve a protected-record change (MIN_WHY characters). */
   why?: string | null;
+  /** The click's Slack trigger id: with it, a protected-record Approve opens the why pop-up. */
+  trigger_id?: string | null;
+}
+
+/** The why pop-up's callback id. Its submission reaches Bays — Front Door as an engine_approval_* action. */
+export const WHY_MODAL = 'engine_approval_why';
+
+/**
+ * 30 Nov 2026 (Destiny: "it should be a modal popup"). Approve on a protected-record card opens a
+ * box asking for the why. Its submission comes back through Bays — Front Door and Approval Decision
+ * as decision approve with the why; private_metadata is 'APR-…||channel|card ts', the shape Front
+ * Door already splits. A trigger id lives three seconds; a pop-up Slack will not open falls back to
+ * the private note.
+ */
+async function openWhyModal(row: ApprovalRow, triggerId: string, channel: string | null): Promise<{ ok: boolean; error?: string }> {
+  const view = {
+    type: 'modal',
+    callback_id: WHY_MODAL,
+    private_metadata: `${row.approval_id}||${channel ?? row.card_channel ?? ''}|${row.card_ts ?? ''}`,
+    title: { type: 'plain_text', text: 'Approve, with a why' },
+    submit: { type: 'plain_text', text: 'Approve' },
+    close: { type: 'plain_text', text: 'Cancel' },
+    blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: `*${row.approval_id}*\n${row.summary.slice(0, 2500)}` } },
+      {
+        type: 'input',
+        block_id: 'why',
+        label: { type: 'plain_text', text: 'Why are you approving this?' },
+        element: { type: 'plain_text_input', action_id: 'why_text', multiline: true, min_length: MIN_WHY, max_length: 1000 },
+      },
+    ],
+  };
+  const r = await slack.botCall('views.open', { trigger_id: triggerId, view });
+  return r.ok ? { ok: true } : { ok: false, error: String(r.error ?? 'unknown') };
 }
 
 export interface DecideResult {
@@ -519,12 +553,18 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
   const why = typeof input.why === 'string' ? input.why.trim().slice(0, 1000) : '';
   if (row.requires_why && input.decision === 'approve' && why.length < MIN_WHY && row.status === 'pending') {
     // 30 Nov 2026 (Jason): a change to a protected record is approved only with a written why.
+    const trigger = typeof input.trigger_id === 'string' ? input.trigger_id.trim() : '';
+    if (trigger) {
+      const opened = await openWhyModal(row, trigger, input.channel_id ?? null);
+      if (opened.ok) return { status: 200, body: { ok: false, reason: 'why_asked', raise: false, approval_id: row.approval_id, message: 'The why pop-up is open. Nothing was changed yet.' } };
+      console.error(`approvals: could not open the why pop-up for ${row.approval_id}: ${opened.error}`);
+    }
     await query(`UPDATE engine_approvals SET attempts = attempts || $2::jsonb WHERE approval_id = $1`, [row.approval_id, JSON.stringify([{ user_id: input.user_id, decision: 'approve', at: new Date().toISOString(), refused: 'why_required' }])]);
     await ephemeral(
       input.channel_id ?? row.card_channel,
       input.user_id,
       row.card_thread_ts,
-      `This is a protected record, so approving needs a why. Reply in the card's thread: \`approve: <why>\` (${MIN_WHY} characters or more). Nothing was changed.`,
+      `This is a protected record, so approving needs a why, and the pop-up for it did not open. Reply in the card's thread: \`approve: <why>\` (${MIN_WHY} characters or more). Nothing was changed.`,
     );
     return { status: 200, body: { ok: false, reason: 'why_required', raise: false, approval_id: row.approval_id, message: `Approving a change to a protected record needs a why of ${MIN_WHY} characters or more. Nothing was changed.` } };
   }
