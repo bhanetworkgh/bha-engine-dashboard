@@ -16749,3 +16749,8 @@ Decision:   The approval stays in the dashboard's own table, decided only by Des
 Intent:     The first live run (thread 1796022299.801319) went straight to the engine, which held it as APR-1796022312088-ODAN with its card in the alerts channel: Genie only used its own card when the model asked for a hold.
 Files:      server/src/genieApprovals.ts (protectedCheck), server/src/genieControl.ts (op protected_check), server/src/approvals.ts (origin thread read from ask); genie: src/mcp/approvalGate.ts, src/mcp/mcpToolAdapter.ts, src/integrations/slack.ts
 Fix:        Genie asks protected_check before a dashboard update_record or archive_record and holds a protected one on its own card. If the check cannot answer, the engine still holds it, and its card now goes in the thread the ask came from.
+
+## 2026-11-30 08:25 — Protected records: a dry run is never held
+Intent:     Live run GAP-1796022654387-JFEE (thread 1796022630.604389) gave the right thread shape (one card, the reason pop-up, done, rating), but Genie had sent the call as a dry run, so the approved call wrote nothing and Genie still said "Done: saved" (audit 8796). KT61 unchanged.
+Files:      server/src/genieApprovals.ts; genie: src/mcp/mcpToolAdapter.ts, src/integrations/genieApprovalCards.ts, src/integrations/slack.ts
+Fix:        A dry run is never held (Genie skips the check, protected_check answers false, approval_request refuses it 422); a dry-run answer is never reported as done.

@@ -130,6 +130,7 @@ export async function consumeForProtected(id: string, tool: string, args: Record
 /** Whether Genie should hold this dashboard call on its own card: a protected record (30 Nov 2026). */
 export async function protectedCheck(b: Row): Promise<Row> {
   if (str(b.server, 40) !== 'dashboard' || !previewHook) return { ok: true, protected: false };
+  if ((b.args as Row | undefined)?.dry_run === true) return { ok: true, protected: false, reason: 'a dry run writes nothing' };
   const p = await previewHook(str(b.tool, 120), (b.args && typeof b.args === 'object' ? b.args : {}) as Row);
   return { ok: true, protected: !!p, ...(p ? { held_because: p.held_because, target: p.target } : {}) };
 }
@@ -162,6 +163,8 @@ export async function request(b: Row): Promise<Row> {
   const digest = surface === 'chat' ? createHash('sha256').update(JSON.stringify([server, tool, args ?? {}, 'chat', requester])).digest('hex') : digestOf(server, tool, args);
   const held = await query<Row>(`SELECT id, card_ts FROM engine_genie_approvals WHERE digest = $1 AND status = 'pending' AND expires_at > now()`, [digest]);
   if (held.rows[0]) return { ok: true, id: held.rows[0].id, repeat: true, card_ts: held.rows[0].card_ts };
+  // A dry run writes nothing, so it is never held for a card (30 Nov 2026: one was approved and reported "saved").
+  if (server === 'dashboard' && (b.args as Row | undefined)?.dry_run === true) throw new ApprovalError(422, 'A dry run writes nothing and is not held for approval: run it directly.');
   // Genie's approval id never makes a different request: it is added to the call only after the click.
   if ((b.args as Row | undefined)?.genie_approval_id !== undefined) throw new ApprovalError(422, 'genie_approval_id is added by Genie after an approval, never asked for.');
   const id = `GAP-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
