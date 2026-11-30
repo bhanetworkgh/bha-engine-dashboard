@@ -226,13 +226,24 @@ const srv = http.createServer((req, res) => {
   assert.match((await row(B)).last_error, /reminder 1 not posted: as Genie: .*; as Bays: chat.postMessage: channel_not_found/);
   assert.equal((await row(B)).reminders_sent, 0);
   slack.refusePost = false;
+  // The thread steps (31 Oct 2026, RULE.thread_step_hours): reminder 1 after the watch's own wait, reminder 2
+  // after 72 hours quiet, reminder 3 after 7 days quiet; the escalation after the watch's own wait again.
+  // Each reminder restarts the quiet time, so each step is measured from the post before it.
+  const [, STEP2, STEP3] = dw.RULE.thread_step_hours;
   let clock = 24 * 60 + 2;
-  for (const n of [1, 2, 3]) {
+  for (const [n, nextGapHours] of [[1, STEP2], [2, STEP3], [3, 24]]) {
+    // one minute short of the step, nothing goes
+    if (n > 1) {
+      r = await only(B, at(clock - 2));
+      assert.deepEqual(r.reminded, [], `reminder ${n} is not due before its step`);
+    }
     r = await only(B, at(clock));
     assert.deepEqual(r.reminded, [B], `reminder ${n}`);
     assert.match(slack.posts.at(-1).text, new RegExp(`Reminder ${n} of 3`));
-    clock += 24 * 60 + 1;
+    clock += nextGapHours * 60 + 1;
   }
+  r = await only(B, at(clock - 2));
+  assert.deepEqual(r.escalated, [], 'the escalation waits the watch\'s own wait after reminder 3');
   r = await only(B, at(clock));
   assert.deepEqual(r.escalated, [B]);
   const esc = slack.posts.at(-1);
@@ -241,7 +252,7 @@ const srv = http.createServer((req, res) => {
   assert.equal(esc.thread_ts, '1791733299.000001');
   assert.equal((await row(B)).status, 'escalated');
   assert.equal(slack.posts.length - before, 4);
-  ok('a refused post is retried; three reminders, one escalation, then it stops');
+  ok('a refused post is retried; three reminders at 24 hours, 72 hours and 7 days quiet, one escalation, then it stops');
 
   /* 8. a watch on a backlog task with no thread: DM the owner, and the task being done closes it */
   const TASK = `TASK-${T}-TEST`;
@@ -257,15 +268,16 @@ const srv = http.createServer((req, res) => {
   assert.deepEqual(r.reminded, [C]);
   assert.equal(slack.calls.filter((x) => x.url === '/chat.postMessage' || x.url === '/api/genie/post-card').at(-1).channel, OWNER, 'sent as a DM to the owner');
   assert.equal((await row(C)).channel_id, `D${OWNER.slice(1)}`, 'the DM channel is kept, to read the answer in');
-  // a write that changes nothing is not movement: the second reminder still goes
+  // a write that changes nothing is not movement: the second reminder still goes, 72 hours after the first
   await backlog(TASK, { lane: 'GENIE', task: 'Wire the read call', status: true }, at(30 * 60));
-  r = await only(C, at(48 * 60 + 5));
+  r = await only(C, at(24 * 60 + 1 + dw.RULE.thread_step_hours[1] * 60 + 5));
   assert.deepEqual(r.reminded, [C], 'a no-op write did not restart the wait');
-  await backlog(TASK, { lane: 'GENIE', task: 'Wire the read call', status: true, note: 'half done' }, at(60 * 60));
-  r = await only(C, at(72 * 60 + 10));
+  const C2 = 24 * 60 + 1 + dw.RULE.thread_step_hours[1] * 60 + 5;
+  await backlog(TASK, { lane: 'GENIE', task: 'Wire the read call', status: true, note: 'half done' }, at(C2 + 60));
+  r = await only(C, at(C2 + dw.RULE.thread_step_hours[2] * 60 + 10));
   assert.equal(r.reminded.length, 0, 'the task changed, so the wait started again');
-  await backlog(TASK, { lane: 'GENIE', task: 'Wire the read call', status: false }, at(73 * 60));
-  r = await only(C, at(73 * 60 + 1));
+  await backlog(TASK, { lane: 'GENIE', task: 'Wire the read call', status: false }, at(C2 + dw.RULE.thread_step_hours[2] * 60 + 20));
+  r = await only(C, at(C2 + dw.RULE.thread_step_hours[2] * 60 + 21));
   assert.deepEqual(r.closed, [C]);
   assert.equal((await row(C)).status, 'moved');
   // two passes at the same moment post one reminder, not two

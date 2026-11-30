@@ -16764,3 +16764,10 @@ Fix:        Neither side counts `ask` (where the request came from, not the chan
 Intent:     Jason's bounded audit of Ahad's 12 approved-but-unpaid logs (C0ASMPYQLG3 1794939907.799579). Read from the ledger: 9 paid (seven half days = the $647.50, 14 Nov $111.00, 16 Nov $120.25, all marked by Jason 20 Nov 13:41-13:42 UTC), 3 correctly unpaid (30 Oct fully docked; 12 Nov failclose and 13 Nov dns-genie-qa extra logs). Owed $0; 35% still held on 16 Nov.
 Problem:    An extra or fully docked log reads "unpaid" forever, and the two extra logs' pay notes still credited 100% and 75% (decided before the one-log-per-day check covered those days); 12 Nov truncation-fix still showed a 20% hold on a day paid in full.
 Fix:        Pay notes corrected forward (audits 8808, 8809, 8810): both extra logs to 0% EXTRA_LOG, truncation-fix hold closed. Codex rows carry no_pay (extra_log from Merged Into Day, docked from a zero pay note); the Codex list, export and entry say "no pay: extra log" / "no pay: docked" instead of unpaid. Watch DW-1795021253435-RF34 closed on Destiny's word (audit 8807).
+
+## 2026-11-30 10:05 — test:decision-watch back in CI, in step with the 24 / 72 / 168-hour steps
+Intent:     LOOP-1795976254387-Z5PW: the file still expected a reminder every 24 hours, so run 46293688158 failed at "reminder 2" and the step came out of CI in 241849f.
+Files:      server/test/decision-watch.test.cjs, .github/workflows/ci.yml
+Problem:    Section 7 stepped the clock 24 hours between reminders and section 8 expected reminder 2 at 48 hours; the rule (RULE.thread_step_hours, 31 Oct 2026) is reminder 1 after the own wait, reminder 2 after 72 hours quiet, reminder 3 after 168 hours quiet, each measured from the post before it, then the escalation after the own wait.
+Fix:        Both sections read the steps from dw.RULE.thread_step_hours and check one minute short of each step posts nothing. The step is in the database job again and fails unless the file prints its last check.
+Decision:   No local Postgres or node_modules in this session, so the proof is the CI run on main.

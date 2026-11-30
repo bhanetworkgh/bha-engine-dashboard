@@ -148,6 +148,12 @@ jobs:
         run: |
           npm run test:vfarm-lead-attribution 2>&1 | tee lead-attribution.log
           grep -q 'a signup whose site sent no arrival reads not_recorded, never direct' lead-attribution.log || { echo "::error::test:vfarm-lead-attribution did not reach its arrival checks."; exit 1; }
+      # The whole file must run (LOOP-1795976254387-Z5PW): its last check is printed only after every one before it passed.
+      - name: test:decision-watch (database)
+        run: |
+          npm run test:decision-watch 2>&1 | tee decision-watch.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:decision-watch failed."; exit 1; }
+          grep -q 'ok  reminders and escalations are posted as Genie' decision-watch.log || { echo "::error::test:decision-watch did not reach its last check."; exit 1; }
       # A check from outside the tests: the migrations they ran left the two tables behind.
       - name: The database half really wrote to the database
         run: |
