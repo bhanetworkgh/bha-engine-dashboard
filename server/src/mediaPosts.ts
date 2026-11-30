@@ -149,6 +149,30 @@ export function claimCheck(text: string): { status: ClaimStatus; findings: Claim
   return { status: worst(findings.map((f) => f.status)), findings };
 }
 
+/**
+ * The card's claim check (30 Nov 2026, Destiny: MTP-1796056330589-8HKQ). The card is one picture, read at a glance,
+ * so its lines frame each other: a headline like "Not another science project." under a sub that says "We're
+ * designing vFarm to be grab-and-go, and testing that in Stage 1." is a target worded as a target, though the two
+ * lines are not next to each other. When any line of the card is framed, a target on the card is not a finding.
+ * Blocked and flagged claims on the card still count. Pure.
+ */
+export function cardClaimCheck(card: Record<string, unknown> | null | undefined): { status: ClaimStatus; findings: ClaimFinding[] } {
+  const c = card ?? {};
+  const lines = ['kicker', 'headline', 'sub', 'foot'].map((k) => String(c[k] ?? ''));
+  const checked = claimCheck(lines.join('\n'));
+  if (!sentences(lines.join('\n').replace(/\*/g, '')).some((l) => FRAMED.test(l))) return checked;
+  const findings = checked.findings.filter((f) => f.status !== 'target');
+  return { status: worst(findings.map((f) => f.status)), findings };
+}
+
+/** One platform's claim check with its card: the card's findings first, marked [card], then the post's. Pure. */
+export function postClaimCheck(card: Record<string, unknown> | null | undefined, text: string, thread: string[] = []): { status: ClaimStatus; findings: ClaimFinding[] } {
+  const c = cardClaimCheck(card);
+  const t = claimCheck([text, ...thread].join('\n'));
+  const findings = [...c.findings.map((f) => ({ ...f, text: `[card] ${f.text}` })), ...t.findings];
+  return { status: worst(findings.map((f) => f.status)), findings };
+}
+
 /** The record ids a draft's sources name, from `sources.loops`, `sources.codex` or anywhere else in them. Pure. */
 export function sourceIds(sources: unknown): string[] {
   return [...new Set(JSON.stringify(sources ?? {}).match(RECORD_ID) ?? [])];
@@ -452,8 +476,7 @@ export async function create(input: CreateInput) {
   const unknown = Object.keys(raw).filter((k) => !(PLATFORMS as readonly string[]).includes(k));
   if (unknown.length) refuse('bad_value', `Unknown platform: ${unknown.join(', ')}. The platforms are ${PLATFORMS.join(', ')}.`);
   const card = (input.card && typeof input.card === 'object' ? input.card : {}) as Record<string, unknown>;
-  const cardText = ['kicker', 'headline', 'sub', 'foot'].map((k) => String(card[k] ?? '')).join('\n');
-  const cardCheck = claimCheck(cardText);
+  const cardCheck = cardClaimCheck(card);
 
   // A rewrite carries the parent's records, so its failure story is checked against them too.
   const parentForSources = s(input.parent_post_id, 40);
@@ -663,7 +686,7 @@ export async function decide(postId: string, input: DecideInput) {
     }
     if (decision === 'approve') {
       const card = before!.card ?? {};
-      const again = claimCheck([...['kicker', 'headline', 'sub', 'foot'].map((k) => String(card[k] ?? '')), p!.text, ...(p!.thread ?? [])].join('\n'));
+      const again = postClaimCheck(card, p!.text, p!.thread ?? []);
       if (again.status === 'blocked') refuse('claim_blocked', `The ${platform} draft carries a blocked claim, so it cannot be approved. Reject it with a note and the Media Twin will rewrite it.`);
       const targets = again.findings.filter((f) => f.status === 'target');
       if (targets.length) {
@@ -850,7 +873,7 @@ export async function editText(postId: string, input: EditInput) {
       if (long >= 0) refuse('too_long', `Tweet ${long + 1} is over 280 characters.`);
     }
     const card = before!.card ?? {};
-    const checked = claimCheck([...['kicker', 'headline', 'sub', 'foot'].map((k) => String(card[k] ?? '')), nextText, ...nextThread].join('\n'));
+    const checked = postClaimCheck(card, nextText, nextThread);
     let status: ClaimStatus = checked.status;
     let findings = checked.findings;
     let target_gate: TargetGate | undefined;

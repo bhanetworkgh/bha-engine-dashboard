@@ -107,4 +107,17 @@ ok('a platform with its own card uses that card\'s thread', () => {
   assert.equal(m.threadFor(post, 'linkedin'), 'LI');
 });
 ok('a draft with no card per platform falls back to its first card', () => assert.equal(m.threadFor({ slack_ts: 'LI', platforms: { facebook: {} } }, 'facebook'), 'LI'));
+// 30 Nov 2026 (MTP-1796056330589-8HKQ): the card is one picture, so its sub frames its headline.
+const CARD_8HKQ = { kicker: 'Why vFarm', headline: 'Not another *science project.*', sub: "Most vertical farms collect dust. We're designing vFarm to be grab-and-go, and testing that in Stage 1.", foot: 'Join vFarm Early Access' };
+ok('a card whose sub frames the target is not a target', () => {
+  assert.equal(m.cardClaimCheck(CARD_8HKQ).status, 'clean');
+  assert.equal(m.postClaimCheck(CARD_8HKQ, "We\u2019re designing vFarm to be the opposite: grab\u2011and\u2011go, like an appliance, not a hobby.").status, 'clean');
+});
+ok('a card with no framing line keeps its target, and a framed card does not clear the post', () => {
+  assert.equal(m.cardClaimCheck({ headline: 'Not another science project.', sub: 'Most vertical farms collect dust.' }).status, 'target');
+  const r = m.postClaimCheck(CARD_8HKQ, 'It already feels like an appliance, not a science project.');
+  assert.equal(r.status, 'target');
+  assert.ok(r.findings.every((f) => !f.text.startsWith('[card]')));
+});
+ok('a framed card still carries a blocked claim', () => assert.equal(m.cardClaimCheck({ headline: 'A fully automated farm.', sub: "We're testing it in Stage 1." }).status, 'blocked'));
 Promise.all(pending).then(() => console.log(n, 'checks passed'), (e) => { console.error(e); process.exit(1); });
