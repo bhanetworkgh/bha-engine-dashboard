@@ -243,6 +243,10 @@ export async function read(opts: { days?: number } = {}) {
     [since, ANTHROPIC_CREDIT_TEXT],
   );
 
+  // Primary vs fallback by agent (30 Nov 2026, Destiny — DW-1793809858770-219J, Jason's minimal monitoring view):
+  // one row per agent, from the same ai_provider_fallback events the strain read counts, forced tests left out.
+  const byAgent = await providerHealthByAgent(since);
+
   // Per-agent dollars: the measured spend in the window less the eval windows, shared by token count. An estimate.
   const windowSpend = spendBetween(readings, Date.parse(since), now);
   const totals = agentTotals.rows.map((x) => ({ agent: x.agent, asks: Number(x.asks), tokens: Number(x.tokens), p50: x.p50 === null ? null : Math.round(Number(x.p50)), p95: x.p95 === null ? null : Math.round(Number(x.p95)) }));
@@ -274,6 +278,7 @@ export async function read(opts: { days?: number } = {}) {
     bays_by_source: bySource.rows.map((x) => ({ source: x.source, asks: Number(x.asks), tokens: Number(x.tokens), p50: x.p50 === null ? null : Math.round(Number(x.p50)) })),
     anthropic_backup: {
       by_day: backup.rows.map((x) => ({ day: x.day, answered: Number(x.answered), failed: Number(x.failed) })),
+      by_agent: byAgent,
       credit_refusals: Number(refusals.rows[0]?.n ?? 0),
       last_refusal_at: refusals.rows[0]?.last ?? null,
       note: 'Fallback events include both historical Anthropic backups and new OpenRouter backups. Company Anthropic uses prepaid credits; there is no monthly free-credit reset assumed here.',
@@ -284,4 +289,119 @@ export async function read(opts: { days?: number } = {}) {
       'Eval dollar deltas measure OpenRouter only. Anthropic answers are excluded; small OpenRouter deltas do not mean an Anthropic eval was cheap. Overlapping windows are merged.',
     ],
   };
+}
+
+/** Which agent an ai_provider_fallback event's lane belongs to. The delivery workflows wrote two spellings. */
+export const FALLBACK_LANE_AGENT: Record<string, string> = {
+  BAYS: 'bays',
+  NS: 'north_star',
+  NORTH_STAR: 'north_star',
+  RT: 'research_twin',
+  RESEARCH_TWIN: 'research_twin',
+  MEDIA: 'media_twin',
+  GENIE: 'genie',
+};
+
+export interface ProviderHealthRow {
+  agent: string;
+  requests: number | null;
+  requests_from: string;
+  fallback_events: number | null;
+  runs_fell_back: number | null;
+  backup_answered: number | null;
+  backup_failed: number | null;
+  backup_unchecked: number | null;
+  last_fallback_at: string | null;
+  last_fallback_workflow: string | null;
+  last_fallback_execution: string | null;
+  last_primary_error: string | null;
+  instrumented: boolean;
+  note: string | null;
+}
+
+/** Pure: fold fallback counts per lane into one row per agent, with each agent's own request count. */
+export function foldProviderHealth(
+  lanes: Array<{ lane: string; events: number; runs: number; answered: number; failed: number; unchecked: number; last_at: string | null; last_workflow: string | null; last_execution: string | null; last_error: string | null }>,
+  requests: Record<string, { n: number; from: string }>,
+): ProviderHealthRow[] {
+  const agents = ['bays', 'north_star', 'research_twin', 'media_twin', 'genie'];
+  const rows = agents.map((agent): ProviderHealthRow => {
+    const mine = lanes.filter((l) => FALLBACK_LANE_AGENT[l.lane] === agent);
+    const latest = [...mine].sort((a, b) => String(b.last_at ?? '').localeCompare(String(a.last_at ?? '')))[0];
+    const sum = (f: (l: (typeof mine)[number]) => number) => mine.reduce((a, l) => a + f(l), 0);
+    return {
+      agent,
+      requests: requests[agent]?.n ?? null,
+      requests_from: requests[agent]?.from ?? 'not recorded',
+      fallback_events: sum((l) => l.events),
+      runs_fell_back: sum((l) => l.runs),
+      backup_answered: sum((l) => l.answered),
+      backup_failed: sum((l) => l.failed),
+      backup_unchecked: sum((l) => l.unchecked),
+      last_fallback_at: latest?.last_at ?? null,
+      last_fallback_workflow: latest?.last_workflow ?? null,
+      last_fallback_execution: latest?.last_execution ?? null,
+      last_primary_error: latest?.last_error ?? null,
+      instrumented: true,
+      note: null,
+    };
+  });
+  rows.push({
+    agent: 'vfarm_assist',
+    requests: requests.vfarm_assist?.n ?? null,
+    requests_from: requests.vfarm_assist?.from ?? 'not recorded',
+    fallback_events: null,
+    runs_fell_back: null,
+    backup_answered: null,
+    backup_failed: null,
+    backup_unchecked: null,
+    last_fallback_at: null,
+    last_fallback_workflow: null,
+    last_fallback_execution: null,
+    last_primary_error: null,
+    instrumented: false,
+    note: 'vFarm Assist runs on its own service and writes no fallback event yet, so a fallback there is not visible here.',
+  });
+  return rows;
+}
+
+async function providerHealthByAgent(since: string): Promise<ProviderHealthRow[]> {
+  const notTest = `coalesce(detail->>'test', 'false') <> 'true' AND coalesce(detail->>'forced_test', 'false') <> 'true' AND coalesce(detail->>'primary_error', '') NOT LIKE 'forced for a test%'`;
+  const lanes = await query<{ lane: string; events: string; runs: string; answered: string; failed: string; unchecked: string; last_at: Date | null; last_workflow: string | null; last_execution: string | null; last_error: string | null }>(
+    `SELECT lane, count(*) AS events, count(DISTINCT coalesce(detail->>'execution_id', source_ref, id::text)) AS runs,
+            count(*) FILTER (WHERE (detail->>'fallback_ok')::boolean IS TRUE AND detail->>'answer_check' = 'answered') AS answered,
+            count(*) FILTER (WHERE (detail->>'fallback_ok')::boolean IS NOT TRUE OR (detail->>'answer_check' IS NOT NULL AND detail->>'answer_check' <> 'answered')) AS failed,
+            count(*) FILTER (WHERE (detail->>'fallback_ok')::boolean IS TRUE AND detail->>'answer_check' IS NULL) AS unchecked,
+            max(at) AS last_at,
+            (array_agg(detail->>'workflow' ORDER BY at DESC))[1] AS last_workflow,
+            (array_agg(coalesce(detail->>'execution_id', source_ref) ORDER BY at DESC))[1] AS last_execution,
+            (array_agg(left(detail->>'primary_error', 200) ORDER BY at DESC))[1] AS last_error
+       FROM engine_events WHERE event_type = 'ai_provider_fallback' AND at >= $1 AND ${notTest} GROUP BY lane`,
+    [since],
+  );
+  const req = await query<{ agent: string; n: string }>(
+    `${ASK_TABLES.map(([agent, table]) => `SELECT '${agent}' AS agent, count(*) AS n FROM ${table} WHERE created_time >= $1`).join(' UNION ALL ')}
+     UNION ALL SELECT 'media_twin', count(*) FROM engine_media_posts WHERE created_at >= $1::timestamptz AND NOT test
+     UNION ALL SELECT 'genie', count(*) FROM engine_genie_events WHERE occurred_at >= $1::timestamptz AND event_type = 'genie.message.completed'
+     UNION ALL SELECT 'vfarm_assist', count(*) FROM engine_cst_turns WHERE occurred_at >= $1::timestamptz AND NOT coalesce(test, false)`,
+    [since],
+  );
+  const from: Record<string, string> = { bays: 'Bays asks', north_star: 'North Star asks', research_twin: 'Research Twin asks', media_twin: 'Media Twin drafts and rewrites', genie: 'Genie answers', vfarm_assist: 'customer turns' };
+  const requests: Record<string, { n: number; from: string }> = {};
+  for (const r of req.rows) requests[r.agent] = { n: Number(r.n), from: from[r.agent] ?? r.agent };
+  return foldProviderHealth(
+    lanes.rows.map((l) => ({
+      lane: l.lane,
+      events: Number(l.events),
+      runs: Number(l.runs),
+      answered: Number(l.answered),
+      failed: Number(l.failed),
+      unchecked: Number(l.unchecked),
+      last_at: l.last_at ? new Date(l.last_at).toISOString() : null,
+      last_workflow: l.last_workflow,
+      last_execution: l.last_execution,
+      last_error: l.last_error,
+    })),
+    requests,
+  );
 }

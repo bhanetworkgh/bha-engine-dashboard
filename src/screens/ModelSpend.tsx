@@ -11,6 +11,7 @@ const TABS = ['Dollars', 'Tokens', 'Evals', 'Providers & cache'] as const;
 type Tab = (typeof TABS)[number];
 const SLUG: Record<Tab, string> = { Dollars: 'dollars', Tokens: 'tokens', Evals: 'evals', 'Providers & cache': 'backup' };
 const AGENT: Record<string, string> = { bays: 'Bays', north_star: 'North Star', research_twin: 'Research Twin' };
+const HEALTH_AGENT: Record<string, string> = { ...AGENT, media_twin: 'Media Twin', genie: 'Genie', vfarm_assist: 'vFarm Assist' };
 
 const usd = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(n) ? 'Not recorded' : `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const k = (n: number | null | undefined) => (n === null || n === undefined ? 'Not recorded' : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
@@ -261,6 +262,41 @@ function Backup({ data }: { data: ModelSpendData }) {
         </StatCell>
       </StatStrip>
       <p className="px-6 pb-3 text-[12px] text-dim md:px-8">{b.note}</p>
+      <TableFrame grow={false} label="Primary and fallback by agent">
+        <thead>
+          <tr>
+            <Th>Agent</Th>
+            <Th>Requests</Th>
+            <Th>Runs that fell back</Th>
+            <Th>Backup answered</Th>
+            <Th>Backup failed too</Th>
+            <Th>Not checked</Th>
+            <Th>Last fallback</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {(b.by_agent ?? []).map((r) => (
+            <tr key={r.agent} className="border-b border-line">
+              <td className="px-3 py-2 text-ink">{HEALTH_AGENT[r.agent] ?? r.agent}</td>
+              <td className="tabular px-3 py-2 text-dim" title={r.requests_from}>{r.requests ?? 'Not recorded'}</td>
+              {r.instrumented ? (
+                <>
+                  <td className="tabular px-3 py-2 text-ink" title={`${r.fallback_events ?? 0} fallback events`}>{r.runs_fell_back}</td>
+                  <td className="tabular px-3 py-2 text-ink">{r.backup_answered}</td>
+                  <td className={`tabular px-3 py-2 ${r.backup_failed ? 'text-failing' : 'text-dim'}`}>{r.backup_failed}</td>
+                  <td className="tabular px-3 py-2 text-dim">{r.backup_unchecked}</td>
+                  <td className="px-3 py-2 text-dim" title={r.last_primary_error ?? ''}>
+                    {r.last_fallback_at ? `${when(r.last_fallback_at)} · ${r.last_fallback_workflow ?? 'workflow not recorded'}${r.last_fallback_execution ? ` · ${r.last_fallback_execution}` : ''}` : 'None in the window'}
+                  </td>
+                </>
+              ) : (
+                <td colSpan={5} className="px-3 py-2 text-dim">{r.note}</td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </TableFrame>
+      <p className="px-6 pb-3 text-[12px] text-dim md:px-8">Requests are each agent's own records in the window. A fallback is the primary failing and the backup taking over; forced tests are left out. One run can fall back more than once.</p>
       <TableFrame grow={false} label="Backup answers per day">
         <thead>
           <tr>

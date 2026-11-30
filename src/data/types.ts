@@ -4893,7 +4893,25 @@ export interface ModelSpendData {
   agents: Array<{ agent: string; asks: number; tokens: number; p50: number | null; p95: number | null; est_usd: number | null }>;
   by_agent_day: Array<{ agent: string; day: string; asks: number; with_tokens: number; tokens: number; p50: number | null; p95: number | null }>;
   bays_by_source: Array<{ source: string; asks: number; tokens: number; p50: number | null }>;
-  anthropic_backup: { by_day: Array<{ day: string; answered: number; failed: number }>; credit_refusals: number; last_refusal_at: string | null; note: string };
+  anthropic_backup: {
+    by_day: Array<{ day: string; answered: number; failed: number }>;
+    by_agent?: Array<{
+      agent: string;
+      requests: number | null;
+      requests_from: string;
+      fallback_events: number | null;
+      runs_fell_back: number | null;
+      backup_answered: number | null;
+      backup_failed: number | null;
+      backup_unchecked: number | null;
+      last_fallback_at: string | null;
+      last_fallback_workflow: string | null;
+      last_fallback_execution: string | null;
+      last_primary_error: string | null;
+      instrumented: boolean;
+      note: string | null;
+    }>;
+    credit_refusals: number; last_refusal_at: string | null; note: string };
   notes: string[];
 }
 

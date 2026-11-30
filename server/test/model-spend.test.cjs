@@ -24,4 +24,19 @@ const merged = m.mergedEvalSpend([
   { start: 20, end: 30, before: 140, after: 150 },
 ]);
 ok(merged === 40, 'overlapping eval windows are counted once: (130 - 100) + (150 - 140)');
+const health = m.foldProviderHealth(
+  [
+    { lane: 'NS', events: 5, runs: 5, answered: 4, failed: 1, unchecked: 0, last_at: '2026-11-30T16:38:00Z', last_workflow: 'NS', last_execution: '2', last_error: 'credit' },
+    { lane: 'NORTH_STAR', events: 2, runs: 2, answered: 0, failed: 2, unchecked: 0, last_at: '2026-11-03T11:00:00Z', last_workflow: null, last_execution: '1', last_error: null },
+    { lane: 'MEDIA', events: 1, runs: 1, answered: 1, failed: 0, unchecked: 0, last_at: '2026-11-30T16:32:10Z', last_workflow: 'Media Twin — Daily Draft', last_execution: '124857', last_error: 'credit' },
+  ],
+  { north_star: { n: 40, from: 'North Star asks' }, media_twin: { n: 3, from: 'drafts' } },
+);
+const ns = health.find((x) => x.agent === 'north_star');
+ok(ns.fallback_events === 7 && ns.backup_failed === 3 && ns.last_fallback_execution === '2', 'both North Star lane spellings fold into one row, newest fallback named');
+const media = health.find((x) => x.agent === 'media_twin');
+ok(media.runs_fell_back === 1 && media.last_fallback_workflow === 'Media Twin — Daily Draft' && media.requests === 3, 'Media Twin has its own row with its drafts as requests');
+const assist = health.find((x) => x.agent === 'vfarm_assist');
+ok(assist && assist.instrumented === false && assist.fallback_events === null, 'vFarm Assist is listed as not instrumented, never as nought fallbacks');
+ok(health.find((x) => x.agent === 'genie').fallback_events === 0 && health.find((x) => x.agent === 'genie').requests === null, 'an agent with no events reads nought fallbacks and requests not recorded');
 console.log(`\n${n} checks passed`);
