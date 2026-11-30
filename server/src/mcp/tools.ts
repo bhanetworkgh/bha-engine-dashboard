@@ -46,6 +46,7 @@ import { LANE_READ_TOOLS, LANE_WRITE_TOOLS } from './laneTools';
 import { LOGSTREAM_READ_TOOLS } from './logstreamTools';
 import { SPEND_READ_TOOLS } from './spendTools';
 import { STRAIN_READ_TOOLS } from './strainTools';
+import { BHARAG_DB_READ_TOOLS } from './bharagDbTools';
 import { PROVIDER_READ_TOOLS } from './providerTools';
 import { GENIE_BUILDER_READ_TOOLS, GENIE_BUILDER_WRITE_TOOLS } from './genieBuilderTools';
 import { INCIDENT_WRITE_TOOLS } from './incidentTools';
@@ -1157,6 +1158,7 @@ export const TOOLS: ToolDefinition[] = [
   ...ESSENCE_READ_TOOLS,
   // 2026-10-27: engine strain and what each audience is told (7RZT).
   ...STRAIN_READ_TOOLS,
+  ...BHARAG_DB_READ_TOOLS,
   ...PROVIDER_READ_TOOLS,
   ...GENIE_BUILDER_READ_TOOLS,
   ...HELP_READ_TOOLS,

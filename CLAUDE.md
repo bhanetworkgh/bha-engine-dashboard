@@ -3501,7 +3501,8 @@ for_vfarm) is on `get_health` (`bharag_db`), `GET /api/engine-health/bharag-db` 
 strain line. `POST /api/engine/bharag-db/check` (`x-dashboard-key`) runs one look on demand, `dry_run` by default;
 `simulate` (outage, slow, ok) with `streak` (1 to 5) is the forced path: made-up reads through the same rules against a
 copy of the state, writing and posting nothing, answering the alert and ledger body it would send.
-`npm run test:bharag-db-watch` (unit job).
+`read_bharag_db` (read, both connections, in no agent's scope yet) answers the same state, with `look` for a fresh
+dry-run read and `simulate` for the forced path. `npm run test:bharag-db-watch` (unit job).
 
 ## 5. Design
 
