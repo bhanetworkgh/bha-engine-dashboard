@@ -60,8 +60,9 @@ const CREDIT = 'Agent execution failed: This request would exceed your available
   const T = Date.now();
   const clean = async () => {
     for (const t of ['engine_bays_asks', 'engine_ns_asks', 'engine_rt_asks', 'engine_eval_runs', 'engine_incidents']) await query(`DELETE FROM ${t} WHERE natural_id LIKE 'CREDTEST-%'`);
-    await query(`DELETE FROM meta WHERE key = ANY($1)`, [[creditOut.STATE_KEY, creditOut.PROVIDER_STATE_KEY]]);
-    await query(`DELETE FROM engine_events WHERE event_type IN ('openrouter_credit_out', 'openrouter_not_responding') AND subject_id LIKE 'CREDTEST-%'`);
+    await query(`DELETE FROM meta WHERE key = ANY($1)`, [[creditOut.STATE_KEY, creditOut.PROVIDER_STATE_KEY, creditOut.ANTHROPIC_STATE_KEY]]);
+    await query(`DELETE FROM engine_events WHERE event_type IN ('openrouter_credit_out', 'openrouter_not_responding', 'anthropic_credit_out') AND subject_id LIKE 'CREDTEST-%'`);
+    await query(`DELETE FROM engine_events WHERE event_type = 'ai_provider_fallback' AND subject_id LIKE 'CREDTEST-%'`);
   };
   await clean();
   // The clock the test runs on: every row and every look is placed against it.
@@ -171,6 +172,37 @@ const CREDIT = 'Agent execution failed: This request would exceed your available
   assert.equal(r.outcome, 'standing');
   assert.equal(posts.length, 3);
   ok('the hang posts one "OpenRouter is not responding" alert, says not to top up, writes one event, and posts nothing more');
+
+  // 30 Nov 2026: Anthropic is the primary; its credit ran out, the OpenRouter backup answered every run,
+  // nothing failed, and this watch read nought. A fallback whose primary error is Anthropic's credit text counts.
+  await clean();
+  posts.length = 0;
+  const fb = async (id, primary_error, minsAgo = 1) =>
+    query(`INSERT INTO engine_events (event_type, at, subject_id, detail) VALUES ('ai_provider_fallback', $1, $2, $3::jsonb)`, [
+      new Date(now.getTime() - minsAgo * 60_000).toISOString(),
+      `CREDTEST-${T}-${id}`,
+      JSON.stringify({ workflow: 'Bays — Scheduled Run Watch', execution_id: `CREDTEST-${T}-${id}`, fallback_ok: true, primary_error }),
+    ]);
+  await fb('f0', 'Agent execution failed: rate limited', 2);
+  r = await creditOut.checkAnthropic(now);
+  assert.equal(r.outcome, 'quiet');
+  assert.equal(posts.length, 0);
+  await fb('f1', 'Agent execution failed: Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.', 3);
+  await fb('f2', 'Agent execution failed: Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.', 1);
+  await fb('f3', 'Old one: Your credit balance is too low to access the Anthropic API.', 40);
+  r = await creditOut.checkAnthropic(now);
+  assert.equal(r.outcome, 'alerted');
+  assert.equal(posts.length, 1);
+  assert.match(posts[0].text, /Anthropic credit is out/);
+  assert.match(posts[0].text, /OpenRouter backup answered instead/);
+  assert.match(posts[0].text, new RegExp(`fallback CREDTEST-${T}-f1 \\(Bays — Scheduled Run Watch\\)`));
+  assert.match(posts[0].text, /2 runs hit Anthropic's credit/);
+  r = await creditOut.check(now);
+  assert.equal(r.outcome, 'quiet', 'an Anthropic fallback is never an OpenRouter credit failure');
+  r = await creditOut.checkAnthropic(now);
+  assert.equal(r.outcome, 'standing');
+  assert.equal(posts.length, 1);
+  ok('a fallback on Anthropic credit posts one "Anthropic credit is out" alert, counts only that text in the window, and never trips the OpenRouter watch');
 
   await clean();
   console.log(`\n${passed} checks passed.`);

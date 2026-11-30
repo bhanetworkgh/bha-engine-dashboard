@@ -165,6 +165,12 @@ jobs:
           npm run test:decision-watch 2>&1 | tee decision-watch.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:decision-watch failed."; exit 1; }
           grep -q 'ok  reminders and escalations are posted as Genie' decision-watch.log || { echo "::error::test:decision-watch did not reach its last check."; exit 1; }
+      # Anthropic credit out while the backup answers (30 Nov 2026): the alert must count fallbacks.
+      - name: test:credit-out (database)
+        run: |
+          npm run test:credit-out 2>&1 | tee credit-out.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:credit-out failed."; exit 1; }
+          grep -q 'never trips the OpenRouter watch' credit-out.log || { echo "::error::test:credit-out did not reach its fallback check."; exit 1; }
       # A check from outside the tests: the migrations they ran left the two tables behind.
       - name: The database half really wrote to the database
         run: |

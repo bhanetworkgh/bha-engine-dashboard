@@ -70,7 +70,7 @@ export const ANTHROPIC_CREDIT_TEXT =
   '(credit balance is too low|anthropic[^\\n]{0,160}(insufficient credit|not enough credit|out of credit|purchase credits|plans & billing))';
 
 export interface Hit {
-  source: 'incident' | 'bays ask' | 'north star ask' | 'research twin ask' | 'eval result';
+  source: 'incident' | 'bays ask' | 'north star ask' | 'research twin ask' | 'eval result' | 'fallback';
   id: string;
   at: string;
   where: string | null;
@@ -94,8 +94,13 @@ const ASKS: Array<[Hit['source'], string]> = [
   ['research twin ask', 'engine_rt_asks'],
 ];
 
-/** Every row this database was handed since `since` whose text matches `match` and not `notMatch`, oldest first. */
-async function find(since: string, match: string, notMatch: string | null): Promise<Hit[]> {
+/**
+ * Every row this database was handed since `since` whose text matches `match` and not `notMatch`, oldest first.
+ * `fallbacks` also counts `ai_provider_fallback` events whose primary error matches (30 Nov 2026, Destiny):
+ * Anthropic is the agents' primary now, so when its credit runs out the OpenRouter backup answers and
+ * nothing fails. 31 runs fell back on Anthropic's credit text that day and this watch read nought.
+ */
+async function find(since: string, match: string, notMatch: string | null, fallbacks = false): Promise<Hit[]> {
   const not = (col: string) => `($3::text IS NULL OR ${col} !~* $3)`;
   const parts = [
     `SELECT 'incident' AS source, natural_id AS id, first_seen_at AS at, fields->'payload'->>'workflow_or_scenario' AS "where"
@@ -112,6 +117,15 @@ async function find(since: string, match: string, notMatch: string | null): Prom
     `SELECT 'eval result', coalesce(natural_id, id::text), first_seen_at, fields->>'Run ID'
        FROM engine_eval_runs
       WHERE first_seen_at > $1 AND coalesce(fields->>'Checks', '') ~* $2 AND ${not(`coalesce(fields->>'Checks', '')`)}`,
+    ...(fallbacks
+      ? [
+          `SELECT 'fallback', coalesce(detail->>'execution_id', id::text),
+                  to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), detail->>'workflow'
+             FROM engine_events
+            WHERE event_type = 'ai_provider_fallback' AND at > $1::timestamptz
+              AND coalesce(detail->>'primary_error', '') ~* $2 AND ${not(`coalesce(detail->>'primary_error', '')`)}`,
+        ]
+      : []),
   ];
   const r = await query<Hit>(`SELECT * FROM (${parts.join(' UNION ALL ')}) h ORDER BY at`, [since, match, notMatch]);
   return r.rows;
@@ -124,7 +138,7 @@ export async function hits(since: string): Promise<Hit[]> {
 
 /** Every failure since `since` that says the Anthropic backup could not pay, oldest first. */
 export async function anthropicHits(since: string): Promise<Hit[]> {
-  return find(since, ANTHROPIC_CREDIT_TEXT, null);
+  return find(since, ANTHROPIC_CREDIT_TEXT, null, true);
 }
 
 /** Every failure since `since` that says OpenRouter did not answer in time, oldest first. */
@@ -164,11 +178,14 @@ export function providerAlertText(first: Hit, count: number): string {
 
 export function anthropicAlertText(first: Hit, count: number): string {
   const tag = quota.mentions();
+  const fellBack = first.source === 'fallback';
   return [
-    `:rotating_light: *Anthropic backup credit is out* ${tag}`.trim(),
-    `A run has just failed because the Anthropic backup account could not pay for it. First seen: ${described(first)}, at ${first.at.slice(0, 16).replace('T', ' ')} UTC.`,
-    count > 1 ? `${count} failures on the backup's credit in the last ${RULE.window_minutes} minutes.` : null,
-    'The backup only answers when OpenRouter fails, so while both are out Bays, North Star and Research Twin cannot answer at all. Top up OpenRouter (https://openrouter.ai/settings/credits) or the Anthropic account (https://console.anthropic.com/settings/billing); the free monthly credit returns on the 16th.',
+    `:rotating_light: *Anthropic credit is out* ${tag}`.trim(),
+    fellBack
+      ? `Anthropic refused a run because the account could not pay, and the OpenRouter backup answered instead. First seen: ${described(first)}, at ${first.at.slice(0, 16).replace('T', ' ')} UTC.`
+      : `A run has just failed because the Anthropic account could not pay for it. First seen: ${described(first)}, at ${first.at.slice(0, 16).replace('T', ' ')} UTC.`,
+    count > 1 ? `${count} runs hit Anthropic's credit in the last ${RULE.window_minutes} minutes.` : null,
+    'Anthropic is the agents\' primary, so until it is topped up every Bays, North Star, Research Twin and Media Twin run goes to the OpenRouter backup, and if OpenRouter runs out too they cannot answer at all. Top up at https://console.anthropic.com/settings/billing',
     `This is posted once. It will post again only after ${RULE.quiet_minutes} minutes with no such failure and then a new one.`,
   ]
     .filter(Boolean)

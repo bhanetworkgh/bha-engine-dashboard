@@ -3483,7 +3483,9 @@ in the three n8n error handlers, which class it `network_timeout`.
 like openrouter"): `ANTHROPIC_CREDIT_TEXT` (Anthropic's "credit balance is too low … Plans & Billing"),
 meta `anthropic_out.state`, event `anthropic_credit_out`, same window and one alert per episode,
 saying that with both out the agents cannot answer at all. Anthropic has no balance API, so it alerts
-on the first refusal, not before. `npm run test:credit-out` pins the first two watches.
+on the first refusal, not before. **It counts fallbacks too** (30 Nov 2026, Destiny): Anthropic is the primary now, so when its credit runs out
+the OpenRouter backup answers and nothing fails; an `ai_provider_fallback` event whose `primary_error` is Anthropic's credit
+text counts as a hit (31 that day, and the alert read nought). `npm run test:credit-out`, run in CI. `npm run test:credit-out` pins the first two watches.
 
 **The BHARAG2 database alarm** (30 Nov 2026, Destiny — LOOP-1795444282603-V957). `server/src/bharagDbWatch.ts`, a
 look every minute (timer `bharag2 db watch`; `BHARAG_DB_WATCH=off` stops it). It reads BHARAG2's own public

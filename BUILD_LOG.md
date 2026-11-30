@@ -16850,3 +16850,10 @@ Problem:    No tool took a list of loops; an agent looped update_record and coul
 Fix:        update_records preflights each target through update_record's own handler as a dry run, adds a Closed-status check and the protected-record check on agent tokens, writes only after a clean preflight, and reports per loop. One multi_loop_write engine event per run.
 Decision:   Per-loop writes with a full report, not one transaction, as the SOP says: each loop's audit id is its proof. Preflight dry runs are audited like any dry run.
 
+
+## 2026-11-30 20:50 — Anthropic credit alert counts fallbacks
+Intent:     the thread 3 check found Anthropic's credit ran out on 30 Nov, 31 runs fell back to OpenRouter (first 08:02 UTC, last 16:42 UTC), and the Anthropic credit-out alert read nought.
+Files:      server/src/creditOut.ts, server/test/credit-out.test.cjs, .github/workflows/ci.yml, CLAUDE.md
+Problem:    the watch only counted failed runs. Anthropic is the primary now, so a credit refusal is followed by a backup answer and nothing fails. The refusal sat in engine_events as ai_provider_fallback, primary_error "Your credit balance is too low to access the Anthropic API", read by nothing.
+Fix:        anthropicHits also reads ai_provider_fallback events whose primary_error matches ANTHROPIC_CREDIT_TEXT (only the Anthropic watch; the OpenRouter watch never sees them). The alert says the backup answered and that Anthropic is the primary.
+Decision:   test:credit-out gains a fallback check and now runs in the CI database job, because no local pg driver was available to run it here.
