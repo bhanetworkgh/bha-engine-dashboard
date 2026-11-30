@@ -38,5 +38,6 @@ const media = health.find((x) => x.agent === 'media_twin');
 ok(media.runs_fell_back === 1 && media.last_fallback_workflow === 'Media Twin — Daily Draft' && media.requests === 3, 'Media Twin has its own row with its drafts as requests');
 const assist = health.find((x) => x.agent === 'vfarm_assist');
 ok(assist && assist.instrumented === false && assist.fallback_events === null, 'vFarm Assist is listed as not instrumented, never as nought fallbacks');
-ok(health.find((x) => x.agent === 'genie').fallback_events === 0 && health.find((x) => x.agent === 'genie').requests === null, 'an agent with no events reads nought fallbacks and requests not recorded');
+ok(health.find((x) => x.agent === 'genie').instrumented === false && health.find((x) => x.agent === 'genie').requests === null, 'Genie writes no fallback event, so it is listed as not instrumented, requests not recorded when none are given');
+ok(health.find((x) => x.agent === 'bays').fallback_events === 0 && health.find((x) => x.agent === 'bays').last_fallback_at === null, 'an instrumented agent with no events in the window reads nought and no last fallback');
 console.log(`\n${n} checks passed`);

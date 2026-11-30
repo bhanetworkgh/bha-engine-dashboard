@@ -324,7 +324,7 @@ export function foldProviderHealth(
   lanes: Array<{ lane: string; events: number; runs: number; answered: number; failed: number; unchecked: number; last_at: string | null; last_workflow: string | null; last_execution: string | null; last_error: string | null }>,
   requests: Record<string, { n: number; from: string }>,
 ): ProviderHealthRow[] {
-  const agents = ['bays', 'north_star', 'research_twin', 'media_twin', 'genie'];
+  const agents = ['bays', 'north_star', 'research_twin', 'media_twin'];
   const rows = agents.map((agent): ProviderHealthRow => {
     const mine = lanes.filter((l) => FALLBACK_LANE_AGENT[l.lane] === agent);
     const latest = [...mine].sort((a, b) => String(b.last_at ?? '').localeCompare(String(a.last_at ?? '')))[0];
@@ -346,10 +346,14 @@ export function foldProviderHealth(
       note: null,
     };
   });
-  rows.push({
-    agent: 'vfarm_assist',
-    requests: requests.vfarm_assist?.n ?? null,
-    requests_from: requests.vfarm_assist?.from ?? 'not recorded',
+  const NOT_INSTRUMENTED: Record<string, string> = {
+    genie: 'Genie runs on its own service and writes no fallback event yet, so a fallback there is not visible here.',
+    vfarm_assist: 'vFarm Assist runs on its own service and writes no fallback event yet, so a fallback there is not visible here.',
+  };
+  for (const agent of Object.keys(NOT_INSTRUMENTED)) rows.push({
+    agent,
+    requests: requests[agent]?.n ?? null,
+    requests_from: requests[agent]?.from ?? 'not recorded',
     fallback_events: null,
     runs_fell_back: null,
     backup_answered: null,
@@ -360,7 +364,7 @@ export function foldProviderHealth(
     last_fallback_execution: null,
     last_primary_error: null,
     instrumented: false,
-    note: 'vFarm Assist runs on its own service and writes no fallback event yet, so a fallback there is not visible here.',
+    note: NOT_INSTRUMENTED[agent],
   });
   return rows;
 }
