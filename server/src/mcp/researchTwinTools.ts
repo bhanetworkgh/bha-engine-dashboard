@@ -41,7 +41,7 @@ import * as mirror from '../mirror';
 import * as engineWrite from '../engineWrite';
 import * as bharag from '../bharag';
 import * as slack from '../slack';
-import { auditClose, auditOpen } from './writeTools';
+import { auditClose, auditOpen, holdProtected } from './writeTools';
 import type { ToolDefinition, ToolDeps } from './tools';
 
 export const RESULT_CAP = 20_000;
@@ -280,9 +280,22 @@ const writeResearchFinding: ToolDefinition = {
           result.card_error = 'Resolved job referenced a card_id with no matching commercial card';
         } else {
           const m = reachBack(g, card.fields, new Date().toISOString());
-          await engineWrite.patchRecord('commercial', String(card.id), { research_gleanings: m.researchGleanings, missing_research_count: m.missingResearchCount }, ctx);
-          result.card_updated = true;
-          result.missing_research_count = m.missingResearchCount;
+          // 30 Nov 2026: on a protected Pilot offer card the finding is held for a person; the job is already written.
+          const heldArgs = {
+            card_id: str(g.cardId),
+            research_gleanings_entry: '(from Research Jobs, resolved after ' + g.attempts + ' attempt(s)) ' + str(g.finding) + '\nSources: ' + str(g.sources),
+            missing_research_resolved: true,
+            requester_user_id: str(args.requester_user_id),
+          };
+          const held = await holdProtected('write_commercial_card_fields', heldArgs, 'commercial', card, { research_gleanings: m.researchGleanings, missing_research_count: m.missingResearchCount }, 'append a research finding to');
+          if (held) {
+            result.card_updated = false;
+            result.card_held = held.answer;
+          } else {
+            await engineWrite.patchRecord('commercial', String(card.id), { research_gleanings: m.researchGleanings, missing_research_count: m.missingResearchCount }, ctx);
+            result.card_updated = true;
+            result.missing_research_count = m.missingResearchCount;
+          }
         }
       } else {
         result.card_updated = false;
@@ -339,6 +352,9 @@ const writeCommercialCardFields: ToolDefinition = {
       if (isDry(args)) {
         return { outcome: 'dry_run', detail: null, record_id: card.id, natural_id: cardId, answer: { ok: true, dry_run: true, written: false, card_id: cardId, missing_research_count: m.missingResearchCount, would_patch: patch } };
       }
+      // 30 Nov 2026: a Pilot offer card (KT61 and the like) is changed only after a person approves it.
+      const held = await holdProtected('write_commercial_card_fields', args, 'commercial', card, patch, 'append research to');
+      if (held) return { outcome: held.outcome, detail: held.detail, record_id: card.id, natural_id: cardId, answer: { ...held.answer, written: false, card_id: cardId } };
       await engineWrite.patchRecord('commercial', String(card.id), patch, ctxFor('write_commercial_card_fields', deps));
       return { outcome: 'applied', detail: `missing_research_count ${String(card.fields.missing_research_count ?? 0)} → ${m.missingResearchCount}`, record_id: card.id, natural_id: cardId, before: card, answer: { ok: true, card_id: cardId, missing_research_count: m.missingResearchCount } };
     }),
@@ -398,6 +414,8 @@ const computeLaneState: ToolDefinition = {
       }
       const answer = { ok: true, card_id: cardId, lane_state: t.laneState, pilot_state: t.pilotState, pilot_trigger: t.pilotTrigger };
       if (isDry(args)) return { outcome: 'dry_run', detail: t.pilotTrigger, record_id: card.id, natural_id: cardId, answer: { ...answer, dry_run: true, written: false } };
+      const held = await holdProtected('compute_lane_state', args, 'commercial', card, { lane_state: t.laneState, pilot_state: t.pilotState }, 'move the lane and pilot state of');
+      if (held) return { outcome: held.outcome, detail: held.detail, record_id: card.id, natural_id: cardId, answer: { ...held.answer, written: false, card_id: cardId } };
       const r = await engineWrite.patchRecord('commercial', String(card.id), { lane_state: t.laneState, pilot_state: t.pilotState }, ctxFor('compute_lane_state', deps));
       return { outcome: 'applied', detail: `${t.pilotTrigger}: ${t.laneState} / ${t.pilotState}${r.changed ? '' : ' (unchanged)'}`, record_id: card.id, natural_id: cardId, before: card, answer: { ...answer, changed: r.changed } };
     }),

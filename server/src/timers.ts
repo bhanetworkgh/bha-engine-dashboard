@@ -25,6 +25,7 @@ const KNOWN: Array<{ name: string; what: string; every: string }> = [
   { name: 'monitoring twin', what: 'Judges the latest vFarm readings and syncs monitoring incidents', every: '1 minute' },
   { name: 'recovery watcher', what: 'Re-runs failures whose dependency is back', every: '5 minutes' },
   { name: 'approvals sweep', what: 'Expires approval cards nobody answered in 24 hours', every: '5 minutes' },
+  { name: 'approvals why', what: 'Reads the threads of protected-record approval cards for an approver\'s "approve: <why>" or "deny" reply', every: '1 minute' },
   { name: 'vfarm gate sweep', what: 'Fills sensor-backed gate checks and sends the gate cards', every: '2 minutes' },
   { name: 'lane blocker sweep', what: 'Writes an event when a loop blocking a lane is closed', every: '5 minutes' },
   { name: 'quality alert', what: 'Checks the agents\' answer quality against its alert line', every: '15 minutes' },

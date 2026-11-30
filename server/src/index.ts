@@ -1925,7 +1925,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         ? await codeCheckWatch.markReviewed({ id: approvalId, user_id: userId })
         : vfarmGateAuto.isPromptId(approvalId)
         ? await vfarmGateAuto.decide({ prompt_id: approvalId, decision, user_id: userId })
-        : await approvals.decide({ approval_id: approvalId, decision, user_id: userId, channel_id: typeof b.channel_id === 'string' ? b.channel_id.trim() : null });
+        : await approvals.decide({ approval_id: approvalId, decision, user_id: userId, channel_id: typeof b.channel_id === 'string' ? b.channel_id.trim() : null, why: typeof b.why === 'string' ? b.why : null });
       await mirror.logWrite({
         endpoint,
         kind: 'approvals',

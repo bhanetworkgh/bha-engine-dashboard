@@ -5537,6 +5537,20 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS arrival jsonb`,
     ],
   },
+  {
+    id: 171,
+    name: 'engine_approvals: a protected-record change is approved only with a written why (30 Nov 2026)',
+    statements: [
+      `ALTER TABLE engine_approvals ADD COLUMN IF NOT EXISTS requires_why boolean NOT NULL DEFAULT false`,
+      `ALTER TABLE engine_approvals ADD COLUMN IF NOT EXISTS decision_why text`,
+      `DO $$ BEGIN
+         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'engine_approvals_why') THEN
+           ALTER TABLE engine_approvals ADD CONSTRAINT engine_approvals_why CHECK (
+             NOT requires_why OR status <> 'approved' OR length(btrim(coalesce(decision_why, ''))) >= 10);
+         END IF;
+       END $$`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

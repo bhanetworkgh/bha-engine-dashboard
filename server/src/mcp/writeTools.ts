@@ -31,6 +31,7 @@ import * as bharag from '../bharag';
 import * as google from '../google';
 import * as guards from '../writeGuards';
 import * as approvals from '../approvals';
+import * as protectedRecords from '../protectedRecords';
 import { McpError } from './source';
 import { currentAgent } from './caller';
 import type { ToolDefinition, ToolDeps } from './tools';
@@ -122,6 +123,32 @@ function titleOf(row: mirror.LookupRow): string {
     if (typeof v === 'string' && v.trim()) return v.trim().replace(/\s+/g, ' ').slice(0, 140);
   }
   return '';
+}
+
+/**
+ * A change an agent wants to make to a protected record (protectedRecords.ts, 30 Nov 2026): every
+ * check has passed, nothing is written, and an Approve / Deny card shows the change field by field.
+ * Returns null when the record is not protected or no agent is asking.
+ */
+export async function holdProtected(
+  tool: string,
+  args: Record<string, unknown>,
+  kind: string,
+  row: mirror.LookupRow,
+  change: Record<string, unknown>,
+  verb: string,
+  reason?: string | null,
+): Promise<{ outcome: string; detail: string; answer: Record<string, unknown> } | null> {
+  if (!approvals.needsApproval()) return null;
+  const key = String(row.natural_id ?? row.id);
+  const why = protectedRecords.protectedReason(kind, key, row.fields ?? {}, change);
+  if (!why) return null;
+  const diff = protectedRecords.diffLines(row.fields ?? {}, change);
+  if (!diff.length && verb !== 'archive') return null;
+  const owner = typeof row.builder_id === 'string' && row.builder_id ? row.builder_id : null;
+  const summary = protectedRecords.heldSummary({ verb, kind, id: key, title: titleOf(row), owner, reason: why, diff, askReason: reason ?? null });
+  const asked = approvals.pendingAnswer(await approvals.request({ tool, args, target: `${kind} ${key}`, summary, requires_why: true }));
+  return { ...asked, answer: { ...asked.answer, protected: true, held_because: why } };
 }
 
 /** delete_record's kind: every writable kind, plus the delete-only ones. */
@@ -858,6 +885,11 @@ const updateRecord: ToolDefinition = {
         audit_id: audit,
       };
     }
+    const held = await holdProtected('update_record', args, spec.kind, row, plan.fields, 'change');
+    if (held) {
+      await auditClose(audit, { outcome: held.outcome, detail: held.detail, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan.checks });
+      return { ...held.answer, written: false, kind: spec.kind, id: row.id, natural_id: row.natural_id, would_merge: plan.fields, checks: plan.checks, audit_id: audit };
+    }
     try {
       const r = await engineWrite.patchRecord(spec.kind, String(row.id), plan.fields, ctx, s(args, 'natural_id'));
       // A pattern whose text changed is sent to BHARAG again (2026-10-15): after the save,
@@ -941,6 +973,11 @@ const archiveRecord: ToolDefinition = {
     if (dry) {
       await auditClose(audit, { outcome: 'dry_run', detail: reason, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan.checks });
       return { ok: true, dry_run: true, written: false, id: row.id, natural_id: row.natural_id, would_set: plan.fields, checks: plan.checks, audit_id: audit };
+    }
+    const held = await holdProtected('archive_record', args, spec.kind, row, plan.fields, 'archive', reason);
+    if (held) {
+      await auditClose(audit, { outcome: held.outcome, detail: held.detail, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan.checks });
+      return { ...held.answer, written: false, kind: spec.kind, id: row.id, natural_id: row.natural_id, would_set: plan.fields, audit_id: audit };
     }
     const r = await engineWrite.patchRecord(spec.kind, String(row.id), plan.fields, { ...ctx, note: `via MCP archive_record: ${reason}` });
     const after = await mirror.readRow(spec.kind, row.id);
@@ -1026,7 +1063,7 @@ const deleteRecord: ToolDefinition = {
       const label = String(row.natural_id ?? row.id);
       const title = titleOf(row);
       const asked = approvals.pendingAnswer(
-        await approvals.request({ tool: 'delete_record', args, target: `${spec.kind} ${label}`, summary: `permanently delete the ${spec.kind} record ${label}${title ? ` ("${title}")` : ''}. Reason given: ${reason}` }),
+        await approvals.request({ tool: 'delete_record', args, target: `${spec.kind} ${label}`, summary: `permanently delete the ${spec.kind} record ${label}${title ? ` ("${title}")` : ''}. Reason given: ${reason}`, requires_why: protectedRecords.protectedReason(spec.kind, label, row.fields ?? {}, null) !== null }),
       );
       await auditClose(audit, { outcome: asked.outcome, detail: asked.detail, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: checks });
       return { ...asked.answer, written: false, kind: spec.kind, id: row.id, natural_id: row.natural_id, checks, audit_id: audit };

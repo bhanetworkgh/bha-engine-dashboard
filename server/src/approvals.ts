@@ -122,10 +122,17 @@ export interface ApprovalRow {
   result: Record<string, unknown> | null;
   created_at: string;
   expires_at: string;
+  /** 30 Nov 2026: a change to a protected record (protectedRecords.ts) needs a written why to approve. */
+  requires_why: boolean;
+  decision_why: string | null;
 }
 
 const COLS = `id::text, approval_id, tool, arguments, summary, target, agent, requester_user_id, origin_channel, origin_thread_ts,
-              card_channel, card_ts, card_thread_ts, card_error, status, decided_by, decided_at, executed_at, result_ok, result, created_at, expires_at`;
+              card_channel, card_ts, card_thread_ts, card_error, status, decided_by, decided_at, executed_at, result_ok, result, created_at, expires_at,
+              requires_why, decision_why`;
+
+/** The shortest why an approval of a protected-record change takes. */
+export const MIN_WHY = 10;
 
 async function byId(approvalId: string): Promise<ApprovalRow | null> {
   const r = await query<ApprovalRow>(`SELECT ${COLS} FROM engine_approvals WHERE approval_id = $1`, [approvalId]);
@@ -199,6 +206,10 @@ const TOOL_LABELS: Record<string, { action: string; target: string }> = {
   post_file: { action: 'Send a file as Bays', target: 'To' },
   post_channel_message: { action: 'Post a message as Bays', target: 'Where' },
   move_buyer_to_form_2: { action: 'Move a buyer to Form 2 (Stage 1 to 2)', target: 'Buyer' },
+  update_record: { action: 'Change a protected record', target: 'Record' },
+  archive_record: { action: 'Archive a protected record', target: 'Record' },
+  write_commercial_card_fields: { action: 'Add research to a Pilot offer card', target: 'Card' },
+  compute_lane_state: { action: "Move a card's pilot state", target: 'Card' },
 };
 
 function labelsFor(tool: string): { action: string; target: string } {
@@ -226,7 +237,12 @@ export function splitSummary(summary: string): { asked: string; reason: string |
 
 const quoted = (t: string) => t.split('\n').map((l) => `>${l}`).join('\n');
 
-function detailBlocks(row: Pick<ApprovalRow, 'summary' | 'tool' | 'target' | 'requester_user_id'>, fourth: { label: string; value: string }): unknown[] {
+const AGENT_NAMES: Record<string, string> = { bays: 'Bays', genie: 'Genie', north_star: 'North Star', research_twin: 'Research Twin', media_twin: 'Media Twin' };
+function agentName(agent: string | null | undefined): string {
+  return (agent && AGENT_NAMES[agent]) || 'Bays';
+}
+
+function detailBlocks(row: Pick<ApprovalRow, 'summary' | 'tool' | 'target' | 'requester_user_id'> & { agent?: string | null }, fourth: { label: string; value: string }): unknown[] {
   const labels = labelsFor(row.tool);
   const who = row.requester_user_id ? mention(row.requester_user_id) : '_nobody named_';
   const { asked, reason } = splitSummary(row.summary);
@@ -240,7 +256,7 @@ function detailBlocks(row: Pick<ApprovalRow, 'summary' | 'tool' | 'target' | 're
         { type: 'mrkdwn', text: `*${fourth.label}*\n${fourth.value}` },
       ],
     },
-    { type: 'section', text: { type: 'mrkdwn', text: `*What Bays was asked to do*\n${quoted(asked)}` } },
+    { type: 'section', text: { type: 'mrkdwn', text: `*What ${agentName(row.agent)} was asked to do*\n${quoted(asked)}` } },
   ];
   if (reason) blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Reason given*\n${quoted(reason)}` } });
   return blocks;
@@ -250,10 +266,13 @@ function footer(row: Pick<ApprovalRow, 'approval_id' | 'tool'>, extra?: string):
   return { type: 'context', elements: [{ type: 'mrkdwn', text: `\`${row.approval_id}\` · \`${row.tool}\`${extra ? ` · ${extra}` : ''}` }] };
 }
 
-export function cardBlocks(row: Pick<ApprovalRow, 'approval_id' | 'summary' | 'requester_user_id' | 'expires_at' | 'tool' | 'target'>, askApprovers: boolean): unknown[] {
+export function cardBlocks(row: Pick<ApprovalRow, 'approval_id' | 'summary' | 'requester_user_id' | 'expires_at' | 'tool' | 'target'> & { agent?: string | null; requires_why?: boolean }, askApprovers: boolean): unknown[] {
   const approvers = APPROVERS.map(mention);
+  const why = row.requires_why
+    ? `\n*This is a protected record, so approving needs a why.* Reply in this thread \`approve: <why>\` (${MIN_WHY} characters or more). Deny with the button or \`deny: <why>\`.`
+    : '';
   return [
-    { type: 'section', text: { type: 'mrkdwn', text: `:lock: *Approval needed*${askApprovers ? `\n${approvers.join(' ')}, one of you needs to decide this.` : ''}\nNothing has been done yet.` } },
+    { type: 'section', text: { type: 'mrkdwn', text: `:lock: *Approval needed*${askApprovers ? `\n${approvers.join(' ')}, one of you needs to decide this.` : ''}\nNothing has been done yet.${why}` } },
     { type: 'divider' },
     ...detailBlocks(row, { label: 'Expires', value: expiryText(row.expires_at) }),
     {
@@ -274,6 +293,7 @@ export function settledBlocks(row: ApprovalRow, headline: string, line: string):
     { type: 'section', text: { type: 'mrkdwn', text: headline } },
     { type: 'divider' },
     ...detailBlocks(row, { label: 'Decided by', value: decided }),
+    ...(row.decision_why ? [{ type: 'section', text: { type: 'mrkdwn', text: `*Why it was ${row.status === 'denied' ? 'denied' : 'approved'}*\n${quoted(row.decision_why)}` } }] : []),
     { type: 'section', text: { type: 'mrkdwn', text: `*Result*\n${quoted(line)}` } },
     footer(row),
   ];
@@ -302,6 +322,8 @@ export interface RequestInput {
   /** What would happen, in plain words, finishing "Bays has been asked to …". */
   summary: string;
   target: string | null;
+  /** A protected record (protectedRecords.ts): approving needs a written why. */
+  requires_why?: boolean;
 }
 
 export type RequestResult =
@@ -331,11 +353,11 @@ export async function request(input: RequestInput): Promise<RequestResult> {
   const approvalId = mintId();
   const insert = () =>
     query<ApprovalRow>(
-      `INSERT INTO engine_approvals (approval_id, tool, arguments, args_digest, summary, target, agent, requester_user_id, origin_channel, origin_thread_ts, expires_at)
-       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, now() + ($11 || ' hours')::interval)
+      `INSERT INTO engine_approvals (approval_id, tool, arguments, args_digest, summary, target, agent, requester_user_id, origin_channel, origin_thread_ts, expires_at, requires_why)
+       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, now() + ($11 || ' hours')::interval, $12)
        ON CONFLICT (args_digest) WHERE status = 'pending' DO NOTHING
        RETURNING ${COLS}`,
-      [approvalId, input.tool, JSON.stringify(canonical(input.args)), digest, input.summary.slice(0, 1500), input.target, agent, requester, isChannel(originChannel) ? originChannel : null, isTs(originThread) ? originThread : null, String(TTL_HOURS)],
+      [approvalId, input.tool, JSON.stringify(canonical(input.args)), digest, input.summary.slice(0, 1500), input.target, agent, requester, isChannel(originChannel) ? originChannel : null, isTs(originThread) ? originThread : null, String(TTL_HOURS), input.requires_why === true],
     );
   let row = (await insert()).rows[0];
   if (!row) {
@@ -375,7 +397,7 @@ export async function request(input: RequestInput): Promise<RequestResult> {
     const r = await slack.botCall('chat.postMessage', {
       channel: t.channel,
       thread_ts: t.thread ?? undefined,
-      text: `Approval needed: Bays has been asked to ${row.summary}. Only Destiny or Jason can decide. (${approvalId})`,
+      text: `Approval needed: ${agentName(row.agent)} has been asked to ${row.summary.split('\n')[0]}${row.requires_why ? ' Approving needs a why: reply in the thread "approve: <why>".' : ''} Only Destiny or Jason can decide. (${approvalId})`,
       blocks: cardBlocks(row, !ownThread),
       unfurl_links: false,
       unfurl_media: false,
@@ -442,6 +464,8 @@ export interface DecideInput {
   decision: 'approve' | 'deny';
   user_id: string;
   channel_id?: string | null;
+  /** Why the approver decided. Required to approve a protected-record change (MIN_WHY characters). */
+  why?: string | null;
 }
 
 export interface DecideResult {
@@ -492,8 +516,24 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
     return { status: 200, body: { ok: false, reason: 'not_an_approver', raise: false, approval_id: row.approval_id, message: `${input.user_id} is not an approver. Nothing was changed.` } };
   }
 
+  const why = typeof input.why === 'string' ? input.why.trim().slice(0, 1000) : '';
+  if (row.requires_why && input.decision === 'approve' && why.length < MIN_WHY && row.status === 'pending') {
+    // 30 Nov 2026 (Jason): a change to a protected record is approved only with a written why.
+    await query(`UPDATE engine_approvals SET attempts = attempts || $2::jsonb WHERE approval_id = $1`, [row.approval_id, JSON.stringify([{ user_id: input.user_id, decision: 'approve', at: new Date().toISOString(), refused: 'why_required' }])]);
+    await ephemeral(
+      input.channel_id ?? row.card_channel,
+      input.user_id,
+      row.card_thread_ts ?? row.card_ts,
+      `This is a protected record, so approving needs a why. Reply in the card's thread: \`approve: <why>\` (${MIN_WHY} characters or more). Nothing was changed.`,
+    );
+    return { status: 200, body: { ok: false, reason: 'why_required', raise: false, approval_id: row.approval_id, message: `Approving a change to a protected record needs a why of ${MIN_WHY} characters or more. Nothing was changed.` } };
+  }
+
   const next = input.decision === 'approve' ? 'approved' : 'denied';
-  const claim = await query<ApprovalRow>(`UPDATE engine_approvals SET status = $2, decided_by = $3, decided_at = now() WHERE approval_id = $1 AND status = 'pending' AND expires_at > now() RETURNING ${COLS}`, [row.approval_id, next, input.user_id]);
+  const claim = await query<ApprovalRow>(
+    `UPDATE engine_approvals SET status = $2, decided_by = $3, decided_at = now(), decision_why = $4 WHERE approval_id = $1 AND status = 'pending' AND expires_at > now() RETURNING ${COLS}`,
+    [row.approval_id, next, input.user_id, why || null],
+  );
   const claimed = claim.rows[0];
   if (!claimed) {
     const now = await byId(row.approval_id);
@@ -509,7 +549,7 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
     const cancelled = ALERTS_ONLY_TOOLS.includes(claimed.tool);
     const cardError = await updateCard(claimed, cancelled ? ':no_entry_sign: *Cancelled*' : ':no_entry_sign: *Denied*', line);
     const note = await tellOrigin(claimed, `:no_entry_sign: ${by} ${cancelled ? 'cancelled' : 'said no to'} that request (\`${claimed.approval_id}\`). Nothing was done.`);
-    await event('approval_decided', claimed, input.user_id, { decision: 'denied' });
+    await event('approval_decided', claimed, input.user_id, { decision: 'denied', why: claimed.decision_why });
     const problems = [cardError, note].filter(Boolean);
     return { status: 200, body: { ok: true, decision: 'denied', done: false, raise: problems.length > 0, approval_id: claimed.approval_id, ...(problems.length ? { message: problems.join(' ') } : {}) } };
   }
@@ -537,7 +577,7 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
   const line = resultLine(result);
   const cardError = await updateCard(done, ok ? ':white_check_mark: *Approved — done*' : ':x: *Approved, but it failed*', ok || result.moved === true ? line : `Nothing was changed: ${line}`);
   const note = await tellOrigin(done, ok ? `:white_check_mark: ${by} approved it (\`${done.approval_id}\`). ${line}` : `:x: ${by} approved it (\`${done.approval_id}\`), but it failed: ${line}`);
-  await event('approval_decided', done, input.user_id, { decision: 'approved', result_ok: ok, reason: ok ? null : (result.reason ?? null) });
+  await event('approval_decided', done, input.user_id, { decision: 'approved', result_ok: ok, reason: ok ? null : (result.reason ?? null), why: done.decision_why });
   const problems = [ok ? null : `The approved ${done.tool} failed: ${line}`, cardError, note].filter(Boolean);
   return {
     status: 200,
@@ -561,12 +601,53 @@ export async function sweepExpired(): Promise<number> {
   return r.rows.length;
 }
 
+/**
+ * The why, read from the card's thread (30 Nov 2026). A protected-record card is approved by an
+ * approver replying "approve: <why>" in its thread, because a Slack button carries no text. The
+ * first approver reply after the card that says approve (with a why long enough) or deny decides it,
+ * through decide(), whose one-statement claim means a reply read twice decides once.
+ */
+export function readDecision(text: string): { decision: 'approve' | 'deny'; why: string } | null {
+  const m = /^\s*(approve|approved|deny|denied)\b[\s:,.\-–—]*([\s\S]*)$/i.exec(text.replace(/<@[A-Z0-9]+>/g, '').trim());
+  if (!m) return null;
+  return { decision: /^approv/i.test(m[1]) ? 'approve' : 'deny', why: m[2].trim() };
+}
+
+export async function sweepWhy(): Promise<number> {
+  const r = await query<ApprovalRow>(`SELECT ${COLS} FROM engine_approvals WHERE status = 'pending' AND requires_why AND card_ts IS NOT NULL AND expires_at > now() ORDER BY id LIMIT 20`);
+  let decided = 0;
+  for (const row of r.rows) {
+    const thread = row.card_thread_ts ?? row.card_ts!;
+    const res = await slack.botCall('conversations.replies', { channel: row.card_channel, ts: thread, oldest: row.card_ts, limit: 200 }, 'form');
+    if (!res.ok) {
+      console.error(`approvals: could not read the thread of ${row.approval_id}: ${String(res.error)}`);
+      continue;
+    }
+    const msgs = (Array.isArray(res.messages) ? (res.messages as Array<Record<string, unknown>>) : []).filter((m) => typeof m.ts === 'string' && Number(m.ts) > Number(row.card_ts) && !m.bot_id && APPROVERS.includes(String(m.user ?? '')));
+    for (const m of msgs) {
+      const d = readDecision(String(m.text ?? ''));
+      if (!d) continue;
+      if (d.decision === 'approve' && d.why.length < MIN_WHY) continue;
+      const out = await decide({ approval_id: row.approval_id, decision: d.decision, user_id: String(m.user), channel_id: row.card_channel, why: d.why });
+      if (out.body.ok === true || String(out.body.reason ?? '').startsWith('already_')) decided++;
+      break;
+    }
+  }
+  return decided;
+}
+
 let timer: NodeJS.Timeout | null = null;
+let whyTimer: NodeJS.Timeout | null = null;
 export function startSweeping(): void {
   if (timer) return;
   const tick = () => {
     sweepExpired().catch((e) => console.error(`approvals: sweep failed: ${e instanceof Error ? e.message : String(e)}`));
   };
+  whyTimer = setInterval(() => {
+    timers.beat('approvals why');
+    sweepWhy().catch((e) => console.error(`approvals: why sweep failed: ${e instanceof Error ? e.message : String(e)}`));
+  }, 60_000);
+  whyTimer.unref();
   timer = setInterval(() => (timers.beat('approvals sweep'), tick()), SWEEP_MS);
   timer.unref();
   setTimeout(tick, 90_000).unref();
