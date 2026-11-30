@@ -902,7 +902,8 @@ export async function postQueue(now: Date): Promise<{ watch_id: string; owner_us
         WHERE status = 'watching' AND NOT fixture AND (snoozed_until IS NULL OR snoozed_until <= $1::timestamptz)),
      due AS (SELECT * FROM d WHERE due_at <= $1::timestamptz),
      gap AS (SELECT DISTINCT owner_user_id FROM engine_decision_watches
-              WHERE NOT fixture AND last_reminder_at > $1::timestamptz - make_interval(hours => $2::int)),
+              WHERE NOT fixture AND last_reminder_at > $1::timestamptz - make_interval(hours => $2::int)
+                AND last_reminder_at <= $1::timestamptz),
      rem AS (SELECT DISTINCT ON (owner_user_id) * FROM due
               WHERE NOT escalation AND owner_user_id NOT IN (SELECT owner_user_id FROM gap)
               ORDER BY owner_user_id, due_at, watch_id)
