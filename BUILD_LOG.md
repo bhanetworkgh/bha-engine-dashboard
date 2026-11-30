@@ -16810,3 +16810,10 @@ Files:      server/src/mediaPosts.ts, server/src/mcp/mediaPostsTools.ts, server/
 Problem:    Y31Y made Ahad backup approver this morning (bf3deee, migration 174). He had decided no card (0 rows in engine_media_post_decisions).
 Fix:        APPROVERS back to Jason and Destiny; BACKUP_APPROVERS empty; migration 175 sets the decided_by CHECK to Jason, Destiny and the retired reviewer; refusal and tool text name only Jason or Destiny; test:media-log 7 checks pass. Approval Card footer and names back to Jason or Destiny.
 Decision:   A new migration rather than editing 174: migrations are forward-only and 174 has run in production.
+
+## 2026-11-30 19:45 — First Media tests under the Rule-1 CI bar (thread C0AFPJ5S1C1 1794599763.338649)
+Intent:     Jason named Destiny the Media owner for the Rule-1 extension. Put the Media tests that already exist and pass into CI as the first step, without claiming Media is guarded.
+Files:      .github/workflows/ci.yml, BUILD_LOG.md
+Problem:    Of the Media and CST tests in package.json only test:media-log ran in CI. test:media-links failed locally (it looks for server-dist/mediaLinks.js, not server-dist/server/src); test:t0no failed on a circular import in this local build; test:monitoring-cst could not find its module path. Those three are left out until each is checked under the real build.
+Fix:        unit job runs test:media-claims (26 checks), test:media-doctrine (7), test:media-rewrite-sources (6) and test:vrfk (22), all pure and passing locally.
+Decision:   Media stays "unguarded" under Rule-1 until the mapping loop's full test set runs in CI. CST wiring is Ahad's and is not touched here.

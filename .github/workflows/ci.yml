@@ -77,6 +77,13 @@ jobs:
       - run: npm run test:builder-trail
       - run: npm run test:bharag-db-watch
       - run: npm run test:media-log
+      # Media Rule-1, first tests (30 Nov 2026, Destiny as Media owner; Jason in C0AFPJ5S1C1 1794599763.338649):
+      # the claim rules a draft must pass, the doctrine check, a rewrite keeping its sources, and the
+      # publication decision. Pure, no database. Media stays "unguarded" until the mapping's full set runs here.
+      - run: npm run test:media-claims
+      - run: npm run test:media-doctrine
+      - run: npm run test:media-rewrite-sources
+      - run: npm run test:vrfk
       # The M1 decision core (PR #26) is not on main. Its tests run on any branch that defines the
       # script, and this step says so, by name, where it does not.
       - name: test:acceptance-decision (M1, where the branch has it)
