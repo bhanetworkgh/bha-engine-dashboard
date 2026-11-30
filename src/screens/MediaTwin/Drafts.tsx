@@ -161,7 +161,7 @@ function DraftCard({ post }: { post: TwinDraft }) {
               ) : null}
               {d.decision !== 'pending' ? (
                 <p className="text-[12px]">
-                  {d.decision === 'approved' ? 'Approved' : 'Rejected'} by {d.decided_by === 'U0A9V97949F' ? 'Jason' : d.decided_by === 'U0AEW3TBYH1' ? 'Destiny' : d.decided_by === 'U0AC6RFNP3P' ? 'Ahad (backup approver)' : d.decided_by} {when(d.decided_at)}
+                  {d.decision === 'approved' ? 'Approved' : 'Rejected'} by {d.decided_by === 'U0A9V97949F' ? 'Jason' : d.decided_by === 'U0AEW3TBYH1' ? 'Destiny' : d.decided_by} {when(d.decided_at)}
                   {d.note ? ` — “${d.note}”` : ''}
                 </p>
               ) : null}

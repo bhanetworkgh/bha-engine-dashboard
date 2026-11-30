@@ -16803,3 +16803,10 @@ Decision:   The AI reviewer path in Jason's ask is dropped: the second review wa
 Intent:     A way to prove the alarm's forced path in production without an alert, and the DB state readable by an agent.
 Files:      server/src/mcp/bharagDbTools.ts (new), server/src/mcp/tools.ts, CLAUDE.md
 Fix:        read_bharag_db (read, both connections): the held state, look: true for a fresh dry-run read of /ready, simulate with streak for the forced path. bf3deee deployed (dep-dc6jtlrbc2fs73c26fug, live 09:16:55 UTC), migration 174 applied, the CHECK reads the four ids; the watcher's first production looks at 09:17:58 and 09:18:58 UTC read BHARAG2's database ok (191 ms).
+
+## 2026-11-30 10:45 — Ahad off the Media Twin approver list (Y31Y)
+Intent:     Destiny: Ahad is not a Media Twin approver; adding him brings him into another lane (he had told Jason so).
+Files:      server/src/mediaPosts.ts, server/src/mcp/mediaPostsTools.ts, server/src/migrations.ts (175), server/test/media-log.test.cjs, src/screens/MediaTwin/DailyLog.tsx, src/screens/MediaTwin/Drafts.tsx, CLAUDE.md; n8n Media Twin — Approval Card (gsFnnxYz63oc4thE)
+Problem:    Y31Y made Ahad backup approver this morning (bf3deee, migration 174). He had decided no card (0 rows in engine_media_post_decisions).
+Fix:        APPROVERS back to Jason and Destiny; BACKUP_APPROVERS empty; migration 175 sets the decided_by CHECK to Jason, Destiny and the retired reviewer; refusal and tool text name only Jason or Destiny; test:media-log 7 checks pass. Approval Card footer and names back to Jason or Destiny.
+Decision:   A new migration rather than editing 174: migrations are forward-only and 174 has run in production.

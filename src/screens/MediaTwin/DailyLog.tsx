@@ -38,7 +38,7 @@ function Body({ data }: { data: MediaLogData }) {
     <>
       <StatStrip cols={5} flush>
         <FigureCell label="Drafts this week" value={w.drafts} caption={`${w.rewrites} rewrites`} note={`Written ${w.from} to ${w.to}, New York. ${w.test_drafts_left_out} test drafts left out.`} />
-        <FigureCell label="Blocked by a person" value={w.blocked_by_human} caption="platform rejects" note="A Reject by Jason, Destiny or Ahad, one per platform." />
+        <FigureCell label="Blocked by a person" value={w.blocked_by_human} caption="platform rejects" note="A Reject by Jason or Destiny, one per platform." />
         <FigureCell label="Human edits" value={w.human_edits_before_approval} caption={`on ${w.platforms_edited_before_approval} platforms`} note="Words changed by a person before the decision. The engine's link tagging is not counted." />
         <FigureCell label="Approved" value={w.approved_by_human} caption="platform approvals" note="An Approve by a person." />
         <FigureCell label="Went live" value={w.went_live} caption="platforms" note="Platforms posted in the week, with a live link." />

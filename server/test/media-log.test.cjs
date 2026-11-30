@@ -1,9 +1,9 @@
 /**
- * The Media Twin backup approver and daily log (30 Nov 2026, Y31Y), pinned on their pure parts: no database.
+ * The Media Twin approver list and daily log (30 Nov 2026, Y31Y), pinned on their pure parts: no database.
  *
- *   - APPROVERS is the one list: Jason, Destiny and Ahad (backup); OWNERS (edit, mark, link) stay Jason and Destiny;
- *   - migration 174's CHECK names exactly the APPROVERS ids plus the retired reviewer, so the list and the table agree;
- *   - decide() refuses anyone else before reading the database, and names Ahad as backup in its refusal;
+ *   - APPROVERS is the one list: Jason and Destiny (Ahad was added and taken off the same day); OWNERS match it;
+ *   - migration 175's CHECK names exactly the APPROVERS ids plus the retired reviewer, so the list and the table agree;
+ *   - decide() refuses anyone else before reading the database;
  *   - the daily log per platform: the text the Media Twin wrote (before any edit), each edit, each decision with its
  *     reason (an Approve says it carries none), the final text and link only once live;
  *   - the week's counts: drafts, originals and rewrites, blocked by a person, human edits before approval, approvals,
@@ -24,25 +24,25 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
 
 (async () => {
   // 1. the one list, and the table's CHECK
-  assert.deepEqual(Object.keys(posts.APPROVERS).sort(), ['U0A9V97949F', 'U0AC6RFNP3P', 'U0AEW3TBYH1']);
-  assert.equal(posts.APPROVERS.U0AC6RFNP3P, 'Ahad');
-  assert.deepEqual([...posts.BACKUP_APPROVERS], ['U0AC6RFNP3P']);
+  assert.deepEqual(Object.keys(posts.APPROVERS).sort(), ['U0A9V97949F', 'U0AEW3TBYH1']);
+  assert.equal(posts.APPROVERS.U0AC6RFNP3P, undefined);
+  assert.deepEqual([...posts.BACKUP_APPROVERS], []);
   assert.deepEqual(Object.keys(posts.OWNERS).sort(), ['U0A9V97949F', 'U0AEW3TBYH1']);
-  ok('APPROVERS is Jason, Destiny and Ahad (backup); OWNERS stay Jason and Destiny');
+  ok('APPROVERS is Jason and Destiny, the same as OWNERS; Ahad is not on it');
 
   const src = fs.readFileSync(path.join(__dirname, '../src/migrations.ts'), 'utf8');
-  const m = src.match(/id: 174,[\s\S]*?CHECK \(decided_by IN \(([^)]*)\)\)/);
-  assert.ok(m, 'migration 174 sets the decided_by CHECK');
+  const m = src.match(/id: 175,[\s\S]*?CHECK \(decided_by IN \(([^)]*)\)\)/);
+  assert.ok(m, 'migration 175 sets the decided_by CHECK');
   const ids = m[1].split(',').map((x) => x.trim().replace(/'/g, '')).sort();
   assert.deepEqual(ids, [...Object.keys(posts.APPROVERS), posts.REVIEWER_ID].sort());
-  ok('migration 174\'s CHECK holds exactly the APPROVERS ids and the retired reviewer');
+  ok('migration 175\'s CHECK holds exactly the APPROVERS ids and the retired reviewer');
 
-  await assert.rejects(() => posts.decide('MTP-X', { platform: 'x', decision: 'approve', by: 'U0AF011R821' }), (e) => e.reason === 'not_permitted' && /Ahad as backup approver/.test(e.message));
-  ok('decide refuses anyone not on the list, before the database, naming Ahad as backup');
+  await assert.rejects(() => posts.decide('MTP-X', { platform: 'x', decision: 'approve', by: 'U0AF011R821' }), (e) => e.reason === 'not_permitted' && /Only Jason or Destiny/.test(e.message));
+  ok('decide refuses anyone not on the list, before the database');
 
   await assert.rejects(() => posts.markPattern({ pattern_ref: 'CODEX-1', by: 'U0AC6RFNP3P', reason: 'test' }), (e) => e.reason === 'not_permitted');
   await assert.rejects(() => posts.setPattern('MTP-X', { pattern_ref: 'CODEX-1', by: 'U0AC6RFNP3P' }), (e) => e.reason === 'not_permitted');
-  ok('a backup approver cannot mark a pattern or put a draft on one');
+  ok('someone not an owner cannot mark a pattern or put a draft on one');
 
   // 2. one draft, platform by platform
   const at = (d, h) => `2026-11-${d}T${String(h).padStart(2, '0')}:00:00.000Z`;
@@ -54,14 +54,14 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
     },
   };
   const decisions = [
-    { post_id: 'MTP-1', platform: 'linkedin', decision: 'approve', decided_by: 'U0AC6RFNP3P', note: null, via: 'slack', at: at(24, 15) },
+    { post_id: 'MTP-1', platform: 'linkedin', decision: 'approve', decided_by: 'U0AEW3TBYH1', note: null, via: 'slack', at: at(24, 15) },
     { post_id: 'MTP-1', platform: 'x', decision: 'reject', decided_by: 'U0A9V97949F', note: 'Too salesy', via: 'slack', at: at(24, 15) },
   ];
   const [li, x] = log.shape(draft, decisions);
   assert.equal(li.draft_text, 'Drafted LinkedIn', 'the text the Media Twin wrote, before the edit');
   assert.equal(li.edits[0].human, true);
   assert.equal(li.edits[0].reason, 'tightened the opener');
-  assert.equal(li.decisions[0].by_name, 'Ahad (backup approver)');
+  assert.equal(li.decisions[0].by_name, 'Destiny');
   assert.match(li.decisions[0].reason, /Approve carries no note/);
   assert.equal(li.final_text, 'Final LinkedIn');
   assert.equal(li.posted_url, 'https://linkedin.com/p/1');
@@ -70,7 +70,7 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
   assert.equal(x.decisions[0].reason, 'Too salesy');
   assert.equal(x.final_text, null, 'no final text until it goes live');
   assert.match(x.state, /rejected/);
-  ok('per platform: drafted text, edits, decisions with reason (Ahad named as backup), final text and link once live');
+  ok('per platform: drafted text, edits, decisions with reason (named by approver), final text and link once live');
 
   // 3. the week
   const posts3 = [
@@ -95,7 +95,7 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
   assert.equal(c.test_drafts_left_out, 1);
   assert.equal(c.by_platform.x.blocked_by_human, 1);
   assert.equal(c.by_platform.linkedin.human_edits, 1);
-  assert.deepEqual(c.by_approver, { 'Ahad (backup approver)': { approved: 1, blocked: 0 }, Jason: { approved: 0, blocked: 1 } });
+  assert.deepEqual(c.by_approver, { Destiny: { approved: 1, blocked: 0 }, Jason: { approved: 0, blocked: 1 } });
   ok('the week: drafts, rewrites, blocked by a person, human edits, approvals, went live; reviewer and tests apart');
 
   assert.match(log.REVIEWER_NOTE, /retired on 26 Nov 2026/);

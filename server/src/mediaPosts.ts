@@ -19,7 +19,7 @@
  *     until the live records say so: TU4O Closed, a real Stage 1 record passed, and a real cabinet log saved
  *     as evidence under TARGET_PROOF_GATE. The same line framed as what we are building or testing is fine.
  *   - clean: none of these.
- * No publish without a claim check and a recorded approver. Jason or Destiny decide, and Ahad as their backup
+ * No publish without a claim check and a recorded approver. Jason or Destiny decide
  * (30 Nov 2026, Jason's ask of 27 Nov, LOOP-1795814597682-Y31Y): APPROVERS below is the one list.
  *
  * `claimCheck()` is pure, so the rules are tested without a database; `targetGate()` reads the records.
@@ -41,13 +41,13 @@ export const AHAD = 'U0AC6RFNP3P';
  */
 export const OWNERS: Record<string, string> = { [JASON]: 'Jason', [DESTINY]: 'Destiny' };
 /**
- * Who may Approve or Reject a card (decide, approve_media_post), the one list (30 Nov 2026, Destiny — Jason's ask
- * of 27 Nov, C0AFR4BH9UH 1795485826.492839, LOOP-1795814597682-Y31Y): the owners, and Ahad as backup approver.
- * The table's CHECK on engine_media_post_decisions.decided_by holds the same ids (migration 174); a change here is
- * a change there.
+ * Who may Approve or Reject a card (decide, approve_media_post), the one list. Jason and Destiny only: Ahad was
+ * added as backup approver on 30 Nov 2026 (Y31Y) and taken off the same day (Destiny: it would bring him into
+ * another lane). The table's CHECK on engine_media_post_decisions.decided_by holds the same ids (migration 175); a
+ * change here is a change there. BACKUP_APPROVERS is kept, empty, for the daily log.
  */
-export const APPROVERS: Record<string, string> = { ...OWNERS, [AHAD]: 'Ahad' };
-export const BACKUP_APPROVERS: readonly string[] = [AHAD];
+export const APPROVERS: Record<string, string> = { ...OWNERS };
+export const BACKUP_APPROVERS: readonly string[] = [];
 
 export const PLATFORMS = ['linkedin', 'x', 'facebook', 'instagram'] as const;
 export type Platform = (typeof PLATFORMS)[number];
@@ -633,7 +633,7 @@ const deciderName = (by: string) => APPROVERS[by] ?? (by === REVIEWER_ID ? 'the 
 /** Records Jason's (or Destiny's) Approve or Reject for one platform. Append-only history beside the row. */
 export async function decide(postId: string, input: DecideInput) {
   const by = bare(s(input.by, 40));
-  if (!by || !APPROVERS[by]) refuse('not_permitted', `Only Jason or Destiny, or Ahad as backup approver, decide on a Media Twin post${by ? `; ${by} is not one of them` : ''}.`, 403);
+  if (!by || !APPROVERS[by]) refuse('not_permitted', `Only Jason or Destiny decide on a Media Twin post${by ? `; ${by} is not one of them` : ''}.`, 403);
   const platform = s(input.platform, 20) as Platform;
   if (!(PLATFORMS as readonly string[]).includes(platform)) refuse('bad_value', `platform must be one of ${PLATFORMS.join(', ')}.`);
   const decision = s(input.decision, 10);
@@ -1084,7 +1084,7 @@ export async function read(input: { post_id?: string | null; status?: string | n
       'Blocked: "sensor-driven irrigation" and "fully automated farm" are not true of vFarm yet; a blocked platform cannot be approved.',
       `Target: a reliability claim stated as today's behaviour ("no surprises", "only runs when needed", "feels like an appliance"); it cannot be approved until ${STAGE_GATE_LOOP} is Closed, a real Stage 1 record has passed and a real cabinet log is saved as evidence under ${TARGET_PROOF_GATE}. Framed as what we are building or testing, it is fine.`,
       'Flagged: a number about how the farm performs or what it earns; Jason checks it before approving.',
-      'Jason or Destiny decide, and Ahad as backup approver; a reject carries a note, and the Media Twin rewrites the draft from it as the next revision.',
+      'Jason or Destiny decide; a reject carries a note, and the Media Twin rewrites the draft from it as the next revision.',
       'Approve posts that platform live on LinkedIn, X, Facebook and Instagram, any day (the standard from 15 Nov 2026, LinkedIn from 18 Nov). A platform with a live link went out; one approved with no link has not posted yet.',
     ],
   };

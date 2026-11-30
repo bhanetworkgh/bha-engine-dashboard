@@ -5586,6 +5586,16 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_media_post_decisions ADD CONSTRAINT engine_media_post_decisions_decided_by_check CHECK (decided_by IN ('U0A9V97949F','U0AEW3TBYH1','U0AC6RFNP3P','media-twin-reviewer'))`,
     ],
   },
+  {
+    // 30 Nov 2026, Destiny: Ahad is not a Media Twin approver after all (it would bring him into another lane), so
+    // the CHECK goes back to Jason and Destiny plus the retired reviewer. He had decided no card, so no row breaks it.
+    id: 175,
+    name: 'media post decisions: Jason and Destiny only',
+    statements: [
+      `ALTER TABLE engine_media_post_decisions DROP CONSTRAINT IF EXISTS engine_media_post_decisions_decided_by_check`,
+      `ALTER TABLE engine_media_post_decisions ADD CONSTRAINT engine_media_post_decisions_decided_by_check CHECK (decided_by IN ('U0A9V97949F','U0AEW3TBYH1','media-twin-reviewer'))`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

@@ -249,7 +249,7 @@ async function markCardApproved(channel: string | null, ts: string | null, byNam
 export const approveMediaPost: ToolDefinition = {
   name: 'approve_media_post',
   description:
-    "Approve one or more platforms of a Media Twin draft, the same Approve the Slack card gives: the claim rules run again on the stored text, and an approved platform posts live (its link goes in that card's thread). Then each card is rewritten without its buttons, saying who approved it and when. HELD HERE: requester_user_id is Jason or Destiny, or Ahad as backup approver (not_permitted); refused on any agent token; a blocked or uncleared target claim is refused. dry_run checks the draft and changes nothing. Audited on engine_mcp_writes.",
+    "Approve one or more platforms of a Media Twin draft, the same Approve the Slack card gives: the claim rules run again on the stored text, and an approved platform posts live (its link goes in that card's thread). Then each card is rewritten without its buttons, saying who approved it and when. HELD HERE: requester_user_id is Jason or Destiny (not_permitted); refused on any agent token; a blocked or uncleared target claim is refused. dry_run checks the draft and changes nothing. Audited on engine_mcp_writes.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -269,7 +269,7 @@ export const approveMediaPost: ToolDefinition = {
     const postId = str(args, 'post_id');
     const list = Array.isArray(args.platforms) ? [...new Set((args.platforms as unknown[]).map(String))] : [];
     if (!list.length) return { ok: false, reason: 'bad_value', message: 'Name at least one platform.' };
-    if (!posts.APPROVERS[requester]) return { ok: false, reason: 'not_permitted', message: 'Only Jason or Destiny, or Ahad as backup approver, approve a Media Twin post.' };
+    if (!posts.APPROVERS[requester]) return { ok: false, reason: 'not_permitted', message: 'Only Jason or Destiny approve a Media Twin post.' };
     const audit = await auditOpen({ tool: 'approve_media_post', args, access: deps.access, kind: 'media_posts', requester, dry_run: dry });
     if (dry) {
       const read = await posts.read({ post_id: postId, status: null, include_test: true, limit: 1, search: null, slack_ts: null });
