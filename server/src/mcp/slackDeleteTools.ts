@@ -5,6 +5,8 @@
  * number the preview found, it deletes. Every post's text is kept on the audit line (kind slack) before it goes.
  */
 import * as del from '../slackDelete';
+import { postAsGenie, readThreadAsGenie } from '../genieSlack';
+import { applyEdits, type Edit } from '../genieEdit';
 import * as engineEvents from '../engineEvents';
 import { ADMIN_IDS } from '../writeGuards';
 import { currentAgent } from './caller';
@@ -84,4 +86,82 @@ export const deleteSlackMessagesTool: ToolDefinition = {
   },
 };
 
-export const SLACK_DELETE_WRITE_TOOLS: ToolDefinition[] = [deleteSlackMessagesTool];
+
+/**
+ * edit_genie_message (30 Nov 2026, Destiny). Genie told Jason it could not confirm the proof in
+ * EV-1795974886289-DN7G because the record check called a saved document "held" (C0ASMPYQLG3, Pilot 1 thread).
+ * The record check now says what it means; this corrects the message itself. Genie rewrites its own post in place
+ * through its post-card route (update_ts), so the thread carries one right answer rather than a wrong one and a
+ * correction. Exact passages are replaced in the post's text and in every string of its blocks; nothing else in
+ * the post changes. Only a post by Genie, a person's tool, Destiny or Jason, preview until confirm
+ * "EDIT <ts>", and the post's whole text before and after kept on the audit line.
+ */
+type RawMsg = { ts?: string; text?: string; blocks?: unknown; user?: string; bot_id?: string };
+
+export const editGenieMessageTool: ToolDefinition = {
+  name: 'edit_genie_message',
+  description:
+    'Correct one of Genie\'s own Slack posts in place: Genie rewrites the post (chat.update as Genie), so the thread keeps one right answer instead of a wrong one plus a correction. Name the post by link (or channel, ts and thread_ts for a reply) and give edits: exact passages to find and what to put instead, applied to the post\'s text and its blocks; nothing else in the post changes, and a find that is not there refuses the whole call. Only a post Genie made. Without confirm it is a preview with the new text; with confirm exactly "EDIT <ts>" it edits. The text before and after is kept on the audit line. A reason is required. requester_user_id: Destiny or Jason.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      message: { type: 'string', description: 'The Slack link of Genie\'s post (a reply link carries its thread).' },
+      channel: { type: 'string' },
+      ts: { type: 'string' },
+      thread_ts: { type: 'string', description: 'The thread root, for a reply.' },
+      edits: { type: 'array', items: { type: 'object', properties: { find: { type: 'string' }, with: { type: 'string' } }, required: ['find', 'with'] }, description: 'Exact passages to replace, in order. 1 to 10.' },
+      confirm: { type: 'string', description: '"EDIT <ts>". Leave out for a preview.' },
+      reason: { type: 'string', description: 'Why, for the audit line. Required.' },
+      requester_user_id: { type: 'string', description: 'Destiny or Jason.' },
+    },
+    required: ['edits', 'reason', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true, title: 'Correct one of Genie\'s own Slack posts' },
+  handler: async (args, deps) => {
+    const requester = str(args.requester_user_id) || null;
+    const confirm = str(args.confirm);
+    const preview = !confirm;
+    const audit = await auditOpen({ tool: 'edit_genie_message', args, access: deps.access, kind: 'slack', requester, dry_run: preview });
+    const refuse = async (why: string, message: string) => {
+      await auditClose(audit, { outcome: 'refused', detail: `${why}: ${message}`, guard_result: { reason: why } });
+      return { ok: false, reason: why, message: `${message} Nothing was changed.`, audit_id: audit };
+    };
+    if (currentAgent()) return refuse('agent_token', 'This is a person\'s tool and is refused on an agent token.');
+    if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Destiny or Jason can edit Genie\'s posts.');
+    if (str(args.reason).length < 3) return refuse('reason_required', 'Say why, in a reason of 3 characters or more.');
+    const ref = str(args.message) ? del.parseRef(str(args.message)) : str(args.channel) && str(args.ts) ? { channel: str(args.channel), ts: str(args.ts), thread_ts: str(args.thread_ts) || null } : null;
+    if (!ref) return refuse('no_message', 'Name the post: message (its Slack link), or channel and ts.');
+    const edits = (Array.isArray(args.edits) ? args.edits : []).map((e) => ({ find: typeof (e as Edit)?.find === 'string' ? (e as Edit).find : '', with: typeof (e as Edit)?.with === 'string' ? (e as Edit).with : '' }));
+    if (!edits.length || edits.length > 10 || edits.some((e) => !e.find)) return refuse('bad_edits', 'edits is 1 to 10 of {find, with}, each find not empty.');
+    const thread = await readThreadAsGenie(ref.channel, ref.thread_ts || ref.ts);
+    if (!thread.ok) return refuse('unreadable', thread.error);
+    const msg = (thread.messages as RawMsg[]).find((m) => m.ts === ref.ts);
+    if (!msg) return refuse('not_found', `No post ${ref.ts} in that thread.`);
+    const genie = await del.genieIdentity();
+    if (!genie) return refuse('genie_unknown', 'Genie could not be asked who it is, so the post cannot be checked as Genie\'s.');
+    if (!((msg.bot_id && msg.bot_id === genie.bot_id) || (msg.user && msg.user === genie.user_id))) return refuse('not_genies', 'That post is not Genie\'s.');
+    const before = { text: msg.text ?? '', blocks: msg.blocks };
+    const after = applyEdits(before.text, before.blocks, edits);
+    const missing = edits.filter((_, i) => after.counts[i] === 0).map((e) => e.find.slice(0, 120));
+    if (missing.length) return refuse('find_not_found', `Not in the post: ${missing.map((m) => `"${m}"`).join('; ')}.`);
+    const link = del.permalink(ref.channel, ref.ts);
+    if (preview) {
+      await auditClose(audit, { outcome: 'dry_run', detail: `preview ${link}`, before, after: { text: after.text } });
+      return { ok: true, preview: true, link, replaced: edits.map((e, i) => ({ find: e.find.slice(0, 200), count: after.counts[i] })), new_text: after.text, confirm_with: `EDIT ${ref.ts}`, message: `Nothing was changed. Call again with confirm "EDIT ${ref.ts}" to edit.`, audit_id: audit };
+    }
+    if (confirm !== `EDIT ${ref.ts}`) return refuse('confirm_mismatch', `confirm must be exactly "EDIT ${ref.ts}".`);
+    const r = await postAsGenie(ref.channel, after.text, Array.isArray(after.blocks) ? after.blocks : [], ref.ts, { guarded: true });
+    if (!r.ok) {
+      await auditClose(audit, { outcome: 'failed', detail: `Genie could not edit ${link}: ${r.error}`, before });
+      return { ok: false, reason: 'slack_refused', message: `Genie could not edit the post: ${r.error}`, raise: true, audit_id: audit };
+    }
+    await auditClose(audit, { outcome: 'applied', detail: `edited ${link}: ${str(args.reason)}`, before, after: { text: after.text, blocks: after.blocks } });
+    await engineEvents
+      .record({ event_type: 'genie_message_edited', subject_id: link, lane: 'GENIE', actor: requester, detail: { reason: str(args.reason), audit_id: audit, edits: edits.length } })
+      .catch((e) => console.error(`[genie-edit] event not recorded: ${e instanceof Error ? e.message : String(e)}`));
+    return { ok: true, edited: true, link, new_text: after.text, audit_id: audit };
+  },
+};
+
+export const SLACK_DELETE_WRITE_TOOLS: ToolDefinition[] = [deleteSlackMessagesTool, editGenieMessageTool];

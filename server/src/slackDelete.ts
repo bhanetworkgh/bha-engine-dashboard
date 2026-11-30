@@ -99,6 +99,12 @@ async function bots(): Promise<Bot[]> {
 
 const owner = (m: Msg, list: Bot[]): Bot | null => list.find((b) => (m.bot_id && m.bot_id === b.bot_id) || (m.user && m.user === b.user_id)) ?? null;
 
+/** Who Genie is in Slack, asked of Genie itself (30 Nov 2026, for edit_genie_message). Null when it cannot be asked. */
+export async function genieIdentity(): Promise<{ user_id: string | null; bot_id: string | null } | null> {
+  const g = (await bots()).find((b) => b.via === 'genie');
+  return g ? { user_id: g.user_id, bot_id: g.bot_id } : null;
+}
+
 /** Reads with each bot's token in turn until one can read the channel. */
 async function read(method: string, params: Record<string, unknown>, list: Bot[]): Promise<{ ok: true; body: slack.SlackBody } | { ok: false; error: string }> {
   const errors: string[] = [];

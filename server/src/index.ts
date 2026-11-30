@@ -806,6 +806,14 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       await mirror.logWrite({ endpoint, kind: 'slack', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: null, outcome: out.ok ? 'updated' : 'rejected', detail: `${out.deleted_count != null ? `deleted ${out.deleted_count}` : `preview ${out.found_count ?? 0}`}${out.ok ? '' : `: ${out.reason ?? 'failed'} ${out.message ?? ''}`}`.slice(0, 400), ms: Date.now() - t0 });
       return send(res, 200, out);
     }
+    // edit_genie_message (30 Nov 2026), the same handler, for when the connector's tool list has not picked it up.
+    if (p === '/api/engine/genie-message-edit') {
+      if (method !== 'POST') throw new HttpError(405, 'POST {message | channel+ts+thread_ts, edits, confirm, reason, requester_user_id}.');
+      const body = decodeBodyB64(await readJson(req, 64 * 1024));
+      const out = (await slackDeleteTools.editGenieMessageTool.handler(body as Record<string, unknown>, { access: 'write' } as never)) as { ok: boolean; reason?: string; message?: string; link?: string };
+      await mirror.logWrite({ endpoint, kind: 'slack', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: out.link ?? null, outcome: out.ok ? 'updated' : 'rejected', detail: `${out.ok ? 'ok' : `${out.reason ?? 'failed'} ${out.message ?? ''}`}`.slice(0, 400), ms: Date.now() - t0 });
+      return send(res, 200, out);
+    }
     // edit_vfarm_lead (28 Nov 2026), the same handler, for when the connector's tool list has not picked it up.
     if (p === '/api/engine/vfarm-lead-edit') {
       if (method !== 'POST') throw new HttpError(405, 'POST {action, lead, requester_user_id, reason, close_reason | email, dry_run}.');

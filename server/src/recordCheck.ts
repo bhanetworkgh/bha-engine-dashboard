@@ -165,12 +165,24 @@ async function codex(ids: string[], out: Map<string, RecordAnswer>): Promise<voi
   }
 }
 
+/**
+ * An evidence document's status, in words an agent cannot misread (30 Nov 2026, Destiny). It used to say "held",
+ * meaning saved on the dashboard, and Genie read that as pending: on 29 Nov it told Jason it could not confirm
+ * the proof in EV-1795974886289-DN7G, a saved document naming two production dry runs. A document is saved or
+ * a test; the proof type (test_forced, live_natural) is the record's own, never guessed.
+ */
+export function evidenceStatus(test: unknown, proofType: unknown): string {
+  if (test === true) return 'test document';
+  const p = typeof proofType === 'string' && proofType.trim() ? proofType.trim() : null;
+  return p ? `saved document, proof ${p}` : 'saved document, proof type not stated';
+}
+
 async function evidence(ids: string[], out: Map<string, RecordAnswer>): Promise<void> {
   if (!ids.length) return;
-  const r = await query<Row>(`SELECT evidence_id, name, version, title, proves, author_name, test FROM engine_evidence WHERE evidence_id = ANY($1)`, [ids]);
+  const r = await query<Row>(`SELECT evidence_id, name, version, title, proves, author_name, test, proof_type FROM engine_evidence WHERE evidence_id = ANY($1)`, [ids]);
   for (const x of r.rows) {
     const id = String(x.evidence_id);
-    out.set(id, { id, kind: 'evidence', on_record: true, title: s(x.title), status: x.test ? 'test' : 'held', owner: s(x.author_name, 60), detail: `${x.name} v${x.version}. Proves: ${s(x.proves, 200)}` });
+    out.set(id, { id, kind: 'evidence', on_record: true, title: s(x.title), status: evidenceStatus(x.test, x.proof_type), owner: s(x.author_name, 60), detail: `Proves: ${s(x.proves, 600)} (${x.name} v${x.version}; read it whole with read_evidence)` });
   }
   for (const id of ids) if (!out.has(id)) out.set(id, { id, kind: 'evidence', on_record: false });
 }
@@ -189,7 +201,7 @@ async function shorts(ids: string[], out: Map<string, RecordAnswer>): Promise<vo
        UNION ALL
        (SELECT 'decision_watch', watch_id, decision, status, owner_name, lane, right(watch_id, 4) FROM engine_decision_watches WHERE right(watch_id, 4) = ANY($1))
        UNION ALL
-       (SELECT 'evidence', evidence_id, title, CASE WHEN test THEN 'test' ELSE 'held' END, author_name, NULL, right(evidence_id, 4) FROM engine_evidence WHERE right(evidence_id, 4) = ANY($1))
+       (SELECT 'evidence', evidence_id, title, CASE WHEN test THEN 'test document' WHEN proof_type IS NULL THEN 'saved document, proof type not stated' ELSE 'saved document, proof ' || proof_type END, author_name, NULL, right(evidence_id, 4) FROM engine_evidence WHERE right(evidence_id, 4) = ANY($1))
        UNION ALL
        (SELECT 'pattern_candidate', natural_id, fields->>'Candidate', fields->>'Status', fields->>'Builder', fields->>'Lane', right(natural_id, 4) FROM engine_pattern_candidates WHERE natural_id LIKE 'CAND-%' AND right(natural_id, 4) = ANY($1))
      ) x`,

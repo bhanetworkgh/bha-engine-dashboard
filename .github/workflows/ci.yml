@@ -71,6 +71,7 @@ jobs:
       - run: npm run test:vfarm-evidence
       # Website signup arrival labels (30 Nov 2026). Pure, no database.
       - run: npm run test:arrival-source
+      - run: npm run test:record-check
       # The M1 decision core (PR #26) is not on main. Its tests run on any branch that defines the
       # script, and this step says so, by name, where it does not.
       - name: test:acceptance-decision (M1, where the branch has it)

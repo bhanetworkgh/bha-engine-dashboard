@@ -10,7 +10,10 @@
  *   - a loop under the wrong id is on_record false, with the real loop whose ending matches;
  *   - an incident comes back closed with who closed it; one not held says it is not in the dashboard's copy;
  *   - a Codex id cut short is on_record false, with the entry that starts the same way;
- *   - ids are trimmed, taken once, and capped at 60 with the rest counted.
+ *   - ids are trimmed, taken once, and capped at 60 with the rest counted;
+ *   - an evidence document reads "saved document" with its own proof type, never "held" (30 Nov 2026: Genie read
+ *     "held" as pending and told Jason it could not confirm a saved proof), and its proves line is not cut short;
+ *   - edit_genie_message's replacement touches the text and every string in the blocks, and counts each find.
  *
  * Run with:  npm run test:record-check
  */
@@ -27,6 +30,7 @@ const LOOPS = [
 ];
 const WATCHES = [{ watch_id: 'DW-1793406530806-QJY3', decision: 'Ahad owes a log to loop mapping', status: 'answered', owner_name: 'Ahad', owner_user_id: 'U0AC6RFNP3P', lane: 'CST', close_reason: 'answered', record_id: null, next_step: null }];
 const INCIDENTS = [{ natural_id: 'INC-RESEARCHTWIN.RESEARCHJOB-045', summary: 'Research Twin — Front Door / Raise Refused Ask failing', ledger: 'manually_resolved', severity: 'high', subsystem: 'RESEARCHJOB', first_seen: '2026-11-21T06:13:08.144Z', resolved_at: '2026-11-21T07:39:56.488Z', resolved_by: 'mcp:write (U0AEW3TBYH1)', test_reason: null }];
+const EVIDENCE = [{ evidence_id: 'EV-1795974886289-DN7G', name: 'honest-gate-acceptance-ownership-path', version: 1, title: 'Honest Gate acceptance pass: ownership path under Destiny (29 Nov 2026)', proves: 'That from 29 Nov 2026 the engine\'s charge gate takes an acceptance pass only from Destiny, refuses a new one naming Hardik, keeps Hardik\'s 29 Oct green pass as recorded, and that O7CU and JD68 sit with Destiny. Shown by two dry runs on production and the live table constraint; no new pass was recorded.', author_name: 'Destiny Arupi', test: false, proof_type: 'test_forced' }];
 const CODEX = [{ id: 'CODEX-20261113-destiny-arupi-genie-cutover-readback-fix', builder: 'Destiny Arupi', status: 'Approved', what: 'Genie cutover read-back fix', at: '2026-11-13T10:00:00Z', row_id: 512 }];
 
 const tail = (id) => id.slice(id.lastIndexOf('-') + 1);
@@ -40,6 +44,7 @@ async function query(sql, params = []) {
   else if (/FROM engine_incidents/.test(sql)) rows = INCIDENTS.filter((x) => p0.includes(x.natural_id));
   else if (/engine_codex_submissions WHERE fields->>'Codex Entry ID' = ANY/.test(sql)) rows = CODEX.filter((x) => p0.includes(x.id));
   else if (/engine_codex_submissions WHERE fields->>'Codex Entry ID' <> ''/.test(sql)) rows = CODEX.filter((x) => x.id.startsWith(p0) || p0.startsWith(x.id));
+  else if (/FROM engine_evidence WHERE evidence_id = ANY/.test(sql)) rows = EVIDENCE.filter((x) => p0.includes(x.evidence_id));
   return { rows, rowCount: rows.length };
 }
 require.cache[require.resolve(path.join(DIST, 'server/src/pg.js'))] = { exports: { query, withTransaction: async (fn) => fn({ query }), afterCommit: () => {} } };
@@ -117,6 +122,25 @@ const rc = require(path.join(DIST, 'server/src/recordCheck.js'));
   assert.equal(out.checked, 6);
   assert.equal(out.on_record, 2);
   ok('an id of a kind this check does not read is not checked, never missing');
+
+  const ev = (await rc.check(['EV-1795974886289-DN7G', 'EV-1795974886289-ZZZZ'])).records;
+  assert.equal(ev[0].on_record, true);
+  assert.equal(ev[0].status, 'saved document, proof test_forced');
+  assert.doesNotMatch(ev[0].status, /held/);
+  assert.match(ev[0].detail, /Shown by two dry runs on production/);
+  assert.equal(ev[1].on_record, false);
+  assert.equal(rc.evidenceStatus(true, 'live_natural'), 'test document');
+  assert.equal(rc.evidenceStatus(false, null), 'saved document, proof type not stated');
+  ok('an evidence document reads saved with its proof type, never held, and its proves line is whole');
+
+  const { applyEdits } = require(path.join(DIST, 'server/src/genieEdit.js'));
+  const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: 'Also, the record is status held, so I can\'t confirm it.' } }];
+  const e = applyEdits('Also, the record is status held, so I can\'t confirm it.', blocks, [{ find: 'is status held, so I can\'t confirm it.', with: 'is saved and names the proof.' }, { find: 'not there', with: 'x' }]);
+  assert.equal(e.text, 'Also, the record is saved and names the proof.');
+  assert.equal(e.blocks[0].text.text, 'Also, the record is saved and names the proof.');
+  assert.deepEqual(e.counts, [2, 0]);
+  assert.equal(blocks[0].text.text, 'Also, the record is status held, so I can\'t confirm it.');
+  ok('a Genie post edit replaces the passage in the text and the blocks, and counts a find that is not there as 0');
 
   console.log(`\nrecord check: ${passed} checks passed`);
 })().catch((e) => {
