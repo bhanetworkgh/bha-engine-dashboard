@@ -29,6 +29,8 @@ import * as vfarmHistory from '../vfarmHistory';
 import * as vfarmEvidence from '../vfarmEvidence';
 import * as engineEvents from '../engineEvents';
 import * as approvals from '../approvals';
+import * as genieApprovals from '../genieApprovals';
+import * as protectedRecords from '../protectedRecords';
 import { currentAgent } from './caller';
 import { WRITE_TOOLS } from './writeTools';
 import { DOC_WRITE_TOOLS, readSlackFile, readDoc } from './docTools';
@@ -1214,6 +1216,29 @@ approvals.setExecutor(async (tool, args) => {
   const t = toolByName(tool, 'write');
   if (!t) return { ok: false, reason: 'no_such_tool', message: `${tool} is not registered on the write connection.` };
   return (await t.handler(args, { access: 'write', startedAt: new Date().toISOString(), dispatch: async () => ({ status: 404, body: null }), agent: currentAgent() })) as Record<string, unknown>;
+});
+
+/**
+ * The preview for Genie's one-card flow (30 Nov 2026): is this call a change to a protected record, and what
+ * would change? Worked out from the tool's own dry run, so it is exactly the change the call would make. Only
+ * update_record and archive_record are previewed; every other call keeps the engine's own card.
+ */
+genieApprovals.setProtectedPreview(async (tool, args) => {
+  if (tool !== 'update_record' && tool !== 'archive_record') return null;
+  const t = toolByName(tool, 'write');
+  if (!t) return null;
+  const dry = (await t.handler({ ...args, dry_run: true }, { access: 'write', startedAt: new Date().toISOString(), dispatch: async () => ({ status: 404, body: null }), agent: 'genie' })) as Record<string, unknown>;
+  if (dry.ok !== true || dry.id === undefined) return null;
+  const kind = String(args.kind ?? '');
+  const row = await mirror.readRow(kind as mirror.MirrorKind, String(dry.id));
+  if (!row) return null;
+  const change = ((tool === 'update_record' ? dry.would_merge : dry.would_set) ?? {}) as Record<string, unknown>;
+  const key = String(row.natural_id ?? row.id);
+  const why = protectedRecords.protectedReason(kind, key, row.fields ?? {}, change);
+  if (!why) return null;
+  const lines = protectedRecords.diffLines(row.fields ?? {}, change);
+  if (!lines.length && tool !== 'archive_record') return null;
+  return { held_because: why, target: `${kind} ${key}`, lines: tool === 'archive_record' && !lines.length ? ['archive the record'] : lines };
 });
 
 /**

@@ -32,6 +32,7 @@ import * as google from '../google';
 import * as guards from '../writeGuards';
 import * as approvals from '../approvals';
 import * as protectedRecords from '../protectedRecords';
+import * as genieApprovals from '../genieApprovals';
 import { McpError } from './source';
 import { currentAgent } from './caller';
 import type { ToolDefinition, ToolDeps } from './tools';
@@ -145,6 +146,14 @@ export async function holdProtected(
   if (!why) return null;
   const diff = protectedRecords.diffLines(row.fields ?? {}, change);
   if (!diff.length && verb !== 'archive') return null;
+  // Genie's own card was the approval (30 Nov 2026): one card, approved with a why. Used once, for this exact
+  // call; anything else falls through to the engine's own card below.
+  const gap = typeof args.genie_approval_id === 'string' ? args.genie_approval_id : '';
+  if (gap) {
+    const used = await genieApprovals.consumeForProtected(gap, tool, args);
+    if (used.ok) return null;
+    console.warn(`[protected] ${tool} on ${kind} ${key} named ${gap} but it was not used (${used.reason}); holding it with the engine's own card.`);
+  }
   const owner = typeof row.builder_id === 'string' && row.builder_id ? row.builder_id : null;
   const summary = protectedRecords.heldSummary({ verb, kind, id: key, title: titleOf(row), owner, reason: why, diff, askReason: reason ?? null });
   const asked = approvals.pendingAnswer(await approvals.request({ tool, args, target: `${kind} ${key}`, summary, requires_why: true }));
@@ -578,6 +587,7 @@ const WRITE_ANNOTATIONS = { readOnlyHint: false, destructiveHint: false, idempot
 const GUARD_ARGS = {
   dry_run: { type: 'boolean', description: 'Run every guard and return exactly what would be written, without writing.' },
   requester_user_id: { type: 'string', description: 'Slack id of the person asking. Required to change, archive or delete a loop (the Tools Router’s permission rule).' },
+  genie_approval_id: { type: 'string', description: 'Set by Genie only, after Destiny or Jason approved this exact call on its card with a reason. Never set it yourself.' },
 };
 
 const listWritableKinds: ToolDefinition = {

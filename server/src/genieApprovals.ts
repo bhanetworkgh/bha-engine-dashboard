@@ -77,6 +77,56 @@ async function log(type: string, id: string, actor: string, detail: Row): Promis
   await engineEvents.record({ event_type: type, subject_id: id, lane: 'GENIE', actor, source_ref: 'genie-approvals', detail });
 }
 
+/**
+ * One card for a protected record (30 Nov 2026, Destiny). When Genie asks to change a record no agent changes by
+ * itself (protectedRecords.ts), Genie's own card is the only card: it says the record is protected, shows the
+ * change, and Approve opens a pop-up for the why. The engine then lets that one call through, once, instead of
+ * posting a second card of its own (consumeForProtected). The preview is set by mcp/tools.ts, which can run the
+ * tool's dry run; null, or a preview that throws, means the card is an ordinary one and the engine holds the
+ * call itself, as before.
+ */
+export type ProtectedPreview = { held_because: string; target: string; lines: string[] };
+let previewHook: ((tool: string, args: Record<string, unknown>) => Promise<ProtectedPreview | null>) | null = null;
+export function setProtectedPreview(fn: typeof previewHook): void {
+  previewHook = fn;
+}
+export const MIN_WHY = 10;
+
+/** JSON with its keys sorted, so a jsonb round trip compares equal. Pure. */
+export function canon(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`;
+  if (v && typeof v === 'object') {
+    return `{${Object.keys(v as Row).sort().filter((k) => (v as Row)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canon((v as Row)[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
+/**
+ * The engine's half of the one-card flow. A protected-record call carrying `genie_approval_id` goes through
+ * without a second card only when that request is Genie's, for this same tool and these same arguments,
+ * approved by Destiny or Jason with a why, within the hour, and not used before. Used once: the claim is one
+ * UPDATE. Anything else answers ok false and the engine holds the call itself.
+ */
+export async function consumeForProtected(id: string, tool: string, args: Record<string, unknown>): Promise<{ ok: boolean; reason?: string; decided_by?: string; why?: string }> {
+  const r = await query<Row>(
+    `SELECT * FROM engine_genie_approvals WHERE id = $1 AND server = 'dashboard' AND tool = $2`,
+    [id, tool],
+  );
+  const row = r.rows[0];
+  if (!row) return { ok: false, reason: 'no such Genie request for this tool' };
+  if (row.status !== 'approved') return { ok: false, reason: `the request is ${String(row.status)}, not approved` };
+  if (!row.requires_why || String(row.decision_why ?? '').trim().length < MIN_WHY) return { ok: false, reason: 'the request was not approved with a why' };
+  if (!APPROVERS.has(String(row.decided_by ?? ''))) return { ok: false, reason: 'not approved by Destiny or Jason' };
+  if (row.consumed_at) return { ok: false, reason: 'this approval was already used' };
+  if (Date.now() - new Date(String(row.decided_at)).getTime() > 60 * 60 * 1000) return { ok: false, reason: 'the approval is over an hour old' };
+  const rest = { ...args };
+  delete rest.genie_approval_id;
+  if (canon(rest) !== canon(row.args)) return { ok: false, reason: 'the call is not the one that was approved' };
+  const claimed = await query<Row>(`UPDATE engine_genie_approvals SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL RETURNING id`, [id]);
+  if (!claimed.rows[0]) return { ok: false, reason: 'this approval was already used' };
+  return { ok: true, decided_by: String(row.decided_by), why: String(row.decision_why) };
+}
+
 /** The same server, tool and arguments are the same request. Pure. */
 export function digestOf(server: string, tool: string, args: unknown): string {
   return createHash('sha256').update(JSON.stringify([server, tool, args ?? {}])).digest('hex');
@@ -105,19 +155,29 @@ export async function request(b: Row): Promise<Row> {
   const digest = surface === 'chat' ? createHash('sha256').update(JSON.stringify([server, tool, args ?? {}, 'chat', requester])).digest('hex') : digestOf(server, tool, args);
   const held = await query<Row>(`SELECT id, card_ts FROM engine_genie_approvals WHERE digest = $1 AND status = 'pending' AND expires_at > now()`, [digest]);
   if (held.rows[0]) return { ok: true, id: held.rows[0].id, repeat: true, card_ts: held.rows[0].card_ts };
+  // Genie's approval id never makes a different request: it is added to the call only after the click.
+  if ((b.args as Row | undefined)?.genie_approval_id !== undefined) throw new ApprovalError(422, 'genie_approval_id is added by Genie after an approval, never asked for.');
   const id = `GAP-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
   const goal = str(b.goal, 3000);
   const thread = surface === 'chat' ? str(b.conversation_id, 80) || null : str(b.thread_ts, 40) || null;
   const check = await reuse.check({ text: `${goal}\n${summary}`, source_ref: id, thread: thread ? `${channel}:${thread}` : null });
-  const plan = { goal: goal || null, change: summary, reuse: { ran: check.ran, reason: check.reason ?? null, summary: check.summary, matches: check.matches }, patterns_used: [] as string[] };
+  let guarded: ProtectedPreview | null = null;
+  if (server === 'dashboard' && previewHook) {
+    try {
+      guarded = await previewHook(tool, args as Row);
+    } catch (e) {
+      console.error(`[genie-approvals] ${id} protected preview failed, so the engine holds it itself: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const plan = { goal: goal || null, change: summary, reuse: { ran: check.ran, reason: check.reason ?? null, summary: check.summary, matches: check.matches }, patterns_used: [] as string[], ...(guarded ? { protected: guarded } : {}) };
   await query(
-    `INSERT INTO engine_genie_approvals (id, server, tool, args, summary, channel_id, thread_ts, requester, request_id, digest, plan, surface)
-     VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)`,
-    [id, server, tool, JSON.stringify(args), summary, channel, thread, requester || null, str(b.request_id, 80) || null, digest, JSON.stringify(plan), surface],
+    `INSERT INTO engine_genie_approvals (id, server, tool, args, summary, channel_id, thread_ts, requester, request_id, digest, plan, surface, requires_why, held_because)
+     VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)`,
+    [id, server, tool, JSON.stringify(args), summary, channel, thread, requester || null, str(b.request_id, 80) || null, digest, JSON.stringify(plan), surface, !!guarded, guarded?.held_because ?? null],
   );
   await log('genie_approval_requested', id, requester || 'genie', { server, tool, summary, channel_id: channel, thread_ts: thread, surface });
   await log('genie_build_planned', id, str(b.requester, 40) || 'genie', { goal: goal || null, change: summary, reuse_ran: check.ran, matches: check.matches.map((m) => m.id) });
-  return { ok: true, id, repeat: false, plan, surface };
+  return { ok: true, id, repeat: false, plan, surface, requires_why: !!guarded, ...(guarded ? { protected: guarded } : {}) };
 }
 
 export async function setCard(b: Row): Promise<Row> {
@@ -154,18 +214,23 @@ export async function decide(b: Row): Promise<Row> {
   }
   // Use what exists is a deny with its own choice: nothing runs, and the match it points at gets the credit.
   const status = decision === 'approve' && askedChoice !== 'reuse' ? 'approved' : 'denied';
+  // A protected record is approved only with a why (30 Nov 2026): Genie opens the pop-up on this answer.
+  const why = str(b.why, 1000);
+  if (row.requires_why && status === 'approved' && why.length < MIN_WHY) {
+    return { ok: false, reason: 'why_required', message: `This is a protected record, so approving needs a reason of ${MIN_WHY} characters or more. Nothing was changed.`, row };
+  }
   const plan = (row.plan as Row | null) ?? {};
   const matched = (((plan.reuse as Row | undefined)?.matches as reuse.Match[] | undefined) ?? []).filter((m) => m.kind === 'pattern').map((m) => m.id);
   const choice = askedChoice || (status === 'approved' && matched.length ? 'go_ahead' : null);
   const patternsUsed = choice === 'extend' ? matched : [];
   const claimed = await query<Row>(
     `UPDATE engine_genie_approvals SET status = $2, decided_by = $3, decided_at = now(), choice = $4,
-            plan = jsonb_set(COALESCE(plan, '{}'::jsonb), '{patterns_used}', $5::jsonb)
+            plan = jsonb_set(COALESCE(plan, '{}'::jsonb), '{patterns_used}', $5::jsonb), decision_why = $6
       WHERE id = $1 AND status = 'pending' RETURNING *`,
-    [id, status, who, choice, JSON.stringify(patternsUsed)],
+    [id, status, who, choice, JSON.stringify(patternsUsed), why || null],
   );
   if (!claimed.rows[0]) return { ok: false, reason: 'already_decided', message: 'Someone decided this a moment ago.' };
-  await log('genie_approval_decided', id, who, { decision: status, choice, server: row.server, tool: row.tool, summary: row.summary, surface: row.surface ?? 'slack', self_approved: row.surface === 'chat' && who === row.requester });
+  await log('genie_approval_decided', id, who, { decision: status, choice, server: row.server, tool: row.tool, summary: row.summary, surface: row.surface ?? 'slack', self_approved: row.surface === 'chat' && who === row.requester, ...(row.requires_why ? { protected: true, held_because: row.held_because, why: why || null } : {}) });
   const thread = row.thread_ts ? `${String(row.channel_id)}:${String(row.thread_ts)}` : null;
   for (const p of matched) {
     if (choice === 'reuse' || choice === 'extend') await trust.vote({ pattern_id: p, kind: 'up', reason: choice, voter: who, thread, source_ref: id });

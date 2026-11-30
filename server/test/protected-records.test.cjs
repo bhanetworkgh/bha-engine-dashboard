@@ -66,4 +66,34 @@ assert.equal(approvals.MIN_WHY, 10);
 for (const tool of ['update_record', 'archive_record', 'write_commercial_card_fields', 'compute_lane_state']) assert.ok(approvals.PROTECTED_GATED_TOOLS.includes(tool), tool + ' runs on approval');
 ok('an approval needs a why of at least ten characters, and every held write runs once approved');
 
-console.log(`\n${passed} passed`);
+(async () => {
+  const gap = require(path.join(DIST, 'server/src/genieApprovals.js'));
+  assert.equal(gap.canon({ b: 1, a: { d: [1, { y: 2, x: 1 }], c: 'x' } }), gap.canon({ a: { c: 'x', d: [1, { x: 1, y: 2 }] }, b: 1 }));
+  const args = { kind: 'commercial', natural_id: 'CARD-1791464134711-KT61', append: { notes: 'line' }, requester_user_id: 'U0AEW3TBYH1' };
+  const base = { id: 'GAP-1-ABCD', server: 'dashboard', tool: 'update_record', status: 'approved', requires_why: true, decision_why: 'Jason agreed this change', decided_by: 'U0AEW3TBYH1', decided_at: new Date().toISOString(), consumed_at: null, args: { requester_user_id: 'U0AEW3TBYH1', append: { notes: 'line' }, natural_id: 'CARD-1791464134711-KT61', kind: 'commercial' } };
+  const run = async (row, call) => {
+    let claimed = false;
+    stub.query = async (sql) => {
+      if (/^UPDATE engine_genie_approvals SET consumed_at/.test(sql.trim())) { claimed = true; return { rows: [{ id: row.id }] }; }
+      return { rows: row ? [row] : [] };
+    };
+    const r = await gap.consumeForProtected('GAP-1-ABCD', 'update_record', { ...call, genie_approval_id: 'GAP-1-ABCD' });
+    return { r, claimed };
+  };
+  let t = await run(base, args);
+  assert.equal(t.r.ok, true); assert.equal(t.claimed, true);
+  t = await run(base, { ...args, append: { notes: 'a different line' } });
+  assert.equal(t.r.ok, false); assert.equal(t.claimed, false);
+  t = await run({ ...base, decision_why: 'short' }, args);
+  assert.equal(t.r.ok, false);
+  t = await run({ ...base, decided_by: 'U0BNQGG020Y' }, args);
+  assert.equal(t.r.ok, false);
+  t = await run({ ...base, consumed_at: new Date().toISOString() }, args);
+  assert.equal(t.r.ok, false);
+  t = await run({ ...base, status: 'pending' }, args);
+  assert.equal(t.r.ok, false);
+  t = await run({ ...base, decided_at: new Date(Date.now() - 2 * 3600_000).toISOString() }, args);
+  assert.equal(t.r.ok, false);
+  ok("Genie's approval lets one call through: same call, approved by Destiny or Jason with a why, within the hour, once");
+  console.log(`\n${passed} passed`);
+})().catch((e) => { console.error(e); process.exit(1); });

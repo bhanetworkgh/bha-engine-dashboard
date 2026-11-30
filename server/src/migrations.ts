@@ -5551,6 +5551,22 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        END $$`,
     ],
   },
+  {
+    id: 172,
+    name: "engine_genie_approvals: Genie's card is the one card for a protected record, approved with a why (30 Nov 2026)",
+    statements: [
+      `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS requires_why boolean NOT NULL DEFAULT false`,
+      `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS held_because text`,
+      `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS decision_why text`,
+      `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS consumed_at timestamptz`,
+      `DO $$ BEGIN
+         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'engine_genie_approvals_why') THEN
+           ALTER TABLE engine_genie_approvals ADD CONSTRAINT engine_genie_approvals_why CHECK (
+             NOT requires_why OR status NOT IN ('approved', 'done', 'failed') OR length(btrim(coalesce(decision_why, ''))) >= 10);
+         END IF;
+       END $$`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
