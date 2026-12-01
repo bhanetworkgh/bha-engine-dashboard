@@ -16864,3 +16864,10 @@ Files:      server/src/migrations.ts (176), src/screens/Registry/index.tsx, CLAU
 Problem:    121 of 122 key rows had no access path, and the one that did named Kaiqi, who has left.
 Fix:        migration 176 fills only the empty access paths with the Render pointer and swaps Kaiqi for Destiny on the one row; the Keys tab says where to read a key.
 Decision:   a migration, not 122 write_registry calls; only empty paths are touched, so nothing a person wrote is overwritten.
+
+## 2026-12-01 05:30 — Intent check: an extra call after the ask is done raises no incident (INC-BAYS.AGENT-141)
+Intent:     clear INC-BAYS.AGENT-141, which said "nothing written, make the change by hand" for an ask that had already been carried out.
+Files:      server/src/intentCheck.ts, server/test/intent-check.test.cjs, .github/workflows/ci.yml
+Problem:    27 Nov 22:04, Jason asked Genie to nudge the builders on PR #90. The nudge to Ahad passed the check (check 1191) and went out. Genie then tried an extra nudge to Destiny, the reviewer; it was refused twice (1190, 1192) and the second refusal opened AGENT-141 as if the ask had failed.
+Fix:        missOutcome() and priorMatch(): a miss on an ask that already has a passing call inside the miss window is refused as intent_already_done, names the check that did it, writes an intent_check_extra_call_refused event, and opens no incident. A second miss with nothing done still raises.
+Decision:   test:intent-check now runs in CI; it had never been wired in.

@@ -636,6 +636,27 @@ async function priorMisses(agent: string, tool: string, key: string): Promise<nu
   return Number(r.rows[0]?.n ?? 0);
 }
 
+/** The newest check that passed for this ask (agent, tool, ask key) inside the miss window, if any. */
+async function priorMatch(agent: string, tool: string, key: string): Promise<string | null> {
+  const r = await query<{ check_id: string }>(
+    `SELECT check_id FROM engine_intent_checks WHERE agent = $1 AND tool = $2 AND ask_key = $3 AND verdict = 'match' AND at > now() - ($4 || ' hours')::interval ORDER BY at DESC LIMIT 1`,
+    [agent, tool, key, String(MISS_WINDOW_HOURS)],
+  );
+  return r.rows[0]?.check_id ?? null;
+}
+
+/**
+ * What a miss leads to (1 Dec 2026, INC-BAYS.AGENT-141). The first miss on an ask is refused for one
+ * correction. A further miss raises an incident, unless the same ask already had a call that passed
+ * and was carried out: then the ask is done, the extra call is refused, and no person is asked to
+ * "make the change by hand" for work that already happened (27 Nov: the nudge to Ahad on PR #90 went
+ * out as check 1191, and a second, extra nudge to the reviewer opened AGENT-141 saying nothing was written).
+ */
+export function missOutcome(before: number, matched: boolean): 'first' | 'already_done' | 'raise' {
+  if (matched) return 'already_done';
+  return before === 0 ? 'first' : 'raise';
+}
+
 async function raiseIncident(tool: string, ask: Ask, action: string, reasons: string[]): Promise<string | null> {
   const summary = `Bays intent check / ${tool}: second miss on one ask, nothing written`;
   const body = {
@@ -764,6 +785,19 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
   }
 
   const before = await priorMisses(agent, tool, ask.key);
+  const done = await priorMatch(agent, tool, ask.key);
+  if (missOutcome(before, done !== null) === 'already_done') {
+    const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: v.reason, asked: v.asked, provider: v.provider, attempt: before + 1 });
+    await engineEvents.record({ event_type: 'intent_check_extra_call_refused', subject_id: ask.key, lane: 'BAYS', actor: 'intent-check', detail: { tool, check_id: id, done_by: done, reason: v.reason }, dedupe_key: `intent_check_extra_call_refused:${id}` }).catch(() => undefined);
+    return {
+      refusal: {
+        ok: false, reason: 'intent_already_done', written: false, check_id: id, done_by: done,
+        message: `Nothing was written. This ask was already carried out by an earlier ${tool} that passed the check (${done}), and this extra call is not what was asked: ${v.reason} Do not try ${tool} again for this ask. Tell the person what was done.`,
+        asked: v.asked, why: v.reason,
+      },
+      args,
+    };
+  }
   if (before === 0) {
     const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: v.reason, asked: v.asked, provider: v.provider, attempt: 1 });
     return {

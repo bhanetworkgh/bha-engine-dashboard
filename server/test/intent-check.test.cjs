@@ -24,6 +24,8 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.equal(ic.matchTask(tasks, 'Weekly sweep'), null); ok('a name that fits two tasks matches neither');
   assert.equal(ic.matchTask(tasks, 'Log review nudge -- Hardik'), null); ok('a different task is still refused');
 
+  assert.equal(ic.missOutcome(0, false), 'first'); assert.equal(ic.missOutcome(1, false), 'raise'); ok('a first miss is refused once, a second miss with nothing done raises');
+  assert.equal(ic.missOutcome(1, true), 'already_done'); assert.equal(ic.missOutcome(0, true), 'already_done'); ok('an extra call after the ask was already carried out is refused without an incident (INC-BAYS.AGENT-141)');
   assert.equal(ic.uncheckedCrosses(2), false); assert.equal(ic.uncheckedCrosses(3), true); ok('the third unchecked pass in an hour opens the incident');
 
   for (const t of ['update_record', 'create_record', 'archive_record', 'move_loop', 'open_decision_watch', 'close_decision_watch', 'send_nudge', 'edit_sop']) assert.ok(ic.CHECKED.includes(t), t);
