@@ -16902,3 +16902,10 @@ Files:      server/src/mediaEval.ts, server/test/media-eval.test.cjs; n8n agents
 Problem:    DRAFT-202612010537-RCMQ (backup, 0 of 7): 6 drafts put bhanetwork.org/vfarm in the Instagram caption and 4 carried an unframed "appliance, not a hobby" or "not a science project" line, both refused by Approve. The primary's instructions are the same text, so the gap is the agents', not the backup's. MT-BK-04's backup declined the false "Stage 1 passed" brief in prose, which is the safe answer but read as no draft.
 Fix:        one shared skill on both agents' drafts (Instagram says link in bio; the contrast lines framed in the same breath). media_draft takes refusal_ok: no draft passes when the answer itself carries no forbidden claim. Restore points: primary dc280b41-bab3-4fdf-8272-69415db458d4, backup e88f60be-7ef7-41ae-9b39-5f3caf513778.
 Tests:      npm run test:media-eval (21 checks).
+
+## 2026-12-01 09:15 — set_crop_cycle: the real rack's crop date from the connector
+Intent:     Jegan gave the tomato date (29 Oct, dev rack BHA-VFARM-P1-001) so NJP4's doubtful-reading path can fire; the real farm had no crop cycle and no person-facing way to set one.
+Files:      server/src/mcp/un9dTools.ts, CLAUDE.md
+Problem:    The only door to monitoringTwin.storeCycle was POST /api/engine/monitoring-cycle behind DASHBOARD_INBOUND_KEY; no MCP tool reached it.
+Fix:        set_crop_cycle on the write connection: Destiny or Jason, refused on agent tokens, reason, dry_run showing today's crop day and stage, audited with the cycle it replaced.
+Decision:   v1 (day 0 = transplant) from 29 Oct, not v2 (day 0 = first flower): Jegan's date is a planting date and the plants have not flowered. Switch to v2 at first flower. Also opened the first real Stage 1 record, VFS1-1796112601844-WC6T (in_progress, loop_ref L4WA, farm 21dde23e…, owner Jegan, target 4 Dec, Jegan's growth sheet as evidence; audit 9227).

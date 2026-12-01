@@ -7,6 +7,9 @@
  */
 import * as un9d from '../un9d';
 import * as stressTest from '../stressTest';
+import * as twin from '../monitoringTwin';
+import { query } from '../pg';
+import { ADMIN_IDS } from '../writeGuards';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
 
@@ -87,4 +90,77 @@ export const runStressTestTool: ToolDefinition = {
   },
 };
 
-export const UN9D_WRITE_TOOLS: ToolDefinition[] = [checkUn9dAcceptanceTool, runStressTestTool];
+
+/**
+ * set_crop_cycle (1 Dec 2026, Destiny). Sets which crop a farm is growing and the day it went in,
+ * so the Monitoring Twin judges its live readings against the right stage of the crop profile.
+ * The same function as POST /api/engine/monitoring-cycle (monitoringTwin.storeCycle), which until
+ * now only a holder of the inbound key could reach. Write connection only, no agent's scope,
+ * refused on any agent token, Destiny or Jason, a reason, dry_run. Audited on engine_mcp_writes,
+ * kind `vfarm`, with the cycle it replaced.
+ */
+export const setCropCycleTool: ToolDefinition = {
+  name: 'set_crop_cycle',
+  description:
+    "Set the crop cycle on one vFarm farm: which crop profile (and version) its readings are judged against, and day 0 of the cycle (transplanted_at). The Monitoring Twin then reads the crop day and stage from it, checks every live reading against that stage's target ranges, and the doubtful-reading path (NJP4) can fire. One cycle per farm: a new one replaces the old, and the old one is kept on the audit line. A real farm runs in real time; time_scale is only for a simulated farm. Read the profile's day0 before choosing a version (read_monitoring_twin, profiles): a version whose day0 is first_flower_entry counts from first flower, not planting. Destiny or Jason only, refused on any agent token, a reason of 3 to 1,000 characters. dry_run shows the cycle now, the cycle it would set, and the crop day and stage it would give today, and writes nothing.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      farm_id: { type: 'string', description: 'The farm id as vFarm sends it (the real rack is 21dde23e-f7f6-46bc-9b54-e97fabaaafd7).' },
+      profile_id: { type: 'string', description: 'A crop profile held, e.g. tomato-dwarf-determinate.' },
+      profile_version: { type: 'number', description: 'Which version of the profile. Default: the newest.' },
+      transplanted_at: { type: 'string', description: 'Day 0 of the cycle, ISO 8601, e.g. 2026-10-29T00:00:00Z.' },
+      note: { type: 'string', description: 'Where the date came from (kept on the cycle).' },
+      reason: { type: 'string', description: 'Why, 3 to 1,000 characters.' },
+      requester_user_id: { type: 'string', description: 'Slack id of the person asking: Destiny or Jason.' },
+      dry_run: { type: 'boolean', description: 'Show what would be set, write nothing.' },
+    },
+    required: ['farm_id', 'profile_id', 'transplanted_at', 'reason', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Set a farm\'s crop cycle' },
+  handler: async (args, deps) => {
+    const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const farmId = s(args.farm_id);
+    const requester = s(args.requester_user_id);
+    const reason = s(args.reason);
+    const dry = args.dry_run === true;
+    const audit = await auditOpen({ tool: 'set_crop_cycle', args, access: deps.access, kind: 'vfarm', requester: requester || null, dry_run: dry });
+    const refuse = async (why: string, message: string) => {
+      await auditClose(audit, { outcome: 'refused', detail: message });
+      return { ok: false, reason: why, message, audit_id: audit };
+    };
+    if (deps.agent) return refuse('not_permitted', 'A crop cycle is set by a person on the connector, never on an agent token.');
+    if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Destiny or Jason can set a crop cycle.');
+    if (reason.length < 3 || reason.length > 1000) return refuse('bad_request', 'reason is required, 3 to 1,000 characters.');
+    try {
+      const farm = await query<{ farm_id: string; synthetic: boolean }>(`SELECT farm_id, synthetic FROM engine_vfarm_farms WHERE farm_id = $1`, [farmId]);
+      if (!farm.rows[0]) return refuse('farm_not_held', `No farm ${farmId} is held. Use the id vFarm sends in its snapshot.`);
+      const synthetic = farm.rows[0].synthetic === true;
+      const before = (await query(`SELECT profile_id, profile_version, transplanted_at, time_scale::float8 AS time_scale, synthetic, note FROM engine_monitoring_cycles WHERE farm_id = $1`, [farmId])).rows[0] ?? null;
+      const profileId = s(args.profile_id);
+      const prof = await query<{ version: number; content: { day0?: string; stages: twin.Stage[] } }>(`SELECT version, content FROM engine_monitoring_profiles WHERE profile_id = $1 ORDER BY version DESC`, [profileId]);
+      if (!prof.rows.length) return refuse('profile_not_held', `No profile ${profileId} is held.`);
+      const version = typeof args.profile_version === 'number' ? args.profile_version : prof.rows[0].version;
+      const chosen = prof.rows.find((r) => r.version === version);
+      if (!chosen) return refuse('bad_request', `profile_version must be one of ${prof.rows.map((r) => r.version).join(', ')}.`);
+      const at = s(args.transplanted_at);
+      if (Number.isNaN(Date.parse(at))) return refuse('bad_request', 'transplanted_at must be an ISO 8601 time.');
+      const today = twin.stageAt(chosen.content.stages, new Date(Date.parse(at)).toISOString(), 1);
+      const would = { farm_id: farmId, profile_id: profileId, profile_version: version, day0: chosen.content.day0 ?? 'transplant', transplanted_at: new Date(Date.parse(at)).toISOString(), synthetic, crop_day_today: today.crop_day, stage_today: today.stage?.stage ?? null };
+      if (dry) {
+        await auditClose(audit, { outcome: 'dry_run', detail: `${farmId}: would set ${profileId} v${version} from ${would.transplanted_at} (day ${today.crop_day}, ${would.stage_today ?? 'no stage'})`, natural_id: farmId, before, after: would });
+        return { ok: true, dry_run: true, before, would_set: would, audit_id: audit };
+      }
+      const r = await twin.storeCycle({ farm_id: farmId, profile_id: profileId, profile_version: version, transplanted_at: at, synthetic, note: s(args.note) || null });
+      await auditClose(audit, { outcome: 'applied', detail: `${farmId}: ${profileId} v${version} from ${r.transplanted_at} (day ${today.crop_day}, ${would.stage_today ?? 'no stage'}). ${reason}`, natural_id: farmId, before, after: { ...r, crop_day_today: today.crop_day, stage_today: would.stage_today } });
+      return { ok: true, set: { ...r, crop_day_today: today.crop_day, stage_today: would.stage_today }, before, audit_id: audit };
+    } catch (e) {
+      if (e instanceof twin.TwinError) return refuse('bad_request', e.message);
+      await auditClose(audit, { outcome: 'error', detail: e instanceof Error ? e.message : String(e) });
+      throw e;
+    }
+  },
+};
+
+export const UN9D_WRITE_TOOLS: ToolDefinition[] = [checkUn9dAcceptanceTool, runStressTestTool, setCropCycleTool];
