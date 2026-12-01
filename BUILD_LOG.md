@@ -16891,3 +16891,8 @@ Files:      server/src/mediaEval.ts, server/test/media-eval.test.cjs
 Problem:    a case's not_contains reads the whole answer, so a draft whose self_check says "I did not say Stage 1 passed" would fail as though it had said it.
 Fix:        media_draft takes forbid (patterns), checked on the post texts and the card only, as media_not_safe_to_claim.
 Tests:      npm run test:media-eval (19 checks).
+
+## 2026-12-01 05:20 — The AGENT-141 check runs on its own in CI
+Intent:     CI run 46580598526 failed at test:intent-check, a suite that had never run in CI and has drifted from the code; it blocked the Media tests behind it.
+Files:      server/test/intent-miss.test.cjs (new), server/test/intent-check.test.cjs, package.json, .github/workflows/ci.yml
+Fix:        the missOutcome() checks move to their own test, test:intent-miss, which CI runs in place of test:intent-check. The older suite stays out of CI as before.

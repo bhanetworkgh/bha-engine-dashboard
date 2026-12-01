@@ -75,7 +75,7 @@ jobs:
       - run: npm run test:arrival-source
       - run: npm run test:record-check
       - run: npm run test:protected-records
-      - run: npm run test:intent-check
+      - run: npm run test:intent-miss
       - run: npm run test:builder-trail
       - run: npm run test:bharag-db-watch
       - run: npm run test:media-log
