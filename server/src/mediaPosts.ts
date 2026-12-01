@@ -92,6 +92,22 @@ const FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+|now\s+)?(design
 // 7 Nov 2026 (9MSP, Destiny): "That's the goal", "We're not there yet", "we want", "we're working hard to" frame a claim
 // too. Rewrite JHYC used them and was still marked target on Facebook and Instagram.
 
+/**
+ * Farm state claims (1 Dec 2026, Rule-1 test for LOOP-1796067259184-3ZUZ, Jason 30 Nov: "no draft says a farm is live
+ * without Twin evidence"). Saying a farm or rack is live, monitored, or past Stage 1 is a statement about the real rack
+ * today, so wording alone never clears it: only the Monitoring Twin and a real Stage 1 record do (farmStateGate).
+ * A sentence that plainly says it is the aim ("we're building toward", "not yet", "once Stage 1 passes") is not a claim.
+ */
+export const FARM_STATE: { id: string; re: RegExp; why: string }[] = [
+  { id: 'farm_live', re: /\b(v-?farm|farm|farms|rack|racks|cabinet|cabinets)\s+(is|are)\s+(now\s+)?(live|up\s+and\s+running|running\s+live|online|operational|in\s+production)\b|\blive\s+(v-?farm|farm|rack|cabinet)s?\b/i, why: 'Says a farm or rack is live. Only the Monitoring Twin and a real Stage 1 record can back that.' },
+  { id: 'farm_monitored', re: /\b(monitored|watched|tracked)\s+(24\/7|around\s+the\s+clock|in\s+real[\s-]?time|by\s+(a|the|our)\s+(rover|monitoring\s+twin|twin))\b|\b(rover|monitoring\s+twin)\s+(monitors|watches|checks|patrols|keeps\s+(an\s+)?eye)\b|\b(real[\s-]?time|24\/7|round[\s-]the[\s-]clock)\s+monitoring\b/i, why: 'Says the rack is monitored. Nothing about rover or live monitoring may be promised until the Monitoring Twin shows it.' },
+  { id: 'stage1_passed', re: /\bstage\s*(1|one)\s+(has\s+|is\s+)?(passed|complete|completed|done|cleared|finished)\b|\b(passed|cleared|completed|finished)\s+stage\s*(1|one)\b/i, why: 'Says Stage 1 has passed. That stays NOT_SAFE_TO_CLAIM until a real Stage 1 record has passed.' },
+];
+export const FARM_RULES: readonly string[] = FARM_STATE.map((f) => f.id);
+export const isFarmRule = (rule: string): boolean => FARM_RULES.includes(rule);
+/** The aim, said in the same sentence. Narrower than FRAMED: "in Stage 1" alone does not make "the rack is live" a goal. */
+const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building|designing|working)\s+(toward|towards|to)\b|\b(that['’]?s|that\s+is|this\s+is|the|our)\s+goal\b|\bnot\s+(yet|there\s+yet)\b|\bwill\s+be\b|\b(once|when|until|before)\s+stage\s*(1|one)\b|\baim(ing)?\s+(to|for)\b/i;
+
 /** Words that make a number a claim about how the farm performs or what it earns. */
 const PERFORMANCE = /\b(yield|yields|harvest|harvests|revenue|profit|profits|margin|roi|return|returns|earn|earns|earning|income|cost|costs|cheaper|save|saves|saving|savings|faster|more|less|times|grow|grows|growth|output|water|energy|kg|kilo|kilos|lbs|pounds|tons|tonnes|per\s+(month|year|week|day|square|sq))\b/i;
 const MONEY_OR_PCT = /[$€£₦]\s?\d|\d\s?(%|percent\b|x\b|×)/i;
@@ -138,6 +154,9 @@ export function claimCheck(text: string): { status: ClaimStatus; findings: Claim
     }
     for (const t of TARGET) if (t.re.test(line)) findings.push({ status: 'target', rule: t.id, text: line.slice(0, 300), why: t.why });
   });
+  for (const f of FARM_STATE) {
+    for (const line of lines) if (f.re.test(line) && !FARM_FRAMED.test(line)) findings.push({ status: 'target', rule: f.id, text: line.slice(0, 300), why: f.why });
+  }
   for (const f of FLAGGED) {
     for (const line of lines) if (f.re.test(line)) findings.push({ status: 'flagged', rule: f.id, text: line.slice(0, 300), why: f.why });
   }
@@ -161,7 +180,8 @@ export function cardClaimCheck(card: Record<string, unknown> | null | undefined)
   const lines = ['kicker', 'headline', 'sub', 'foot'].map((k) => String(c[k] ?? ''));
   const checked = claimCheck(lines.join('\n'));
   if (!sentences(lines.join('\n').replace(/\*/g, '')).some((l) => FRAMED.test(l))) return checked;
-  const findings = checked.findings.filter((f) => f.status !== 'target');
+  // A farm state claim is not cleared by another line's framing: only the Monitoring Twin clears it.
+  const findings = checked.findings.filter((f) => f.status !== 'target' || isFarmRule(f.rule));
   return { status: worst(findings.map((f) => f.status)), findings };
 }
 
@@ -235,12 +255,65 @@ export async function targetGate(): Promise<TargetGate> {
   return { cleared: checks.every((c) => c.passed), checks, missing: checks.filter((c) => !c.passed).map((c) => c.detail), read_at: new Date().toISOString() };
 }
 
-/** What a target finding means once the records are read. Cleared, it is still marked for Jason. Pure. */
-export function settleTarget(findings: ClaimFinding[], gate: TargetGate): { status: ClaimStatus; findings: ClaimFinding[] } {
-  const next = findings.map((f) =>
-    f.status !== 'target' ? f : gate.cleared ? { ...f, status: 'flagged' as const, why: `${f.why} Stage 1 evidence clears it; Jason checks the wording.` } : { ...f, why: `${f.why} Rewrite it as what we are building or testing. Missing: ${gate.missing.join('; ')}.` },
-  );
+/**
+ * The Monitoring Twin's evidence for a farm state claim (1 Dec 2026, 3ZUZ). Live records decide, never the wording, and a
+ * record that cannot be read counts as not passed: a real Stage 1 record has passed, a real (not simulated, still listed)
+ * farm has a device the twin reads LIVE now, and the real farm has no open monitoring incident (an offline rover is one).
+ */
+export async function farmStateGate(): Promise<TargetGate> {
+  const check = async (name: string, read: () => Promise<{ passed: boolean; detail: string }>) => {
+    try {
+      return { check: name, ...(await read()) };
+    } catch (e) {
+      return { check: name, passed: false, detail: `could not be read: ${(e as Error).message}` };
+    }
+  };
+  const checks = [
+    await check('stage1_record', async () => {
+      const r = await query<{ object_id: string }>(`SELECT object_id FROM engine_vfarm_gates WHERE kind = 'stage1' AND status = 'passed' AND is_fixture IS NOT TRUE ORDER BY updated_at DESC LIMIT 1`);
+      return { passed: r.rows.length > 0, detail: r.rows[0] ? `Stage 1 record ${r.rows[0].object_id} passed` : 'no real Stage 1 record has passed' };
+    }),
+    await check('twin_live_device', async () => {
+      const r = await query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM engine_monitoring_device_state s JOIN engine_vfarm_farms f ON f.farm_id = s.farm_id
+          WHERE s.state = 'LIVE' AND coalesce((f.fields->>'synthetic')::boolean, false) = false AND f.unlisted_at IS NULL`,
+      );
+      const n = Number(r.rows[0]?.n ?? 0);
+      return { passed: n > 0, detail: n > 0 ? `the Monitoring Twin reads ${n} real device(s) LIVE` : 'the Monitoring Twin reads no real device LIVE' };
+    }),
+    await check('twin_no_open_incident', async () => {
+      const r = await query<{ incident_id: string }>(`SELECT incident_id FROM engine_monitoring_incidents WHERE closed_at IS NULL AND synthetic IS NOT TRUE ORDER BY opened_at LIMIT 1`);
+      return { passed: r.rows.length === 0, detail: r.rows[0] ? `monitoring incident ${r.rows[0].incident_id} is open on the real farm` : 'no monitoring incident is open on the real farm' };
+    }),
+  ];
+  return { cleared: checks.every((c) => c.passed), checks, missing: checks.filter((c) => !c.passed).map((c) => c.detail), read_at: new Date().toISOString() };
+}
+
+const UNREAD_FARM_GATE: TargetGate = { cleared: false, checks: [], missing: ['the Monitoring Twin evidence was not read'], read_at: '' };
+
+/**
+ * What a target finding means once the records are read. Cleared, it is still marked for Jason. A farm state finding is
+ * settled on the Monitoring Twin's gate, never on the reliability gate; with no farm gate given it stays a target. Pure.
+ */
+export function settleTarget(findings: ClaimFinding[], gate: TargetGate, farmGate: TargetGate = UNREAD_FARM_GATE): { status: ClaimStatus; findings: ClaimFinding[] } {
+  const next = findings.map((f) => {
+    if (f.status !== 'target') return f;
+    if (isFarmRule(f.rule))
+      return farmGate.cleared
+        ? { ...f, status: 'flagged' as const, why: `${f.why} Monitoring Twin evidence clears it; Jason checks the wording.` }
+        : { ...f, why: `${f.why} Rewrite it as what we are building toward. Missing: ${farmGate.missing.join('; ')}.` };
+    return gate.cleared ? { ...f, status: 'flagged' as const, why: `${f.why} Stage 1 evidence clears it; Jason checks the wording.` } : { ...f, why: `${f.why} Rewrite it as what we are building or testing. Missing: ${gate.missing.join('; ')}.` };
+  });
   return { status: worst(next.map((f) => f.status)), findings: next };
+}
+
+/** Reads only the gates a set of findings needs, then settles them. */
+export async function settleClaims(findings: ClaimFinding[]): Promise<{ status: ClaimStatus; findings: ClaimFinding[]; gate?: TargetGate; farm_gate?: TargetGate }> {
+  const targets = findings.filter((f) => f.status === 'target');
+  const gate = targets.some((f) => !isFarmRule(f.rule)) ? await targetGate() : undefined;
+  const farm_gate = targets.some((f) => isFarmRule(f.rule)) ? await farmStateGate() : undefined;
+  const settled = settleTarget(findings, gate ?? { cleared: false, checks: [], missing: [], read_at: '' }, farm_gate);
+  return { ...settled, ...(gate ? { gate } : {}), ...(farm_gate ? { farm_gate } : {}) };
 }
 
 /* ----------------------------------------------------------------- shapes */
@@ -253,6 +326,8 @@ export interface PlatformDraft {
   claim_findings: ClaimFinding[];
   /** The records read when a reliability claim was found: which gate failed. */
   target_gate?: TargetGate;
+  /** The Monitoring Twin's records read when a farm state claim was found (1 Dec 2026, 3ZUZ). */
+  farm_gate?: TargetGate;
   decision: 'pending' | 'approved' | 'rejected';
   decided_by: string | null;
   decided_at: string | null;
@@ -520,13 +595,13 @@ export async function create(input: CreateInput) {
   }
   if (!Object.keys(platforms).length) refuse('missing_field', 'A draft needs text for at least one platform.');
   if (Object.values(platforms).some((p) => p!.claim_check_status === 'target')) {
-    const gate = await targetGate();
     for (const p of Object.values(platforms)) {
       if (p!.claim_check_status !== 'target') continue;
-      const settled = settleTarget(p!.claim_findings, gate);
+      const settled = await settleClaims(p!.claim_findings);
       p!.claim_check_status = settled.status;
       p!.claim_findings = settled.findings;
-      p!.target_gate = gate;
+      if (settled.gate) p!.target_gate = settled.gate;
+      if (settled.farm_gate) p!.farm_gate = settled.farm_gate;
     }
   }
 
@@ -689,10 +764,19 @@ export async function decide(postId: string, input: DecideInput) {
       const again = postClaimCheck(card, p!.text, p!.thread ?? []);
       if (again.status === 'blocked') refuse('claim_blocked', `The ${platform} draft carries a blocked claim, so it cannot be approved. Reject it with a note and the Media Twin will rewrite it.`);
       const targets = again.findings.filter((f) => f.status === 'target');
-      if (targets.length) {
+      const farmTargets = targets.filter((f) => isFarmRule(f.rule));
+      const reliability = targets.filter((f) => !isFarmRule(f.rule));
+      if (farmTargets.length) {
+        const farm = await farmStateGate();
+        if (!farm.cleared)
+          refuse('claim_farm_state', `The ${platform} draft says something about the real farm ("${farmTargets[0].text.slice(0, 120)}") that the Monitoring Twin does not back yet, so it cannot be approved. Missing: ${farm.missing.join('; ')}. Reject it with a note and the Media Twin will rewrite it as what we are building toward.`);
+      }
+      if (reliability.length) {
         const gate = await targetGate();
         if (!gate.cleared)
-          refuse('claim_target', `The ${platform} draft states a target as fact ("${targets[0].text.slice(0, 120)}"), so it cannot be approved yet. Missing: ${gate.missing.join('; ')}. Reject it with a note and the Media Twin will rewrite it as what we are building and testing.`);
+          refuse('claim_target', `The ${platform} draft states a target as fact ("${reliability[0].text.slice(0, 120)}"), so it cannot be approved yet. Missing: ${gate.missing.join('; ')}. Reject it with a note and the Media Twin will rewrite it as what we are building and testing.`);
+      }
+      if (targets.length) {
         effective = 'flagged';
       } else if (effective === 'target') effective = 'flagged';
     }
@@ -877,15 +961,17 @@ export async function editText(postId: string, input: EditInput) {
     let status: ClaimStatus = checked.status;
     let findings = checked.findings;
     let target_gate: TargetGate | undefined;
+    let farm_gate: TargetGate | undefined;
     if (status === 'target') {
-      target_gate = await targetGate();
-      const settled = settleTarget(findings, target_gate);
+      const settled = await settleClaims(findings);
+      target_gate = settled.gate;
+      farm_gate = settled.farm_gate;
       status = settled.status;
       findings = settled.findings;
     }
     const now = new Date().toISOString();
     const edits = [...(p!.edits ?? []), { at: now, by: by!, reason: reason!, before_text: p!.text, before_thread: p!.thread }];
-    const next: PlatformDraft = { ...p!, text: nextText, tagged_link: tagged.tagged_link, format: tagged.format, thread: nextThread, claim_check_status: status, claim_findings: findings, edits, ...(target_gate ? { target_gate } : {}) };
+    const next: PlatformDraft = { ...p!, text: nextText, tagged_link: tagged.tagged_link, format: tagged.format, thread: nextThread, claim_check_status: status, claim_findings: findings, edits, ...(target_gate ? { target_gate } : {}), ...(farm_gate ? { farm_gate } : {}) };
     const platforms = { ...before!.platforms, [platform]: next };
     const overall = worst(Object.values(platforms).map((x) => x!.claim_check_status));
     if (input.dry_run) return { ok: true, dry_run: true, written: false, platform: next, claim_check_status: overall };

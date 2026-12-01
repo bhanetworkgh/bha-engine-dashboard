@@ -71,6 +71,7 @@
     "test:vfarm-presence": "node --no-warnings=ExperimentalWarning server/test/vfarm-presence.test.cjs",
     "test:vfarm-unlisted": "node --no-warnings=ExperimentalWarning server/test/vfarm-unlisted.test.cjs",
     "test:media-claims": "npm run build:server && node server/test/media-claims.test.cjs",
+    "test:media-farm-state": "npm run build:server --silent && node server/test/media-farm-state.test.cjs",
     "test:media-links": "npm run build:server && node server/test/media-links.test.cjs",
     "test:media-doctrine": "npm run build:server && node server/test/media-doctrine.test.cjs",
     "test:media-rewrite-sources": "npm run build:server && node server/test/media-rewrite-sources.test.cjs",

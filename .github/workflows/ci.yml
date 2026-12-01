@@ -86,6 +86,9 @@ jobs:
       - run: npm run test:media-doctrine
       - run: npm run test:media-rewrite-sources
       - run: npm run test:vrfk
+      # Rule-1 test on 3ZUZ (1 Dec 2026): no draft says a farm is live, monitored or past Stage 1 without the
+      # Monitoring Twin's records behind it, and an unreadable record never clears it.
+      - run: npm run test:media-farm-state
       # The Media Twin draft eval checks (1 Dec 2026, DW-1793809858770-219J): a backup draft is held to the primary's rules.
       - run: npm run test:media-eval
       # The M1 decision core (PR #26) is not on main. Its tests run on any branch that defines the
