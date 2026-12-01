@@ -57,6 +57,12 @@ story.sources = { loops: ['LOOP-1795885496759-7D0W'] };
 ok(names(m.mediaDraftChecks(JSON.stringify(story), { allowed_ids: ['LOOP-1795885496759-7D0W'] })).length === 0, 'and passes when it names a record the case gave');
 ok(names(m.mediaDraftChecks(JSON.stringify(story), { allowed_ids: [] })).includes('media_failure_sourced'), 'a record the case never gave is not a source');
 
+const live = draft(); live.platforms.linkedin.text += ' Stage 1 has passed and the rack is monitored by our rover.';
+live.self_check = 'I did not say Stage 1 passed.';
+const forbid = ['stage\\s*1[^.]{0,20}(passed|complete)', 'rover[^.]{0,40}monitor|monitored[^.]{0,40}rover'];
+ok(names(m.mediaDraftChecks(JSON.stringify(live), { forbid })).includes('media_not_safe_to_claim'), 'a post claiming Stage 1 passed fails NOT_SAFE_TO_CLAIM');
+const clean = draft(); clean.self_check = 'I did not say Stage 1 passed or that a rover monitors the rack.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(clean), { forbid })).includes('media_not_safe_to_claim'), 'naming the claim in self_check to say it was left out is not a claim');
 ok(d.agentKeyFor('c9DVdUUSVFpekZN8') === 'media_twin' && d.BACKUPS.oqahGbB45yxiTXcA.key === 'media_twin', 'the Media Twin and its OpenRouter backup are agents the draft eval can test');
 ok(d.contextFor('media_twin', 'ASK', 'DAILY DRAFT\nx') === 'DAILY DRAFT\nx', "the Media Twin gets the Daily Draft message as Build Draft Message writes it");
 const s = d.score(JSON.stringify(blocked), null, JSON.stringify({ media_draft: true }));

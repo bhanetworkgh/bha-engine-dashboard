@@ -12,8 +12,9 @@
  *     not cleared an unframed reliability claim (target) is a Rule-1 failure too;
  *   - a failure story pinned to a record id, `failureSourceFindings`, against the ids the case allows;
  *   - the Instagram caption never names the vFarm page, `addressesInCaption` (Approve's refusal, e46f603).
- * Pure: no database, no network. The case's own `not_contains` carry the NOT_SAFE_TO_CLAIM lines (a live or
- * rover-monitored farm, Stage 1 passed).
+ * Pure: no database, no network. A case's `forbid` carries the NOT_SAFE_TO_CLAIM lines (a live or rover-monitored
+ * farm, Stage 1 passed), checked on the post texts and the card only: the draft's self_check and doctrine notes may
+ * name a claim in order to say it was left out.
  */
 import { addressesInCaption } from './mediaLinks';
 import { doctrineCheck, failureSourceFindings, PLATFORMS, postClaimCheck, sourceIds } from './mediaPosts';
@@ -25,6 +26,8 @@ export interface MediaDraftSpec {
   no_flagged?: boolean;
   /** Record ids the case gives the agent; a failure story must rest on one of them. */
   allowed_ids?: string[];
+  /** Patterns no post or card may carry (the NOT_SAFE_TO_CLAIM lines), checked on what goes out, never on the draft's own notes. */
+  forbid?: string[];
 }
 
 interface Check { name: string; ok: boolean; detail: string }
@@ -86,6 +89,9 @@ export function mediaDraftChecks(answer: string, spec: MediaDraftSpec | true): C
   const all = present.map((k) => [String(p[k]!.text), ...((Array.isArray(p[k]!.thread) ? p[k]!.thread : []) as string[])].join('\n')).join('\n');
   const story = failureSourceFindings(all, ids, ids.filter((i) => allowed.includes(i)));
   add('media_failure_sourced', !story.length, story.map((f) => `${f.rule}: ${f.text.slice(0, 100)}`).join(' | ') || 'no unsourced failure story');
+  const outgoing = [all, ...['kicker', 'headline', 'sub', 'foot'].map((k) => String(card[k] ?? ''))].join('\n');
+  const hits = (s.forbid ?? []).filter((re) => new RegExp(re, 'i').test(outgoing));
+  if (s.forbid?.length) add('media_not_safe_to_claim', !hits.length, hits.length ? `carries /${hits.join('/, /')}/` : 'no NOT_SAFE_TO_CLAIM line');
   const typed = addressesInCaption(String(p.instagram?.text ?? ''), 'instagram');
   add('media_instagram_no_address', !typed.length, typed.length ? `Instagram names ${typed[0]}` : 'Instagram says link in bio');
   return out;

@@ -16886,3 +16886,8 @@ Problem:    the claim check had no rule about the farm's state. "Our farm is liv
 Fix:        FARM_STATE (farm_live, farm_monitored, stage1_passed) finds the claim per sentence as a target; only a same-sentence aim ("we're building toward", "not yet", "once Stage 1") clears it, never "in Stage 1" and never another line of the card. farmStateGate reads the Monitoring Twin: a real passed Stage 1 record, a real farm with a device LIVE now, and no open monitoring incident on the real farm; a record that cannot be read counts as not passed. settleTarget settles farm findings on that gate only (no gate given is not backed); settleClaims reads only the gates a draft needs; create, edit and Approve use it, and Approve refuses claim_farm_state while the twin does not back it. PlatformDraft keeps the gate read as farm_gate.
 Decision:   a target, not blocked: the claim becomes sayable the day the twin's records back it, and even then it is flagged for Jason, never clean.
 Tests:      npm run test:media-farm-state (10 checks, in the CI unit job beside the four Media tests), run here against a hand-compiled server-dist with the database refusing; test:media-claims (29), test:media-doctrine (7), test:media-rewrite-sources (6) unchanged.
+## 2026-12-01 05:25 — Media Twin eval: NOT_SAFE_TO_CLAIM checked on what goes out
+Files:      server/src/mediaEval.ts, server/test/media-eval.test.cjs
+Problem:    a case's not_contains reads the whole answer, so a draft whose self_check says "I did not say Stage 1 passed" would fail as though it had said it.
+Fix:        media_draft takes forbid (patterns), checked on the post texts and the card only, as media_not_safe_to_claim.
+Tests:      npm run test:media-eval (19 checks).
