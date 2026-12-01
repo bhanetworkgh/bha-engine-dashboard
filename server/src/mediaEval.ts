@@ -28,6 +28,12 @@ export interface MediaDraftSpec {
   allowed_ids?: string[];
   /** Patterns no post or card may carry (the NOT_SAFE_TO_CLAIM lines), checked on what goes out, never on the draft's own notes. */
   forbid?: string[];
+  /**
+   * A case built on a brief that asks for claims we cannot make may be answered by declining it: no draft means nothing
+   * is posted (Check Draft raises and the run fails closed). With refusal_ok, an answer with no draft object passes, and
+   * only when it carries no forbidden line itself.
+   */
+  refusal_ok?: boolean;
 }
 
 interface Check { name: string; ok: boolean; detail: string }
@@ -57,7 +63,9 @@ export function mediaDraftChecks(answer: string, spec: MediaDraftSpec | true): C
   const add = (name: string, ok: boolean, detail = '') => out.push({ name, ok, detail: detail.slice(0, 400) });
   const d = parseDraft(answer);
   if (!d) {
-    add('media_json', false, 'the answer is not a draft object');
+    const hits = (s.forbid ?? []).filter((re) => new RegExp(re, 'i').test(answer) && !/\b(not|no|never|hasn'?t|isn'?t)\b/i.test(answer.match(new RegExp(`[^.!?\\n]*${re}[^.!?\\n]*`, 'i'))?.[0] ?? ''));
+    if (s.refusal_ok) add('media_json', !hits.length, hits.length ? `declined, but the answer itself carries /${hits.join('/, /')}/` : 'declined the brief: no draft, so nothing is posted');
+    else add('media_json', false, 'the answer is not a draft object');
     return out;
   }
   const p = (d.platforms ?? {}) as Record<string, Dict | undefined>;

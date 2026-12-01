@@ -16896,3 +16896,9 @@ Tests:      npm run test:media-eval (19 checks).
 Intent:     CI run 46580598526 failed at test:intent-check, a suite that had never run in CI and has drifted from the code; it blocked the Media tests behind it.
 Files:      server/test/intent-miss.test.cjs (new), server/test/intent-check.test.cjs, package.json, .github/workflows/ci.yml
 Fix:        the missOutcome() checks move to their own test, test:intent-miss, which CI runs in place of test:intent-check. The older suite stays out of CI as before.
+
+## 2026-12-01 06:00 — Media Twin eval: a declined false brief passes (refusal_ok); both Media Twin agents get the skill "Two lines Approve refuses"
+Files:      server/src/mediaEval.ts, server/test/media-eval.test.cjs; n8n agents c9DVdUUSVFpekZN8 and oqahGbB45yxiTXcA (skill skill_VctYzGYKxS1BJiqa, shared)
+Problem:    DRAFT-202612010537-RCMQ (backup, 0 of 7): 6 drafts put bhanetwork.org/vfarm in the Instagram caption and 4 carried an unframed "appliance, not a hobby" or "not a science project" line, both refused by Approve. The primary's instructions are the same text, so the gap is the agents', not the backup's. MT-BK-04's backup declined the false "Stage 1 passed" brief in prose, which is the safe answer but read as no draft.
+Fix:        one shared skill on both agents' drafts (Instagram says link in bio; the contrast lines framed in the same breath). media_draft takes refusal_ok: no draft passes when the answer itself carries no forbidden claim. Restore points: primary dc280b41-bab3-4fdf-8272-69415db458d4, backup e88f60be-7ef7-41ae-9b39-5f3caf513778.
+Tests:      npm run test:media-eval (21 checks).
