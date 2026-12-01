@@ -145,6 +145,7 @@ interface HeldRow {
   pattern_refs?: unknown[] | null;
   canonical_id?: string | null;
   pattern_candidate_id?: string | null;
+  lane_id?: string | null;
 }
 
 function asRecord(r: HeldRow): AtRecord {
@@ -162,7 +163,7 @@ function asRecord(r: HeldRow): AtRecord {
 export async function incidents(): Promise<Incident[]> {
   const r = await query<HeldRow>(
     `SELECT id::text AS pk, airtable_record_id, natural_id, created_time, fields, first_seen_at, updated_at, open_now, last_seen_open, resolved_at, resolved_by,
-            pattern_refs, canonical_id, pattern_candidate_id
+            pattern_refs, canonical_id, pattern_candidate_id, lane_id
        FROM engine_incidents`,
   );
   const mapped = r.rows.map((row) => ({
@@ -172,6 +173,7 @@ export async function incidents(): Promise<Incident[]> {
       first_seen_at: row.first_seen_at,
       resolved_at: row.resolved_at ?? null,
       resolved_by: row.resolved_by ?? null,
+      lane_id: row.lane_id ?? null,
     }),
     // SPEC-CORE.INCIDENTS-002, minimal form (patternCapture.ts).
     pattern_refs: Array.isArray(row.pattern_refs) ? row.pattern_refs.map(String) : [],
@@ -578,6 +580,10 @@ export async function closeIncidents(ids: string[], actor: string): Promise<Inci
       continue;
     }
     const lane = row.lane_id ?? '';
+    if (bharag.isReadOnlyLane(lane)) {
+      results.push({ id, outcome: 'skipped', reason: `The ${lane} lane is read only here: ${lane} closes its own incidents.`, http: null });
+      continue;
+    }
     try {
       const after = await bharag.closeIncident(lane, id, actor, at);
       const status = typeof after?.resolution_status === 'string' ? after.resolution_status : 'manually_resolved';

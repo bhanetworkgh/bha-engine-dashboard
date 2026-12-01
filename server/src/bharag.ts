@@ -54,6 +54,41 @@ export const LANE_KEY_VARS: Record<string, string> = {
   vfarm: 'BHARAG_VFARM_INCIDENTS',
 };
 
+/**
+ * What a lane's incidents are asked for by. Every lane is its own `source`,
+ * except vFarm: vFarm's incidents are written by several sources
+ * (`vfarm.alerts`, `vfarm.host_disk`, `vfarm-controller`, `vfarm-ops`, `cst` …)
+ * and none of them is `vfarm`, so a `source=vfarm` read answers nothing. What
+ * every INC-VFARM incident shares is its engine (30 Nov 2026, 79 of 79).
+ */
+const LANE_FILTER: Record<string, Record<string, string>> = {
+  vfarm: { engine: 'VFARM' },
+};
+
+export function laneFilter(lane: string): Record<string, string> {
+  return LANE_FILTER[lane] ?? { source: lane };
+}
+
+/**
+ * Lanes this server reads and never writes. vFarm closes its own incidents and
+ * its key is read only, so opening, moving or closing one from here would only
+ * ever be refused by the ledger — it is refused here instead, before the call.
+ */
+const READ_ONLY_LANES = new Set(['vfarm']);
+
+export function isReadOnlyLane(lane: string): boolean {
+  return READ_ONLY_LANES.has(lane);
+}
+
+function writeKeyFor(lane: string, what: string): string {
+  if (isReadOnlyLane(lane)) {
+    throw new BharagError(`The ${lane} lane is read only on this dashboard; its incidents are ${what} by ${lane} itself.`, 403);
+  }
+  const key = keyFor(lane);
+  if (!key) throw new BharagError(`${LANE_KEY_VARS[lane] ?? `a key for ${lane}`} is not set on this server, so this lane's incidents cannot be ${what} from here.`, 503);
+  return key;
+}
+
 function keyFor(lane: string): string | null {
   const v = LANE_KEY_VARS[lane];
   return v ? (process.env[v]?.trim() || null) : null;
@@ -149,7 +184,7 @@ async function call<T>(path: string, key: string, body?: unknown, method?: 'DELE
 export async function openIncidents(lane: string): Promise<LedgerIncident[]> {
   const key = keyFor(lane);
   if (!key) throw new BharagError(`${LANE_KEY_VARS[lane] ?? `a key for ${lane}`} is not set on this server, so this lane's incidents were never asked for.`, 503);
-  const q = new URLSearchParams({ status: 'open', source: lane });
+  const q = new URLSearchParams({ status: 'open', ...laneFilter(lane) });
   const body = await call<unknown>(`/incidents?${q.toString()}`, key);
   if (Array.isArray(body)) return body as LedgerIncident[];
   if (body && typeof body === 'object') {
@@ -176,8 +211,7 @@ export async function openIncidents(lane: string): Promise<LedgerIncident[]> {
  * incident; throws with BHARAG's code on a refusal.
  */
 export async function closeIncident(lane: string, entityId: string, resolvedBy: string, at: string, state: LedgerTerminal = 'manually_resolved'): Promise<LedgerIncident> {
-  const key = keyFor(lane);
-  if (!key) throw new BharagError(`${LANE_KEY_VARS[lane] ?? `a key for ${lane}`} is not set on this server, so this lane's incidents cannot be closed from here.`, 503);
+  const key = writeKeyFor(lane, 'closed');
   return call<LedgerIncident>(`/incidents/${encodeURIComponent(entityId)}/status`, key, {
     resolution_status: state,
     payload_patch: { resolved_at: at, resolved_by: resolvedBy },
@@ -198,8 +232,7 @@ export async function openIncident(
   lane: string,
   body: { type: 'INC'; subsystem: string; source: string; severity: string; summary: string; payload: Record<string, unknown> },
 ): Promise<{ id: string; raw: unknown }> {
-  const key = keyFor(lane);
-  if (!key) throw new BharagError(`${LANE_KEY_VARS[lane] ?? `a key for ${lane}`} is not set on this server, so no incident can be opened from here.`, 503);
+  const key = writeKeyFor(lane, 'opened');
   const res = await call<Record<string, unknown>>(`/incidents`, key, body);
   const inc = (res && typeof res === 'object' && res.incident && typeof res.incident === 'object' ? res.incident : res) as Record<string, unknown>;
   const id = (typeof inc.id === 'string' && inc.id) || (typeof inc.entity_id === 'string' && inc.entity_id) || null;
@@ -216,8 +249,7 @@ export type LedgerTerminal = 'manually_resolved' | 'self_healed' | 'wont_fix';
  * body it sends: `{ resolution_status: 'retrying' }` and nothing else.
  */
 export async function markRetrying(lane: string, entityId: string): Promise<LedgerIncident> {
-  const key = keyFor(lane);
-  if (!key) throw new BharagError(`${LANE_KEY_VARS[lane] ?? `a key for ${lane}`} is not set on this server, so this lane's incidents cannot be moved from here.`, 503);
+  const key = writeKeyFor(lane, 'moved');
   return call<LedgerIncident>(`/incidents/${encodeURIComponent(entityId)}/status`, key, { resolution_status: 'retrying' });
 }
 
@@ -234,7 +266,7 @@ export async function liveIncidents(lane: string, strict = false): Promise<Ledge
   const key = keyFor(lane)!;
   let retrying: LedgerIncident[] = [];
   try {
-    const q = new URLSearchParams({ status: 'retrying', source: lane });
+    const q = new URLSearchParams({ status: 'retrying', ...laneFilter(lane) });
     const body = await call<unknown>(`/incidents?${q.toString()}`, key);
     const list = Array.isArray(body)
       ? body
