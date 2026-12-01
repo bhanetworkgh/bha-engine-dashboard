@@ -296,5 +296,41 @@ export const approveMediaPost: ToolDefinition = {
   },
 };
 
+export const noteMediaPost: ToolDefinition = {
+  name: 'note_media_post',
+  description:
+    "Add a governance note to a Media Twin draft: why it was allowed to stand, or why it is held, in Jason's or Destiny's words, kept on the draft record (governance_notes, shown by read_media_posts). HELD HERE: requester_user_id is Jason or Destiny (not_permitted); the note is 10 to 2,000 characters; source_link, when sent, is the https link to the message it records. Append-only: nothing is edited or removed, a later note is added. It changes no text, decision or post. One media_post_governance_noted event. dry_run writes nothing. Audited on engine_mcp_writes.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      post_id: { type: 'string' },
+      note: { type: 'string' },
+      source_link: { type: 'string', description: 'The https link to the message the note records.' },
+      requester_user_id: { type: 'string' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['post_id', 'note', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Add a governance note to a Media Twin draft' },
+  handler: async (args, deps) => {
+    const dry = args.dry_run === true;
+    const requester = str(args, 'requester_user_id');
+    const audit = await auditOpen({ tool: 'note_media_post', args, access: deps.access, kind: 'media_posts', requester, dry_run: dry });
+    try {
+      const out = await posts.addGovernanceNote(str(args, 'post_id'), { note: args.note, by: requester, source_link: args.source_link, dry_run: dry });
+      await auditClose(audit, { outcome: dry ? 'dry_run' : 'written', natural_id: str(args, 'post_id') });
+      return { ...out, audit_id: audit };
+    } catch (e) {
+      if (e instanceof posts.MediaPostError) {
+        await auditClose(audit, { outcome: 'refused', detail: e.reason, natural_id: str(args, 'post_id') });
+        return { ok: false, reason: e.reason, message: e.message, audit_id: audit };
+      }
+      await auditClose(audit, { outcome: 'failed', detail: String(e), natural_id: str(args, 'post_id') });
+      throw e;
+    }
+  },
+};
+
 export const MEDIA_POSTS_READ_TOOLS: ToolDefinition[] = [readMediaPosts];
-export const MEDIA_POSTS_WRITE_TOOLS: ToolDefinition[] = [editMediaPost, approveMediaPost, recordMediaPostLink, markMediaPattern, setMediaPostPattern];
+export const MEDIA_POSTS_WRITE_TOOLS: ToolDefinition[] = [editMediaPost, approveMediaPost, recordMediaPostLink, markMediaPattern, setMediaPostPattern, noteMediaPost];

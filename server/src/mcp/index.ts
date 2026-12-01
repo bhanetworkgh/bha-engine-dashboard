@@ -164,6 +164,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'send_agreement',
         // 2026-11-04: the Media Twin's drafts whole, so a reliability claim is read in full, never from its hook.
         'read_media_posts',
+        // 2026-12-01 (Jason, C0AFR4BH9UH 1796058163.688259): a governance note on a draft, Jason or Destiny as requester.
+        'note_media_post',
         // 2026-11-30: one change to several loops, preflighted, with a report per loop (SOP 29477df9, Jason 1795594306.198129).
         'update_records',
         'list_writable_kinds', 'find_records', 'create_record', 'update_record', 'archive_record', 'delete_record',

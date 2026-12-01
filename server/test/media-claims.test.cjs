@@ -120,4 +120,22 @@ ok('a card with no framing line keeps its target, and a framed card does not cle
   assert.ok(r.findings.every((f) => !f.text.startsWith('[card]')));
 });
 ok('a framed card still carries a blocked claim', () => assert.equal(m.cardClaimCheck({ headline: 'A fully automated farm.', sub: "We're testing it in Stage 1." }).status, 'blocked'));
+// 1 Dec 2026 (Jason, C0AFR4BH9UH 1796058163.688259; SOP a9769bb5): "Pilot 1 is live" as a fact waits on TU4O and the reliability log.
+ok('"Pilot 1 is live" and "Pilot 1 reliability is live" are targets', () => {
+  for (const t of ['Pilot 1 is live in Utica.', 'Pilot one is now up and running.', "Pilot 1's reliability is proven.", 'Our live Pilot 1 is monitored.']) {
+    const r = m.claimCheck(t);
+    assert.ok(r.findings.some((f) => f.rule === 'pilot1_live' && f.status === 'target'), t);
+  }
+});
+ok('Pilot 1 said as the aim is not a claim', () => {
+  for (const t of ['Pilot 1 will be live once Stage 1 passes.', "We're building toward Pilot 1 going live.", 'Pilot 1 is not live yet.']) {
+    assert.ok(!m.claimCheck(t).findings.some((f) => f.rule === 'pilot1_live'), t);
+  }
+});
+ok('a Pilot 1 claim is settled on the reliability gate, not the farm gate', () => {
+  const r = m.claimCheck('Pilot 1 is live.');
+  const held = m.settleTarget(r.findings, { cleared: false, checks: [], missing: ['LOOP-1791428275782-TU4O is Open'], read_at: '' }, { cleared: true, checks: [], missing: [], read_at: '' });
+  assert.equal(held.status, 'target');
+  assert.match(held.findings.find((f) => f.rule === 'pilot1_live').why, /TU4O is Open/);
+});
 Promise.all(pending).then(() => console.log(n, 'checks passed'), (e) => { console.error(e); process.exit(1); });

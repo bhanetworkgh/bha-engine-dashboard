@@ -5608,6 +5608,12 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
         WHERE access_request_path LIKE '%Questions go to Kaiqi as the owner.%'`,
     ],
   },
+  {
+    // 1 Dec 2026, Jason (C0AFR4BH9UH 1796058163.688259): why a Media Twin draft was allowed to stand, kept on the draft.
+    id: 177,
+    name: 'engine_media_posts.governance_notes',
+    statements: [`ALTER TABLE engine_media_posts ADD COLUMN IF NOT EXISTS governance_notes jsonb NOT NULL DEFAULT '[]'::jsonb`],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

@@ -104,6 +104,20 @@ export const FARM_STATE: { id: string; re: RegExp; why: string }[] = [
   { id: 'stage1_passed', re: /\bstage\s*(1|one)\s+(has\s+|is\s+)?(passed|complete|completed|done|cleared|finished)\b|\b(passed|cleared|completed|finished)\s+stage\s*(1|one)\b/i, why: 'Says Stage 1 has passed. That stays NOT_SAFE_TO_CLAIM until a real Stage 1 record has passed.' },
 ];
 export const FARM_RULES: readonly string[] = FARM_STATE.map((f) => f.id);
+
+/**
+ * Pilot 1 reliability claims (1 Dec 2026, Jason in C0AFR4BH9UH 1796058163.688259; SOP a9769bb5): any copy that says
+ * "Pilot 1 is live" or "Pilot 1 reliability is live" as a fact is held until TU4O is Closed and a reliability log is
+ * saved. These are settled on the reliability gate (targetGate: TU4O, a real Stage 1 record, the cabinet log), never on
+ * wording alone; a sentence that plainly says it is the aim (FARM_FRAMED) is not a claim.
+ */
+export const PILOT_STATE: { id: string; re: RegExp; why: string }[] = [
+  {
+    id: 'pilot1_live',
+    re: /\bpilot\s*(1|one)\b(?:[^.!?\n]{0,40}?)\b(is|are|has\s+gone|went)\s+(now\s+)?(live|running|operational|in\s+production|up\s+and\s+running|proven|reliable)\b|\bpilot\s*(1|one)(['’]s)?\s+reliability\s+(is\s+)?(live|proven|confirmed)\b|\blive\s+pilot\s*(1|one)\b/i,
+    why: 'Says Pilot 1 is live or proven today. That is held until TU4O is Closed and a reliability log is saved under vfarm_reliability_claim.',
+  },
+];
 export const isFarmRule = (rule: string): boolean => FARM_RULES.includes(rule);
 /** The aim, said in the same sentence. Narrower than FRAMED: "in Stage 1" alone does not make "the rack is live" a goal. */
 const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building|designing|working)\s+(toward|towards|to)\b|\b(that['’]?s|that\s+is|this\s+is|the|our)\s+goal\b|\bnot\s+(yet|there\s+yet)\b|\bwill\s+be\b|\b(once|when|until|before)\s+stage\s*(1|one)\b|\baim(ing)?\s+(to|for)\b/i;
@@ -155,6 +169,9 @@ export function claimCheck(text: string): { status: ClaimStatus; findings: Claim
     for (const t of TARGET) if (t.re.test(line)) findings.push({ status: 'target', rule: t.id, text: line.slice(0, 300), why: t.why });
   });
   for (const f of FARM_STATE) {
+    for (const line of lines) if (f.re.test(line) && !FARM_FRAMED.test(line)) findings.push({ status: 'target', rule: f.id, text: line.slice(0, 300), why: f.why });
+  }
+  for (const f of PILOT_STATE) {
     for (const line of lines) if (f.re.test(line) && !FARM_FRAMED.test(line)) findings.push({ status: 'target', rule: f.id, text: line.slice(0, 300), why: f.why });
   }
   for (const f of FLAGGED) {
@@ -428,6 +445,8 @@ export interface MediaPost {
   claim_check_status: string;
   sources: Record<string, unknown>;
   doctrine?: DoctrineRecord | null;
+  /** Why a draft was allowed to stand or held, in Jason's or Destiny's words (1 Dec 2026). Append-only. */
+  governance_notes?: GovernanceNote[];
   drafted_by: string;
   slack_channel: string | null;
   slack_ts: string | null;
@@ -479,7 +498,7 @@ export function tagPlatform(p: PlatformDraft, platform: string, postId: string, 
 }
 
 const COLS = `post_id, run_date, occasion, occasion_label, angle, revision, parent_post_id, pattern_ref, status, card, images, platforms,
-  claim_check_status, sources, doctrine, drafted_by, slack_channel, slack_ts, test, created_at, updated_at`;
+  claim_check_status, sources, doctrine, governance_notes, drafted_by, slack_channel, slack_ts, test, created_at, updated_at`;
 
 function show(r: Record<string, unknown>): MediaPost {
   const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
@@ -908,6 +927,36 @@ export async function setPattern(postId: string, input: { pattern_ref?: unknown;
     await record({ event_type: 'media_post_pattern_set', subject_id: postId, lane: 'MEDIA', actor: by!, source_ref: row!.slack_ts, detail: { schema: SCHEMA, pattern_ref: ref, was: row!.pattern_ref ?? null } }, db);
     events.changed('media_posts', postId, db);
     return { ok: true, written: true, post_id: postId, pattern_ref: ref };
+  });
+}
+
+/* ----------------------------------------------------------------- governance notes */
+
+export interface GovernanceNote { at: string; by: string; note: string; source_link: string | null }
+
+/**
+ * A governance note on a draft (1 Dec 2026, Jason in C0AFR4BH9UH 1796058163.688259): why it was allowed to stand, or
+ * held, kept on the record itself so nobody reads a live post as proof of more than it claims. Jason or Destiny only,
+ * 10 to 2,000 characters, optionally the link to the message it records. Append-only: a note is never edited or
+ * removed, a later one is added. Changes no text, decision or post. One media_post_governance_noted event.
+ */
+export async function addGovernanceNote(postId: string, input: { note?: unknown; by?: unknown; source_link?: unknown; dry_run?: unknown }) {
+  const by = bare(s(input.by, 40));
+  if (!by || !OWNERS[by]) refuse('not_permitted', `Only Jason or Destiny add a governance note${by ? `; ${by} is not one of them` : ''}.`, 403);
+  const note = s(input.note, 2000);
+  if (!note || note.length < 10) refuse('note_required', 'A governance note needs at least 10 characters.');
+  const link = s(input.source_link, 500);
+  if (link && !/^https:\/\//.test(link)) refuse('bad_value', 'source_link must be an https link.');
+  return withTransaction(async (db) => {
+    const row = await one(db, postId, true);
+    if (!row) refuse('not_found', `No Media Twin post ${postId}.`, 404);
+    const entry: GovernanceNote = { at: new Date().toISOString(), by: by!, note: note!, source_link: link };
+    const notes = [...(row!.governance_notes ?? []), entry];
+    if (input.dry_run === true) return { ok: true, dry_run: true, written: false, post_id: postId, governance_notes: notes };
+    await db.query(`UPDATE engine_media_posts SET governance_notes = $2::jsonb, updated_at = now() WHERE post_id = $1`, [postId, JSON.stringify(notes)]);
+    await record({ event_type: 'media_post_governance_noted', subject_id: postId, lane: 'MEDIA', actor: by!, source_ref: link ?? row!.slack_ts, detail: { schema: SCHEMA, note: note!.slice(0, 600) } }, db);
+    events.changed('media_posts', postId, db);
+    return { ok: true, written: true, post_id: postId, governance_notes: notes };
   });
 }
 

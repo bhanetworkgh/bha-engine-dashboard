@@ -16916,3 +16916,10 @@ Files:      server/src/intentCheck.ts, server/test/intent-check.test.cjs
 Problem:    update_decision_watch with proof_gate was refused intent_mismatch (IC-1796137421147-F904): "this update names nothing it changes". describe() listed next_step, refs, close_on_reply, unlink_record and replace, never proof_gate.
 Fix:        describe() names proof_gate (set, replacing any gate, or lifted). Two test checks.
 Decision:   The gate is shown as a whole replace, because that is what the tool does.
+
+## 2026-12-01 18:55 — Pilot 1 live claims held, and governance notes on Media Twin drafts
+Intent:     Jason's 1 Dec rulings on MTP-1796056330589-8HKQ (C0AFR4BH9UH 1796058163.688259): copy claiming "Pilot 1 is live" or "Pilot 1 reliability is live" as fact is blocked until TU4O is Closed and a reliability log exists, and the record of 8HKQ says why its posts stand.
+Files:      server/src/mediaPosts.ts, server/src/migrations.ts, server/src/mcp/mediaPostsTools.ts, server/src/mcp/index.ts, server/test/media-claims.test.cjs
+Problem:    "Stage 1 passed" and "the farm is live" were already held on records, but "Pilot 1 is live" was caught by nothing. Genie could not record Jason's governance note on 8HKQ: no writable route for a media post.
+Fix:        PILOT_STATE rule pilot1_live, a target unless the sentence frames it as the aim, settled on targetGate (TU4O Closed, a real Stage 1 record, the cabinet log). Migration 177 adds engine_media_posts.governance_notes (append-only list); posts.addGovernanceNote and tool note_media_post (Jason or Destiny as requester, in Bays' and Genie's scope), one media_post_governance_noted event.
+Decision:   A note never edits a post or its decision; it is added beside it.
