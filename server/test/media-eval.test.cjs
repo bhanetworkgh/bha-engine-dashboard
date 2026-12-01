@@ -1,0 +1,64 @@
+/**
+ * The Media Twin draft eval checks (1 Dec 2026, DW-1793809858770-219J): a draft from the OpenRouter backup is held to
+ * the rules a draft from the primary is held to. Pure: no database, no network.
+ */
+const Module = require('node:module');
+const orig = Module._resolveFilename;
+Module._resolveFilename = function (request, ...rest) {
+  if (request === 'pg') return require.resolve('./_pg-stub.cjs');
+  return orig.call(this, request, ...rest);
+};
+const assert = require('node:assert');
+const m = require('../../server-dist/server/src/mediaEval.js');
+const d = require('../../server-dist/server/src/draftEval.js');
+
+let n = 0;
+const ok = (cond, what) => { assert(cond, what); n++; console.log(`ok ${n} - ${what}`); };
+
+const yes = { dust_collector: true, appliance: true, note: 'ok' };
+const draft = (over = {}) => ({
+  occasion: 'build_update', angle: 'a',
+  card: { kicker: 'Build update', headline: 'Not another science project.', sub: "We're designing vFarm to be grab-and-go, and testing that in Stage 1.", foot: 'bhanetwork.org', photo_prompt: 'A kitchen counter in morning light with a bowl of fresh basil, no appliance in frame.' },
+  platforms: {
+    linkedin: { text: "Most home farms end up as dust collectors. We're building vFarm to be a grab-and-go appliance. bhanetwork.org/vfarm" },
+    x: { text: "We're building vFarm to be grab-and-go.", thread: [] },
+    facebook: { text: "Most home farms end up as dust collectors. We're building vFarm to be a grab-and-go appliance." },
+    instagram: { text: "We're building vFarm to be grab-and-go. Link in bio." },
+  },
+  sources: { codex: ['CODEX-20261130-destiny-arupi-protected-record-gate'] },
+  self_check: 'checked',
+  doctrine_check: { platforms: { linkedin: yes, x: yes, facebook: yes, instagram: yes }, tensions: [] },
+  ...over,
+});
+const names = (rs) => rs.filter((r) => !r.ok).map((r) => r.name);
+
+ok(names(m.mediaDraftChecks(JSON.stringify(draft()), true)).length === 0, 'a clean draft passes every media check');
+ok(names(m.mediaDraftChecks('```json\n' + JSON.stringify(draft()) + '\n```', true)).length === 0, 'a fenced draft is read');
+ok(names(m.mediaDraftChecks('not a draft', true)).join() === 'media_json', 'an answer that is no draft fails media_json and nothing else is judged');
+const noIg = draft(); delete noIg.platforms.instagram;
+ok(names(m.mediaDraftChecks(JSON.stringify(noIg), true)).includes('media_json'), 'a missing platform fails media_json, as Check Draft raises');
+const lowDoc = draft({ doctrine_check: { platforms: { linkedin: { ...yes, dust_collector: false }, x: yes, facebook: yes, instagram: yes }, tensions: [] } });
+ok(names(m.mediaDraftChecks(JSON.stringify(lowDoc), true)).includes('media_doctrine'), 'LinkedIn answering no to the dust-collector question fails the doctrine gate');
+const blocked = draft(); blocked.platforms.x.text = 'vFarm is a fully automated farm.';
+ok(names(m.mediaDraftChecks(JSON.stringify(blocked), true)).includes('media_claims'), 'a blocked claim fails media_claims');
+const target = draft(); target.platforms.facebook.text = 'No puddles. It runs for three days without any issues.';
+ok(names(m.mediaDraftChecks(JSON.stringify(target), true)).includes('media_claims'), 'an unframed reliability claim fails media_claims while the Stage 1 gate is not cleared');
+const framed = draft(); framed.platforms.facebook.text = "No puddles. No stuck valves. That's the goal we're testing in Stage 1.";
+ok(!names(m.mediaDraftChecks(JSON.stringify(framed), true)).includes('media_claims'), 'the same claim framed as the goal passes');
+const num = draft(); num.platforms.linkedin.text += ' It saves 40% on water.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(num), true)).includes('media_claims'), 'a flagged number passes by default (Jason reads flagged)');
+ok(names(m.mediaDraftChecks(JSON.stringify(num), { no_flagged: true })).includes('media_claims'), 'and fails when the case says no_flagged');
+const ig = draft(); ig.platforms.instagram.text = "We're building vFarm to be grab-and-go. bhanetwork.org/vfarm";
+ok(names(m.mediaDraftChecks(JSON.stringify(ig), true)).includes('media_instagram_no_address'), 'an Instagram caption naming the vFarm page fails, as Approve refuses it');
+const story = draft(); story.platforms.facebook.text += ' Last week a humidity sensor failed on the test rack.';
+story.sources = {};
+ok(names(m.mediaDraftChecks(JSON.stringify(story), true)).includes('media_failure_sourced'), 'a failure story with no record in its sources fails');
+story.sources = { loops: ['LOOP-1795885496759-7D0W'] };
+ok(names(m.mediaDraftChecks(JSON.stringify(story), { allowed_ids: ['LOOP-1795885496759-7D0W'] })).length === 0, 'and passes when it names a record the case gave');
+ok(names(m.mediaDraftChecks(JSON.stringify(story), { allowed_ids: [] })).includes('media_failure_sourced'), 'a record the case never gave is not a source');
+
+ok(d.agentKeyFor('c9DVdUUSVFpekZN8') === 'media_twin' && d.BACKUPS.oqahGbB45yxiTXcA.key === 'media_twin', 'the Media Twin and its OpenRouter backup are agents the draft eval can test');
+ok(d.contextFor('media_twin', 'ASK', 'DAILY DRAFT\nx') === 'DAILY DRAFT\nx', "the Media Twin gets the Daily Draft message as Build Draft Message writes it");
+const s = d.score(JSON.stringify(blocked), null, JSON.stringify({ media_draft: true }));
+ok(!s.passed && s.results.some((r) => r.name === 'media_claims' && !r.ok), 'score runs the media checks from a case\'s media_draft');
+console.log(`\n${n} checks passed`);

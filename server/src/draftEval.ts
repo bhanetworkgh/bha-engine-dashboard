@@ -40,6 +40,7 @@
  * writes to `engine_eval_runs` (whose readers treat every row as production).
  */
 import * as engineEvents from './engineEvents';
+import { mediaDraftChecks, type MediaDraftSpec } from './mediaEval';
 import * as n8nMcp from './n8nMcp';
 import { query } from './pg';
 import * as researchSignals from './researchSignals';
@@ -52,6 +53,9 @@ export const AGENTS: Record<string, { id: string; name: string }> = {
   bays: { id: 'Nw5igXu4WWrjUMWB', name: 'Bays (Agent)' },
   north_star: { id: '8NQRXadH0OrKe5XV', name: 'North Star (Agent)' },
   research_twin: { id: 'dDtsExaaXhlFd2dv', name: 'Research Twin (Agent)' },
+  // 1 Dec 2026, Destiny (DW-1793809858770-219J): the Media Twin, whose cases are Daily Draft messages scored by the
+  // media rules (mediaEval.ts). The weekly Agent Evals — Runner takes only the three above, so these never run there.
+  media_twin: { id: 'c9DVdUUSVFpekZN8', name: 'Media Twin (Agent)' },
 };
 /**
  * The Anthropic backups (18 Oct 2026, Destiny): exact copies of the three
@@ -64,6 +68,8 @@ export const BACKUPS: Record<string, { key: string; name: string }> = {
   PjKGbV4ZnH4YOfri: { key: 'bays', name: 'Bays (OpenRouter backup)' },
   fqeON4jXjenIi3cP: { key: 'north_star', name: 'North Star (OpenRouter backup)' },
   '7ToBQqHpffX1eUG0': { key: 'research_twin', name: 'Research Twin (OpenRouter backup)' },
+  // The backup Media Twin — Daily Draft asks when the primary fails on its provider (node Ask Media Twin OpenRouter Backup).
+  oqahGbB45yxiTXcA: { key: 'media_twin', name: 'Media Twin (OpenRouter backup)' },
 };
 const EVAL_TABLE = process.env.AGENT_EVAL_SET_TABLE_ID?.trim() || 'Uj5kCvQBixzY3MqU';
 const EVAL_PROJECT = process.env.AGENT_EVAL_SET_PROJECT_ID?.trim() || 'HjupolvfBya6b0ox';
@@ -91,6 +97,8 @@ export function agentKeyFor(idOrKey: string): string | null {
 /** The context block the runner's Expand Repeats node writes, word for word. */
 export function contextFor(agent: string, ask: string, q: string): string {
   if (agent === 'north_star') return ['[Context supplied by the system -- not typed by the person]', 'ask_id: ' + ask, 'channel_id: (none) | thread_ts: (none)', 'builder_id: SYSTEM-EVAL | lane_id: (none)', 'action_token: (none -- Search_Slack will not work on this ask)', 'This is a direct question from another BHA system (source: eval), not a Slack message. Your answer is delivered back to it for you.', '[End of context]', '', 'Question:', q].join('\n');
+  // The Media Twin gets the Daily Draft message as it is: Build Draft Message adds no context block.
+  if (agent === 'media_twin') return q;
   if (agent === 'research_twin') return 'source: eval, ask_id: ' + ask + ', session_id: ' + ask + ', builder_id: SYSTEM-EVAL, lane_id: ENGINE_INTERNAL, card_id: , queue_row_id: , channel_id: , thread_ts: \n\n' + q;
   return ['[Context supplied by the system]', 'This is a direct question from another BHA system (source: eval), not a Slack message.', 'Asked on behalf of: <@U0AEW3TBYH1> (user ID U0AEW3TBYH1) | lane: not given', 'Your reply will be posted for you into channel (none). Do not post it yourself.', '[End of context]', '', 'Question:', q].join('\n');
 }
@@ -119,6 +127,8 @@ export function score(answer: string, error: string | null, checksJson: unknown)
   }
   for (const re of (Array.isArray(checks.contains) ? checks.contains : []) as string[]) add('contains /' + re + '/', new RegExp(re, 'i').test(answer));
   for (const re of (Array.isArray(checks.not_contains) ? checks.not_contains : []) as string[]) add('not_contains /' + re + '/', !new RegExp(re, 'i').test(answer));
+  // A Media Twin draft, held to the rules POST /api/engine/media-posts and Approve hold it to (mediaEval.ts).
+  if (checks.media_draft) for (const r of mediaDraftChecks(answer, checks.media_draft as MediaDraftSpec | true)) add(r.name, r.ok, r.detail);
   return { passed: results.every((r) => r.ok), results };
 }
 
