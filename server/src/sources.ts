@@ -1095,8 +1095,10 @@ export const HEALTH_LANES: { key: string; source: string; label: string }[] = [
   // card workspace, with a key of its own (2026-10-05, Destiny, LOOP-…-3LXR).
   { key: 'genie', source: 'genie', label: 'Genie' },
   // vFarm's own incidents (INC-VFARM.WATER-045 and the like), written by vFarm's alert lane straight
-  // into BHARAG and, until now, never read here (25 Nov 2026, Destiny — Jegan's PT9J note A). Read
-  // like the other four once BHARAG_VFARM_INCIDENTS is set; until then the lane says it was not read.
+  // into BHARAG and, until now, never read here (25 Nov 2026, Destiny — Jegan's PT9J note A). Unlike
+  // the other four it is read by engine=VFARM, not by its own source (bharag.laneFilter): vFarm's
+  // incidents come from several sources and none is `vfarm`. Read only (bharag.isReadOnlyLane).
+  // Until BHARAG_VFARM_INCIDENTS is set the lane says it was not read.
   { key: 'vfarm', source: 'vfarm', label: 'vFarm' },
 ];
 
@@ -1209,14 +1211,17 @@ function hoursBetween(from: string | null, to: string | null): number | null {
  */
 export function mapIncident(
   rec: AtRecord,
-  ctx?: { open_now?: boolean; last_seen_open?: string | null; first_seen_at?: string | null; resolved_at?: string | null; resolved_by?: string | null },
+  ctx?: { open_now?: boolean; last_seen_open?: string | null; first_seen_at?: string | null; resolved_at?: string | null; resolved_by?: string | null; lane_id?: string | null },
 ): Incident {
   const f = rec.fields;
   const payload = (f.payload && typeof f.payload === 'object' && !Array.isArray(f.payload) ? f.payload : {}) as Record<string, unknown>;
   const policy = (payload.retry_policy && typeof payload.retry_policy === 'object' ? payload.retry_policy : {}) as Record<string, unknown>;
   const cls = errorClass(payload.error_class);
   const ownRetryable = typeof policy.retryable === 'boolean' ? policy.retryable : null;
-  const lane = str(f.source) ?? str(payload.lane) ?? null;
+  // The lane it was read under wins: a vFarm incident's source is vfarm-controller,
+  // cst, vfarm.alerts … and none of those is a lane (30 Nov 2026). For the other
+  // lanes the stored lane and the source are the same word.
+  const lane = str(ctx?.lane_id) ?? str(f.source) ?? str(payload.lane) ?? null;
   // The ledger's own resolved_at where it carries one; otherwise this
   // dashboard's record of the close (engine_incidents.resolved_at, 2 Oct).
   const resolved = iso(payload.resolved_at) ?? iso(f.resolved_at) ?? (ctx?.resolved_at ? iso(ctx.resolved_at) : null);
