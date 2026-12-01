@@ -47,6 +47,10 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.match(add, /gains, below everything it holds now \(which stays word for word\)/); ok('a watch next step is shown as added, not replaced (the OWYM refusal, check 438)');
   const rep = await ic.describe('update_decision_watch', { watch_id: 'DW-1', next_step: 'x', replace: true });
   assert.match(rep, /replaced with/); ok('replace: true is shown as a replace');
+  const gate = await ic.describe('update_decision_watch', { watch_id: 'DW-1', proof_gate: 'a. 28 Nov freeze case, run 122112' });
+  assert.match(gate, /proof_gate \(the proof the watch closes on\) set to/); assert.match(gate, /run 122112/); assert.doesNotMatch(gate, /nothing named/); ok('a proof gate change is named, not "nothing named" (IC-1796137421147-F904)');
+  const lift = await ic.describe('update_decision_watch', { watch_id: 'DW-1', proof_gate: '' });
+  assert.match(lift, /lifted/); ok('lifting a proof gate is named');
   const watch = await ic.describe('open_decision_watch', { owner_user_id: 'U0BKT6MAW2Y', decision: 'Update 6I62 with PR #24 state' });
   assert.match(watch, /Hardik/); assert.match(watch, /6I62/); ok('a watch is described by its owner and what they owe');
 

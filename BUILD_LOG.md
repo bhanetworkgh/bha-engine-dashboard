@@ -16909,3 +16909,10 @@ Files:      server/src/mcp/un9dTools.ts, CLAUDE.md
 Problem:    The only door to monitoringTwin.storeCycle was POST /api/engine/monitoring-cycle behind DASHBOARD_INBOUND_KEY; no MCP tool reached it.
 Fix:        set_crop_cycle on the write connection: Destiny or Jason, refused on agent tokens, reason, dry_run showing today's crop day and stage, audited with the cycle it replaced.
 Decision:   v1 (day 0 = transplant) from 29 Oct, not v2 (day 0 = first flower): Jegan's date is a planting date and the plants have not flowered. Switch to v2 at first flower. Also opened the first real Stage 1 record, VFS1-1796112601844-WC6T (in_progress, loop_ref L4WA, farm 21dde23e…, owner Jegan, target 4 Dec, Jegan's growth sheet as evidence; audit 9227).
+
+## 2026-12-01 18:35 — Intent check names a proof gate change
+Intent:     Let Genie write Jason's three-proof canon onto X3UK.
+Files:      server/src/intentCheck.ts, server/test/intent-check.test.cjs
+Problem:    update_decision_watch with proof_gate was refused intent_mismatch (IC-1796137421147-F904): "this update names nothing it changes". describe() listed next_step, refs, close_on_reply, unlink_record and replace, never proof_gate.
+Fix:        describe() names proof_gate (set, replacing any gate, or lifted). Two test checks.
+Decision:   The gate is shown as a whole replace, because that is what the tool does.

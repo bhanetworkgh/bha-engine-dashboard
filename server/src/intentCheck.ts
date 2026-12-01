@@ -226,9 +226,13 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       // A watch's next step and references are added to by default (14 Oct 2026); only replace: true takes text
       // away (18 Nov 2026: an add to OWYM was refused once as "may replace" because the view did not say so).
       const replacing = args.replace === true || args.append === false;
-      const change = ['next_step', 'sop_refs', 'ns_refs', 'close_on_reply', 'unlink_record', 'replace']
+      // proof_gate is named too (1 Dec 2026, IC-1796137421147-F904): Jason's three-proof canon for X3UK was refused
+      // as "changes nothing named" because the view left the gate out. The gate is replaced whole, never added to.
+      const change = ['next_step', 'sop_refs', 'ns_refs', 'close_on_reply', 'unlink_record', 'replace', 'proof_gate']
         .filter((k) => args[k] !== undefined)
-        .map((k) => ['next_step', 'sop_refs', 'ns_refs'].includes(k) && typeof args[k] === 'string' && args[k] !== ''
+        .map((k) => k === 'proof_gate'
+          ? (args[k] === '' ? 'proof_gate (the proof the watch closes on) lifted' : `proof_gate (the proof the watch closes on) set to, replacing any gate it held: ${clip(args[k], 2000)}`)
+          : ['next_step', 'sop_refs', 'ns_refs'].includes(k) && typeof args[k] === 'string' && args[k] !== ''
           ? `${k} ${replacing ? 'replaced with' : 'gains, below everything it holds now (which stays word for word)'}: ${clip(args[k], 600)}`
           : `${k}: ${clip(args[k], 600)}`)
         .join('; ');
