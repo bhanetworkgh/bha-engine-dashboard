@@ -17015,3 +17015,10 @@ Files:      server/src/watchPenalty.ts, server/src/mcp/watchPenaltyTools.ts, ser
 Problem:    The rule went live on 23 Nov with no announcement, and nothing in the engine knew an announcement was owed: WP-1795625573785-0O3L (10%, 26 Nov) and WP-1796167691789-37U8 (25%, 2 Dec), both Kavin's KIOSK watches, were applied before it. The file's header comment also still listed the old, wider scope.
 Fix:        recordAnnouncement() stores the announcement's Slack link and date (meta watch_penalty.announcement, read from the link's ts), and writes one watch_penalty_announced event naming every penalty applied before it. auditOf() (pure) builds the audit note. read() returns announcement, policy_complete, audit and pre_announcement per penalty. setSwitch refuses to turn the rule on without an announcement on record. switch_watch_penalty takes announcement_link. Header comment corrected to VFARM, KIOSK, CST.
 Decision:   Recorded through the existing switch tool rather than a new one, so the tool count is unchanged and the one place that turns the rule on is the one that knows about the announcement. The date of full effect is the message's own ts, not when it was recorded.
+
+## 2026-12-02 22:30 — Watch penalties tab shows the announcement audit
+Intent:     The review of the announcement change found the audit and the before-the-announcement mark only in the API; the reply to Jason says the tab shows them.
+Files:      src/screens/Logstream.tsx, src/data/index.ts, BUILD_LOG.md
+Problem:    read() returned announcement, policy_complete, audit and pre_announcement, and the Watch penalties tab drew none of them.
+Fix:        The tab prints the audit note under the rule (amber while not policy-complete) and marks each penalty applied before the announcement.
+Decision:   Display only; nothing new is computed in the browser.
