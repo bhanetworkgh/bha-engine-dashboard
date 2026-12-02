@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom';
 import { BUILDER_NAMES, LOOP_LANE_TAGS, type Loop, type LoopEdit, type LoopLaneTag, type LoopStatus } from '../../data';
 import { LOOP_STATUS_DEFS } from './definitions';
 
+import { laneLabel } from '../../lib';
+import { Button } from '../../components/ui';
+
 /** Slack id to builder key, for the working builder's name (the server's SLACK_TO_BUILDER). */
 const SLACK_BUILDER: Record<string, string> = {
   U0AEW3TBYH1: 'destiny',
@@ -13,8 +16,6 @@ const SLACK_BUILDER: Record<string, string> = {
   U0BKT6MAW2Y: 'hardik',
   U0BNQGG020Y: 'kavin',
 };
-import { laneLabel } from '../../lib';
-import { Button } from '../../components/ui';
 
 /**
  * One loop, opened from its row.
