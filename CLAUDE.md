@@ -886,7 +886,7 @@ reasonable about.
   guess. Seeded only with what Jason named. `rank_lanes` (read, both
   connections, in North Star's scope) returns the order with every factor;
   `set_lane_profile` (write connection) sets tags, audited on
-  `engine_mcp_writes`. `npm run test:lane-ranking` pins the maths. Driving
+  `engine_mcp_writes`. `npm run test:lane-ranking` pins the maths. **From 2 Dec 2026 the launch the first factor scores is the first paid Pilot 1 on the Production-Income Board** (Jason, C0ASMPYQLG3 1796175730.901369); the key keeps its name `gates_oct31`. The tags were refreshed that day from the board's blockers per lane, and `blocks_others` from open loops whose Blocked By names a loop in the lane; each lane's note says what it was set from. Driving
   Research Twin, self-heal and autopay from the ranking is the next step, in
   that order, autopay only once Jason has agreed the rule.
 - **Lane health turns the ranking into a loop per lane** (2026-09-28, Jason in

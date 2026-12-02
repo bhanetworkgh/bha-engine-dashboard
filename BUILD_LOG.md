@@ -17008,3 +17008,10 @@ Files:      server/src/mcp/doctrineDrillTools.ts, CLAUDE.md, BUILD_LOG.md
 Problem:    CI typecheck: `{ ok: true, dry_run: dry, ...r }` named dry_run twice (storeDoctrine's answer already carries it).
 Fix:        Return `{ ok: true, ...r }`. CI run 46963540489 green on both jobs.
 Decision:   One tool, write_doctrine_record, calling systemFeeds.storeDoctrine, so the no-silent-edits rules are the route's own. Destiny or Jason, refused on any agent token, dry_run, audited kind doctrine. Same day: DW-1794538348114-NXK2 closed as answered on Jason's 18:41 message (audit 9938).
+
+## 2026-12-02 21:55 — North Star lane tags refreshed to the first paid Pilot 1
+Intent:     Jason asked (C0ASMPYQLG3 1796175730.901369) for North Star's lane tags to be brought to current priorities, since the build gate's counter-proposal is only as good as the ranking. The tags were the 28 Sep and 13 Oct set, scored against the Oct 31 launch, which has passed.
+Files:      server/src/laneRanking.ts, server/src/mcp/laneTools.ts, CLAUDE.md, BUILD_LOG.md
+Problem:    gates_oct31 named a date that is gone, and blocks_others was unset on every lane, so the ranking leaned on two factors.
+Fix:        Data first, through set_lane_profile (audit 9949 to 9959): gates = how directly the lane gates the first paid Pilot 1 on the Production-Income Board, read from the board's blockers per lane; blocks_others = open loops whose Blocked By names a loop in that lane (VFARM_HARDWARE 12 loops / 3 other owners -> 5, BAYS 3 -> 3, GENIE 1, CAPITAL 1, the rest 0). Each lane's note says what it was set from. Code: the factor's definition and the rank_lanes description now say the launch is the first paid Pilot 1 from 2 Dec 2026 (the Oct 31 launch until then). The key keeps its name gates_oct31 so stored tags and callers hold, and the weights are unchanged.
+Decision:   New order: VFARM_HARDWARE 65, BAYS 52, CST 45, MONITORING_TWIN 45, RT 20. effort and commercial_impact stay unset: they are owner estimates, not something the records give.
