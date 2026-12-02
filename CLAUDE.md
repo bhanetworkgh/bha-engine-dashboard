@@ -1125,8 +1125,10 @@ archive records directly, with the checks the Bays Tools Router enforces.
   (`RT, NS, VFARM_HARDWARE, KIOSK, CAD_API, MEDIA, GENIE, CST, BAYS,
   UNASSIGNED`, anything else UNASSIGNED on create and refused on update); the
   lane-owner map, a blank or Bays assignee falling to the lane owner and only an
-  ownerless lane to Destiny; the **lane-owner gate** (`lane_owner_mismatch`
-  unless `confirmed_assignee`); the **duplicate gate** against the assignee's
+  ownerless lane to Destiny; the **lane-owner rule** (from 2 Dec 2026, Jason, C0ASMPYQLG3
+  1796232841.990779: a loop is assigned to its lane owner, and an assignee who is not the owner is recorded as
+  `working_builder`, a new field name, with the owner as assignee, never refused; `confirmed_assignee` keeps the
+  named assignee only on an explicit override; the loop panel shows the working builder); the **duplicate gate** against the assignee's
   Open and In Progress loops — tokens over two characters less stopwords, the
   higher of Jaccard and containment, top three (`possible_duplicate` unless
   `confirmed_new`), a candidate counting only where **score ≥ 0.35 and (at

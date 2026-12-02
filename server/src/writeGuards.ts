@@ -175,7 +175,7 @@ export const WRITABLE: Record<string, WritableKind> = {
       ...EVERY,
       { name: 'lane_validation', applies_to: 'create and update', does: `lane_tag is normalised (upper case, spaces and hyphens to _) and must be one of ${LANES.join(', ')}. On create anything else becomes UNASSIGNED, never guessed; on update an unknown lane is refused.` },
       { name: 'assignee_default', applies_to: 'create', does: `A blank assignee, or Bays (${BAYS_ID}), falls to the lane owner; only a lane with no owner falls to Destiny. Bays is never an assignee.` },
-      { name: 'lane_owner_gate', applies_to: 'create', does: 'An assignee who is not the lane owner is refused (lane_owner_mismatch) unless confirmed_assignee is true. Nothing is written.' },
+      { name: 'lane_owner_gate', applies_to: 'create', does: 'A loop is assigned to its lane owner. An assignee who is not the lane owner becomes the working_builder (unless working_builder is already set) and the lane owner becomes the assignee (Jason, 2 Dec 2026). confirmed_assignee: true keeps the named assignee instead, for an explicit override.' },
       { name: 'duplicate_gate', applies_to: 'create', does: `The new What is scored against the assignee’s open loops — tokens over 2 characters less stopwords, the higher of Jaccard and containment; a candidate counts when the score is at least ${DUPLICATE_THRESHOLD} and it shares at least ${DUPLICATE_MIN_SHARED} meaningful words or scores at least ${DUPLICATE_STRONG_SCORE}; top ${DUPLICATE_MAX}. Any survivor is refused (possible_duplicate) unless confirmed_new is true. Nothing is written.` },
       { name: 'update_permission', applies_to: 'create and update', does: `requester_user_id is required on update, archive and delete. ${ADMIN_IDS.join(' and ')} may change any loop; anyone else only a loop assigned to them, or an unassigned one.` },
       { name: 'loop_id_shape', applies_to: 'create', does: 'loop_id is minted LOOP-<ms>-<4> when absent, and a supplied one must have that shape.' },
@@ -495,16 +495,29 @@ export async function planCreate(kind: string, rawFields: Record<string, unknown
       } else checks.push({ guard: 'assignee_default', result: 'skipped', note: 'assignee given' });
       fields['Assignee Slack User ID'] = assignee;
 
+      /*
+       * 2 Dec 2026, Jason (C0ASMPYQLG3 1796232841.990779): a loop in a lane is
+       * assigned to the lane owner, and a different builder doing the work is
+       * recorded as working_builder, never as the assignee. Before this, a
+       * mismatch was refused (lane_owner_mismatch) and every one went back to
+       * Jason (audit 9897). Now the owner becomes the assignee and the named
+       * builder goes to working_builder, unless the caller already set one.
+       * confirmed_assignee still keeps a cross-lane assignee when Jason says so.
+       */
       if (owner && !derived && assignee !== owner && !opts.confirmed_assignee) {
-        checks.push({ guard: 'lane_owner_gate', result: 'fail', note: `${lane} is owned by ${owner}` });
-        return refuse(
-          'lane_owner_mismatch',
-          `${lane} is owned by ${owner}, and this loop is assigned to ${assignee}. Nothing was written. Either could be right — a mis-attribution or a deliberate cross-lane assignment — so ask, then call again with confirmed_assignee: true to keep ${assignee}, or with the owner as assignee.`,
-          checks,
-          { lane, lane_owner: owner, assignee },
-        );
+        const named = assignee;
+        const given = str(fields.working_builder);
+        assignee = owner;
+        fields['Assignee Slack User ID'] = owner;
+        if (!given) fields.working_builder = named;
+        checks.push({
+          guard: 'lane_owner_gate',
+          result: 'applied',
+          note: `${lane} is owned by ${owner}, so ${owner} is the assignee and ${given ? `working_builder stays ${given} (${named} was named as assignee)` : `${named} is the working_builder`}`,
+        });
+      } else {
+        checks.push({ guard: 'lane_owner_gate', result: owner && assignee !== owner ? 'skipped' : 'pass', note: owner && assignee !== owner ? 'confirmed_assignee' : undefined });
       }
-      checks.push({ guard: 'lane_owner_gate', result: owner && assignee !== owner ? 'skipped' : 'pass', note: owner && assignee !== owner ? 'confirmed_assignee' : undefined });
 
       const missing = checkRequired(spec, fields, checks);
       if (missing) return missing;

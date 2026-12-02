@@ -8,7 +8,7 @@
  *   1. list_writable_kinds returns the real kinds;
  *   2. a loop is created (lane BAYS, assignee Destiny) and is on the lookup;
  *   3. the same loop again is refused possible_duplicate, and nothing is written;
- *   4. a MEDIA loop assigned to Destiny is refused lane_owner_mismatch;
+ *   4. a VFARM_HARDWARE loop named for Kavin goes to Jegan, Kavin as working_builder;
  *   5. update_record to In Progress lands;
  *   6. archive_record closes it and the row is still there;
  *   7. every call is on engine_mcp_writes, refusals and dry runs included;
@@ -150,12 +150,17 @@ async function call(token, name, args) {
     assert.equal((await query(`SELECT count(*)::int n FROM engine_loops`)).rows[0].n, before, 'nothing written');
     ok('3 duplicate refused', () => true);
 
-    // 4. MEDIA assigned to Destiny
-    const media = await call(WRITE, 'create_record', { kind: 'loops', fields: { What: `A media render task ${T}`, 'Raised By': 'Destiny Arupi', lane_tag: 'MEDIA', 'Assignee Slack User ID': 'U0AEW3TBYH1' } });
-    assert.equal(media.reason, 'lane_owner_mismatch');
-    assert.equal(media.detail.lane_owner, 'U0BKT6MAW2Y');
+    // 4. a VFARM_HARDWARE loop named for Kavin: the lane owner (Jegan) is the
+    //    assignee and Kavin is the working_builder (Jason, 2 Dec 2026)
+    const hw = await call(WRITE, 'create_record', { kind: 'loops', dry_run: true, fields: { What: `A rover validation task ${T}`, 'Raised By': 'Jason Bays', lane_tag: 'VFARM_HARDWARE', 'Assignee Slack User ID': 'U0BNQGG020Y' } });
+    assert.equal(hw.ok, true, JSON.stringify(hw));
+    assert.equal(hw.would_write.fields['Assignee Slack User ID'], 'U0AF011R821');
+    assert.equal(hw.would_write.fields.working_builder, 'U0BNQGG020Y');
+    const kept = await call(WRITE, 'create_record', { kind: 'loops', dry_run: true, confirmed_assignee: true, fields: { What: `A rover validation task ${T}`, 'Raised By': 'Jason Bays', lane_tag: 'VFARM_HARDWARE', 'Assignee Slack User ID': 'U0BNQGG020Y' } });
+    assert.equal(kept.would_write.fields['Assignee Slack User ID'], 'U0BNQGG020Y', 'confirmed_assignee keeps the named assignee');
+    assert.equal(kept.would_write.fields.working_builder, undefined);
     assert.equal((await query(`SELECT count(*)::int n FROM engine_loops`)).rows[0].n, before, 'nothing written');
-    ok('4 lane owner mismatch refused', () => true);
+    ok('4 lane owner assigned, named builder is working_builder', () => true);
 
     // permission: Kavin cannot change Destiny's loop
     const denied = await call(WRITE, 'update_record', { kind: 'loops', natural_id: created.natural_id, requester_user_id: 'U0BNQGG020Y', fields: { Status: 'In Progress' } });
