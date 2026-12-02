@@ -79,6 +79,8 @@ jobs:
       - run: npm run test:builder-trail
       # 2 Dec 2026 (Genie Builder Phase 1, M7V3): the start-a-build gate's scope, 70% rule, used / not used and trail.
       - run: npm run test:build-gate
+      # The loop closure bar and the CST evidence rule (2 Dec 2026, Jason on 1YA9).
+      - run: npm run test:closure-bar
       # SE8L (3 Dec 2026, Jason on YEAO): the doctrine gap to Research Twin rule and the episode logic, pure.
       - run: npm run test:se8l-episode
       - run: npm run test:research-signals-open

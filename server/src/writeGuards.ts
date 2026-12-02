@@ -307,7 +307,7 @@ export interface Check {
 
 export interface Refusal {
   ok: false;
-  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path';
+  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered';
   message: string;
   detail?: Record<string, unknown>;
   checks: Check[];
@@ -703,6 +703,26 @@ export function loopPermission(row: mirror.LookupRow, requester: string | null |
   return null;
 }
 
+/**
+ * A loop's bar for closing (2 Dec 2026, Jason on 1YA9, C0AD3PM603T 1794933225.061989). A loop that records a bar in
+ * `Closure Bar` is closed only with `Closure Bar Outcome` in the same write: "met" (the bar was met as written) or
+ * "changed" with `Closure Bar Change` saying the new bar and why. 1YA9 closed on one forced call where its bar asked
+ * for three events and a five-point guard, and nothing made the gap say so. Pure.
+ */
+export const CLOSURE_BAR_OUTCOMES = ['met', 'changed'] as const;
+export function closureBarCheck(before: Record<string, unknown>, fields: Record<string, unknown>): string | null {
+  const closing = 'Status' in fields && str(fields.Status).toLowerCase() === 'closed' && str(before.Status).toLowerCase() !== 'closed';
+  if (!closing) return null;
+  const bar = 'Closure Bar' in fields ? str(fields['Closure Bar']) : str(before['Closure Bar']);
+  if (!bar) return null;
+  const outcome = str(fields['Closure Bar Outcome']).toLowerCase();
+  const ask = `This loop records a bar for closing: "${bar.slice(0, 300)}${bar.length > 300 ? '…' : ''}". Compare what was done against it, and close with "Closure Bar Outcome": "met" if it was met as written, or "changed" with "Closure Bar Change" saying the new bar and why. Nothing was written.`;
+  if (!outcome) return ask;
+  if (!(CLOSURE_BAR_OUTCOMES as readonly string[]).includes(outcome)) return `"Closure Bar Outcome" must be "met" or "changed". ${ask}`;
+  if (outcome === 'changed' && str(fields['Closure Bar Change']).length < 20) return `"Closure Bar Change" must say the new bar and why (20 characters or more). ${ask}`;
+  return null;
+}
+
 export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields: Record<string, unknown>, requester: string | null | undefined, opts: { registerPath?: boolean } = {}): Promise<UpdatePlan | Refusal> {
   const spec = writable(kind);
   const checks: Check[] = [];
@@ -735,6 +755,15 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
       }
       fields.lane_tag = lane;
       checks.push({ guard: 'lane_validation', result: 'pass' });
+    }
+    const barGap = closureBarCheck(row.fields, fields);
+    if (barGap) {
+      checks.push({ guard: 'closure_bar', result: 'fail' });
+      return refuse('closure_bar_unanswered', barGap, checks);
+    }
+    if (str(fields.Status).toLowerCase() === 'closed' && str(fields['Closure Bar Outcome'])) {
+      fields['Closure Bar Outcome'] = str(fields['Closure Bar Outcome']).toLowerCase();
+      checks.push({ guard: 'closure_bar', result: 'pass' });
     }
     if ('Assignee Slack User ID' in fields && str(fields['Assignee Slack User ID']) === BAYS_ID) {
       return refuse('invalid_value', 'Bays cannot be assigned a loop: it has no table and no way to act on its own backlog.', checks);

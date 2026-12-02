@@ -949,6 +949,8 @@ const archiveRecord: ToolDefinition = {
       id: { type: 'string' },
       natural_id: { type: 'string' },
       reason: { type: 'string', description: 'Why it is being archived. Required.' },
+      bar_outcome: { type: 'string', enum: ['met', 'changed'], description: 'A loop that records a Closure Bar: met (bar met as written) or changed (send bar_change).' },
+      bar_change: { type: 'string', description: 'With bar_outcome changed: the new bar and why.' },
       ...GUARD_ARGS,
     },
     required: ['kind', 'reason'],
@@ -975,7 +977,10 @@ const archiveRecord: ToolDefinition = {
       await auditClose(audit, { outcome: 'refused', detail: e instanceof Error ? e.message : String(e), natural_id: s(args, 'natural_id') });
       throw e;
     }
-    const plan = await guards.planUpdate(spec.kind, row, { [spec.archive.field]: spec.archive.value }, requester);
+    const archiveFields: Record<string, unknown> = { [spec.archive.field]: spec.archive.value };
+    if (s(args, 'bar_outcome')) archiveFields['Closure Bar Outcome'] = s(args, 'bar_outcome');
+    if (s(args, 'bar_change')) archiveFields['Closure Bar Change'] = s(args, 'bar_change');
+    const plan = await guards.planUpdate(spec.kind, row, archiveFields, requester);
     if (!plan.ok) {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan });
       return refused(plan, { id: row.id, natural_id: row.natural_id, audit_id: audit });

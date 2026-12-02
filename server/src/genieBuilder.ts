@@ -380,6 +380,11 @@ export async function store(body: Obj): Promise<{ received: number; inserted: nu
         const hx = held as HeldRow & { build_ref?: string | null; plan_summary?: string | null; received_at?: string | null };
         const gateBlockers = await buildGate.productionBlockers({ interaction_id: s.interaction_id, build_ref: hx.build_ref ?? null, plan_summary: hx.plan_summary ?? null, queued_at: hx.queued_at ?? null, received_at: hx.received_at ?? null }, db);
         if (gateBlockers.length) throw new FeedError(422, `${s.interaction_id} (production): not marked production: ${gateBlockers.join('; ')}. Rule: Genie Builder Phase 1, the start-a-build gate.`);
+        const lanes = await buildGate.buildLanes({ interaction_id: s.interaction_id, build_ref: hx.build_ref ?? null, plan_summary: hx.plan_summary ?? null }, db);
+        const evId = text((s.payload as Obj).evidence_id, 40);
+        const ev = evId ? (await db.query<{ test: boolean }>(`SELECT test FROM engine_evidence WHERE evidence_id = $1`, [evId])).rows[0] ?? null : null;
+        const cst = buildGate.cstEvidenceBlocker(lanes, evId, ev);
+        if (cst) throw new FeedError(422, `${s.interaction_id} (production): not marked production: ${cst}.`);
       }
       const cols = STAGE_COLS[s.stage];
       const vals = cols.map((c) => (c in s.cols ? s.cols[c] : null));

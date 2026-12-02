@@ -16994,3 +16994,10 @@ Fix:        The spec and evidence checklist written from the code; test:se8l-epi
 Decision:   The episode test runs before the write-rule test, because it needs a database holding no doctrine. The watcher stays off.
 Problem (CI run 46952756802): test:se8l-writes failed before any check, "TypeError: Class extends value undefined is not a constructor or null" at payNote.js. Requiring systemFeeds first walks systemFeeds -> paySync -> payNote -> systemFeeds while FeedError is not yet defined.
 Fix:        The test loads payNote first, the order the server loads it in. The episode test and every pure test passed on the same run.
+
+## 2026-12-03 — Closure bar, CST evidence rule, evidence reads
+Intent:     Jason on 1YA9 (C0AD3PM603T 1794933225.061989): a loop with a written bar must say on close whether the bar was met or changed and why; Genie must be able to read an EV body; every new CST flow needs an EV at trace level before it is called production-ready.
+Files:      server/src/writeGuards.ts, server/src/mcp/writeTools.ts, server/src/buildGate.ts, server/src/genieBuilder.ts, server/src/mcp/genieBuilderTools.ts, server/src/mcp/findRecords.ts, server/test/closure-bar.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    1YA9 closed on one forced call while its bar asked for three events and a guard, and nothing made the gap say so. Genie called find_records with kind "evidence" and got bad_argument: read_evidence was in its scope but the error never named it.
+Fix:        closureBarCheck on every MCP loop close (Closure Bar Outcome met or changed with Closure Bar Change); cstEvidenceBlocker at the Genie Builder production stage; find_records points evidence to read_evidence.
+Decision:   The bar is opt-in per loop (a loop with no Closure Bar closes as before), so no open loop is suddenly blocked. The page close is not held yet.

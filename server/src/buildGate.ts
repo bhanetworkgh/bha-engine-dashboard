@@ -444,6 +444,31 @@ export async function productionBlockers(h: { interaction_id?: string | null; bu
   return scope.in_scope ? [`it is in Jason's mandatory scope (${scope.why.join('; ')}) and did not start through the start-a-build gate (start_build)`] : [];
 }
 
+/**
+ * CST call-flow evidence (2 Dec 2026, Jason on 1YA9, C0AD3PM603T 1794933225.061989; SOP cf2845c5): a build on the CST
+ * lane (vFarm Assist, the 971 line, pilots, jobs) is not production-ready without an evidence record at trace level,
+ * the way EV-1796225079935-2E7Q carries the 1YA9 call. Its lanes are the gate's, else the build's own words.
+ * Pure: the lanes and the evidence id in, the blocker (or null) out; the caller looks the record up.
+ */
+export function cstEvidenceBlocker(lanes: string[], evidenceId: string | null, held: { test: boolean } | null): string | null {
+  if (!lanes.includes('CST')) return null;
+  const why = 'a CST build needs an evidence record at trace level before it is called production-ready (SOP cf2845c5: cite EV-1796225079935-2E7Q or an equivalent EV for this flow); send evidence_id';
+  if (!evidenceId) return why;
+  if (!/^EV-[0-9]{10,}-[A-Z0-9]{4}$/.test(evidenceId)) return `evidence_id "${evidenceId}" is not an EV- id; ${why}`;
+  if (!held) return `${evidenceId} is not in the evidence store; save it with save_evidence first`;
+  if (held.test) return `${evidenceId} is a test record and never counts; ${why}`;
+  return null;
+}
+
+/** The lanes a build serves, for the CST evidence rule: the gate's build lanes, else its own words. */
+export async function buildLanes(h: { interaction_id?: string | null; build_ref?: string | null; plan_summary?: string | null }, db: Queryable = { query } as Queryable): Promise<string[]> {
+  const g = await forInteraction(h.interaction_id ?? null, h.build_ref ?? null, db);
+  const ns = g?.north_star as { build_lanes?: Array<{ lane: string }> } | null | undefined;
+  const fromGate = (ns?.build_lanes ?? []).map((l) => l.lane).filter(Boolean);
+  if (fromGate.length) return fromGate;
+  return lanesFor(`${h.plan_summary ?? ''} ${(g?.text as string | undefined) ?? ''}`, []);
+}
+
 /** The gates, for read_genie_builder: counts, choices, score bands, outcomes and refusals, and the newest gates. */
 export async function record(limit = 20, db: Queryable = { query } as Queryable): Promise<Row> {
   const s = await db.query<Row>(

@@ -183,6 +183,8 @@ export async function findRecords(input: Record<string, unknown>): Promise<Recor
   // A Decision Watch is not a record kind (25 Nov 2026, Destiny: Genie asked find_records for kind
   // "decision_watch" and reported the watches as unread). The refusal names the tool that reads them.
   if (/decision.?watch|^watch(es)?$|^dw$/i.test(kind)) throw new McpError('bad_argument', `Decision Watches are read with list_decision_watches, not find_records: pass watch_id ("DW-...") for one watch whole, or owner_user_id, open_only or search for a list.`);
+  // 2 Dec 2026 (Jason on 1YA9): Genie asked find_records for kind "evidence" and could not read EV bodies.
+  if (/^(evidence|ev|evidence[_ -]?store)$/i.test(kind)) throw new McpError('bad_argument', `Evidence records (EV-...) are read with read_evidence, not find_records: pass id ("EV-...") or name for one record whole, its text included, or loop_id, gate or search for a list.`);
   if (!READABLE_KINDS.includes(kind)) throw new McpError('bad_argument', `"kind" must be one of: ${READABLE_KINDS.join(', ')}. A Decision Watch (DW-...) is read with list_decision_watches.`);
   const mk = kind as mirror.MirrorKind;
   const spec = mirror.KINDS[mk];
