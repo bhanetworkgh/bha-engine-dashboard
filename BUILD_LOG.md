@@ -17001,3 +17001,10 @@ Files:      server/src/writeGuards.ts, server/src/mcp/writeTools.ts, server/src/
 Problem:    1YA9 closed on one forced call while its bar asked for three events and a guard, and nothing made the gap say so. Genie called find_records with kind "evidence" and got bad_argument: read_evidence was in its scope but the error never named it.
 Fix:        closureBarCheck on every MCP loop close (Closure Bar Outcome met or changed with Closure Bar Change); cstEvidenceBlocker at the Genie Builder production stage; find_records points evidence to read_evidence.
 Decision:   The bar is opt-in per loop (a loop with no Closure Bar closes as before), so no open loop is suddenly blocked. The page close is not held yet.
+
+## 2026-12-02 21:30 — write_doctrine_record, and Destiny as Early Access doctrine owner
+Intent:     Jason (C0ASMPYQLG3 1796233275.719699) gave Destiny the Early Access doctrine records now Hardik has left. Doctrine changes only entered through POST /api/engine/media-doctrine with the inbound key; no connector tool could write one.
+Files:      server/src/mcp/doctrineDrillTools.ts, CLAUDE.md, BUILD_LOG.md
+Problem:    CI typecheck: `{ ok: true, dry_run: dry, ...r }` named dry_run twice (storeDoctrine's answer already carries it).
+Fix:        Return `{ ok: true, ...r }`. CI run 46963540489 green on both jobs.
+Decision:   One tool, write_doctrine_record, calling systemFeeds.storeDoctrine, so the no-silent-edits rules are the route's own. Destiny or Jason, refused on any agent token, dry_run, audited kind doctrine. Same day: DW-1794538348114-NXK2 closed as answered on Jason's 18:41 message (audit 9938).
