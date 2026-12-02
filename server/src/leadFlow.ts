@@ -61,6 +61,15 @@ export interface FlowLead {
   lead_id: string;
   buyer_intake_id: string | null;
   source_campaign: string | null;
+  /**
+   * Where the lead came in and from which link (2 Dec 2026, Destiny: Genie read the test lead
+   * VFBUYER-WEB-GBHXC4 and could not confirm its lane or source because this read left them out).
+   * None is personal: the form's lane choice, the surface, the page and the tracking tags.
+   */
+  source_surface: string;
+  source_page: string | null;
+  lane: string | null;
+  utm: { source: string | null; medium: string | null; campaign: string | null };
   stage: number;
   stage_name: string;
   position: PipelineKey;
@@ -79,14 +88,17 @@ const iso = (v: unknown): string | null => (v == null ? null : v instanceof Date
 export async function read(opts: { buyer_intake_id?: string | null; position?: string | null; include_closed?: boolean } = {}): Promise<{
   contract: string;
   leads: FlowLead[];
-  counts: { total: number; by_position: Record<string, number>; payments: Record<string, number> };
+  counts: { total: number; by_position: Record<string, number>; by_surface: Record<string, { all: number; open: number }>; payments: Record<string, number> };
 }> {
   const r = await query<{
-    id: string; buyer: string | null; campaign: string | null; stage: number; stage_changed_at: Date | null; created_at: Date;
+    id: string; buyer: string | null; campaign: string | null; surface: string; page: string | null; lane: string | null;
+    utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; stage: number; stage_changed_at: Date | null; created_at: Date;
     intake_2_completed_at: Date | null; closed_at: Date | null; closed_reason: string | null;
     proposal_made: string | null; proposal_accepted: string | null; pay: Record<string, unknown> | null; team_test: boolean;
   }>(
     `SELECT id::text AS id, form_a->>'buyer_intake_id' AS buyer, COALESCE(source_campaign, form_a->>'source_campaign') AS campaign,
+            COALESCE(source_surface, 'form_a') AS surface, source_page AS page, form_a->'answers'->>'Early Access lane' AS lane,
+            utm_source, utm_medium, utm_campaign,
             stage, stage_changed_at, created_at, intake_2_completed_at, closed_at, closed_reason,
             lower(COALESCE(email, form_a->>'email', '')) LIKE '%@bhanetwork.org' AS team_test,
             proposal->>'created_at' AS proposal_made, proposal->>'accepted_at' AS proposal_accepted,
@@ -108,6 +120,10 @@ export async function read(opts: { buyer_intake_id?: string | null; position?: s
       lead_id: x.id,
       buyer_intake_id: x.buyer,
       source_campaign: x.campaign,
+      source_surface: x.surface,
+      source_page: x.page,
+      lane: x.lane,
+      utm: { source: x.utm_source, medium: x.utm_medium, campaign: x.utm_campaign },
       stage: x.stage,
       stage_name: STAGE_NAMES[x.stage] ?? String(x.stage),
       position: pos.key,
@@ -123,6 +139,13 @@ export async function read(opts: { buyer_intake_id?: string | null; position?: s
   const by_position: Record<string, number> = {};
   for (const s of PIPELINE) by_position[s.key] = 0;
   const payments: Record<string, number> = {};
+  // Every lead each surface ever brought in, and how many are still open: a closed lead is still held.
+  const by_surface: Record<string, { all: number; open: number }> = {};
+  for (const l of all) {
+    const b = (by_surface[l.source_surface] ??= { all: 0, open: 0 });
+    b.all += 1;
+    if (!l.closed) b.open += 1;
+  }
   for (const l of all) {
     by_position[l.position] = (by_position[l.position] ?? 0) + 1;
     if (l.payment) payments[`${l.payment.state}_${l.payment.mode}`] = (payments[`${l.payment.state}_${l.payment.mode}`] ?? 0) + 1;
@@ -130,11 +153,12 @@ export async function read(opts: { buyer_intake_id?: string | null; position?: s
   let leads = all;
   if (opts.position) leads = leads.filter((l) => l.position === opts.position);
   else if (!opts.include_closed && !opts.buyer_intake_id) leads = leads.filter((l) => l.position !== 'closed');
-  return { contract: CONTRACT, leads, counts: { total: all.length, by_position, payments } };
+  return { contract: CONTRACT, leads, counts: { total: all.length, by_position, by_surface, payments } };
 }
 
 /** The contract's never-infer rules, returned with every read so the reader has them beside the data. */
 export const RULES = [
+  'counts.total and counts.by_surface.all count every lead held, closed ones included; the leads list leaves closed leads out unless asked. Say which you are counting.',
   'The engine decides where a lead is and what Stripe has seen. Show these values as written; if this read fails, say you do not know.',
   'A stage number proves its gate held: 3 needs Form 2 in, 4 an accepted proposal, 5 a paid Stripe payment. Never work a stage out from a thread, a form reply, an email or an open proposal.',
   'A payment sets no stage, entitlement, subscriber or reservation. mode "test" is never a customer payment and is never described as a sale.',

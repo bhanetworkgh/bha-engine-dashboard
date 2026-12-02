@@ -16964,3 +16964,10 @@ Files:      src/data/formA.ts, server/src/earlyAccess.ts, server/src/index.ts, s
 Problem:    Genie's publication check on lead VFBUYER-WEB-GBHXC4 (#bha-coordination 1794534519.981039) said the dashboard "stored 4 answers against the 20 form questions listed as missing". storeFormA compared every lead with Form A's 24 questions, so a complete website sign-up looked thin.
 Fix:        WEBSITE_QUESTIONS (the four the site asks) and questionsFor(surface); storeFormA's missing_questions uses the lead's own form. The engine_writes line says "questions not sent", not "Form A questions". The attribution test asserts a four-field website lead has nothing missing.
 Decision:   unexpected_questions still compares against Form A's full list, so a website lead's four keys are all known and an odd key is still named.
+
+## 2026-12-02 12:10 — read_buyer_flow carries lane, source and tracking tags
+Intent:     let Genie confirm a lead's lane, source and tags from the record instead of reporting them unconfirmed.
+Files:      server/src/leadFlow.ts, server/src/mcp/buyerFlowTools.ts, server/src/mcp/agentDescriptions.ts, docs/contracts/engine-surfaces-buyer-flow.md, server/test/buyer-flow.test.cjs
+Problem:    Genie (#bha-media-twin 1796058163.688259, 09:47 UTC): "No lane or source_page field is visible on it, so I can't confirm the Household lane or the /vfarm source", and "The read lists 8 leads, 6 of them Form A" when 7 are held (one closed). The read left those fields out and its list drops closed leads.
+Fix:        each lead now carries source_surface, source_page, lane (the form's choice) and utm {source, medium, campaign}; counts.by_surface gives all and open per surface; a rule says counts include closed leads and the list does not. Still no name, email, organisation or written answer; the test asserts a written answer does not leak.
+Decision:   the lane is a fixed choice, not personal, so it is returned; the free-text note never is.

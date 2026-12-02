@@ -41,8 +41,8 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
   };
   await clean();
   const id = (
-    await query(`INSERT INTO engine_vfarm_leads (full_name, email, organization_name, source_surface, source_campaign, form_a, stage) VALUES ('Zed Secretname', 'zed.secret@bhanetwork.org', 'Hidden Orchard', 'form_a', 'vfarm_flagship_1031', $1::jsonb, 1) RETURNING id::text AS id`, [
-      JSON.stringify({ buyer_intake_id: BUYER, answers: { 'Full name': 'Zed Secretname' } }),
+    await query(`INSERT INTO engine_vfarm_leads (full_name, email, organization_name, source_surface, source_campaign, source_page, utm_source, utm_medium, utm_campaign, form_a, stage) VALUES ('Zed Secretname', 'zed.secret@bhanetwork.org', 'Hidden Orchard', 'website', 'vfarm_flagship_1031', '/vfarm', 'linkedin', 'social', 'MTP-TEST', $1::jsonb, 1) RETURNING id::text AS id`, [
+      JSON.stringify({ buyer_intake_id: BUYER, answers: { 'Full name': 'Zed Secretname', 'Early Access lane': 'Household', 'What would you like vFarm to help you accomplish?': 'Grow greens' } }),
     ])
   ).rows[0].id;
   const events = async () => (await query(`SELECT event_type, actor, detail FROM engine_events WHERE subject_id = $1 AND event_type LIKE 'vfarm_flow_%' ORDER BY id`, [BUYER])).rows;
@@ -87,7 +87,9 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
   assert.ok(out.notes.some((n) => /smallest unit/.test(n)));
   assert.equal(l.team_test, true, 'a lead on an @bhanetwork.org address is a team test');
   const text = JSON.stringify(out);
-  for (const s of ['Secretname', 'zed.secret', 'Hidden Orchard', 'Full name', 'One rack']) assert.ok(!text.includes(s), `read_buyer_flow leaked "${s}"`);
+  for (const s of ['Secretname', 'zed.secret', 'Hidden Orchard', 'Full name', 'One rack', 'Grow greens']) assert.ok(!text.includes(s), `read_buyer_flow leaked "${s}"`);
+  assert.deepEqual([l.source_surface, l.source_page, l.lane, l.utm], ['website', '/vfarm', 'Household', { source: 'linkedin', medium: 'social', campaign: 'MTP-TEST' }]);
+  ok('read_buyer_flow carries the lane choice, the surface, the page and the tracking tags, and no free-text answer');
   assert.ok(out.rules.length >= 5);
   ok('read_buyer_flow answers stage, position, payment and mode (100 cents read as 1.00 USD), and no personal field');
 
@@ -95,6 +97,7 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
   assert.equal(bad.reason, 'unknown_position');
   const all = await readBuyerFlow.handler({}, { access: 'read' });
   assert.ok(all.counts.total >= 1 && typeof all.counts.by_position.agreement === 'number');
+  assert.ok(all.counts.by_surface.website.all >= 1 && all.counts.by_surface.website.open <= all.counts.by_surface.website.all);
   ok('an unknown position is refused by name; no arguments gives counts');
 
   const idx = fs.readFileSync(path.join(__dirname, '../src/mcp/index.ts'), 'utf8');
