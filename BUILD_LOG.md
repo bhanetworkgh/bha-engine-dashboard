@@ -17008,3 +17008,10 @@ Files:      server/src/mcp/doctrineDrillTools.ts, CLAUDE.md, BUILD_LOG.md
 Problem:    CI typecheck: `{ ok: true, dry_run: dry, ...r }` named dry_run twice (storeDoctrine's answer already carries it).
 Fix:        Return `{ ok: true, ...r }`. CI run 46963540489 green on both jobs.
 Decision:   One tool, write_doctrine_record, calling systemFeeds.storeDoctrine, so the no-silent-edits rules are the route's own. Destiny or Jason, refused on any agent token, dry_run, audited kind doctrine. Same day: DW-1794538348114-NXK2 closed as answered on Jason's 18:41 message (audit 9938).
+
+## 2026-12-02 22:10 — anchor an ask on "the latest Jason memo", not a pasted ts
+Intent:     Jason (C0ASMPYQLG3 1796142966.159259) asked Destiny to unblock the five P1 monitoring loops and to harden the anchor so "open loops on this memo" never depends on him pasting a Slack ts.
+Files:      server/src/intentCheck.ts, server/test/intent-check.test.cjs, CLAUDE.md, BUILD_LOG.md
+Problem:    Genie's create_record was refused twice: "ask_not_found (no message 1796242906.651969 in thread C0ASMPYQLG3 / 1796142966.159259)". The ts was mistyped and the refusal named nothing that would have worked.
+Fix:        ask.message_ts "latest" / "latest:<name or Slack id>" and ask.latest_from resolve to that person's newest message in the thread (pickAnchor, pure). A ts not in the thread is refused with the newest messages from people and their ts (anchorHints). The ask field's description tells the agent to anchor by name.
+Decision:   Explicit, never a silent fallback: a wrong ts still refuses, so the check never quietly reads a different message than the one named. The five loops themselves were written from the connector on Jason's 20:18 memo (1796242702.098409).

@@ -63,11 +63,12 @@ const CONTEXT_MESSAGES = 12;
 export const ASK_PROPERTY = {
   type: 'object',
   description:
-    'The message that asked for this, so the server can check the action against it before anything is written. From your context block: { "channel_id": "C…", "thread_ts": "…", "message_ts": "…" } (message_ts is the "message ts" line). In a scheduled task run: { "scheduled_task": "<the task name>" }. Only when there is no Slack message (a dashboard panel or another system asked): { "text": "<the question as asked>" }. A miss is refused with the reason: correct the call once; a second miss on the same ask raises an incident.',
+    'The message that asked for this, so the server can check the action against it before anything is written. From your context block: { "channel_id": "C…", "thread_ts": "…", "message_ts": "…" } (message_ts is the "message ts" line). To act on a person\'s memo higher up the thread, never copy its ts by hand: send message_ts "latest:<name>" (for example "latest:Jason") or latest_from "<name or Slack id>", and the server finds that person\'s newest message in the thread. In a scheduled task run: { "scheduled_task": "<the task name>" }. Only when there is no Slack message (a dashboard panel or another system asked): { "text": "<the question as asked>" }. A miss is refused with the reason: correct the call once; a second miss on the same ask raises an incident.',
   properties: {
     channel_id: { type: 'string' },
     thread_ts: { type: 'string' },
     message_ts: { type: 'string' },
+    latest_from: { type: 'string' },
     scheduled_task: { type: 'string' },
     text: { type: 'string' },
   },
@@ -386,6 +387,42 @@ export function matchTask(tasks: string[], said: string): string | null {
   return hits.length === 1 ? hits[0] : null;
 }
 
+/**
+ * "The latest memo from Jason in this thread" as an anchor, never a pasted ts (2 Dec 2026, Jason in
+ * C0ASMPYQLG3 1796142966.159259: Genie's loops on the P1 monitoring memo were refused twice as ask_not_found
+ * because the ts it was handed was not in the thread). message_ts may be "latest" (the newest message a person
+ * posted), or "latest:<name or Slack id>" (the newest from that person); latest_from does the same. Pure.
+ */
+export function personId(said: string): string | null {
+  const v = said.trim();
+  if (/^[UW][A-Z0-9]{6,}$/.test(v)) return v;
+  const low = v.toLowerCase();
+  const hit = Object.entries(NAMES).filter(([, n]) => !/\(the bot\)/.test(n)).filter(([, n]) => n.toLowerCase() === low || n.toLowerCase().split(/\s+/)[0] === low);
+  return hit.length === 1 ? hit[0][0] : null;
+}
+
+export type AnchorPick = { idx: number; from: string | null } | { idx: -1; error: string };
+
+export function pickAnchor(msgs: { user?: string; bot_id?: string; ts?: string }[], spec: string): AnchorPick {
+  const m = /^latest(?::(.+))?$/i.exec(spec.trim());
+  if (!m) return { idx: -1, error: `"${spec}" is not an anchor. Use "latest" or "latest:<name or Slack id>".` };
+  const who = m[1] ? personId(m[1]) : null;
+  if (m[1] && !who) return { idx: -1, error: `"${m[1]}" is not one person on the roster, so the anchor cannot be found.` };
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const x = msgs[i];
+    if (x.bot_id || !x.user) continue;
+    if (who && x.user !== who) continue;
+    return { idx: i, from: who };
+  }
+  return { idx: -1, error: who ? `No message from ${NAMES[who] || who} is in this thread.` : 'No message from a person is in this thread.' };
+}
+
+/** The newest messages from people, so a refusal names the ts that would have worked. Pure. */
+export function anchorHints(msgs: { user?: string; bot_id?: string; ts?: string; text?: string }[], n = 3): string {
+  const people = msgs.filter((x) => !x.bot_id && x.user && x.ts).slice(-n).reverse();
+  return people.map((x) => `${x.ts} (${NAMES[x.user ?? ''] || x.user}: "${clip(cleanText(x.text), 60)}")`).join('; ');
+}
+
 export async function resolveAsk(tool: string, args: Args, agent = ''): Promise<AskResult> {
   const a = (args.ask && typeof args.ask === 'object' ? args.ask : {}) as Args;
   const sched = str(a.scheduled_task);
@@ -397,7 +434,10 @@ export async function resolveAsk(tool: string, args: Args, agent = ''): Promise<
   }
   let channel = str(a.channel_id) || str(args.channel_id);
   let thread = str(a.thread_ts) || str(args.thread_ts);
-  const message = str(a.message_ts);
+  const rawMessage = str(a.message_ts);
+  const latestFrom = str(a.latest_from);
+  const anchorSpec = latestFrom ? `latest:${latestFrom}` : /^latest/i.test(rawMessage) ? rawMessage : '';
+  const message = anchorSpec ? '' : rawMessage;
   if (!thread && message) thread = message;
   if (channel && thread && isTs(thread) && (!message || isTs(message))) {
     const read = await readThread(channel, thread);
@@ -406,8 +446,13 @@ export async function resolveAsk(tool: string, args: Args, agent = ''): Promise<
     await hearVoiceNotes(msgs.slice(-(CONTEXT_MESSAGES + 2)));
     let idx = message ? msgs.findIndex((m) => m.ts === message) : -1;
     let source: Ask['source'] = 'slack';
+    if (anchorSpec) {
+      const pick = pickAnchor(msgs, anchorSpec);
+      if (pick.idx < 0) return { ok: false, reason: 'ask_not_found', message: `${'error' in pick ? pick.error : ''} Thread ${channel} / ${thread}. Newest messages from people: ${anchorHints(msgs) || 'none'}.` };
+      idx = pick.idx;
+    }
     if (idx < 0) {
-      if (message) return { ok: false, reason: 'ask_not_found', message: `No message ${message} is in thread ${channel} / ${thread}. Send the "message ts" from your context block.` };
+      if (message) return { ok: false, reason: 'ask_not_found', message: `No message ${message} is in thread ${channel} / ${thread}. The newest messages from people there are: ${anchorHints(msgs) || 'none'}. Send one of those as message_ts, or send message_ts "latest:<name>" (for example "latest:Jason") to anchor on that person's newest message.` };
       for (let i = msgs.length - 1; i >= 0; i--) if (!msgs[i].bot_id && msgs[i].user) { idx = i; break; }
       if (idx < 0) return { ok: false, reason: 'ask_not_found', message: `Thread ${channel} / ${thread} has no message from a person to check this against.` };
       source = 'slack_thread_newest';

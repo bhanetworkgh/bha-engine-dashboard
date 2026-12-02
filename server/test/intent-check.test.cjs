@@ -107,5 +107,21 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.match(tried, /22:51 UTC post_channel_message: refused by the check \(The message is blank\.\)/); ok('the agent\'s earlier attempt is shown with its outcome and reason');
   const withTried = ic.prompt({ key: 'slack:D0ADPRRQW5C:1', source: 'slack', text: 'x', context: '', asker: null }, 'y', 'send_nudge', '', tried);
   assert.match(withTried, /What the assistant already tried in this conversation/); ok('a DM reporting what was tried and why it failed has those facts to stand on');
+  // 2 Dec 2026, Jason in C0ASMPYQLG3 1796142966.159259: anchor on "the latest Jason memo", never a pasted ts.
+  const th = [
+    { user: 'U0A9V97949F', ts: '1796142966.159259', text: 'Team, monitoring status please' },
+    { bot_id: 'B1', ts: '1796143000.000001', text: 'baseline' },
+    { user: 'U0A9V97949F', ts: '1796242702.098409', text: 'For vFarm P1 tomatoes, monitoring is still in progress' },
+    { user: 'U0AF011R821', ts: '1796243000.000001', text: 'ok' },
+    { bot_id: 'B1', ts: '1796244000.000001', text: 'no loops yet' },
+  ];
+  assert.equal(ic.pickAnchor(th, 'latest:Jason').idx, 2); ok('"latest:Jason" finds Jason\'s newest memo, past a builder\'s later reply and the bot posts');
+  assert.equal(ic.pickAnchor(th, 'latest:U0A9V97949F').idx, 2); ok('a Slack id works the same');
+  assert.equal(ic.pickAnchor(th, 'LATEST').idx, 3); ok('"latest" is the newest message from any person, never a bot post');
+  assert.ok(ic.pickAnchor(th, 'latest:Nobody').idx < 0); ok('a name not on the roster is refused, never guessed');
+  assert.ok(ic.pickAnchor([{ bot_id: 'B', ts: '1.1' }], 'latest:Jason').idx < 0); ok('a thread with no message from that person is refused');
+  assert.ok(ic.pickAnchor(th, 'newest').idx < 0); ok('anything else is not an anchor');
+  assert.match(ic.anchorHints(th), /^1796243000\.000001 .*; 1796242702\.098409 \(Jason/); ok('a refusal names the newest messages from people, with their ts, newest first');
+  assert.ok(ic.ASK_PROPERTY.properties.latest_from && /latest:Jason/.test(ic.ASK_PROPERTY.description)); ok('the ask field tells the agent to anchor by name, not by a copied ts');
   console.log(`intent-check: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
