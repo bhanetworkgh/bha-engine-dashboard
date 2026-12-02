@@ -172,6 +172,12 @@ jobs:
         run: |
           npm run test:vfarm-lead-attribution 2>&1 | tee lead-attribution.log
           grep -q 'a signup whose site sent no arrival reads not_recorded, never direct' lead-attribution.log || { echo "::error::test:vfarm-lead-attribution did not reach its arrival checks."; exit 1; }
+      # The buyer-flow read Genie and the twins answer from (2 Dec 2026): lane, source and tags, no personal field.
+      - name: test:buyer-flow (database)
+        run: |
+          npm run test:buyer-flow 2>&1 | tee buyer-flow.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:buyer-flow failed."; exit 1; }
+          grep -q 'read_buyer_flow carries the lane choice' buyer-flow.log || { echo "::error::test:buyer-flow did not reach its lane check."; exit 1; }
       # The whole file must run (LOOP-1795976254387-Z5PW): its last check is printed only after every one before it passed.
       - name: test:decision-watch (database)
         run: |
