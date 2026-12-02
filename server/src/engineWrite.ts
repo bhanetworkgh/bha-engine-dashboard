@@ -14,6 +14,7 @@
  * endpoint, the method and which credential let them in. That is `WriteCtx`.
  */
 import * as reuseCheck from './reuseCheck';
+import * as buildGate from './buildGate';
 import * as layer0Notice from './layer0Notice';
 import * as codeReview from './codeReview';
 import * as paySuggest from './paySuggest';
@@ -79,8 +80,22 @@ export async function reuseOnSubmission(fields: Record<string, unknown>): Promis
   const text = [fields['Session Description'], fields['Summary']].filter((v) => typeof v === 'string' && v.trim()).join('\n');
   if (!text) return fields;
   const sid = String(fields['Submission ID'] ?? '');
-  const v = await reuseCheck.check({ text, source_ref: sid || 'log', exclude_submission_id: sid });
-  const stored = { ran: v.ran, reason: v.reason ?? null, summary: v.summary, matches: v.matches.map((m) => ({ kind: m.kind, id: m.id, title: m.title, score: m.score, how: m.how })), at: new Date().toISOString() };
+  // Codex submit passes the same start-a-build gate as Genie and Claude Code (2 Dec 2026, Phase 1): logged, with every
+  // match and its score and whether the log is in Jason's mandatory scope. A gate that cannot be written falls back
+  // to the plain check; the log is never refused over it.
+  const builder = String(fields['Builder User ID'] ?? '').trim();
+  let v: reuseCheck.Verdict;
+  let gate: Record<string, unknown> | null = null;
+  try {
+    gate = builder ? await buildGate.start({ surface: 'codex', requester: builder, text, source_ref: sid || 'log', exclude_submission_id: sid }) : null;
+  } catch (e) {
+    console.error(`[reuse-check] ${sid}: gate not written, plain check used: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (gate) {
+    const g = gate as { reuse: { ran: boolean; reason: string | null; summary: string; steps: string[] }; matches: reuseCheck.Match[] };
+    v = { ok: true, ran: g.reuse.ran, reason: g.reuse.reason ?? undefined, matches: g.matches, steps: g.reuse.steps, choices: ['reuse', 'extend', 'go_ahead'], summary: g.reuse.summary };
+  } else v = await reuseCheck.check({ text, source_ref: sid || 'log', exclude_submission_id: sid });
+  const stored = { ran: v.ran, reason: v.reason ?? null, summary: v.summary, matches: v.matches.map((m) => ({ kind: m.kind, id: m.id, title: m.title, score: m.score, how: m.how })), at: new Date().toISOString(), ...(gate ? { gate_id: gate.gate_id, in_scope: gate.in_scope } : {}) };
   return { ...fields, 'Reuse Check': JSON.stringify(stored) };
 }
 

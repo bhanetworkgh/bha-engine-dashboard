@@ -50,6 +50,7 @@
  * naming the same workflow, else the one open build the same person queued from the same place in the last 12 hours.
  * A change that fits none is left unlinked, never guessed onto a build.
  */
+import * as buildGate from './buildGate';
 import { query, withTransaction } from './pg';
 import * as events from './events';
 import { FeedError } from './systemFeeds';
@@ -368,11 +369,18 @@ export async function store(body: Obj): Promise<{ received: number; inserted: nu
     let updated = 0;
     for (const s of rows) {
       const h = await db.query<HeldRow>(
-        `SELECT rail_id, requester_id, live_touching, approval_decision, two_builder_check, used_genie, reuse_result, not_used_reason, finished_at, builder_decision, queued_at::text, sop_checks, sop_override FROM engine_genie_builder_interactions WHERE interaction_id = $1 FOR UPDATE`,
+        `SELECT rail_id, requester_id, live_touching, approval_decision, two_builder_check, used_genie, reuse_result, not_used_reason, finished_at, builder_decision, queued_at::text, sop_checks, sop_override, build_ref, plan_summary, received_at::text FROM engine_genie_builder_interactions WHERE interaction_id = $1 FOR UPDATE`,
         [s.interaction_id],
       );
       const held = h.rows[0] ?? null;
       crossCheck(s, held);
+      // The start-a-build gate (2 Dec 2026, Phase 1 item 4): an in-scope build is not production until its gate
+      // carries the builder's choice and the used / not used answer.
+      if (s.stage === 'production' && held) {
+        const hx = held as HeldRow & { build_ref?: string | null; plan_summary?: string | null; received_at?: string | null };
+        const gateBlockers = await buildGate.productionBlockers({ interaction_id: s.interaction_id, build_ref: hx.build_ref ?? null, plan_summary: hx.plan_summary ?? null, queued_at: hx.queued_at ?? null, received_at: hx.received_at ?? null }, db);
+        if (gateBlockers.length) throw new FeedError(422, `${s.interaction_id} (production): not marked production: ${gateBlockers.join('; ')}. Rule: Genie Builder Phase 1, the start-a-build gate.`);
+      }
       const cols = STAGE_COLS[s.stage];
       const vals = cols.map((c) => (c in s.cols ? s.cols[c] : null));
       const stopSet = 'error_or_stop_reason' in s.cols;
@@ -588,10 +596,15 @@ export async function builderTrailRecord() {
     `SELECT coalesce(fields->>'Codex Entry ID', fields->>'Submission ID') AS id FROM engine_codex_submissions
       WHERE left(fields->>'Builder Trail', 1) = '{' AND (fields->>'Builder Trail')::jsonb->>'state' = 'missing' ORDER BY created_time DESC LIMIT 20`,
   );
+  const violations = await query<{ id: string; why: string }>(
+    `SELECT coalesce(fields->>'Codex Entry ID', fields->>'Submission ID') AS id, (fields->>'Builder Trail')::jsonb->>'why' AS why FROM engine_codex_submissions
+      WHERE left(fields->>'Builder Trail', 1) = '{' AND (fields->>'Builder Trail')::jsonb->>'state' = 'violation' ORDER BY created_time DESC LIMIT 20`,
+  );
   return {
     what: `SOP ${SOP_GATE.sop_id}: a Codex log from ${SOP_GATE.effective.slice(0, 10)} whose work includes code is a serious build, and is checked for a Genie Builder record by its builder. Missing means flagged on Jason's card and not counted as done unless an exemption is recorded. It never changes pay.`,
     by_state: by,
     missing: flagged.rows.map((x) => x.id),
+    violations: violations.rows.map((x) => ({ id: x.id, why: String(x.why ?? '').slice(0, 300) })),
   };
 }
 
@@ -642,6 +655,7 @@ export async function read(opts: { rail_id?: string | null; interaction_id?: str
     build_trail: await buildTrail(),
     reuse_check: await reuseCheckRecord(),
     builder_trail: await builderTrailRecord(),
+    build_gates: await buildGate.record(20),
     filter_note: filtered && all.length === 0
       ? `Nothing in this record matches that filter; ${total} interaction(s) are held in all. An empty filtered read is not "no builds": the build trail below counts every Genie build.`
       : null,
@@ -662,6 +676,8 @@ export async function read(opts: { rail_id?: string | null; interaction_id?: str
       'Every approved change Genie makes is added to its build as it lands (actions), and the facts it settles (published, active version, credential, last test and live run) are merged into backend_debrief. A change is linked by the conversation it was asked in, else the workflow it names, else the one open build the same person queued from the same place in the last 12 hours; otherwise it is left unlinked.',
       'A build is marked production only once its reuse check is logged and either its Genie build was reviewed accepted or modified, or Genie was not used and the reason is recorded. Cite a past build by its interaction_id.',
       `SOP ${SOP_GATE.sop_id} (every serious build goes through Genie Builder, from 1 Dec 2026): every build queued from then logs its SOP gate check, one line per SOP that applies, satisfied, violated or not_applicable with a reason (stage sop_check, or sop_checks on terminal). A build with no SOP check, or with a violated SOP and no override by Destiny or Jason, cannot be marked production (sop_state, summary.sop_gate).`,
+      'The start-a-build gate (2 Dec 2026, Genie Builder Phase 1; build_gates): every build starts there (Genie in Slack and the chat app on every change request, Codex submit, Claude Code through start_build). The reuse check runs first and every match is stored with its score; the builder\'s choice (new, extend, fork, use_existing) is logged before the work; at 70% or more new is refused unless it extends or forks a match with a reason, or Destiny or Jason exempt it in writing; a build in Jason\'s mandatory scope (P1 or an Income Board item, BHARAG / CST / Genie / dashboard / RAG production code, vFarm Twin PCB or hardware, reusable media) needs its used / not used answer before it is done or marked production. Every match shown, every choice and every answer is a trust event.',
+      'From 2 Dec 2026 the trail check also counts PCB and hardware work with no code part and P1 infra loops as serious builds, counts a start-a-build gate as a trail, and in Jason\'s mandatory scope a missing trail is a violation (builder_trail.violations), shown on Jason\'s card; outside it, it stays a flag.',
       'A Codex log from 1 Dec 2026 whose work includes code is a serious build: with no Genie build, no not_used record and no Genie change request by its builder around the log, it carries a "No Genie Builder trail" flag on Jason\'s card and is not counted as done unless an exemption is recorded on the log (Builder Trail Exemption). The flag never changes pay (builder_trail).',
     ],
   };

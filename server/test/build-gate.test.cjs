@@ -1,0 +1,156 @@
+/**
+ * The start-a-build gate (2 Dec 2026, Genie Builder Phase 1, LOOP-1796149098891-M7V3; Jason in #bha-coordination
+ * 1796140937.447999). No database and no network: pg is stubbed and the gate's own functions are driven with an
+ * in-memory stand-in for engine_build_gates. What is pinned, one line per Phase 1 item:
+ *
+ *   1. scope: P1 (an Income Board item, Pilot 1 / Stage 1), BHARAG / CST / Genie / dashboard / RAG code, vFarm Twin
+ *      PCB and hardware, reusable media are in Jason's mandatory scope; other work is not;
+ *   2. the gate runs the reuse check first, stores every match with its score, and accepts nothing until a choice;
+ *   3. at 70% or more "new" is refused unless extend or fork with a reason, or an exemption by Destiny or Jason;
+ *      below 70% new is allowed; a target must be one of the gate's matches;
+ *   4. an in-scope gate is not done without its used / not used answer, and not used needs its reason;
+ *   5. the trail check: PCB or hardware work with no code part and P1 infra loops are serious builds, a gate counts
+ *      as a trail, and in scope a missing trail is a violation;
+ *   6. trust: every match shown is a shown line, every choice and every answer a vote.
+ *
+ * Run with:  npm run test:build-gate
+ */
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
+let passed = 0;
+const ok = (name) => (passed++, console.log(`  ok  ${name}`));
+
+// pg is stubbed; the trust and event writes land in these arrays.
+const trustRows = [];
+const events = [];
+let reuseMatches = [];
+require.cache[require.resolve(path.join(DIST, 'server/src/pg.js'))] = { exports: { query: async () => ({ rows: [] }), withTransaction: async (fn) => fn({ query: async () => ({ rows: [] }) }) } };
+const trust = require(path.join(DIST, 'server/src/patternTrust.js'));
+trust.recordShown = async (ids, ref) => { for (const id of ids) trustRows.push({ id, kind: 'shown', ref }); };
+trust.vote = async (v) => { trustRows.push({ id: v.pattern_id, kind: v.kind, reason: v.reason, ref: v.source_ref }); return true; };
+trust.scores = async () => new Map();
+const ee = require(path.join(DIST, 'server/src/engineEvents.js'));
+ee.record = async (e) => { events.push(e); return { ok: true }; };
+const reuse = require(path.join(DIST, 'server/src/reuseCheck.js'));
+reuse.check = async () => ({ ok: true, ran: true, matches: reuseMatches, steps: ['stub'], choices: ['reuse', 'extend', 'go_ahead'], summary: 'stub' });
+const gate = require(path.join(DIST, 'server/src/buildGate.js'));
+const bt = require(path.join(DIST, 'server/src/builderTrail.js'));
+const ga = require(path.join(DIST, 'server/src/genieApprovals.js'));
+
+// An in-memory engine_build_gates, answering the few statements the gate sends.
+function memDb(board = []) {
+  const rows = new Map();
+  return {
+    rows,
+    async query(sql, p = []) {
+      if (/FROM engine_income_board_items/.test(sql)) return { rows: board.map((record_id) => ({ record_id })) };
+      if (/^\s*INSERT INTO engine_build_gates/.test(sql)) {
+        const [gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuseJ, matches, top_score, strong, status] = p;
+        rows.set(gate_id, { gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why: JSON.parse(scope_why), reuse: JSON.parse(reuseJ), matches: JSON.parse(matches), top_score, strong, status, attempts: [], outcome: null, choice: null, choice_target: null, interaction_id: null });
+        return { rows: [] };
+      }
+      if (/SELECT \* FROM engine_build_gates WHERE gate_id = \$1/.test(sql)) return { rows: rows.has(p[0]) ? [rows.get(p[0])] : [] };
+      if (/SET attempts = attempts/.test(sql)) { const r = rows.get(p[0]); r.attempts.push(...JSON.parse(p[1])); return { rows: [] }; }
+      if (/SET choice = \$2/.test(sql)) {
+        const r = rows.get(p[0]);
+        if (!r || r.status !== 'awaiting_choice') return { rows: [] };
+        Object.assign(r, { choice: p[1], choice_target: p[2], choice_reason: p[3], choice_by: p[4], exempt: p[5], status: p[6], interaction_id: p[7] ?? r.interaction_id });
+        return { rows: [r] };
+      }
+      if (/SET outcome = \$2/.test(sql)) { const r = rows.get(p[0]); Object.assign(r, { outcome: p[1], outcome_reason: p[2], outcome_by: p[3], status: 'done' }); return { rows: [] }; }
+      if (/WHERE \(\$1::text IS NOT NULL AND interaction_id = \$1\)/.test(sql)) return { rows: [...rows.values()].filter((r) => (p[0] && r.interaction_id === p[0]) || (p[1] && r.gate_id === p[1])) };
+      throw new Error(`unexpected SQL in the test: ${sql.slice(0, 80)}`);
+    },
+  };
+}
+
+(async () => {
+  assert.equal(gate.RULE.strong, reuse.RULE.strong_score, 'the gate\'s 70% is the reuse check\'s strong match line');
+  // 1. scope
+  const board = ['LOOP-1794856066847-5DX1'];
+  assert.equal(gate.inGenieBuilderScope({ text: 'Fix the reminder copy for LOOP-1794856066847-5DX1', income_board_ids: board }).in_scope, true);
+  assert.match(gate.inGenieBuilderScope({ text: 'x LOOP-1794856066847-5DX1', income_board_ids: board }).why.join(' '), /Income Board item/);
+  assert.equal(gate.inGenieBuilderScope({ text: 'Change the Genie planner prompt' }).in_scope, true);
+  assert.equal(gate.inGenieBuilderScope({ text: 'New rack PCB v2 for the vFarm cabinet' }).in_scope, true);
+  assert.equal(gate.inGenieBuilderScope({ text: 'Media Twin reusable post pattern' }).in_scope, true);
+  assert.equal(gate.inGenieBuilderScope({ text: 'Rename a column in my personal notes spreadsheet' }).in_scope, false);
+  ok('1. scope: P1 loops, the named production systems, vFarm hardware and reusable media are in; other work is not');
+
+  // 2 and 3. the gate and the 70% rule (pure)
+  const strong = { strong: true, top_score: 0.82, matches: [{ id: 'BP-ENGINE-1', kind: 'pattern', score: 0.82 }, { id: 'LOOP-1-AAAA', kind: 'loop', score: 0.55 }] };
+  const weak = { strong: false, top_score: 0.55, matches: [{ id: 'LOOP-1-AAAA', kind: 'loop', score: 0.55 }] };
+  assert.equal(gate.judgeChoice(strong, { choice: 'new', reason: 'nope', by: 'U0BNQGG020Y' }).reason, 'strong_match');
+  assert.equal(gate.judgeChoice(strong, { choice: 'new', reason: 'short', by: 'U0AEW3TBYH1' }).reason, 'strong_match', 'an exemption needs a real written reason');
+  assert.deepEqual(gate.judgeChoice(strong, { choice: 'new', reason: 'Exempt: a one-off probe for the PCB bench, nothing to reuse.', by: 'U0A9V97949F' }), { ok: true, exempt: true });
+  assert.equal(gate.judgeChoice(strong, { choice: 'extend', target: 'BP-ENGINE-1', by: 'U0BNQGG020Y' }).reason, 'reason_required');
+  assert.equal(gate.judgeChoice(strong, { choice: 'fork', target: 'BP-NOT-SHOWN', reason: 'a different board layout', by: 'U0BNQGG020Y' }).reason, 'target_not_matched');
+  assert.equal(gate.judgeChoice(strong, { choice: 'extend', target: 'BP-ENGINE-1', reason: 'adds the rover case to it', by: 'U0BNQGG020Y' }).ok, true);
+  assert.equal(gate.judgeChoice(strong, { choice: 'use_existing', target: 'BP-ENGINE-1', by: 'U0BNQGG020Y' }).ok, true);
+  assert.equal(gate.judgeChoice(weak, { choice: 'new', by: 'U0BNQGG020Y' }).ok, true, 'below 70% new is allowed');
+  assert.match(gate.judgeChoice(weak, { choice: 'new', by: 'U0BNQGG020Y' }).warning, /reason is recommended/);
+  assert.equal(gate.judgeChoice(weak, { choice: 'maybe' }).reason, 'bad_choice');
+  ok('3. at 70%+ new is refused unless extend/fork with a reason or an exemption by Destiny or Jason; below 70% new is allowed');
+
+  // 2, 3, 4 and 6 through the gate's own functions on the in-memory table
+  const db = memDb(board);
+  reuseMatches = [{ kind: 'pattern', id: 'BP-ENGINE-1', title: 'Engine pattern', score: 0.82, shared: 6, how: 'words' }, { kind: 'loop', id: 'LOOP-1-AAAA', title: 'a loop', score: 0.55, shared: 4, how: 'words' }];
+  const g = await gate.start({ surface: 'claude_code', requester: 'U0AEW3TBYH1', text: 'Extend the Genie approval card with the gate', build_ref: 'LOOP-1794856066847-5DX1' }, db);
+  assert.equal(g.status, 'awaiting_choice');
+  assert.equal(g.strong, true);
+  assert.equal(g.in_scope, true);
+  assert.equal(g.matches.length, 2);
+  assert.ok(trustRows.some((t) => t.id === 'LOOP-1-AAAA' && t.kind === 'shown'), 'a non-pattern match shown is a trust line');
+  await assert.rejects(gate.outcome({ gate_id: g.gate_id, used: true, by: 'U0AEW3TBYH1' }, db), /choose_first|no choice yet/);
+  const refused = await gate.choose({ gate_id: g.gate_id, choice: 'new', by: 'U0BNQGG020Y' }, db);
+  assert.equal(refused.ok, false);
+  assert.equal(db.rows.get(g.gate_id).attempts.length, 1, 'a refusal is kept on the gate');
+  assert.equal(db.rows.get(g.gate_id).status, 'awaiting_choice', 'a refusal accepts nothing');
+  const chosen = await gate.choose({ gate_id: g.gate_id, choice: 'extend', target: 'BP-ENGINE-1', reason: 'adds the gate step to the card pattern', by: 'U0AEW3TBYH1' }, db);
+  assert.equal(chosen.accepted, true);
+  assert.ok(trustRows.some((t) => t.id === 'BP-ENGINE-1' && t.kind === 'up' && t.reason === 'extend'));
+  assert.deepEqual(gate.doneBlockers({ in_scope: true, status: 'accepted', outcome: null }).length, 1, 'in scope, no answer: not done');
+  await assert.rejects(gate.outcome({ gate_id: g.gate_id, used: false, reason: 'no', by: 'U0AEW3TBYH1' }, db), /reason/);
+  const out = await gate.outcome({ gate_id: g.gate_id, used: true, by: 'U0AEW3TBYH1' }, db);
+  assert.equal(out.outcome, 'used');
+  assert.ok(trustRows.some((t) => t.id === 'BP-ENGINE-1' && t.kind === 'up' && t.reason === 'used'));
+  assert.deepEqual(gate.doneBlockers({ in_scope: true, status: 'done', outcome: 'used' }), []);
+  assert.ok(events.some((e) => e.event_type === 'build_gate_started') && events.some((e) => e.event_type === 'build_gate_refused') && events.some((e) => e.event_type === 'build_gate_outcome'));
+  // a gate below 70% takes new, and the production rule reads the gate
+  reuseMatches = [];
+  const g2 = await gate.start({ surface: 'genie_slack', requester: 'U0AEW3TBYH1', text: 'A brand new Genie digest step' }, db);
+  assert.equal(g2.strong, false);
+  assert.equal((await gate.choose({ gate_id: g2.gate_id, choice: 'new', reason: 'nothing like it exists', by: 'U0AEW3TBYH1', interaction_id: 'GB-T-9' }, db)).accepted, true);
+  assert.match((await gate.productionBlockers({ interaction_id: 'GB-T-9' }, db)).join(' '), /used \/ not used/);
+  assert.match((await gate.productionBlockers({ interaction_id: 'GB-NONE', plan_summary: 'Genie planner change', queued_at: '2026-12-02T10:00:00Z' }, db)).join(' '), /start-a-build gate/);
+  assert.deepEqual(await gate.productionBlockers({ interaction_id: 'GB-OLD', plan_summary: 'Genie planner change', queued_at: '2026-11-30T10:00:00Z' }, db), [], 'a build before the gate is not held to it');
+  await assert.rejects(gate.start({ surface: 'nowhere', requester: 'U1', text: 'x y z' }, db), /surface/);
+  ok('2, 4 and 6. reuse check first, matches stored with scores, choice before work, used / not used before done, every step a trust line');
+
+  // The Approve card maps onto the gate
+  const plan = { reuse: { matches: [{ id: 'LOOP-1-AAAA', score: 0.55 }, { id: 'BP-ENGINE-1', score: 0.82 }] } };
+  assert.deepEqual(ga.gateChoiceFor(plan, 'extend', 'U0AEW3TBYH1', 'adds it'), { choice: 'extend', target: 'BP-ENGINE-1', reason: 'adds it' });
+  assert.deepEqual(ga.gateChoiceFor(plan, 'reuse', 'U0AEW3TBYH1', ''), { choice: 'use_existing', target: 'BP-ENGINE-1', reason: null });
+  assert.deepEqual(ga.gateChoiceFor(plan, '', 'U0AEW3TBYH1', ''), { choice: 'new', target: null, reason: null });
+  ok('the Approve card\'s extend, use what exists and approve are extend, use_existing and new on the strongest match');
+
+  // 5. the trail
+  const hw = { Timestamp: '2026-12-01T12:00:00Z', 'Work Parts': JSON.stringify([{ kind: 'non_code', what: 'bench test' }]), 'Session Description': 'Rack PCB v2 merge for the vFarm cabinet', 'Builder User ID': 'U0BNQGG020Y' };
+  const none = { genie: [], approvals: [], gates: [], p1_loops: [] };
+  assert.equal(bt.isSerious(hw), true, 'PCB work with no code part is a serious build');
+  assert.equal(bt.judge(hw, none).state, 'violation');
+  assert.match(bt.cardFlag({ 'Builder Trail': JSON.stringify(bt.judge(hw, none)) }), /violation/);
+  assert.equal(bt.judge(hw, { ...none, gates: ['BG-1-AAAA'] }).state, 'recorded', 'a gate is a trail');
+  const p1 = { Timestamp: '2026-12-01T12:00:00Z', 'Work Parts': JSON.stringify([{ kind: 'non_code' }]), 'Session Description': 'Moved LOOP-1794856066847-5DX1 forward', 'Builder User ID': 'U0AF011R821' };
+  assert.equal(bt.judge(p1, none).state, 'not_serious');
+  assert.equal(bt.judge(p1, { ...none, p1_loops: ['LOOP-1794856066847-5DX1'] }).state, 'violation', 'a P1 infra loop is serious and in scope');
+  const plainCode = { Timestamp: '2026-12-01T12:00:00Z', 'Work Parts': JSON.stringify([{ kind: 'code' }]), 'Session Description': 'Tidied a spreadsheet export script', 'Builder User ID': 'U1' };
+  assert.equal(bt.judge(plainCode, none).state, 'missing', 'out of scope it stays a flag');
+  ok('5. PCB / hardware and P1 infra loops are serious; a gate counts as a trail; in scope a missing trail is a violation');
+
+  console.log(`\n${passed} passed`);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

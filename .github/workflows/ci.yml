@@ -77,6 +77,8 @@ jobs:
       - run: npm run test:protected-records
       - run: npm run test:intent-miss
       - run: npm run test:builder-trail
+      # 2 Dec 2026 (Genie Builder Phase 1, M7V3): the start-a-build gate's scope, 70% rule, used / not used and trail.
+      - run: npm run test:build-gate
       - run: npm run test:bharag-db-watch
       - run: npm run test:media-log
       # Media Rule-1, first tests (30 Nov 2026, Destiny as Media owner; Jason in C0AFPJ5S1C1 1794599763.338649):

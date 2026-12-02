@@ -7,6 +7,9 @@
  */
 import * as mirror from '../mirror';
 import * as genieBuilder from '../genieBuilder';
+import * as buildGate from '../buildGate';
+import * as builderTrail from '../builderTrail';
+import { ADMIN_IDS } from '../writeGuards';
 import type { ToolDefinition } from './tools';
 import { auditClose, auditOpen } from './writeTools';
 import { FeedError } from '../systemFeeds';
@@ -101,5 +104,119 @@ export const recordGenieBuild: ToolDefinition = {
   },
 };
 
+/* ------------------------------------------------- the start-a-build gate (2 Dec 2026, Phase 1, M7V3) */
+
+const sv = (v: unknown, n = 4000) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+
+async function gateCall(tool: string, args: Record<string, unknown>, deps: { access: string }, requester: string | null, dry: boolean, fn: () => Promise<Record<string, unknown>>) {
+  const audit = await auditOpen({ tool, args, access: deps.access as never, kind: 'build_gate', requester, dry_run: dry });
+  try {
+    const r = await fn();
+    const refused = r.ok === false;
+    await auditClose(audit, { outcome: dry ? 'dry_run' : refused ? 'refused' : 'created', detail: String(r.message ?? r.next ?? r.status ?? '').slice(0, 500), natural_id: (r.gate_id as string | null) ?? null, after: r, guard_result: refused ? { reason: r.reason } : null });
+    return { ...r, audit_id: audit };
+  } catch (e) {
+    const status = e instanceof buildGate.GateError ? e.status : 500;
+    const reason = e instanceof buildGate.GateError ? e.reason : 'error';
+    const message = e instanceof Error ? e.message : String(e);
+    await auditClose(audit, { outcome: status < 500 ? 'refused' : 'failed', detail: message, guard_result: { reason } });
+    return { ok: false, reason, message: `${message} Nothing was written.`, ...(status >= 500 ? { raise: true } : {}), audit_id: audit };
+  }
+}
+
+export const startBuild: ToolDefinition = {
+  name: 'start_build',
+  description:
+    'The start-a-build gate (Genie Builder Phase 1): every build starts here, from any surface (claude_code for a build done through this connector; Genie\'s Slack and chat builds and Codex submit go through it on their own). Runs the sovereign reuse check FIRST (ids named, build patterns, open candidates, open loops, the lane backlog, then approved Codex logs of 90 days), stores every match with its score, says whether the build is in Jason\'s mandatory scope (P1 / an Income Board item, BHARAG, CST, Genie, dashboard or RAG production code, vFarm Twin PCB or hardware, reusable media) and returns a gate_id. Nothing is accepted until choose_build_path logs the choice. dry_run checks and writes nothing.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      text: { type: 'string', description: 'What the build is: its goal and the change.' },
+      requester_user_id: { type: 'string', description: 'Slack id of the person starting the build.' },
+      surface: { type: 'string', enum: ['claude_code', 'genie_slack', 'genie_chat', 'other'], description: 'Default claude_code.' },
+      build_ref: { type: 'string', description: 'The loop, PR, workflow or Codex id the build is for.' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['text', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Start a build through the gate' },
+  handler: async (args, deps) => {
+    const requester = sv(args.requester_user_id, 40) || null;
+    const dry = args.dry_run === true;
+    return gateCall('start_build', args, deps, requester, dry, () => buildGate.start({ surface: sv(args.surface, 20) || 'claude_code', requester: requester ?? '', text: sv(args.text, 6000), build_ref: sv(args.build_ref, 200) || null, dry_run: dry }));
+  },
+};
+
+export const chooseBuildPath: ToolDefinition = {
+  name: 'choose_build_path',
+  description:
+    'Log the builder\'s choice on a start-a-build gate, before the work proceeds: new, extend <target>, fork <target> or use_existing <target>, the target being one of the gate\'s matches. On a match at 70% or more, new is refused unless the build extends or forks with a reason (10 characters or more), or Destiny or Jason exempt it with a written reason (20 or more). A refusal is kept on the gate (attempts) and accepts nothing. dry_run checks and writes nothing.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      gate_id: { type: 'string' },
+      choice: { type: 'string', enum: ['new', 'extend', 'fork', 'use_existing'] },
+      target: { type: 'string', description: 'The match id it builds on (extend, fork, use_existing).' },
+      reason: { type: 'string', description: 'The justification. Required for extend and fork, and for an exemption.' },
+      requester_user_id: { type: 'string', description: 'Slack id of who chose.' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['gate_id', 'choice', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Log the choice on a build gate' },
+  handler: async (args, deps) => {
+    const requester = sv(args.requester_user_id, 40) || null;
+    const dry = args.dry_run === true;
+    return gateCall('choose_build_path', args, deps, requester, dry, () => buildGate.choose({ gate_id: sv(args.gate_id, 40), choice: sv(args.choice, 20), target: sv(args.target, 80) || null, reason: sv(args.reason, 2000) || null, by: requester ?? '', dry_run: dry }));
+  },
+};
+
+export const recordBuildOutcome: ToolDefinition = {
+  name: 'record_build_outcome',
+  description:
+    'The used / not used answer on a gate\'s recommendation, after the build: used true ("I used this recommendation") or false with its reason ("I did not use it, because ..."). Required for a build in Jason\'s mandatory scope before it is done or marked production. Each answer is a trust vote on what was recommended. interaction_id links the gate to its Genie Builder record. dry_run checks and writes nothing.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      gate_id: { type: 'string' },
+      used: { type: 'boolean' },
+      reason: { type: 'string' },
+      interaction_id: { type: 'string' },
+      requester_user_id: { type: 'string' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['gate_id', 'used', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Record used / not used on a build gate' },
+  handler: async (args, deps) => {
+    const requester = sv(args.requester_user_id, 40) || null;
+    const dry = args.dry_run === true;
+    return gateCall('record_build_outcome', args, deps, requester, dry, () => buildGate.outcome({ gate_id: sv(args.gate_id, 40), used: args.used, reason: sv(args.reason, 2000) || null, by: requester ?? '', interaction_id: sv(args.interaction_id, 80) || null, dry_run: dry }));
+  },
+};
+
+export const rerunBuilderTrail: ToolDefinition = {
+  name: 'rerun_builder_trail',
+  description:
+    'Run the Builder trail check again over every Codex log from 1 Dec 2026 (or since), with the Phase 1 rules: PCB and hardware work and P1 infra loops count as serious builds, a start-a-build gate counts as a trail, and in Jason\'s mandatory scope a missing trail is a violation. Stores the result on each log as Builder Trail (a check result; it never changes pay). Destiny or Jason, not on an agent token. dry_run computes and writes nothing.',
+  inputSchema: {
+    type: 'object',
+    properties: { since: { type: 'string', description: 'ISO date; default 2026-12-01.' }, requester_user_id: { type: 'string' }, dry_run: { type: 'boolean' } },
+    required: ['requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Re-run the Builder trail check over Codex logs' },
+  handler: async (args, deps) => {
+    const requester = sv(args.requester_user_id, 40) || null;
+    const dry = args.dry_run === true;
+    if (deps.agent) return { ok: false, reason: 'agent_not_permitted', message: `An agent (${deps.agent}) may not re-run the trail check: Destiny or Jason does.` };
+    if (!requester || !ADMIN_IDS.includes(requester)) return { ok: false, reason: 'not_permitted', message: 'Only Destiny or Jason can re-run the Builder trail check.' };
+    return gateCall('rerun_builder_trail', args, deps, requester, dry, async () => ({ ok: true, ...(await builderTrail.rerun({ since: sv(args.since, 30) || undefined, dry_run: dry })) }));
+  },
+};
+
 export const GENIE_BUILDER_READ_TOOLS: ToolDefinition[] = [readGenieBuilder];
-export const GENIE_BUILDER_WRITE_TOOLS: ToolDefinition[] = [recordGenieBuild];
+export const GENIE_BUILDER_WRITE_TOOLS: ToolDefinition[] = [recordGenieBuild, startBuild, chooseBuildPath, recordBuildOutcome, rerunBuilderTrail];

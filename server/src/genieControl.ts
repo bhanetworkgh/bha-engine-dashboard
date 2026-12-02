@@ -21,6 +21,7 @@ import { query, withTransaction } from './pg';
 import * as engineEvents from './engineEvents';
 import * as approvals from './genieApprovals';
 import * as reuseCheck from './reuseCheck';
+import * as buildGate from './buildGate';
 import * as patternTrust from './patternTrust';
 import * as shared from './sharedMemory';
 import { isFormerBuilder } from './sources';
@@ -30,6 +31,16 @@ export const ADMINS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
 export const LIMITS = { notes_per_channel: 50, note_chars: 500, tasks_per_channel: 20, prompt_chars: 1_000 };
 const CHANNEL = /^[CGD][A-Z0-9]{6,}$/;
 const USER = /^[UW][A-Z0-9]{6,}$/;
+
+/** A gate refusal answers with its own status and reason, never a 500. */
+async function gateOp(fn: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof buildGate.GateError) return { ok: false, reason: e.reason, message: e.message };
+    throw e;
+  }
+}
 
 export class GenieControlError extends Error {
   constructor(public status: number, message: string) {
@@ -353,6 +364,13 @@ export async function handle(b: Row): Promise<Row> {
       return approvals.reviewBuild(b);
     case 'reuse_check':
       return { ...(await reuseCheck.check(b)) };
+    // The start-a-build gate (2 Dec 2026, Genie Builder Phase 1): Genie's own builds outside an Approve card start here.
+    case 'build_gate_start':
+      return gateOp(() => buildGate.start({ ...b, requester: String(b.requester ?? '') } as buildGate.StartInput));
+    case 'build_gate_choose':
+      return gateOp(() => buildGate.choose({ gate_id: String(b.gate_id ?? ''), choice: String(b.choice ?? ''), target: (b.target as string) ?? null, reason: (b.reason as string) ?? null, by: String(b.by ?? b.requester ?? ''), interaction_id: (b.interaction_id as string) ?? null }));
+    case 'build_gate_outcome':
+      return gateOp(() => buildGate.outcome({ gate_id: String(b.gate_id ?? ''), used: b.used, reason: (b.reason as string) ?? null, by: String(b.by ?? b.requester ?? ''), interaction_id: (b.interaction_id as string) ?? null }));
     case 'pattern_trust':
       return patternTrust.read();
     // Steps 7 and 8 (17 Nov 2026): one memory across the engine, and what every part is doing.
@@ -365,7 +383,7 @@ export async function handle(b: Row): Promise<Row> {
     case 'activity':
       return shared.activity(b);
     default:
-      throw new GenieControlError(422, 'op is one of channel, set_channel, remember, forget, usage, followed, create_task, list_tasks, cancel_task, due_tasks, task_result, log_nudge, people, approval_request, approval_card, approval_decide, protected_check, approval_finish, approval_expire, build_rate, build_rate_card, reuse_check, pattern_trust, shared_remember, shared_recall, shared_forget, activity.');
+      throw new GenieControlError(422, 'op is one of channel, set_channel, remember, forget, usage, followed, create_task, list_tasks, cancel_task, due_tasks, task_result, log_nudge, people, approval_request, approval_card, approval_decide, protected_check, approval_finish, approval_expire, build_rate, build_rate_card, reuse_check, build_gate_start, build_gate_choose, build_gate_outcome, pattern_trust, shared_remember, shared_recall, shared_forget, activity.');
   }
 }
 

@@ -13,6 +13,7 @@
  * It flags and never changes pay: whether a flagged log is counted is the reviewer's call, as the SOP says.
  */
 import { query, type Queryable } from './pg';
+import { inGenieBuilderScope } from './buildGate';
 
 type Obj = Record<string, unknown>;
 
@@ -24,14 +25,18 @@ export const RULE = {
   after_hours: 6,
 } as const;
 
-export type TrailState = 'before_rule' | 'report' | 'not_serious' | 'exempt' | 'recorded' | 'recorded_without_genie' | 'missing';
+export type TrailState = 'before_rule' | 'report' | 'not_serious' | 'exempt' | 'recorded' | 'recorded_without_genie' | 'missing' | 'violation';
 export interface Trail {
   state: TrailState;
   sop: string;
   builds: string[];
   why: string;
   checked_at: string;
+  /** Jason's mandatory scope (2 Dec 2026, Phase 1): in it, a missing trail is a violation, not a flag. */
+  in_scope?: boolean;
+  scope_why?: string[];
 }
+export interface Found { genie: Array<{ id: string; used_genie: boolean }>; approvals: string[]; gates?: string[]; p1_loops?: string[] }
 
 function parts(fields: Obj): Array<{ kind?: string }> {
   const raw = fields['Work Parts'];
@@ -43,37 +48,66 @@ function parts(fields: Obj): Array<{ kind?: string }> {
   }
 }
 
-/** Whether the log is a serious build under the SOP: any of its work parts is code. Pure. */
-export function isSerious(fields: Obj): boolean {
-  return parts(fields).some((p) => p && p.kind === 'code');
+const textOf = (fields: Obj) => [fields['Session Description'], fields.Summary, fields['Work Parts']].map((v) => (typeof v === 'string' ? v : v ? JSON.stringify(v) : '')).join(' ');
+const HARDWARE = /\b(pcb|schematic|gerber|kicad|firmware|hardware|sensor board|rack board|wiring harness)\b/i;
+
+/** PCB or hardware work, with or without a code part (Phase 1, item 5). Pure. */
+export function isHardware(fields: Obj): boolean {
+  return HARDWARE.test(textOf(fields));
+}
+
+/**
+ * Whether the log is a serious build under the SOP: any of its work parts is code, or (from 2 Dec 2026, Jason's
+ * Phase 1) it is PCB or hardware work even with no code part, or it works a P1 infra loop (a loop on the Income
+ * Board). Pure: the P1 loops it names are passed in.
+ */
+export function isSerious(fields: Obj, p1Loops: string[] = []): boolean {
+  return parts(fields).some((p) => p && p.kind === 'code') || isHardware(fields) || p1Loops.length > 0;
+}
+
+/** Jason's mandatory scope for a log (buildGate.inGenieBuilderScope, plus hardware and P1 loops). Pure. */
+export function scopeOf(fields: Obj, p1Loops: string[] = []): { in_scope: boolean; why: string[] } {
+  const s = inGenieBuilderScope({ text: textOf(fields) });
+  const why = [...s.why];
+  if (isHardware(fields) && !why.some((w) => /hardware/i.test(w))) why.push('PCB or hardware work');
+  if (p1Loops.length) why.push(`P1 infra loop ${p1Loops.slice(0, 3).join(', ')} (on the Income Board)`);
+  return { in_scope: why.length > 0, why };
 }
 
 /** The trail, from what the log says and the builds found. Pure, exported for the test. */
-export function judge(fields: Obj, found: { genie: Array<{ id: string; used_genie: boolean }>; approvals: string[] }, now = new Date()): Trail {
-  const base = { sop: RULE.sop_id, checked_at: now.toISOString() };
+export function judge(fields: Obj, found: Found, now = new Date()): Trail {
+  const p1 = found.p1_loops ?? [];
+  const scope = scopeOf(fields, p1);
+  const base = { sop: RULE.sop_id, checked_at: now.toISOString(), in_scope: scope.in_scope, scope_why: scope.why };
   const at = Date.parse(String(fields.Timestamp ?? '')) || now.getTime();
   if (String(fields['Log Kind'] ?? '') === 'Report') return { ...base, state: 'report', builds: [], why: 'A report, not a build.' };
   if (at < Date.parse(RULE.effective)) return { ...base, state: 'before_rule', builds: [], why: 'Logged before 1 Dec 2026, when the SOP takes effect.' };
-  if (!isSerious(fields)) return { ...base, state: 'not_serious', builds: [], why: 'No part of this log is code, so it is not a serious build under the SOP.' };
+  if (!isSerious(fields, p1)) return { ...base, state: 'not_serious', builds: [], why: 'No part of this log is code, PCB or hardware work, or a P1 infra loop, so it is not a serious build under the SOP.' };
   const exemption = typeof fields['Builder Trail Exemption'] === 'string' ? (fields['Builder Trail Exemption'] as string).trim() : '';
   if (exemption) return { ...base, state: 'exempt', builds: [], why: `Exempt in writing: ${exemption.slice(0, 300)}` };
   const withGenie = found.genie.filter((g) => g.used_genie).map((g) => g.id);
   const without = found.genie.filter((g) => !g.used_genie).map((g) => g.id);
-  if (withGenie.length || found.approvals.length) {
-    const ids = [...withGenie, ...found.approvals];
+  const gates = found.gates ?? [];
+  if (withGenie.length || found.approvals.length || gates.length) {
+    const ids = [...gates, ...withGenie, ...found.approvals];
     return { ...base, state: 'recorded', builds: ids, why: `Built through Genie Builder: ${ids.slice(0, 5).join(', ')}.` };
   }
   if (without.length) return { ...base, state: 'recorded_without_genie', builds: without, why: `Recorded as built without Genie, with its reason: ${without.slice(0, 5).join(', ')}.` };
-  return {
-    ...base,
-    state: 'missing',
-    builds: [],
-    why: `No Genie Builder record by this builder in the ${RULE.before_hours} hours before the log or the ${RULE.after_hours} after it: no Genie build, no not_used record with its reason, and no Genie change request.`,
-  };
+  const none = `No Genie Builder record by this builder in the ${RULE.before_hours} hours before the log or the ${RULE.after_hours} after it: no start-a-build gate, no Genie build, no not_used record with its reason, and no Genie change request.`;
+  if (scope.in_scope) return { ...base, state: 'violation', builds: [], why: `Violation of SOP 0e0128ce: this build is in Jason's mandatory scope (${scope.why.join('; ')}). ${none}` };
+  return { ...base, state: 'missing', builds: [], why: none };
 }
 
 /** The builds and change requests by this builder around the log, read from this database. */
-export async function find(fields: Obj, db: Queryable = { query } as Queryable): Promise<{ genie: Array<{ id: string; used_genie: boolean }>; approvals: string[] }> {
+/** The loops a log names that are on the Income Board (P1 is tagged by its loop). */
+export async function p1LoopsIn(fields: Obj, db: Queryable = { query } as Queryable): Promise<string[]> {
+  const ids = [...new Set(textOf(fields).match(/\bLOOP-\d{10,}-[A-Z0-9]{4}\b/g) ?? [])];
+  if (!ids.length) return [];
+  const r = await db.query<{ record_id: string }>(`SELECT record_id FROM engine_income_board_items WHERE removed_at IS NULL AND record_id = ANY($1)`, [ids]);
+  return r.rows.map((x) => x.record_id);
+}
+
+export async function find(fields: Obj, db: Queryable = { query } as Queryable): Promise<Found> {
   const builder = String(fields['Builder User ID'] ?? '').trim();
   const at = new Date(Date.parse(String(fields.Timestamp ?? '')) || Date.now());
   const from = new Date(at.getTime() - RULE.before_hours * 3_600_000).toISOString();
@@ -92,7 +126,13 @@ export async function find(fields: Obj, db: Queryable = { query } as Queryable):
         [builder, from, to],
       )
     : { rows: [] as Array<{ id: string }> };
-  return { genie: g.rows, approvals: a.rows.map((r) => r.id) };
+  const gates = builder
+    ? await db.query<{ gate_id: string }>(
+        `SELECT gate_id FROM engine_build_gates WHERE requester = $1 AND surface <> 'codex' AND status IN ('accepted','reused','done') AND created_at BETWEEN $2 AND $3 ORDER BY created_at DESC LIMIT 20`,
+        [builder, from, to],
+      )
+    : { rows: [] as Array<{ gate_id: string }> };
+  return { genie: g.rows, approvals: a.rows.map((r) => r.id), gates: gates.rows.map((r) => r.gate_id), p1_loops: await p1LoopsIn(fields, db) };
 }
 
 /**
@@ -104,11 +144,45 @@ export async function onSubmission(fields: Obj, db: Queryable = { query } as Que
   const status = String(fields['Jason Status'] ?? '');
   if (status && status !== 'Pending') return fields;
   try {
-    const t = judge(fields, isSerious(fields) && Date.parse(String(fields.Timestamp ?? '')) >= Date.parse(RULE.effective) ? await find(fields, db) : { genie: [], approvals: [] });
-    return { ...fields, 'Builder Trail': JSON.stringify(t) };
+    return { ...fields, 'Builder Trail': JSON.stringify(await trailFor(fields, db)) };
   } catch (e) {
     return { ...fields, 'Builder Trail': JSON.stringify({ state: 'unchecked', sop: RULE.sop_id, builds: [], why: `The Builder trail could not be checked: ${e instanceof Error ? e.message : String(e)}`, checked_at: new Date().toISOString() }) };
   }
+}
+
+/** The trail for one log, reading what it needs. */
+export async function trailFor(fields: Obj, db: Queryable = { query } as Queryable): Promise<Trail> {
+  const after = Date.parse(String(fields.Timestamp ?? '')) >= Date.parse(RULE.effective);
+  const found = after && String(fields['Log Kind'] ?? '') !== 'Report' ? await find(fields, db) : { genie: [], approvals: [] };
+  return judge(fields, found);
+}
+
+/**
+ * The trail check run again over every Codex log from 1 Dec 2026 (Phase 1, 2 Dec 2026), stored on each row as
+ * `Builder Trail` whatever its review status: the field is a check result, and it never changes pay. Returns the
+ * count per state and the violations.
+ */
+export async function rerun(opts: { since?: string; dry_run?: boolean } = {}, db: Queryable = { query } as Queryable): Promise<{ checked: number; by_state: Record<string, number>; violations: Array<{ id: string; builder: string; why: string }>; changed: number; dry_run: boolean }> {
+  const since = opts.since && !Number.isNaN(Date.parse(opts.since)) ? opts.since : RULE.effective;
+  const r = await db.query<{ id: string; fields: Obj }>(
+    `SELECT id::text, fields FROM engine_codex_submissions WHERE coalesce(fields->>'Timestamp','') >= $1 ORDER BY fields->>'Timestamp'`,
+    [since],
+  );
+  const by: Record<string, number> = {};
+  const violations: Array<{ id: string; builder: string; why: string }> = [];
+  let changed = 0;
+  for (const row of r.rows) {
+    const t = await trailFor(row.fields, db);
+    by[t.state] = (by[t.state] ?? 0) + 1;
+    if (t.state === 'violation') violations.push({ id: String(row.fields['Codex Entry ID'] || row.fields['Submission ID'] || row.id), builder: String(row.fields['Builder Name'] ?? row.fields['Builder User ID'] ?? ''), why: t.why.slice(0, 300) });
+    const next = JSON.stringify(t);
+    let prev: Obj = {};
+    try { prev = JSON.parse(String(row.fields['Builder Trail'] ?? '{}')); } catch { prev = {}; }
+    if (prev.state === t.state && JSON.stringify(prev.builds ?? []) === JSON.stringify(t.builds)) continue;
+    changed++;
+    if (!opts.dry_run) await db.query(`UPDATE engine_codex_submissions SET fields = jsonb_set(fields, '{Builder Trail}', to_jsonb($2::text)) WHERE id = $1::bigint`, [row.id, next]);
+  }
+  return { checked: r.rows.length, by_state: by, violations, changed, dry_run: opts.dry_run === true };
 }
 
 /** The flag for Jason's card, or null. Pure. */
@@ -121,6 +195,7 @@ export function cardFlag(fields: Obj): string | null {
     t = null;
   }
   if (!t) return null;
+  if (t.state === 'violation') return `Genie Builder violation (SOP 0e0128ce): an in-scope build with no Builder trail and no exemption. It is not done. ${t.why ?? ''}`.trim();
   if (t.state === 'missing') return `No Genie Builder trail for this build (SOP 0e0128ce): it is not counted as done unless an exemption is recorded. ${t.why ?? ''}`.trim();
   if ((t as { state?: string }).state === 'unchecked') return `The Builder trail could not be checked (SOP 0e0128ce). ${t.why ?? ''}`.trim();
   return null;

@@ -28,6 +28,7 @@ import * as trust from './patternTrust';
 import * as timers from './timers';
 import { isFormerBuilder } from './sources';
 import * as builder from './genieBuilder';
+import * as buildGate from './buildGate';
 
 export const APPROVERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
 export const APPROVAL_EVENTS = ['genie_approval_requested', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
@@ -175,7 +176,19 @@ export async function request(b: Row): Promise<Row> {
   const id = `GAP-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
   const goal = str(b.goal, 3000);
   const thread = surface === 'chat' ? str(b.conversation_id, 80) || null : str(b.thread_ts, 40) || null;
-  const check = await reuse.check({ text: `${goal}\n${summary}`, source_ref: id, thread: thread ? `${channel}:${thread}` : null });
+  // The start-a-build gate (2 Dec 2026, Phase 1): every Genie change starts there, so the reuse check runs first,
+  // every match is stored with its score, and the builder's choice is logged on the gate when the card is decided.
+  // A gate that cannot be written falls back to the plain check, named on the plan, never to no check.
+  let gate: Row | null = null;
+  let check: reuse.Verdict;
+  try {
+    gate = await buildGate.start({ surface: surface === 'chat' ? 'genie_chat' : 'genie_slack', requester: requester || 'genie', text: `${goal}\n${summary}`, source_ref: id, thread: thread ? `${channel}:${thread}` : null });
+    const g = gate as { reuse: { ran: boolean; reason: string | null; summary: string; steps: string[] }; matches: reuse.Match[] };
+    check = { ok: true, ran: g.reuse.ran, reason: g.reuse.reason ?? undefined, matches: g.matches, steps: g.reuse.steps, choices: ['reuse', 'extend', 'go_ahead'], summary: g.reuse.summary };
+  } catch (e) {
+    console.error(`[genie-approvals] ${id} start-a-build gate not written, plain reuse check used: ${e instanceof Error ? e.message : String(e)}`);
+    check = await reuse.check({ text: `${goal}\n${summary}`, source_ref: id, thread: thread ? `${channel}:${thread}` : null });
+  }
   let guarded: ProtectedPreview | null = null;
   if (server === 'dashboard' && previewHook) {
     try {
@@ -184,7 +197,11 @@ export async function request(b: Row): Promise<Row> {
       console.error(`[genie-approvals] ${id} protected preview failed, so the engine holds it itself: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  const plan = { goal: goal || null, change: summary, reuse: { ran: check.ran, reason: check.reason ?? null, summary: check.summary, matches: check.matches }, patterns_used: [] as string[], ...(guarded ? { protected: guarded } : {}) };
+  const plan = {
+    goal: goal || null, change: summary, reuse: { ran: check.ran, reason: check.reason ?? null, summary: check.summary, matches: check.matches }, patterns_used: [] as string[],
+    ...(gate ? { gate: { gate_id: gate.gate_id, in_scope: gate.in_scope, scope_why: gate.scope_why, top_score: gate.top_score, strong: gate.strong } } : { gate: null }),
+    ...(guarded ? { protected: guarded } : {}),
+  };
   await query(
     `INSERT INTO engine_genie_approvals (id, server, tool, args, summary, channel_id, thread_ts, requester, request_id, digest, plan, surface, requires_why, held_because)
      VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)`,
@@ -198,6 +215,20 @@ export async function request(b: Row): Promise<Row> {
 export async function setCard(b: Row): Promise<Row> {
   await query(`UPDATE engine_genie_approvals SET card_ts = $2 WHERE id = $1`, [str(b.id, 60), str(b.card_ts, 40) || null]);
   return { ok: true };
+}
+
+/**
+ * What a card's choice is on the start-a-build gate. Pure, exported for the test. reuse is use_existing on the
+ * strongest match; extend is extend on the strongest match; go_ahead (or no choice) is new. The reason is the
+ * approver's written why, when they gave one.
+ */
+export function gateChoiceFor(plan: Row, askedChoice: string, who: string, why: string): { choice: buildGate.Choice; target: string | null; reason: string | null } {
+  const ms = ((((plan.reuse as Row | undefined)?.matches as reuse.Match[] | undefined) ?? []).slice()).sort((a, b) => b.score - a.score);
+  const top = ms[0]?.id ?? null;
+  void who;
+  if (askedChoice === 'reuse') return { choice: 'use_existing', target: top, reason: why || null };
+  if (askedChoice === 'extend') return { choice: 'extend', target: top, reason: why || null };
+  return { choice: 'new', target: null, reason: why || null };
 }
 
 /**
@@ -237,6 +268,25 @@ export async function decide(b: Row): Promise<Row> {
   const plan = (row.plan as Row | null) ?? {};
   const matched = (((plan.reuse as Row | undefined)?.matches as reuse.Match[] | undefined) ?? []).filter((m) => m.kind === 'pattern').map((m) => m.id);
   const choice = askedChoice || (status === 'approved' && matched.length ? 'go_ahead' : null);
+  // The start-a-build gate's rule (2 Dec 2026, Phase 1): on a match at 70% or more a new build is refused unless it
+  // extends a match with a reason or Destiny or Jason exempt it in writing. Checked before anything is claimed.
+  const gateId = typeof (plan.gate as Row | null | undefined)?.gate_id === 'string' ? String((plan.gate as Row).gate_id) : '';
+  let gatePlan = gateId && (status === 'approved' || askedChoice === 'reuse') ? gateChoiceFor(plan, askedChoice, who, why) : null;
+  if (gatePlan) {
+    let v: Row;
+    try {
+      v = await buildGate.choose({ gate_id: gateId, ...gatePlan, by: who, dry_run: true });
+    } catch (e) {
+      // A gate already chosen on or gone is named in the log and leaves the card's own rules in charge.
+      console.error(`[genie-approvals] ${id} gate ${gateId}: ${e instanceof Error ? e.message : String(e)}`);
+      v = { ok: true };
+      gatePlan = null;
+    }
+    if (v.ok !== true) {
+      const needsWhy = !why && (v.reason === 'reason_required' || (v.reason === 'strong_match' && APPROVERS.has(who)));
+      return { ok: false, reason: needsWhy ? 'why_required' : String(v.reason), message: String(v.message), gate: gateId, choice: askedChoice || 'go_ahead', row };
+    }
+  }
   const patternsUsed = choice === 'extend' ? matched : [];
   const claimed = await query<Row>(
     `UPDATE engine_genie_approvals SET status = $2, decided_by = $3, decided_at = now(), choice = $4,
@@ -245,13 +295,22 @@ export async function decide(b: Row): Promise<Row> {
     [id, status, who, choice, JSON.stringify(patternsUsed), why || null],
   );
   if (!claimed.rows[0]) return { ok: false, reason: 'already_decided', message: 'Someone decided this a moment ago.' };
+  let gateAnswer: Row | null = null;
+  if (gatePlan) {
+    try {
+      gateAnswer = await buildGate.choose({ gate_id: gateId, ...gatePlan, by: who });
+    } catch (e) {
+      console.error(`[genie-approvals] ${id} gate ${gateId}: choice not logged: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   await log('genie_approval_decided', id, who, { decision: status, choice, server: row.server, tool: row.tool, summary: row.summary, surface: row.surface ?? 'slack', self_approved: row.surface === 'chat' && who === row.requester, ...(row.requires_why ? { protected: true, held_because: row.held_because, why: why || null } : {}) });
   const thread = row.thread_ts ? `${String(row.channel_id)}:${String(row.thread_ts)}` : null;
-  for (const p of matched) {
+  // With a gate, the gate's choice is the trust vote; without one (a request from before 2 Dec 2026), the old votes.
+  if (!gateAnswer) for (const p of matched) {
     if (choice === 'reuse' || choice === 'extend') await trust.vote({ pattern_id: p, kind: 'up', reason: choice, voter: who, thread, source_ref: id });
     else if (choice === 'go_ahead') await trust.vote({ pattern_id: p, kind: 'down', reason: 'overridden', voter: who, thread, source_ref: id });
   }
-  return { ok: true, decision: status, choice, row: claimed.rows[0] };
+  return { ok: true, decision: status, choice, row: claimed.rows[0], ...(gateAnswer ? { gate: gateAnswer } : {}) };
 }
 
 /** What happened once an approved call was made. A call never claimed approved is refused. */
@@ -271,6 +330,8 @@ export async function finish(b: Row): Promise<Row> {
   let build_id: string | null = null;
   try {
     build_id = await builder.linkAction(r.rows[0] as unknown as builder.ApprovalAction);
+    const gid = String(((r.rows[0].plan as Row | null)?.gate as Row | null | undefined)?.gate_id ?? '');
+    if (build_id && gid) await query(`UPDATE engine_build_gates SET interaction_id = coalesce(interaction_id, $2), updated_at = now() WHERE gate_id = $1`, [gid, build_id]);
   } catch (e) {
     console.error(`[genie-approvals] ${id} could not be added to its build record: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -304,6 +365,18 @@ export async function rate(b: Row): Promise<Row> {
   );
   if (!claimed.rows[0]) return { ok: false, reason: 'already_rated', message: `Already rated ${String(row.rating)}.` };
   await log('genie_build_rated', id, who, { rating, reason });
+  // The rating is the used / not used answer on the gate (2 Dec 2026, Phase 1 item 4).
+  const gid = String(((row.plan as Row | null)?.gate as Row | null | undefined)?.gate_id ?? '');
+  if (gid) {
+    try {
+      const g = await buildGate.get(gid);
+      if (g && !g.outcome && (g.status === 'accepted' || g.status === 'reused')) {
+        await buildGate.outcome({ gate_id: gid, used: rating !== 'not_useful', reason: rating === 'not_useful' ? `Rated not useful on the build card (${reason ?? 'not_useful'}).` : `Rated ${rating} on the build card.`, by: who });
+      }
+    } catch (e) {
+      console.error(`[genie-approvals] ${id} gate ${gid}: outcome not logged: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   const used = (((row.plan as Row | null)?.patterns_used as string[] | undefined) ?? []);
   const thread = row.thread_ts ? `${String(row.channel_id)}:${String(row.thread_ts)}` : null;
   for (const p of used) {
