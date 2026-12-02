@@ -151,7 +151,7 @@ export const startBuild: ToolDefinition = {
 export const chooseBuildPath: ToolDefinition = {
   name: 'choose_build_path',
   description:
-    'Log the builder\'s choice on a start-a-build gate, before the work proceeds: new, extend <target>, fork <target> or use_existing <target>, the target being one of the gate\'s matches. On a match at 70% or more, new is refused unless the build extends or forks with a reason (10 characters or more), or Destiny or Jason exempt it with a written reason (20 or more). A refusal is kept on the gate (attempts) and accepts nothing. dry_run checks and writes nothing.',
+    'Log the builder\'s choice on a start-a-build gate, before the work proceeds: new, extend <target>, fork <target> or use_existing <target>, the target being one of the gate\'s matches. On a match at 70% or more, new is refused unless the build extends or forks with a reason (10 characters or more), or Destiny or Jason exempt it with a written reason. When the gate\'s North Star counter-proposal says the build does not serve a top-3 lane, the WHY is required (why_required): why {north_star, problem, alternative_rejected}, each 5 characters or more, or the same three labelled lines in reason. exploration: true marks an experiment judged on its upside: it needs upside and the WHY, is not refused over a strong match, casts no vote against the match, and is counted on its own track (Jason\'s 5 to 10%). A refusal is kept on the gate (attempts) and accepts nothing. dry_run checks and writes nothing.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -159,6 +159,18 @@ export const chooseBuildPath: ToolDefinition = {
       choice: { type: 'string', enum: ['new', 'extend', 'fork', 'use_existing'] },
       target: { type: 'string', description: 'The match id it builds on (extend, fork, use_existing).' },
       reason: { type: 'string', description: 'The justification. Required for extend and fork, and for an exemption.' },
+      why: {
+        type: 'object',
+        description: 'Jason\'s WHY, three parts, required when the build does not follow North Star\'s counter-proposal and for an exploration build.',
+        properties: {
+          north_star: { type: 'string', description: 'The North Star dimension it serves.' },
+          problem: { type: 'string', description: 'The problem it solves.' },
+          alternative_rejected: { type: 'string', description: 'The alternative considered and why it was rejected.' },
+        },
+        additionalProperties: false,
+      },
+      exploration: { type: 'boolean', description: 'An experiment, judged on its upside, on its own track.' },
+      upside: { type: 'string', description: 'With exploration: what it could unlock if it works (10 characters or more).' },
       requester_user_id: { type: 'string', description: 'Slack id of who chose.' },
       dry_run: { type: 'boolean' },
     },
@@ -169,7 +181,7 @@ export const chooseBuildPath: ToolDefinition = {
   handler: async (args, deps) => {
     const requester = sv(args.requester_user_id, 40) || null;
     const dry = args.dry_run === true;
-    return gateCall('choose_build_path', args, deps, requester, dry, () => buildGate.choose({ gate_id: sv(args.gate_id, 40), choice: sv(args.choice, 20), target: sv(args.target, 80) || null, reason: sv(args.reason, 2000) || null, by: requester ?? '', dry_run: dry }));
+    return gateCall('choose_build_path', args, deps, requester, dry, () => buildGate.choose({ gate_id: sv(args.gate_id, 40), choice: sv(args.choice, 20), target: sv(args.target, 80) || null, reason: sv(args.reason, 2000) || null, why: args.why, exploration: args.exploration === true, upside: sv(args.upside, 1000) || null, by: requester ?? '', dry_run: dry }));
   },
 };
 

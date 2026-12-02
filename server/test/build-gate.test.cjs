@@ -11,7 +11,10 @@
  *   4. an in-scope gate is not done without its used / not used answer, and not used needs its reason;
  *   5. the trail check: PCB or hardware work with no code part and P1 infra loops are serious builds, a gate counts
  *      as a trail, and in scope a missing trail is a violation;
- *   6. trust: every match shown is a shown line, every choice and every answer a vote.
+ *   6. trust: every match shown is a shown line, every choice and every answer a vote;
+ *   7. North Star's counter-proposal (Jason, 2 Dec, 1796175730.901369): a build on a top-3 lane is aligned, any other
+ *      gets the counter-proposal and must log the three-part WHY (except in Genie's chat app, recorded as missing);
+ *      an exploration build needs its upside and the WHY, is not refused over a strong match and casts no vote.
  *
  * Run with:  npm run test:build-gate
  */
@@ -35,10 +38,13 @@ const ee = require(path.join(DIST, 'server/src/engineEvents.js'));
 ee.record = async (e) => { events.push(e); return { ok: true }; };
 const reuse = require(path.join(DIST, 'server/src/reuseCheck.js'));
 reuse.check = async () => ({ ok: true, ran: true, matches: reuseMatches, steps: ['stub'], choices: ['reuse', 'extend', 'go_ahead'], summary: 'stub' });
+const lr = require(path.join(DIST, 'server/src/laneRanking.js'));
+lr.ranking = async () => ({ lanes: [{ lane_id: 'VFARM_HARDWARE', rank: 1, score: 45.2 }, { lane_id: 'CST', rank: 2, score: 45 }, { lane_id: 'MONITORING_TWIN', rank: 3, score: 45 }, { lane_id: 'BAYS', rank: 6, score: 20 }, { lane_id: 'GENIE', rank: 10, score: 0.2 }] });
 const gate = require(path.join(DIST, 'server/src/buildGate.js'));
 const bt = require(path.join(DIST, 'server/src/builderTrail.js'));
 const ga = require(path.join(DIST, 'server/src/genieApprovals.js'));
 
+const loopLanes = { 'LOOP-1794856066847-5DX1': 'CST' };
 // An in-memory engine_build_gates, answering the few statements the gate sends.
 function memDb(board = []) {
   const rows = new Map();
@@ -46,9 +52,10 @@ function memDb(board = []) {
     rows,
     async query(sql, p = []) {
       if (/FROM engine_income_board_items/.test(sql)) return { rows: board.map((record_id) => ({ record_id })) };
+      if (/FROM engine_loops WHERE natural_id = ANY/.test(sql)) return { rows: p[0].filter((id) => loopLanes[id]).map((id) => ({ lane: loopLanes[id] })) };
       if (/^\s*INSERT INTO engine_build_gates/.test(sql)) {
-        const [gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuseJ, matches, top_score, strong, status] = p;
-        rows.set(gate_id, { gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why: JSON.parse(scope_why), reuse: JSON.parse(reuseJ), matches: JSON.parse(matches), top_score, strong, status, attempts: [], outcome: null, choice: null, choice_target: null, interaction_id: null });
+        const [gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuseJ, matches, top_score, strong, status, northStar] = p;
+        rows.set(gate_id, { gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why: JSON.parse(scope_why), reuse: JSON.parse(reuseJ), matches: JSON.parse(matches), top_score, strong, status, north_star: JSON.parse(northStar), attempts: [], outcome: null, choice: null, choice_target: null, interaction_id: null });
         return { rows: [] };
       }
       if (/SELECT \* FROM engine_build_gates WHERE gate_id = \$1/.test(sql)) return { rows: rows.has(p[0]) ? [rows.get(p[0])] : [] };
@@ -56,7 +63,7 @@ function memDb(board = []) {
       if (/SET choice = \$2/.test(sql)) {
         const r = rows.get(p[0]);
         if (!r || r.status !== 'awaiting_choice') return { rows: [] };
-        Object.assign(r, { choice: p[1], choice_target: p[2], choice_reason: p[3], choice_by: p[4], exempt: p[5], status: p[6], interaction_id: p[7] ?? r.interaction_id });
+        Object.assign(r, { choice: p[1], choice_target: p[2], choice_reason: p[3], choice_by: p[4], exempt: p[5], status: p[6], interaction_id: p[7] ?? r.interaction_id, why: p[8] ? JSON.parse(p[8]) : null, why_missing: p[9], exploration: p[10], upside: p[11] });
         return { rows: [r] };
       }
       if (/SET outcome = \$2/.test(sql)) { const r = rows.get(p[0]); Object.assign(r, { outcome: p[1], outcome_reason: p[2], outcome_by: p[3], status: 'done' }); return { rows: [] }; }
@@ -121,12 +128,48 @@ function memDb(board = []) {
   reuseMatches = [];
   const g2 = await gate.start({ surface: 'genie_slack', requester: 'U0AEW3TBYH1', text: 'A brand new Genie digest step' }, db);
   assert.equal(g2.strong, false);
-  assert.equal((await gate.choose({ gate_id: g2.gate_id, choice: 'new', reason: 'nothing like it exists', by: 'U0AEW3TBYH1', interaction_id: 'GB-T-9' }, db)).accepted, true);
+  assert.equal(g2.north_star.aligned, false, 'a Genie build is not on a top-3 lane today');
+  const noWhy = await gate.choose({ gate_id: g2.gate_id, choice: 'new', reason: 'nothing like it exists', by: 'U0AEW3TBYH1' }, db);
+  assert.equal(noWhy.reason, 'why_required', 'off the twin\'s top lanes, a free reason is not the WHY');
+  assert.match(noWhy.message, /North Star: /);
+  assert.equal((await gate.choose({ gate_id: g2.gate_id, choice: 'new', reason: 'North Star: engine leverage\nProblem: digests are read late\nAlternative rejected: a CST fix, already in hand', by: 'U0AEW3TBYH1', interaction_id: 'GB-T-9' }, db)).accepted, true);
+  assert.equal(db.rows.get(g2.gate_id).why.problem, 'digests are read late', 'the WHY is stored in its three parts');
   assert.match((await gate.productionBlockers({ interaction_id: 'GB-T-9' }, db)).join(' '), /used \/ not used/);
   assert.match((await gate.productionBlockers({ interaction_id: 'GB-NONE', plan_summary: 'Genie planner change', queued_at: '2026-12-02T10:00:00Z' }, db)).join(' '), /start-a-build gate/);
   assert.deepEqual(await gate.productionBlockers({ interaction_id: 'GB-OLD', plan_summary: 'Genie planner change', queued_at: '2026-11-30T10:00:00Z' }, db), [], 'a build before the gate is not held to it');
   await assert.rejects(gate.start({ surface: 'nowhere', requester: 'U1', text: 'x y z' }, db), /surface/);
   ok('2, 4 and 6. reuse check first, matches stored with scores, choice before work, used / not used before done, every step a trust line');
+
+  // 7. North Star counter-proposal, the WHY and exploration
+  const ranked = [{ lane_id: 'VFARM_HARDWARE', rank: 1, score: 45.2 }, { lane_id: 'CST', rank: 2, score: 45 }, { lane_id: 'MONITORING_TWIN', rank: 3, score: 45 }, { lane_id: 'GENIE', rank: 10, score: 0.2 }];
+  assert.equal(gate.counterProposal(ranked, ['CST']).aligned, true);
+  assert.equal(gate.counterProposal(ranked, ['CST']).why_asked, false);
+  const cp = gate.counterProposal(ranked, ['GENIE']);
+  assert.equal(cp.aligned, false);
+  assert.match(cp.proposal, /Counter-proposal: North Star ranks VFARM_HARDWARE \(45\.2\), CST \(45\), MONITORING_TWIN \(45\) first/);
+  assert.equal(gate.counterProposal(ranked, []).why_asked, true, 'a build North Star cannot place is asked for the WHY');
+  assert.deepEqual(gate.lanesFor('a genie and cst change', ['KIOSK']), ['KIOSK'], 'a named loop\'s lane wins over words');
+  assert.deepEqual(gate.lanesFor('vFarm Assist voice line for the rack', []), ['CST', 'VFARM_HARDWARE']);
+  assert.equal(gate.parseWhy({ north_star: 'engine leverage', problem: 'amnesia', alternative_rejected: 'a big rewrite' }).why.problem, 'amnesia');
+  assert.deepEqual(gate.parseWhy('North Star: P1 income\nProblem: x').missing, ['problem', 'alternative_rejected']);
+  assert.equal(gate.judgeChoice(strong, { choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'short' }).reason, 'upside_required');
+  assert.equal(gate.judgeChoice(strong, { choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'could halve the rack wiring' }).reason, 'why_required');
+  const why = gate.parseWhy({ north_star: 'P1 income', problem: 'wiring takes a day', alternative_rejected: 'the current harness' }).why;
+  assert.equal(gate.judgeChoice(strong, { choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'could halve the rack wiring', why }).ok, true, 'exploration is not refused over a strong match');
+  reuseMatches = [{ kind: 'pattern', id: 'BP-RACK-1', title: 'Rack wiring', score: 0.9, shared: 6, how: 'words' }];
+  const g3 = await gate.start({ surface: 'claude_code', requester: 'U0BNQGG020Y', text: 'Try a new rack harness layout for the PCB' }, db);
+  assert.equal(g3.north_star.aligned, true, 'rack hardware is North Star\'s number 1');
+  const before = trustRows.length;
+  const ex = await gate.choose({ gate_id: g3.gate_id, choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'could halve the rack wiring', why }, db);
+  assert.equal(ex.accepted, true);
+  assert.equal(trustRows.slice(before).filter((t) => t.reason === 'overridden').length, 0, 'an exploration build casts no vote against the match');
+  assert.equal(db.rows.get(g3.gate_id).exploration, true);
+  reuseMatches = [];
+  const g4 = await gate.start({ surface: 'genie_chat', requester: 'U0AEW3TBYH1', text: 'A Genie chat sidebar tweak' }, db);
+  const chat = await gate.choose({ gate_id: g4.gate_id, choice: 'new', reason: 'a sidebar fix the team asked for', by: 'U0AEW3TBYH1' }, db);
+  assert.equal(chat.accepted, true, 'the chat app has no WHY box yet, so it is not blocked');
+  assert.equal(chat.why_missing, true, 'and the missing WHY is recorded');
+  ok('7. North Star counter-proposal on every gate; the three-part WHY when the build does not follow it; exploration on its own track');
 
   // The Approve card maps onto the gate
   const plan = { reuse: { matches: [{ id: 'LOOP-1-AAAA', score: 0.55 }, { id: 'BP-ENGINE-1', score: 0.82 }] } };

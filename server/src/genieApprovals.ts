@@ -199,7 +199,7 @@ export async function request(b: Row): Promise<Row> {
   }
   const plan = {
     goal: goal || null, change: summary, reuse: { ran: check.ran, reason: check.reason ?? null, summary: check.summary, matches: check.matches }, patterns_used: [] as string[],
-    ...(gate ? { gate: { gate_id: gate.gate_id, in_scope: gate.in_scope, scope_why: gate.scope_why, top_score: gate.top_score, strong: gate.strong } } : { gate: null }),
+    ...(gate ? { gate: { gate_id: gate.gate_id, in_scope: gate.in_scope, scope_why: gate.scope_why, top_score: gate.top_score, strong: gate.strong }, north_star: gate.north_star ?? null } : { gate: null }),
     ...(guarded ? { protected: guarded } : {}),
   };
   await query(
@@ -271,7 +271,10 @@ export async function decide(b: Row): Promise<Row> {
   // The start-a-build gate's rule (2 Dec 2026, Phase 1): on a match at 70% or more a new build is refused unless it
   // extends a match with a reason or Destiny or Jason exempt it in writing. Checked before anything is claimed.
   const gateId = typeof (plan.gate as Row | null | undefined)?.gate_id === 'string' ? String((plan.gate as Row).gate_id) : '';
-  let gatePlan = gateId && (status === 'approved' || askedChoice === 'reuse') ? gateChoiceFor(plan, askedChoice, who, why) : null;
+  // The WHY (Jason's three parts) and the exploration flag come from Genie's reason pop-up.
+  const exploration = b.exploration === true;
+  const upside = str(b.upside, 1000) || null;
+  let gatePlan = gateId && (status === 'approved' || askedChoice === 'reuse') ? { ...gateChoiceFor(plan, askedChoice, who, why), exploration, upside } : null;
   if (gatePlan) {
     let v: Row;
     try {
@@ -283,8 +286,9 @@ export async function decide(b: Row): Promise<Row> {
       gatePlan = null;
     }
     if (v.ok !== true) {
-      const needsWhy = !why && (v.reason === 'reason_required' || (v.reason === 'strong_match' && APPROVERS.has(who)));
-      return { ok: false, reason: needsWhy ? 'why_required' : String(v.reason), message: String(v.message), gate: gateId, choice: askedChoice || 'go_ahead', row };
+      // A refused WHY or upside opens the pop-up again, with the gate's own words and North Star's counter-proposal.
+      const needsWhy = v.reason === 'why_required' || v.reason === 'upside_required' || (!why && (v.reason === 'reason_required' || (v.reason === 'strong_match' && APPROVERS.has(who))));
+      return { ok: false, reason: needsWhy ? 'why_required' : String(v.reason), message: String(v.message), gate: gateId, choice: askedChoice || 'go_ahead', structured_why: v.reason === 'why_required' || v.reason === 'upside_required', north_star: (plan.north_star as Row | null | undefined)?.proposal ?? null, row };
     }
   }
   const patternsUsed = choice === 'extend' ? matched : [];

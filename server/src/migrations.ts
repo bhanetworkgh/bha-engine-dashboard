@@ -5652,6 +5652,18 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE INDEX IF NOT EXISTS engine_build_gates_interaction ON engine_build_gates (interaction_id)`,
     ],
   },
+  {
+    id: 179,
+    name: 'engine_build_gates: the North Star counter-proposal, the structured WHY and the exploration flag (2 Dec 2026, Destiny; Jason, #bha-coordination 1796175730.901369)',
+    statements: [
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS north_star jsonb NOT NULL DEFAULT '{}'::jsonb`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS why jsonb`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS why_missing boolean NOT NULL DEFAULT false`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS exploration boolean NOT NULL DEFAULT false`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS upside text`,
+      `ALTER TABLE engine_build_gates ADD CONSTRAINT engine_build_gates_exploration_upside CHECK (NOT exploration OR (upside IS NOT NULL AND why IS NOT NULL))`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

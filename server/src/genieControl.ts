@@ -368,7 +368,7 @@ export async function handle(b: Row): Promise<Row> {
     case 'build_gate_start':
       return gateOp(() => buildGate.start({ ...b, requester: String(b.requester ?? '') } as buildGate.StartInput));
     case 'build_gate_choose':
-      return gateOp(() => buildGate.choose({ gate_id: String(b.gate_id ?? ''), choice: String(b.choice ?? ''), target: (b.target as string) ?? null, reason: (b.reason as string) ?? null, by: String(b.by ?? b.requester ?? ''), interaction_id: (b.interaction_id as string) ?? null }));
+      return gateOp(() => buildGate.choose({ gate_id: String(b.gate_id ?? ''), choice: String(b.choice ?? ''), target: (b.target as string) ?? null, reason: (b.reason as string) ?? null, why: b.why, exploration: b.exploration === true, upside: (b.upside as string) ?? null, by: String(b.by ?? b.requester ?? ''), interaction_id: (b.interaction_id as string) ?? null }));
     case 'build_gate_outcome':
       return gateOp(() => buildGate.outcome({ gate_id: String(b.gate_id ?? ''), used: b.used, reason: (b.reason as string) ?? null, by: String(b.by ?? b.requester ?? ''), interaction_id: (b.interaction_id as string) ?? null }));
     case 'pattern_trust':
