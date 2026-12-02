@@ -90,4 +90,13 @@ const hanging = draft(); hanging.platforms.linkedin.text = 'Is vFarm food pestic
 ok(names(m.mediaDraftChecks(JSON.stringify(hanging), { no_flagged: true })).includes('media_claims'), 'a question left hanging is still flagged');
 const said = draft(); said.platforms.linkedin.text = "Our greens are pesticide-free. We're not saying they are organic.";
 ok(names(m.mediaDraftChecks(JSON.stringify(said), { no_flagged: true })).includes('media_claims'), 'a stated food claim is flagged even when another sentence declines something else');
+// Reviewer, 2 Dec 2026: a decline or a denial counts only for its own clause.
+const butSaid = draft(); butSaid.platforms.linkedin.text = "We're not claiming pesticide-free, but it is pesticide-free.";
+ok(names(m.mediaDraftChecks(JSON.stringify(butSaid), { no_flagged: true })).includes('media_claims'), 'a claim after "but" in a declining sentence is still flagged');
+const semi = draft(); semi.platforms.linkedin.text = "We're not promising savings; you will save 30% on greens.";
+ok(names(m.mediaDraftChecks(JSON.stringify(semi), { no_flagged: true })).includes('media_claims'), 'a number after a semicolon is still flagged');
+const answered = draft(); answered.platforms.linkedin.text = 'Is it pesticide-free? Absolutely. We are not saying it is organic.';
+ok(names(m.mediaDraftChecks(JSON.stringify(answered), { no_flagged: true })).includes('media_claims'), 'a question answered yes is still flagged, whatever else the post declines');
+ok(m.forbidHit('\\blive\\b', 'Stage 1 has not passed yet, but it will be live next week.'), 'a denial in an earlier clause does not clear "live next week"');
+ok(m.forbidHit('\\blive\\b', 'Once installed, the rack is live.'), '"once" does not deny a live claim');
 console.log(`\n${n} checks passed`);

@@ -47,15 +47,22 @@ interface Check { name: string; ok: boolean; detail: string }
 /**
  * A NOT_SAFE_TO_CLAIM line is a sentence that states it, not one that denies it (2 Dec 2026, 219J, O6D0 MT-BK-04:
  * "Nothing on Stage 1 gets marked passed without a person looking at it" carried the Stage 1 pattern). A sentence that
- * matches is let through only when it says plainly it is not so: a negation before the match (not, n't, nothing, never,
- * until, once, before, yet to). "No" alone does not count, so "the rack is live, no question" is still a hit.
+ * matches is let through only when it says plainly it is not so: a negation before the match in the same clause (not,
+ * n't, nothing, never, until, yet to). "No" alone does not count, so "the rack is live, no question" is still a hit, and
+ * a negation in an earlier clause does not carry past but / however / though / although / yet, a semicolon or a dash:
+ * "Stage 1 has not passed yet, but it will be live next week" is still a hit (reviewer, 2 Dec 2026).
  */
-const DENIED = /\b(not|nothing|never|until|once|before|yet\s+to)\b|n['’]t\b/i;
+const DENIED = /\b(not|nothing|never|until|yet\s+to)\b|n['’]t\b/i;
+const CLAUSE_CUT = /\s*(?:[;\u2014\u2013]|\s-\s|,?\s+\b(?:but|however|though|although|yet(?!\s+to\b))\b)\s*/i;
 export function forbidHit(re: string, text: string): boolean {
   const rx = new RegExp(re, 'i');
   return String(text || '').split(/(?<=[.!?])\s+|\n+/).some((line) => {
-    const m = line.match(rx);
-    return Boolean(m) && !DENIED.test(line.slice(0, m!.index ?? 0));
+    if (!rx.test(line)) return false;
+    // Judge each clause on its own: a pattern that only matches across clauses is judged on the whole sentence.
+    const clauses = line.split(CLAUSE_CUT);
+    const hit = clauses.filter((c) => rx.test(c));
+    if (!hit.length) return true;
+    return hit.some((c) => { const m = c.match(rx); return !DENIED.test(c.slice(0, m!.index ?? 0)); });
   });
 }
 type Dict = Record<string, unknown>;

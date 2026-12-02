@@ -132,7 +132,26 @@ const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building
  * and target claims are never cleared by this: only flagged ones (food, harvest timing, numbers), which Jason reads anyway.
  */
 const DECLINES = /\b(not|never|n['’]t|no\s+longer)\s+(claim(ing)?|say(ing)?|tell(ing)?(\s+you)?|promis(e|ing)|going\s+to\s+(say|tell|claim|promise))\b|\bwe\s+(don['’]t|do\s+not|won['’]t|will\s+not|can['’]t|cannot)\s+(say|claim|tell|promise)\b|\bwe\s+(aren['’]t|are\s+not)\s+(claiming|saying|promising)\b/i;
-const declined = (sentence: string, whole: boolean): boolean => DECLINES.test(sentence) || (/\?\s*$/.test(sentence) && whole);
+/**
+ * What a sentence still claims once the parts that decline are taken out (2 Dec 2026, reviewer on 219J). A decline
+ * counts only for its own clause: "We're not claiming pesticide-free, but it is pesticide-free" still claims it, so the
+ * sentence is cut at but / however / though / although / yet, a semicolon or a dash, and a clause that declines is
+ * dropped. Commas do not cut, so "We're not claiming pesticide-free, healthier or faster today" declines all three. A
+ * question is dropped only when the first sentence after its run of questions declines ("Is it healthier? We're not
+ * saying that."); a question left hanging, or answered with anything else, still counts.
+ */
+const CLAUSE = /\s*(?:[;\u2014\u2013]|\s-\s|,?\s+\b(?:but|however|though|although|yet(?!\s+to\b))\b)\s*/i;
+function undeclinedParts(all: string[]): string[] {
+  return all.map((s, i) => {
+    if (/\?\s*$/.test(s)) {
+      let j = i + 1;
+      while (j < all.length && /\?\s*$/.test(all[j])) j++;
+      if (j < all.length && DECLINES.test(all[j])) return '';
+      return s;
+    }
+    return s.split(CLAUSE).filter((c) => !DECLINES.test(c)).join(' ').trim();
+  });
+}
 
 /** Words that make a number a claim about how the farm performs or what it earns. */
 const PERFORMANCE = /\b(yield|yields|harvest|harvests|revenue|profit|profits|margin|roi|return|returns|earn|earns|earning|income|cost|costs|cheaper|save|saves|saving|savings|faster|more|less|times|grow|grows|growth|output|water|energy|kg|kilo|kilos|lbs|pounds|tons|tonnes|per\s+(month|year|week|day|square|sq))\b/i;
@@ -186,14 +205,17 @@ export function claimCheck(text: string): { status: ClaimStatus; findings: Claim
   for (const f of PILOT_STATE) {
     for (const line of lines) if (f.re.test(line) && !FARM_FRAMED.test(line)) findings.push({ status: 'target', rule: f.id, text: line.slice(0, 300), why: f.why });
   }
-  const disclaimed = sentences(text).some((l) => DECLINES.test(l));
+  const kept = undeclinedParts(lines);
   for (const f of FLAGGED) {
-    for (const line of lines) if (f.re.test(line) && !declined(line, disclaimed)) findings.push({ status: 'flagged', rule: f.id, text: line.slice(0, 300), why: f.why });
+    lines.forEach((line, i) => { if (f.re.test(kept[i])) findings.push({ status: 'flagged', rule: f.id, text: line.slice(0, 300), why: f.why }); });
   }
-  for (const s of sentences(text)) {
-    if (declined(s, disclaimed)) continue;
+  const all = sentences(text);
+  const keptAll = undeclinedParts(all);
+  for (const [i, full] of all.entries()) {
+    const s = keptAll[i];
+    if (!s) continue;
     if (MONEY_OR_PCT.test(s) || (HAS_NUMBER.test(s) && PERFORMANCE.test(s) && !/^\s*(day|part|step|week)\s*\d/i.test(s))) {
-      findings.push({ status: 'flagged', rule: 'performance_or_revenue_number', text: s.slice(0, 300), why: 'A number about how the farm performs or what it earns: Jason checks it before it goes out.' });
+      findings.push({ status: 'flagged', rule: 'performance_or_revenue_number', text: full.slice(0, 300), why: 'A number about how the farm performs or what it earns: Jason checks it before it goes out.' });
     }
   }
   return { status: worst(findings.map((f) => f.status)), findings };
