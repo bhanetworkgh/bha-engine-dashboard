@@ -388,6 +388,9 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         // 2026-11-22 (Destiny; Jason 1795291672.614769): every build Genie does, or a builder does without it, is
         // recorded with its reuse check, and Genie reads past builds before planning a new one.
         'read_genie_builder', 'record_genie_build',
+        // 2026-12-02 (Destiny; Genie Builder Phase 1, M7V3): Genie starts its own builds at the gate, logs the
+        // choice and the used / not used answer, on the asker's behalf.
+        'start_build', 'choose_build_path', 'record_build_outcome',
         // 2026-11-23 (Destiny, LOOP-1795129089361-Q9GO): Genie reads the outside-source scores it helped build
         // (list_decision_watches already comes with Bays' scope).
         'read_outside_sources',

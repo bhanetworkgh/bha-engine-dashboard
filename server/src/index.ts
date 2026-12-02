@@ -103,6 +103,7 @@ import * as intentCheck from './intentCheck';
 import * as loopConvergence from './loopConvergence';
 import * as patternTrust from './patternTrust';
 import * as reuseCheck from './reuseCheck';
+import * as builderTrailBoot from './builderTrail';
 import * as recordCheck from './recordCheck';
 import * as intentHeal from './intentHeal';
 import * as layer0Notice from './layer0Notice';
@@ -3898,6 +3899,14 @@ async function boot(): Promise<void> {
   void runConfidenceBackfill('boot')
     .then((r) => console.log(`  confidence: ${r.checked} card(s) scored at boot, ${r.updated} updated, ${r.unchanged} unchanged (High ${r.bands.High}, Medium ${r.bands.Medium}, Low ${r.bands.Low})${r.failed.length ? `, ${r.failed.length} FAILED` : ''}`))
     .catch((e: unknown) => console.error(`  confidence: boot backfill failed: ${e instanceof Error ? e.message : String(e)}`));
+  // The Builder trail with the Genie Builder Phase 1 rules (2 Dec 2026, builderTrail.rerun) over every Codex log from
+  // 1 Dec 2026, once per boot: idempotent, it writes only a log whose trail changed, and never changes pay.
+  void builderTrailBoot.rerun()
+    .then(async (r) => {
+      console.log(`  builder trail: ${r.checked} log(s) checked at boot, ${r.changed} changed, ${r.violations.length} violation(s)`);
+      await mirror.logWrite({ endpoint: 'boot', kind: 'codex', method: 'BUILDER_TRAIL', key_label: null, outcome: r.changed ? 'updated' : 'unchanged', detail: `Builder trail (Phase 1): ${r.checked} checked, ${r.changed} changed; ${Object.entries(r.by_state).map(([k, v]) => `${k} ${v}`).join(', ')}; violations: ${r.violations.map((v) => v.id).join(', ') || 'none'}`.slice(0, 900) });
+    })
+    .catch((e: unknown) => console.error(`  builder trail: boot rerun failed: ${e instanceof Error ? e.message : String(e)}`));
 
   server.listen(PORT, () => {
     console.log(`BHA engine dashboard on http://localhost:${PORT}`);
