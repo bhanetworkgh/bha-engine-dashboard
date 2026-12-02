@@ -102,7 +102,9 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
 
   const idx = fs.readFileSync(path.join(__dirname, '../src/mcp/index.ts'), 'utf8');
   for (const agent of ['north_star', 'research_twin', 'bays', 'genie']) {
-    const block = idx.slice(idx.indexOf(`agent: '${agent}'`)).split(/\n\s*\},\n\s*\{/)[0];
+    let block = idx.slice(idx.indexOf(`agent: '${agent}'`)).split(/\n\s*\},\n\s*\{/)[0];
+    // Bays' scope is the BAYS_TOOLS set, which Genie's also spreads (since 20 Nov 2026).
+    if (/BAYS_TOOLS/.test(block)) block += idx.slice(idx.indexOf('const BAYS_TOOLS'), idx.indexOf(']);', idx.indexOf('const BAYS_TOOLS')));
     assert.ok(block.includes("'read_buyer_flow'"), `${agent} has read_buyer_flow`);
     assert.ok(block.includes("'read_sop'"), `${agent} has read_sop`);
   }
