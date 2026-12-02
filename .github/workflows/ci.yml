@@ -59,6 +59,7 @@ jobs:
       - run: npm run test:income-board-v2
       - run: npm run test:watch-penalty
       - run: npm run test:decision-watch-search
+      - run: npm run test:decision-watch-proof
       # 29 Nov 2026: a leaver's open watch is never handed to someone who already holds one in that slot.
       - run: npm run test:watch-proof-gate
       # 29 Nov 2026 (S0AD): which of a leaver's loops move and to whom, and one announcement for the lot.

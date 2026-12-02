@@ -791,6 +791,48 @@ export async function resolveRoot(channel: string, ts: string): Promise<string> 
 
 const mention = (id: string) => `<@${id}>`;
 
+/* ------------------------------------------------------ proof goes on the record */
+
+const DASHBOARD = (process.env.PUBLIC_DASHBOARD_URL || 'https://dashboard.bhanetwork.org').replace(/\/$/, '');
+
+/**
+ * The record a watch's proof belongs on (2 Dec 2026, Jason on DW-1795199802687-ISHV, SOP abc2b16d): a Codex
+ * entry the watch names (a CODEX- id, else a submission id), else the loop or backlog task it tracks. Read from
+ * the watch's own words, never guessed: a watch that names none answers null.
+ */
+export function proofRecordOf(w: Pick<WatchRow, 'decision' | 'next_step' | 'record_id' | 'record_kind'>): { kind: 'codex' | 'loops' | 'lane_backlog'; id: string; label: string; url: string } | null {
+  const words = `${w.decision ?? ''}\n${w.next_step ?? ''}`;
+  const codex = words.match(/\bCODEX-[A-Za-z0-9-]*[A-Za-z0-9]/);
+  if (codex) return { kind: 'codex', id: codex[0], label: `Codex entry \`${codex[0]}\``, url: `${DASHBOARD}/codex/${encodeURIComponent(codex[0])}` };
+  const sub = words.match(/\bU[A-Z0-9]{8,12}_\d{13}\b/);
+  if (sub) return { kind: 'codex', id: sub[0], label: `the Codex entry for submission \`${sub[0]}\``, url: `${DASHBOARD}/codex/${encodeURIComponent(sub[0])}` };
+  if (w.record_id && w.record_kind === 'loops') return { kind: 'loops', id: w.record_id, label: `loop \`${w.record_id}\``, url: `${DASHBOARD}/open-loops/${encodeURIComponent(w.record_id)}` };
+  if (w.record_id) return { kind: 'lane_backlog', id: w.record_id, label: `backlog task \`${w.record_id}\``, url: `${DASHBOARD}/bays?tab=decision-watch` };
+  return null;
+}
+
+/** A reply that reads like proof pasted into Slack: a proof type, commits, an evidence list, test output. */
+export function looksLikeProof(text: string | undefined | null): boolean {
+  const t = String(text ?? '');
+  if (t.length < 20) return false;
+  return /\bproof[ _-]?type\b|\blive_natural\b|\btest_forced\b|\bevidence\s*:|\bcommit\s+[0-9a-f]{7,40}\b|\b(flash|test)\s+(verified|output|passed)\b/i.test(t);
+}
+
+/** What Genie says when a builder posts proof in a watch thread: Slack alone does not count, and where it goes. */
+export function proofPointerText(w: Pick<WatchRow, 'owner_user_id' | 'decision' | 'next_step' | 'record_id' | 'record_kind' | 'watch_id'>): string {
+  const target = proofRecordOf(w);
+  const where = target
+    ? target.kind === 'codex'
+      ? `Put it on ${target.label}: <${target.url}|open it>, set *Proof type* and add these links (commits, files, test output) to its evidence fields.`
+      : `Put it on ${target.label}: <${target.url}|open it> and add these links there.`
+    : 'Put it on the record it belongs to (its Codex entry, loop, or an evidence document) and add these links there.';
+  return [
+    `${mention(w.owner_user_id)}, thanks, this is the right shape of evidence. Slack alone does not count as proof (SOP: Slack Alone Never Counts as Proof), so the watch stays open for now.`,
+    where,
+    `Then post that record's link here and \`${w.watch_id}\` can close.`,
+  ].join('\n');
+}
+
 export function reminderText(w: WatchRow, n: number, now: Date, penaltyWarning: string | null = null): string {
   const quiet = hoursWords((now.getTime() - new Date(w.quiet_since).getTime()) / 60_000);
   const lines = [
@@ -804,7 +846,11 @@ export function reminderText(w: WatchRow, n: number, now: Date, penaltyWarning: 
   // 19 Oct 2026 (LOOP-1792136810976-BBGL): the closing line says what really closes this watch. Since
   // 26 Oct 2026 no reply closes one: it closes on proof that it was done, or when the owner says close it.
   const where = w.thread_ts ? 'in this thread' : 'in a thread on this message';
-  const closes = `A reply from you ${where} restarts the wait. The watch closes once what is owed is shown done (post the link or result here)${w.record_id ? ', or the tracked item closes' : ''}, or if you say it should be closed. Waiting on a date? Ask Bays to snooze it until then.`;
+  // 2 Dec 2026 (Jason, SOP abc2b16d "Slack Alone Never Counts as Proof"): the line used to say "post the link
+  // or result here", which told builders the thread was the proof. The evidence goes on the record itself.
+  const target = proofRecordOf(w);
+  const onRecord = target ? `on ${target.label} (<${target.url}|open it>)` : 'on the record it belongs to (its Codex entry, loop or evidence document)';
+  const closes = `A reply from you ${where} restarts the wait. Slack alone does not count as proof: the watch closes once what is owed is shown done ${onRecord} and its link is posted here${w.record_id ? ', or the tracked item closes' : ''}, or if you say it should be closed. Waiting on a date? Ask Bays to snooze it until then.`;
   // 30 Oct 2026 (Jason's reminder contract): the post says why it was picked and that the full list goes by DM.
   const step = RULE.thread_step_hours[Math.min(n - 1, RULE.thread_step_hours.length - 1)];
   const picked = `Posted under the 24-hour / 72-hour / 7-day rule: reminder ${n} of ${w.max_reminders}, after ${n === 1 ? 'the first quiet wait' : `${step === 168 ? '7 days' : `${step} hours`} quiet`}, longest-waiting first. One reminder per person per ${RULE.owner_gap_hours} hours across all their watches; the full list of what you are holding comes by DM.`;
@@ -1241,6 +1287,24 @@ export async function sweep(now = new Date(), opts: { dry?: boolean; only?: stri
         const newest = human.map((m) => msOf(m.ts)).sort((a, b) => b - a)[0];
         if (newest && newest > quietSince.getTime()) quietSince = new Date(newest);
         if (ownerReplyNew && opts.dry) would(w, 'the owner replied; a reply never closes a watch, so the wait starts again and it stays open until it is closed on proof');
+        // Proof pasted into the thread (2 Dec 2026, Jason on DW-1795199802687-ISHV): it restarts the wait like any
+        // reply, and Genie answers once, in the thread, with where it has to go. One answer per reply: the claim
+        // is an event keyed on the reply, written first and given back if nothing could post.
+        if (ownerReplyNew && looksLikeProof(ownerReplyNew.text) && w.thread_ts && !/^D/.test(place.channel)) {
+          if (opts.dry) would(w, 'the owner posted proof in Slack; Genie would answer that it goes on the record, and where');
+          else if (!w.fixture) {
+            const claim = await engineEvents
+              .record({ event_type: 'decision_watch_proof_pointer', subject_id: w.watch_id, lane: w.lane ?? 'BAYS', actor: 'decision watch', source_ref: permalink(place.channel, ownerReplyNew.ts as string), detail: { record: proofRecordOf(w)?.id ?? null }, dedupe_key: `dw:${w.watch_id}:proof_pointer:${ownerReplyNew.ts}` })
+              .catch((e) => (console.error(`[decision-watch] proof pointer for ${w.watch_id} not claimed: ${e instanceof Error ? e.message : String(e)}`), null));
+            if (claim?.recorded) {
+              const p = await post(place.channel, proofPointerText(w), place.thread);
+              if (!p.ok) {
+                await query(`DELETE FROM engine_events WHERE id = $1`, [claim.id]);
+                console.error(`[decision-watch] proof pointer for ${w.watch_id} not posted: ${p.error}`);
+              } else await query(`UPDATE engine_events SET detail = detail || $2::jsonb WHERE id = $1`, [claim.id, JSON.stringify({ posted_ts: p.ts, posted_as: p.as })]);
+            }
+          }
+        }
         if (!opts.dry && readOk) {
           await note(w, {
             quiet_since: quietSince,

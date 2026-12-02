@@ -1,0 +1,43 @@
+/**
+ * Slack alone never counts as proof (2 Dec 2026, Jason on DW-1795199802687-ISHV, SOP abc2b16d).
+ * Pure: no database, no network. Run with: npm run test:decision-watch-proof
+ */
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
+const dw = require(path.join(DIST, 'server/src/decisionWatch.js'));
+
+const base = { watch_id: 'DW-1-TEST', owner_user_id: 'U0BNQGG020Y', record_id: null, record_kind: null, next_step: null };
+const kavin = { ...base, decision: "Kavin's 20 Nov session (submission U0BNQGG020Y_1795199474423, Codex row 540) is missing its Proof type." };
+
+const r = dw.proofRecordOf(kavin);
+assert.equal(r.kind, 'codex');
+assert.equal(r.id, 'U0BNQGG020Y_1795199474423');
+assert.match(r.url, /\/codex\/U0BNQGG020Y_1795199474423$/);
+assert.equal(dw.proofRecordOf({ ...kavin, next_step: 'fill CODEX-20261120-UNDATED-kavin-g-n-relay-solder-fix.' }).id, 'CODEX-20261120-UNDATED-kavin-g-n-relay-solder-fix', 'a Codex id wins over a submission id');
+assert.equal(dw.proofRecordOf({ ...base, decision: 'a decision', record_id: 'LOOP-1-ABCD', record_kind: 'loops' }).kind, 'loops');
+assert.equal(dw.proofRecordOf({ ...base, decision: 'a plain decision' }), null, 'nothing named, nothing guessed');
+console.log('ok - the record a watch\'s proof belongs on is read from the watch, never guessed');
+
+const kavinReply = 'Proof type: live_natural\nEvidence:\n• UNO offline fix: commit f974078 (uno-bridge 1.3.1)';
+assert.equal(dw.looksLikeProof(kavinReply), true);
+assert.equal(dw.looksLikeProof('Flash verified, 22,562 bytes written and read back'), true);
+assert.equal(dw.looksLikeProof('I will get to this tomorrow, sorry for the delay'), false);
+assert.equal(dw.looksLikeProof('ok'), false);
+console.log('ok - proof pasted in Slack is recognised, an ordinary reply is not');
+
+const t = dw.proofPointerText(kavin);
+assert.match(t, /^<@U0BNQGG020Y>/);
+assert.match(t, /Slack alone does not count as proof/);
+assert.match(t, /set \*Proof type\*/);
+assert.match(t, /\/codex\/U0BNQGG020Y_1795199474423\|open it>/);
+assert.match(t, /`DW-1-TEST` can close/);
+assert.doesNotMatch(t, /—/, 'no em dashes');
+console.log('ok - the answer says Slack does not count and names the exact record and field');
+
+const w = { ...kavin, thread_ts: '1795199631.269379', quiet_since: new Date(Date.now() - 86_400_000), max_reminders: 3, sop_refs: null, ns_refs: null, fixture: false };
+const rem = dw.reminderText(w, 1, new Date());
+assert.match(rem, /A reply from you in this thread restarts the wait\./);
+assert.match(rem, /Slack alone does not count as proof: the watch closes once what is owed is shown done on the Codex entry for submission/);
+assert.doesNotMatch(rem, /post the link or result here/);
+console.log('ok - the reminder no longer tells a builder the thread is the proof');

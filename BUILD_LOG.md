@@ -17008,3 +17008,10 @@ Files:      server/src/mcp/doctrineDrillTools.ts, CLAUDE.md, BUILD_LOG.md
 Problem:    CI typecheck: `{ ok: true, dry_run: dry, ...r }` named dry_run twice (storeDoctrine's answer already carries it).
 Fix:        Return `{ ok: true, ...r }`. CI run 46963540489 green on both jobs.
 Decision:   One tool, write_doctrine_record, calling systemFeeds.storeDoctrine, so the no-silent-edits rules are the route's own. Destiny or Jason, refused on any agent token, dry_run, audited kind doctrine. Same day: DW-1794538348114-NXK2 closed as answered on Jason's 18:41 message (audit 9938).
+
+## 2026-12-02 22:10 — Decision Watch: Slack alone never counts as proof
+Intent:     Jason's ask on DW-1795199802687-ISHV (C0AUKTND199 1795199631.269379): when a builder posts structured proof in a watch thread, say plainly that Slack does not count and point to the exact record and field. SOP abc2b16d was logged the same day.
+Files:      server/src/decisionWatch.ts, server/test/decision-watch-proof.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    The watch reminder itself said "The watch closes once what is owed is shown done (post the link or result here)", so the engine was telling builders the thread was the proof. Kavin pasted his proof type and commits into the thread on 2 Dec and the Codex row stayed empty.
+Fix:        proofRecordOf reads the Codex id, submission id or tracked record from the watch; the reminder names it with its link and says Slack alone does not count. The sweep answers an owner reply that looks like proof once, as Genie in the thread, with where it goes (claim event decision_watch_proof_pointer keyed on the reply, given back if the post fails).
+Decision:   The pointer never closes the watch and does not write the Codex row for the builder: the builder or a person fills the field, as the SOP says. No migration.
