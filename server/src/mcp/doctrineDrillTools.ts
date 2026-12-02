@@ -9,6 +9,7 @@
  * engine_mcp_writes (kind doctrine_drill), refused ones included.
  */
 import * as drill from '../doctrineDrill';
+import * as systemFeeds from '../systemFeeds';
 import { ADMIN_IDS } from '../writeGuards';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
@@ -69,4 +70,53 @@ export const runDoctrineDrillTool: ToolDefinition = {
   },
 };
 
-export const DOCTRINE_DRILL_WRITE_TOOLS: ToolDefinition[] = [runDoctrineDrillTool];
+/**
+ * write_doctrine_record (2 Dec 2026, Destiny — Jason in C0ASMPYQLG3 1796233275.719699: Destiny owns the
+ * Early Access doctrine records now that Hardik has left). Posts one media.doctrine.v1 change through
+ * systemFeeds.storeDoctrine, the function POST /api/engine/media-doctrine calls, so the no-silent-edits
+ * rules are the route's own: the same change_id twice is unchanged, different content is refused, and a
+ * version already held is refused. Write connection only, no agent's scope, refused on any agent token,
+ * Destiny or Jason. dry_run checks the record and stores nothing. Audited kind `doctrine`.
+ */
+export const writeDoctrineRecordTool: ToolDefinition = {
+  name: 'write_doctrine_record',
+  description:
+    'Record one change to a vFarm doctrine (media.doctrine.v1): a new doctrine, an amendment, a supersession or a retirement, the same record POST /api/engine/media-doctrine takes. record carries change_id (the retry key), doctrine_id, doctrine_name, version, previous_version (required unless change_type is created), change_type (created, amended, superseded, retired), summary, changed_at (ISO), and optionally contract_ids, default_patterns, claims (each with claim_id, label, maturity in UPPER_SNAKE, allowed_wording, prohibited_wording, claim_state, evidence_publication_status, fail_closed {needs_evidence, reason}, allowed_use {media_twin, vfarm, genie_ns}), approved_by, approved_at, loop_id, doc_url. Doctrine is never edited in place: a correction is a new version that names the one it replaces. Read read_media_doctrine first for the version in force. Destiny or Jason only, refused on any agent token. dry_run checks it and stores nothing.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      record: { type: 'object', description: 'One media.doctrine.v1 change.' },
+      requester_user_id: { type: 'string', description: 'Slack id of the person recording it: Destiny or Jason.' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['record', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Record a doctrine change' },
+  handler: async (args, deps) => {
+    const requester = str(args.requester_user_id) || null;
+    const dry = args.dry_run === true;
+    const audit = await auditOpen({ tool: 'write_doctrine_record', args, access: deps.access, kind: 'doctrine', requester, dry_run: dry });
+    const refuse = async (why: string, message: string) => {
+      await auditClose(audit, { outcome: 'refused', detail: `${why}: ${message}`, guard_result: { reason: why } });
+      return { ok: false, reason: why, message: `${message} Nothing was stored.`, audit_id: audit };
+    };
+    if (deps.agent) return refuse('not_permitted', 'A doctrine record is written by a person on the connector, never on an agent token.');
+    if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Destiny or Jason can record a doctrine change.');
+    const rec = args.record;
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return refuse('bad_request', 'record must be one media.doctrine.v1 object.');
+    const body = { ...(rec as Record<string, unknown>), posted_by: (rec as Record<string, unknown>).posted_by ?? requester, dry_run: dry };
+    try {
+      const r = await systemFeeds.storeDoctrine(body);
+      const id = str((rec as Record<string, unknown>).doctrine_id).toUpperCase();
+      await auditClose(audit, { outcome: dry ? 'dry_run' : r.inserted ? 'applied' : 'unchanged', detail: `${id} ${str((rec as Record<string, unknown>).version)}: ${r.inserted ? 'stored' : 'already held unchanged'}`, natural_id: id, after: r });
+      return { ok: true, dry_run: dry, ...r, audit_id: audit };
+    } catch (e) {
+      if (e instanceof systemFeeds.FeedError) return refuse(e.status === 409 ? 'conflict' : 'bad_request', e.message);
+      await auditClose(audit, { outcome: 'error', detail: e instanceof Error ? e.message : String(e) });
+      throw e;
+    }
+  },
+};
+
+export const DOCTRINE_DRILL_WRITE_TOOLS: ToolDefinition[] = [runDoctrineDrillTool, writeDoctrineRecordTool];
