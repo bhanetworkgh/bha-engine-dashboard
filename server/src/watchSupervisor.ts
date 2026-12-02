@@ -36,6 +36,7 @@ import * as engineWrite from './engineWrite';
 import * as serviceReads from './serviceReads';
 import * as timers from './timers';
 import { artefactIds } from './paySuggest';
+import { isFormerBuilder } from './sources';
 import { createHash } from 'node:crypto';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
@@ -57,7 +58,9 @@ export const RULE = {
 };
 export type Scope = (typeof RULE.scopes)[number];
 
-const SAFETY = /\b(safety|unsafe|hazard(?:ous)?|electrical|electrocution|shock|leak(?:s|ing)?|fire|food[- ]safety|burn)\b/i;
+// Narrow on purpose (review, 2 Dec): "burn" matched burn-in, "leak" matched an auth leak and "fire" an alert that
+// fires, which put spec and contract watches in scope. A watch counts as safety only on these words.
+const SAFETY = /\b(safety (?:check|test|risk|issue|hazard|incident)|unsafe|hazard(?:ous)?|electrical (?:fault|hazard|safety)|electrocution|electric(?:al)? shock|water leak|food[- ]safety)\b/i;
 const NONE = /^\s*(none( stated)?|n\/?a|-|no evidence|not stated)\b/i;
 const PROOF_WORD = /\b(test_forced|live_natural|test forced|live natural)\b/i;
 
@@ -76,7 +79,7 @@ export interface WatchLike {
 
 /** Which of Jason's three scopes a watch is in, or null. `codexLinked` is true when a Codex row was found for it. Pure. */
 export function scopeOf(w: WatchLike, codexLinked: boolean, recordLane: string | null): Scope | null {
-  if (RULE.skip_owners.includes(w.owner_user_id)) return null;
+  if (RULE.skip_owners.includes(w.owner_user_id) || isFormerBuilder(w.owner_user_id)) return null;
   const text = `${w.decision} ${w.next_step ?? ''}`;
   if (codexLinked || /\bCODEX-\d/.test(text)) return 'session_log';
   if ((w.lane ?? '').toUpperCase() === 'CST' || (recordLane ?? '').toUpperCase() === 'CST') return 'cst';
@@ -103,7 +106,7 @@ export interface Judgement {
 }
 
 /** The rule on one Codex row, once its artefacts have been looked up. Pure. */
-export function judge(f: Obj | null, artefacts: Artefact[], noRowWhy: string | null = null): Judgement {
+export function judge(f: Obj | null, artefacts: Artefact[], noRowWhy: string | null = null, builderArtefacts: Artefact[] = []): Judgement {
   if (!f) return { verdict: 'would_not_close', missing: [noRowWhy ?? 'a Codex record this watch points at'], could_not_check: [], proof_type: null, artefacts: [] };
   const missing: string[] = [];
   const pt = proofTypeOf(f);
@@ -111,12 +114,17 @@ export function judge(f: Obj | null, artefacts: Artefact[], noRowWhy: string | n
   let parts: Obj[] = [];
   try { parts = Array.isArray(f['Work Parts']) ? (f['Work Parts'] as Obj[]) : JSON.parse(str(f['Work Parts']) || '[]'); } catch { parts = []; }
   if (!parts.length) missing.push('evidence on the record (the review lists no work parts with evidence)');
-  for (const p of parts) {
+  // Jason (2 Dec): link the evidence, or commit the bench files and attach them. After approval the review's parts
+  // cannot be edited, so artefacts the builder linked in the watch thread ("evidence: …", written onto the log)
+  // cover the narrated and uncommitted parts, but only when every one of them resolves.
+  const builderCovers = builderArtefacts.length > 0 && builderArtefacts.every((a) => a.resolved === true);
+  for (const p of builderCovers ? [] : parts) {
     const ev = str(p.evidence).trim();
     if (!ev || NONE.test(ev)) missing.push(`evidence for "${str(p.what).slice(0, 120)}"`);
     else if (/\bnarrated\b/i.test(ev) && !artefactIds(ev).length && !/https?:\/\//.test(ev)) missing.push(`a linked output (commit, file or log) for "${str(p.what).slice(0, 120)}", which is narrated only`);
     if (/\bnot committed\b|\buncommitted\b/i.test(ev)) missing.push(`a commit for "${str(p.what).slice(0, 120)}" (the log says it is not committed)`);
   }
+  artefacts = [...artefacts, ...builderArtefacts.filter((b) => !artefacts.some((a) => a.id === b.id))];
   const unresolved = artefacts.filter((a) => a.resolved === false);
   for (const a of unresolved) missing.push(`${a.id} to resolve (${a.how})`);
   if (!artefacts.length && parts.length) missing.push('at least one linked commit, PR, execution, evidence record or log the work can be checked against');
@@ -132,13 +140,32 @@ export function missingText(w: WatchLike, codexId: string | null, j: Judgement, 
   const proofHow = j.missing.some((m) => m.startsWith('a proof type'))
     ? `\nTo set the proof type, reply in this thread starting "proof type:" with test_forced or live_natural and one line on what proves it; it is written onto ${codexId ?? 'the log'} as your answer.`
     : '';
+  const evHow = j.missing.some((m) => /narrated only|not committed|^evidence for|at least one linked/.test(m))
+    ? `\nTo link evidence, reply in this thread starting "evidence:" with the commit, PR, EV- record or file link; it is added to ${codexId ?? 'the log'} and checked.`
+    : '';
   return [
     `<@${who}> Supervisor check on ${w.watch_id} (shadow mode: it closes nothing, a person still closes the watch).`,
     `${codexId ? `Codex record ${codexId}` : 'This watch'} does not meet the closure rule yet. Still missing:`,
     ...lines,
     proofHow,
+    evHow,
     `When these are on the record, the watch is ready to close on it. ${RULE.SOP}.`,
   ].filter(Boolean).join('\n');
+}
+
+/** A builder's "evidence: …" reply naming at least one artefact or link, or null. Pure. */
+export function parseEvidenceReply(text: string): string | null {
+  const t = text.replace(/<@[A-Z0-9]+>/g, '').trim();
+  const m = t.match(/^\s*\*?evidence\*?\s*[:=-]\s*([\s\S]{3,1500})$/i);
+  if (!m) return null;
+  if (!artefactIds(m[1]).length && !/https?:\/\//.test(m[1])) return null;
+  return m[1].trim();
+}
+
+/** The text a builder added on their own log from the watch thread: proof type answer and evidence links. Pure. */
+export function builderText(f: Obj): string {
+  const links = Array.isArray(f['Evidence Links']) ? (f['Evidence Links'] as unknown[]).map(str) : [str(f['Evidence Links'])];
+  return [str(f['Proof Type Answer']), ...links].filter(Boolean).join('\n');
 }
 
 /** A builder's "proof type: …" reply, or null. Pure. */
@@ -192,7 +219,11 @@ export async function resolveArtefact(id: string): Promise<Artefact> {
 export function namedArtefacts(f: Obj): string[] {
   let parts: Obj[] = [];
   try { parts = Array.isArray(f['Work Parts']) ? (f['Work Parts'] as Obj[]) : JSON.parse(str(f['Work Parts']) || '[]'); } catch { parts = []; }
-  const text = parts.map((p) => str(p.evidence)).join('\n');
+  return artefactsIn(parts.map((p) => str(p.evidence)).join('\n'));
+}
+
+/** The artefacts a piece of text names. Pure. */
+export function artefactsIn(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(/github\.com\/bhanetworkgh\/([\w.-]+)\/(commit|pull)\/([0-9a-f]{7,40}|\d+)/gi)) out.add(`gh:${m[1]}:${m[2].toLowerCase()}:${m[3]}`);
   for (const a of artefactIds(text)) if (!a.startsWith('pr:') && !a.startsWith('run:') && !a.startsWith('dep-')) out.add(a);
@@ -226,24 +257,43 @@ async function codexFor(w: WatchLike): Promise<{ row: Row | null; how: string | 
 
 const permalink = (ch: string, ts: string) => `https://bayshorizonnetwork.slack.com/archives/${ch}/p${ts.replace('.', '')}`;
 
-/** A "proof type:" reply from the log's own builder in the watch thread, written onto the log. */
-async function collectProofReply(w: WatchLike, row: Row): Promise<string | null> {
+/**
+ * The log's own builder's "proof type:" and "evidence:" replies in the watch thread, written onto their log. Only
+ * the builder named on the log counts; each reply is written once (keyed on its ts). Returns the links of the
+ * replies written this pass.
+ */
+async function collectBuilderReplies(w: WatchLike, row: Row): Promise<string[]> {
   const builder = str(row.fields['Builder User ID']);
-  if (!w.channel_id || !w.thread_ts || !builder || proofTypeOf(row.fields)) return null;
+  if (!w.channel_id || !w.thread_ts || !builder) return [];
   const r = await slack.botCall('conversations.replies', { channel: w.channel_id, ts: w.thread_ts, limit: 200 }, 'form');
-  if (!r.ok) return null;
+  if (!r.ok) return [];
   const msgs = ((r.messages as Obj[]) ?? []).filter((m) => str(m.user) === builder);
-  for (const m of msgs.reverse()) {
-    const ans = parseProofReply(str(m.text));
-    if (!ans) continue;
-    const link = permalink(w.channel_id, str(m.ts));
-    const at = new Date(Number(str(m.ts).split('.')[0]) * 1000).toISOString();
-    await engineWrite.patchRecord('codex', row.id, { 'Proof Type Answer': ans, 'Proof Type Answered At': at, 'Proof Type Answer Link': link }, { endpoint: 'watch-supervisor', method: 'PATCH', key_label: 'server', note: 'builder set the proof type in the watch thread', t0: Date.now() });
-    row.fields['Proof Type Answer'] = ans;
-    await engineEvents.record({ event_type: 'watch_supervisor_proof_type_set', subject_id: w.watch_id, lane: 'BAYS', actor: builder, source_ref: link, detail: { codex: str(row.fields['Codex Entry ID']) || str(row.fields['Submission ID']), answer: ans.slice(0, 600) }, dedupe_key: `watch_sup_pt:${row.id}:${m.ts}` }).catch(() => undefined);
-    return link;
+  const written: string[] = [];
+  const held = Array.isArray(row.fields['Evidence Links']) ? (row.fields['Evidence Links'] as unknown[]).map(str) : [];
+  for (const m of msgs) {
+    const ts = str(m.ts);
+    const link = permalink(w.channel_id, ts);
+    const at = new Date(Number(ts.split('.')[0]) * 1000).toISOString();
+    const codex = str(row.fields['Codex Entry ID']) || str(row.fields['Submission ID']);
+    const opts = { endpoint: 'watch-supervisor', method: 'PATCH', key_label: 'server', note: 'the log\'s builder answered in the watch thread', t0: Date.now() };
+    const pt = proofTypeOf(row.fields) ? null : parseProofReply(str(m.text));
+    if (pt) {
+      await engineWrite.patchRecord('codex', row.id, { 'Proof Type Answer': pt, 'Proof Type Answered At': at, 'Proof Type Answer Link': link }, opts);
+      row.fields['Proof Type Answer'] = pt;
+      await engineEvents.record({ event_type: 'watch_supervisor_proof_type_set', subject_id: w.watch_id, lane: 'BAYS', actor: builder, source_ref: link, detail: { codex, answer: pt.slice(0, 600) }, dedupe_key: `watch_sup_pt:${row.id}:${ts}` }).catch(() => undefined);
+      written.push(link);
+    }
+    const ev = parseEvidenceReply(str(m.text));
+    if (ev && !held.some((h) => h.includes(link))) {
+      const entry = `${at} ${link}: ${ev}`;
+      held.push(entry);
+      await engineWrite.patchRecord('codex', row.id, { 'Evidence Links': [...held] }, opts);
+      row.fields['Evidence Links'] = [...held];
+      await engineEvents.record({ event_type: 'watch_supervisor_evidence_linked', subject_id: w.watch_id, lane: 'BAYS', actor: builder, source_ref: link, detail: { codex, evidence: ev.slice(0, 600) }, dedupe_key: `watch_sup_ev:${row.id}:${ts}` }).catch(() => undefined);
+      written.push(link);
+    }
   }
-  return null;
+  return written;
 }
 
 /* ---------------------------------------------------------------- the pass */
@@ -287,16 +337,19 @@ export async function run(opts: { dry_run?: boolean; watch_id?: string | null; p
     const found = await codexFor(w);
     const scope = scopeOf(w, Boolean(found.row), w.record_lane);
     if (!scope) { skipped++; continue; }
-    const setFrom = !dry && found.row ? await collectProofReply(w, found.row).catch(() => null) : null;
+    const setFrom = !dry && found.row ? (await collectBuilderReplies(w, found.row).catch(() => [] as string[])).join(' ') || null : null;
     const arts = found.row ? await Promise.all(namedArtefacts(found.row.fields).map(resolveArtefact)) : [];
     const noRow = scope === 'session_log' ? null : `a Codex log from <@${w.owner_user_id}> that names ${w.watch_id}${w.record_id ? ` or ${w.record_id}` : ''}, with its proof type and evidence`;
-    const j = judge(found.row?.fields ?? null, arts, noRow);
+    const barts = found.row ? await Promise.all(artefactsIn(builderText(found.row.fields)).map(resolveArtefact)) : [];
+    const j = judge(found.row?.fields ?? null, arts, noRow, barts);
     const codex = found.row ? str(found.row.fields['Codex Entry ID']) || str(found.row.fields['Submission ID']) || null : null;
     const c: Checked = { watch_id: w.watch_id, owner_user_id: w.owner_user_id, scope, codex, found_by: found.how, verdict: j.verdict, missing: j.missing, could_not_check: j.could_not_check, proof_type: j.proof_type, proof_type_set_from: setFrom, posted: null, post_error: null };
     if (!dry) {
       const vh = hash(JSON.stringify([j.verdict, j.missing, j.could_not_check]));
       await engineEvents.record({ event_type: 'watch_supervisor_shadow', subject_id: w.watch_id, lane: 'BAYS', actor: 'watch-supervisor', source_ref: codex, detail: { scope, codex, found_by: found.how, verdict: j.verdict, missing: j.missing, could_not_check: j.could_not_check, proof_type: j.proof_type, artefacts: j.artefacts, auto_close: RULE.auto_close }, dedupe_key: `watch_sup:${w.watch_id}:${vh}` });
-      if (post && j.verdict === 'would_not_close' && w.channel_id && w.thread_ts) {
+      // A still-missing post is about a Codex record, so only a watch whose record was found gets one; the rest are
+      // shadow verdicts only (review, 2 Dec: CST and safety watches about decisions would otherwise be told to write a log).
+      if (post && found.row && j.verdict === 'would_not_close' && w.channel_id && w.thread_ts) {
         const mh = hash(JSON.stringify(j.missing));
         const key = `watch_sup_missing:${w.watch_id}:${mh}`;
         const held = await query(`SELECT 1 FROM engine_events WHERE dedupe_key = $1`, [key]);

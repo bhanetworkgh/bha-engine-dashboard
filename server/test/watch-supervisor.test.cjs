@@ -82,9 +82,33 @@ assert.equal(s.scopeOf({ ...w, decision: 'Pick a launch date' }, false, null), n
 assert.equal(s.scopeOf({ ...w, owner_user_id: 'U0A9V97949F' }, true, null), null);
 ok('scope: session logs, CST and safety; Jason\'s own decisions are not supervised');
 
+assert.equal(s.scopeOf({ ...w, owner_user_id: 'U0BKT6MAW2Y' }, true, null), null);
+ok('a former builder\'s watch is not supervised');
+assert.equal(s.scopeOf({ ...w, decision: 'Merge the burn-in branch to develop' }, false, null), null);
+assert.equal(s.scopeOf({ ...w, decision: 'Draft the auth leak and incidents contract' }, false, null), null);
+assert.equal(s.scopeOf({ ...w, decision: 'Confirm the alert fires on the rack' }, false, null), null);
+assert.equal(s.scopeOf({ ...w, decision: 'Fix the water leak under tray 2' }, false, null), 'safety');
+ok('safety scope does not catch burn-in, an auth leak or an alert that fires');
+
+assert.equal(s.parseEvidenceReply('evidence: https://github.com/bhanetworkgh/bhavfarm/commit/3f9a2c1e'), 'https://github.com/bhanetworkgh/bhavfarm/commit/3f9a2c1e');
+assert.equal(s.parseEvidenceReply('evidence: I tested it all'), null);
+assert.equal(s.parseEvidenceReply('here is my evidence: EV-1796000000000-ABCD'), null);
+ok('an "evidence:" reply counts only when it links something');
+
+const linked = { ...kavin, 'Proof Type Answer': 'live_natural, on the rack', 'Evidence Links': ['2026-12-03 link: https://github.com/bhanetworkgh/bhavfarm/commit/3f9a2c1e'] };
+const ba = s.artefactsIn(s.builderText(linked));
+assert.ok(ba.includes('gh:bhavfarm:commit:3f9a2c1e'));
+j = s.judge(linked, [], null, [{ id: 'gh:bhavfarm:commit:3f9a2c1e', resolved: true, how: 'a commit' }]);
+assert.equal(j.verdict, 'would_close');
+j = s.judge(linked, [], null, [{ id: 'gh:bhavfarm:commit:3f9a2c1e', resolved: false, how: 'a commit' }]);
+assert.equal(j.verdict, 'would_not_close');
+assert.ok(j.missing.some((m) => m.includes('narrated only')));
+ok('evidence the builder linked in the thread covers the narrated parts only when every link resolves');
+
 const text = s.missingText(w, 'CODEX-X', s.judge(kavin, []), 'U0BNQGG020Y');
 assert.match(text, /^<@U0BNQGG020Y> Supervisor check on DW-1 \(shadow mode/);
 assert.match(text, /reply in this thread starting "proof type:"/);
+assert.match(text, /reply in this thread starting "evidence:"/);
 ok('the still-missing reply tags the builder, says shadow mode and how to set the proof type');
 
 const arts = s.namedArtefacts({ 'Work Parts': [{ evidence: 'https://github.com/bhanetworkgh/bhavfarm/pull/115 and EV-1796000000000-ABCD, execution 99724' }] });
