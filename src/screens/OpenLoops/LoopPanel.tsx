@@ -2,6 +2,17 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BUILDER_NAMES, LOOP_LANE_TAGS, type Loop, type LoopEdit, type LoopLaneTag, type LoopStatus } from '../../data';
 import { LOOP_STATUS_DEFS } from './definitions';
+
+/** Slack id to builder key, for the working builder's name (the server's SLACK_TO_BUILDER). */
+const SLACK_BUILDER: Record<string, string> = {
+  U0AEW3TBYH1: 'destiny',
+  U0A9V97949F: 'jason',
+  U0AD1V1D65N: 'kaiqi',
+  U0AF011R821: 'jegan',
+  U0AC6RFNP3P: 'ahad',
+  U0BKT6MAW2Y: 'hardik',
+  U0BNQGG020Y: 'kavin',
+};
 import { laneLabel } from '../../lib';
 import { Button } from '../../components/ui';
 
@@ -214,6 +225,7 @@ export function LoopPanel({
             <ReadOnly label="Source link" value={loop.source.kind === 'slack' ? loop.source.ref : null} href={loop.source.kind === 'slack' ? loop.source.url : null} />
             <ReadOnly label="Raised in" value={loop.raised_in} />
             <ReadOnly label="Assignee Slack id" value={loop.assignee_slack_id} />
+            <ReadOnly label="Working builder" value={loop.working_builder ? (BUILDER_NAMES[SLACK_BUILDER[loop.working_builder] ?? ''] ?? loop.working_builder) : null} />
             <ReadOnly label="Last modified" value={loop.last_modified ? loop.last_modified.replace('T', ' ').slice(0, 16) : null} />
           </div>
         </div>

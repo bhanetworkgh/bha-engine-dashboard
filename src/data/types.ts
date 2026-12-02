@@ -521,6 +521,8 @@ export interface Loop {
   raised_in: string | null;
   lane_tag: LoopLaneTag | null;
   assignee_slack_id: string | null;
+  /** The builder doing the work when they are not the lane owner (Jason, 2 Dec 2026). A Slack id. */
+  working_builder: string | null;
   /**
    * The table's last_modified formula (LAST_MODIFIED_TIME()), added 9 Sept
    * 2026. Every loop that existed before stamps from that day, so it says

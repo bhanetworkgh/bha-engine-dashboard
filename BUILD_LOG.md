@@ -17008,3 +17008,10 @@ Files:      server/src/mcp/doctrineDrillTools.ts, CLAUDE.md, BUILD_LOG.md
 Problem:    CI typecheck: `{ ok: true, dry_run: dry, ...r }` named dry_run twice (storeDoctrine's answer already carries it).
 Fix:        Return `{ ok: true, ...r }`. CI run 46963540489 green on both jobs.
 Decision:   One tool, write_doctrine_record, calling systemFeeds.storeDoctrine, so the no-silent-edits rules are the route's own. Destiny or Jason, refused on any agent token, dry_run, audited kind doctrine. Same day: DW-1794538348114-NXK2 closed as answered on Jason's 18:41 message (audit 9938).
+
+## 2026-12-02 22:10 — Lane owner is the assignee, the builder doing the work is working_builder
+Intent:     Jason (C0ASMPYQLG3 1796232841.990779) asked for the lane-owner vs builder pattern to be the standard, so Genie never routes the question back to him. Genie's rover loop for Kavin on VFARM_HARDWARE was refused lane_owner_mismatch (audit 9897) until Jason said to assign Jegan and record Kavin as working_builder (LOOP-1796237034625-QE9V, audit 9898).
+Files:      server/src/writeGuards.ts, server/src/sources.ts, src/data/types.ts, src/screens/OpenLoops/LoopPanel.tsx, server/src/mcp/writeTools.ts, server/src/mcp/agentDescriptions.ts, server/src/mcp/index.ts, server/test/mcp-write.test.cjs, CLAUDE.md
+Problem:    The create guard refused any assignee who was not the lane owner and asked the caller to confirm, so every cross-builder loop needed Jason.
+Fix:        planCreate now makes the lane owner the assignee and records the named assignee as working_builder (unless the caller already set working_builder); confirmed_assignee still keeps the named assignee for an explicit override. The loop row carries working_builder and the loop panel shows it by name. mcp-write test 4 now proves the rule with a dry run (it asserted the old refusal, and a MEDIA owner who has since changed).
+Decision:   Create only. An update that changes the assignee is untouched; a builder moving a loop to themselves is a move, which has its own rules.

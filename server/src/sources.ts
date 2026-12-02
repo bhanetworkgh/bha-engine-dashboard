@@ -337,6 +337,7 @@ export function mapLoop(rec: AtRecord, owner: string, table: string): Loop {
     raised_in: str(f.raised_in),
     lane_tag,
     assignee_slack_id: str(f['Assignee Slack User ID']),
+    working_builder: str(f.working_builder),
     last_modified: iso(f.last_modified),
     closed_at: null,
     note: null,

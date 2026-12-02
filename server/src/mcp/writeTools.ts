@@ -635,7 +635,7 @@ const listWritableKinds: ToolDefinition = {
 const createRecord: ToolDefinition = {
   name: 'create_record',
   description:
-    'Create one record. Runs every guard for the kind first — for loops the lane set, lane-owner gate and duplicate gate the Bays Tools Router runs — and writes nothing if one refuses, returning ok:false with the reason (possible_duplicate, lane_owner_mismatch, missing_required, invalid_value, already_exists) and what to send to proceed. Never overwrites: a natural id already held is refused. On success returns the stored row, its id and natural_id. For codex, patterns and commercial the new record is also ingested into its BHARAG workspace, reported separately as ingested_to_bharag. A pattern also gets its Google Doc (title "Build Pattern -- <pattern_name> -- <drafted_by>", the same text BHARAG receives, in the build patterns Drive folder), reported as doc_created and doc_id — a Doc that fails never undoes the record. The Doc’s id and link are then kept on the pattern row as doc_id and doc_link (doc_link_saved), so find_records can hand the link back later.',
+    'Create one record. Runs every guard for the kind first — for loops the lane set, lane-owner rule and duplicate gate — and writes nothing if one refuses, returning ok:false with the reason (possible_duplicate, missing_required, invalid_value, already_exists) and what to send to proceed. A loop is assigned to its lane owner: an assignee who is not the lane owner is recorded as working_builder and the owner becomes the assignee (Jason, 2 Dec 2026); pass confirmed_assignee only when Jason or Destiny explicitly override that. Never overwrites: a natural id already held is refused. On success returns the stored row, its id and natural_id. For codex, patterns and commercial the new record is also ingested into its BHARAG workspace, reported separately as ingested_to_bharag. A pattern also gets its Google Doc (title "Build Pattern -- <pattern_name> -- <drafted_by>", the same text BHARAG receives, in the build patterns Drive folder), reported as doc_created and doc_id — a Doc that fails never undoes the record. The Doc’s id and link are then kept on the pattern row as doc_id and doc_link (doc_link_saved), so find_records can hand the link back later.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -644,7 +644,7 @@ const createRecord: ToolDefinition = {
       natural_id: { type: 'string', description: 'Only for a kind whose id is not a field (pattern_candidates: CAND-<ms>-<4>). Minted when absent.' },
       builder_id: { type: 'string', description: 'Codex only: whose log it is.' },
       confirmed_new: { type: 'boolean', description: 'The person has confirmed this is not one of the possible duplicates returned.' },
-      confirmed_assignee: { type: 'boolean', description: 'The person has confirmed the assignee even though they do not own the lane.' },
+      confirmed_assignee: { type: 'boolean', description: 'Keep the named assignee even though they do not own the lane, only on an explicit override by Jason or Destiny. Without it the lane owner is the assignee and the named builder becomes working_builder.' },
       drafted_by: { type: 'string', description: 'Patterns and commercial: who drafted it, for the document title ("Build Pattern -- <pattern_name> -- <drafted_by>"). Default "Bays".' },
       ...GUARD_ARGS,
     },
