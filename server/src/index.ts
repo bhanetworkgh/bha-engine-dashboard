@@ -2069,7 +2069,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
           key_label: 'DASHBOARD_INBOUND_KEY',
           natural_id: w.buyer_intake_id,
           outcome: w.stored === 'merged' ? 'updated' : w.inserted ? 'inserted' : 'updated',
-          detail: `${w.stored === 'merged' ? `repeat sign-up added to lead ${w.merged_into?.id}, no new lead; ` : ''}${w.answers} answers${w.missing_questions.length ? `, ${w.missing_questions.length} Form A questions not sent` : ''}${w.unexpected_questions.length ? `, ${w.unexpected_questions.length} unexpected` : ''}`,
+          detail: `${w.stored === 'merged' ? `repeat sign-up added to lead ${w.merged_into?.id}, no new lead; ` : ''}${w.answers} answers${w.missing_questions.length ? `, ${w.missing_questions.length} questions not sent` : ''}${w.unexpected_questions.length ? `, ${w.unexpected_questions.length} unexpected` : ''}`,
           ms: Date.now() - t0,
         });
         return send(res, w.inserted ? 201 : 200, { ok: true, ...w });

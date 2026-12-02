@@ -98,7 +98,9 @@ const req = (m) => require(path.join(DIST, 'server/src', m));
     assert.equal(r.source_channel, 'not_recorded');
     ok('a signup whose site sent no arrival reads not_recorded, never direct');
     const e6 = `attr-f-${t}@example.org`;
-    await early.storeFormA({ name: 'Pat', email: e6, buyer_intake_id: `VFBUYER-ATTR-${t}-F`, source_surface: 'website', answers: { 'Full name': 'Pat', 'Email address': e6, 'Early Access lane': 'Household', 'What would you like vFarm to help you accomplish?': 'greens' } });
+    const w6 = await early.storeFormA({ name: 'Pat', email: e6, buyer_intake_id: `VFBUYER-ATTR-${t}-F`, source_surface: 'website', answers: { 'Full name': 'Pat', 'Email address': e6, 'Early Access lane': 'Household', 'What would you like vFarm to help you accomplish?': 'greens' } });
+    // A website lead is asked four questions, so four answers is complete (2 Dec 2026).
+    assert.deepEqual([w6.missing_questions, w6.unexpected_questions], [[], []]);
     await early.storeAttribution(early.readAttribution({ email: e6, utm: tags, page: '/vfarm' }));
     r = (await query(`SELECT source_surface, organization_name, utm_source, source_page, form_a FROM engine_vfarm_leads WHERE email = $1`, [e6])).rows[0];
     assert.deepEqual([r.source_surface, r.organization_name, r.utm_source, r.source_page], ['website', null, 'tiktok', '/vfarm']);

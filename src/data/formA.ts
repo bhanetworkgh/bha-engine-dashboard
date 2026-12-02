@@ -69,3 +69,15 @@ export const FORM_A_GROUPS: { title: string; questions: string[] }[] = [
 
 /** The 24 answers (Form A's 23 plus the Early Access lane, 2 Dec 2026), in the form's order. */
 export const FORM_A_QUESTIONS: string[] = FORM_A_GROUPS.flatMap((g) => g.questions);
+
+/**
+ * The four questions the /vfarm website form asks (2 Dec 2026, Destiny — PR #4 / NZPQ, Form A
+ * retired). A website lead is checked against these, never against Form A's 24: a four-field
+ * sign-up is complete, not missing twenty answers.
+ */
+export const WEBSITE_QUESTIONS: string[] = ['Full name', 'Email address', 'Early Access lane', 'What would you like vFarm to help you accomplish?'];
+
+/** The questions a lead from this surface was asked. */
+export function questionsFor(surface: string | null | undefined): string[] {
+  return surface === 'website' ? WEBSITE_QUESTIONS : FORM_A_QUESTIONS;
+}

@@ -43,7 +43,7 @@ import * as engineEvents from './engineEvents';
 import * as events from './events';
 import * as vfarmCustomerEvents from './vfarmCustomerEvents';
 import { offersByLead } from './vfarmGates';
-import { FORM_A_QUESTIONS } from '../../src/data/formA';
+import { FORM_A_QUESTIONS, questionsFor } from '../../src/data/formA';
 import type { Intake2Invite, Intake2Stored } from '../../src/data/intake2';
 import * as intake2 from './intake2';
 import * as chargeGate from './chargeGate';
@@ -951,6 +951,8 @@ export async function storeFormA(body: Record<string, unknown>): Promise<FormAWr
       .recordLead({ id: out.id, buyer_intake_id: buyer, early_access_lead_id: stored.early_access_lead_id, correlation_id: stored.correlation_id, source_campaign: stored.source_campaign, source_surface: surface, at: submittedAt })
       .catch((e) => console.error(`[vfarm-customers] lead event not recorded for ${buyer}: ${(e as Error).message}`));
   }
+  // A website lead is asked four questions, a Form A lead 24: judge each against its own form.
+  const asked = questionsFor(surface);
   const known = new Set(FORM_A_QUESTIONS);
   return {
     id: out.id,
@@ -960,7 +962,7 @@ export async function storeFormA(body: Record<string, unknown>): Promise<FormAWr
     merged_into: out.merged_into,
     answers: Object.keys(answers).length,
     unexpected_questions: Object.keys(answers).filter((k) => !known.has(k)),
-    missing_questions: FORM_A_QUESTIONS.filter((q) => !(q in answers)),
+    missing_questions: asked.filter((q) => !(q in answers)),
     ignored_fields: Object.keys(body).filter((k) => !ENGINE_FIELDS.includes(k)),
   };
 }
