@@ -16,7 +16,7 @@ const row = (id, loop, builder, status, lane, what = 'x') => ({ id, natural_id: 
 // Who is a leaver, and where a lane's loops go.
 ok(h.isLeaverTable('hardik') && h.isLeaverTable('kaiqi'), 'hardik and kaiqi are leavers\' tables');
 ok(!h.isLeaverTable('destiny') && !h.isLeaverTable('jegan') && !h.isLeaverTable('nobody'), 'an active builder, or no builder, is not');
-ok(h.heirTable('VFARM_HARDWARE') === 'jegan' && h.heirTable('CST') === 'ahad' && h.heirTable('KIOSK') === 'kavin', 'a lane goes to its owner\'s table');
+ok(h.heirTable('VFARM_HARDWARE') === 'jegan' && h.heirTable('CST') === 'destiny' && h.heirTable('KIOSK') === 'kavin', 'a lane goes to its owner\'s table');
 ok(h.heirTable('MEDIA') === 'destiny' && h.heirTable('CAD_API') === 'destiny' && h.heirTable('GENIE') === 'destiny', 'the lanes Hardik and Kaiqi held go to Destiny');
 ok(h.heirTable('') === 'destiny' && h.heirTable(null) === 'destiny' && h.heirTable('UNASSIGNED') === 'destiny' && h.heirTable('CAPITAL') === 'destiny', 'no lane, UNASSIGNED and an ownerless lane go to Destiny');
 for (const lane of Object.keys(LANE_OWNERS)) ok(!h.isLeaverTable(h.heirTable(lane)), `${lane} never goes to a leaver's table`);
@@ -40,7 +40,7 @@ const rows = [
 const p = h.plan(rows, 'hardik');
 const to = Object.fromEntries(p.moves.map((m) => [m.loop_id, m.to]));
 ok(p.moves.length === 4, 'four open loops held once move');
-ok(to['LOOP-1-AAAA'] === 'destiny' && to['LOOP-2-BBBB'] === 'jegan' && to['LOOP-4-DDDD'] === 'destiny' && to['LOOP-5-EEEE'] === 'ahad', 'each goes to its lane owner, else Destiny');
+ok(to['LOOP-1-AAAA'] === 'destiny' && to['LOOP-2-BBBB'] === 'jegan' && to['LOOP-4-DDDD'] === 'destiny' && to['LOOP-5-EEEE'] === 'destiny', 'each goes to its lane owner, else Destiny');
 ok(!('LOOP-3-CCCC' in to), 'a closed loop is history and stays');
 ok(!('LOOP-11-HHHH' in to), 'a loop on someone else\'s table is not touched');
 ok(p.moves.find((m) => m.loop_id === 'LOOP-1-AAAA').row_id === '1' && p.moves.find((m) => m.loop_id === 'LOOP-4-DDDD').lane === '(none)', 'a move names its row, and a loop with no lane says so');
@@ -49,7 +49,7 @@ ok(twice && twice.reason === 'held_twice' && twice.rows.length === 2 && /will no
 ok(!p.not_moved.some((x) => x.loop_id === 'LOOP-9-GGGG'), 'two closed copies are history, not a fault to raise');
 const noId = p.not_moved.filter((x) => x.reason === 'no_loop_id');
 ok(noId.length === 1 && noId[0].rows[0].id === '8', 'an open row with no loop_id is listed and not moved; a closed one is left alone');
-ok(p.by_new_owner.destiny === 2 && p.by_new_owner.jegan === 1 && p.by_new_owner.ahad === 1, 'counts by new owner');
+ok(p.by_new_owner.destiny === 3 && p.by_new_owner.jegan === 1 && !p.by_new_owner.ahad, 'counts by new owner');
 ok(p.by_lane.MEDIA === 1 && p.by_lane['(none)'] === 1, 'counts by lane');
 ok(p.moves.length + p.not_moved.length === 6, 'every open loop on the table is either moved or named as not moved');
 
