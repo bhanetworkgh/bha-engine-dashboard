@@ -16936,3 +16936,10 @@ Intent:     Phase 1 proof on the real path: Genie starts its own builds at the g
 Files:      server/src/mcp/index.ts, server/src/index.ts
 Fix:        start_build, choose_build_path and record_build_outcome added to Genie's scope (the asker's Slack id is the requester). builderTrail.rerun() runs once per boot over every Codex log from 1 Dec 2026, writing only logs whose trail changed, one engine_writes line (endpoint boot, method BUILDER_TRAIL) with the counts and the violations.
 Decision:   rerun_builder_trail stays a person's tool; the boot pass is the engine's own.
+
+## 2026-12-02 09:05 — Form A: the Early Access lane question (PR #4 blocker 4)
+Intent:     bhanetwork-site PR #4 (NZPQ) sends a lane (Household / Industrial / Building Owner) under the Form A question "Early Access lane"; the dashboard must know that question so it groups it on the lead and does not report it as unexpected.
+Files:      src/data/formA.ts
+Problem:    FORM_A_QUESTIONS held Form A's 23 questions and no lane, so a lead carrying it would list "Early Access lane" under unexpected_questions and show it outside the groups.
+Fix:        "Early Access lane" added to "Who they are", after Email address. Question 20 keeps its live Form A title (read from the live form 2 Dec: still the reservation wording), because a key that differs from Form A's is a different key. The System Registry row for xxME1VLRkPdlLpaV was renamed from the retired "Lead Notifier" to "vFarm Early Access — Website Intake" with its real trigger (write_registry, audit 9780).
+Decision:   Form A itself still has no lane question and requires 20 of its 23; that change is on Google's side and is the next step before the site or the intake workflow change goes live.

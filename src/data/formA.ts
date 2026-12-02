@@ -26,7 +26,10 @@
 export const FORM_A_GROUPS: { title: string; questions: string[] }[] = [
   {
     title: 'Who they are',
-    questions: ['Full name', 'Email address', 'Organization / household name', 'Which best describes you or your organization?'],
+    /* "Early Access lane" (2 Dec 2026, PR #4 / NZPQ): the /vfarm form's four-field version asks
+     * "Which fits you best?" and sends Household or Industrial / Building Owner, written into
+     * Form A under this question text (Jason approved, #bha-media-twin 1796150685.546319). */
+    questions: ['Full name', 'Email address', 'Early Access lane', 'Organization / household name', 'Which best describes you or your organization?'],
   },
   {
     title: 'Where',
@@ -64,5 +67,5 @@ export const FORM_A_GROUPS: { title: string; questions: string[] }[] = [
   },
 ];
 
-/** The 23 answers, in the form's order. */
+/** The 24 answers (Form A's 23 plus the Early Access lane, 2 Dec 2026), in the form's order. */
 export const FORM_A_QUESTIONS: string[] = FORM_A_GROUPS.flatMap((g) => g.questions);
