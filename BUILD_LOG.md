@@ -16992,3 +16992,5 @@ Files:      docs/contracts/se8l-triggers-and-writes.md, .github/workflows/ci.yml
 Problem:    The rule and the writes were built on 27 Oct, but nothing ran their database tests, and the spec was only in code, so Genie could not find X, Y, A, B, Z or P.
 Fix:        The spec and evidence checklist written from the code; test:se8l-episode and test:research-signals-open in the unit job, test:se8l-episode-db and test:se8l-writes in the database job, each required to print its last line.
 Decision:   The episode test runs before the write-rule test, because it needs a database holding no doctrine. The watcher stays off.
+Problem (CI run 46952756802): test:se8l-writes failed before any check, "TypeError: Class extends value undefined is not a constructor or null" at payNote.js. Requiring systemFeeds first walks systemFeeds -> paySync -> payNote -> systemFeeds while FeedError is not yet defined.
+Fix:        The test loads payNote first, the order the server loads it in. The episode test and every pure test passed on the same run.

@@ -73,6 +73,9 @@ const bharag = http.createServer((req, res) => {
   const DIST = path.join(__dirname, '../../server-dist/server/src');
   const { migrate } = require(`${DIST}/migrations.js`);
   const { query, closePool } = require(`${DIST}/pg.js`);
+  // payNote first, as the server loads it: requiring systemFeeds first walks the import cycle
+  // systemFeeds -> ... -> paySync -> payNote -> systemFeeds and meets FeedError before it is defined.
+  require(`${DIST}/payNote.js`);
   const feeds = require(`${DIST}/systemFeeds.js`);
   const vrfk = require(`${DIST}/publicationDecision.js`);
   const gap = require(`${DIST}/doctrineGap.js`);
