@@ -130,6 +130,7 @@ import * as renewalReminder from './renewalReminder';
 import * as skillWatch from './skillWatch';
 import * as codeCheckWatch from './codeCheckWatch';
 import * as sopCheck from './sopCheck';
+import * as watchSupervisor from './watchSupervisor';
 import * as codeCheckTools from './mcp/codeCheckTools';
 import * as codeCheckDraft from './codeCheckDraft';
 import * as serviceReads from './serviceReads';
@@ -4141,6 +4142,7 @@ async function boot(): Promise<void> {
     codeCheckWatch.startSweeping();
     slackApps.startReading();
     sopCheck.startSweeping();
+    watchSupervisor.startSweeping();
     intake2.startSweeping();
     // The code review record posts of the last two days, redrawn in the current card (codeReview.ts, 14 Nov 2026).
     void codeReview.redrawRecent(2).catch((e) => console.error(`[code-review] boot redraw failed: ${e instanceof Error ? e.message : String(e)}`));

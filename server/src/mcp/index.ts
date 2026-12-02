@@ -193,6 +193,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'open_decision_watch', 'list_decision_watches', 'close_decision_watch',
         // 2026-11-26: the closure SOP check over every watch (Jason, C0ASMPYQLG3 1795642017.292079).
         'classify_decision_watches',
+        // 2026-12-02: the watch Supervisor's shadow verdicts (Jason, C0ASMPYQLG3 1796235110.417289).
+        'read_watch_supervisor',
         // 2026-10-11: attach an SOP written after the watch was opened (Jason, 1791746835.121559).
         'update_decision_watch',
         // 2026-10-18: pause a watch's reminders until a date the person names, at most 14 days,
