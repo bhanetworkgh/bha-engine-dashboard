@@ -110,7 +110,7 @@ export const writeDoctrineRecordTool: ToolDefinition = {
       const r = await systemFeeds.storeDoctrine(body);
       const id = str((rec as Record<string, unknown>).doctrine_id).toUpperCase();
       await auditClose(audit, { outcome: dry ? 'dry_run' : r.inserted ? 'applied' : 'unchanged', detail: `${id} ${str((rec as Record<string, unknown>).version)}: ${r.inserted ? 'stored' : 'already held unchanged'}`, natural_id: id, after: r });
-      return { ok: true, dry_run: dry, ...r, audit_id: audit };
+      return { ok: true, ...r, audit_id: audit };
     } catch (e) {
       if (e instanceof systemFeeds.FeedError) return refuse(e.status === 409 ? 'conflict' : 'bad_request', e.message);
       await auditClose(audit, { outcome: 'error', detail: e instanceof Error ? e.message : String(e) });
