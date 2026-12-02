@@ -795,7 +795,18 @@ export interface FormAWrite {
   ignored_fields: string[];
 }
 
-const ENGINE_FIELDS = ['name', 'email', 'organisation', 'organization', 'answers', 'early_access_lead_id', 'buyer_intake_id', 'correlation_id', 'source_campaign', 'submitted_at'];
+const ENGINE_FIELDS = ['name', 'email', 'organisation', 'organization', 'answers', 'early_access_lead_id', 'buyer_intake_id', 'correlation_id', 'source_campaign', 'submitted_at', 'source_surface'];
+
+/**
+ * Where a lead was written from (2 Dec 2026, Destiny — Form A retired per his 16 Nov decision,
+ * C0ASMPYQLG3 1794832065.523199): the /vfarm website form posts straight here through n8n's
+ * Website Intake as `website`; Hardik's old tracker posted `form_a`, and anything else, or nothing,
+ * stays `form_a` so the leads already held read the same.
+ */
+export const LEAD_SURFACES = ['form_a', 'website'] as const;
+export function leadSurface(v: unknown): (typeof LEAD_SURFACES)[number] {
+  return typeof v === 'string' && (LEAD_SURFACES as readonly string[]).includes(v.trim()) ? (v.trim() as (typeof LEAD_SURFACES)[number]) : 'form_a';
+}
 
 function opt(v: unknown, max: number): string | null {
   if (v === null || v === undefined) return null;
@@ -862,6 +873,7 @@ export async function storeFormA(body: Record<string, unknown>): Promise<FormAWr
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new SubmissionError(422, 'email is required and must look like an address (or answers["Email address"]).');
 
   const submitted = opt(body.submitted_at, 100);
+  const surface = leadSurface(body.source_surface);
   const stored: FormAStored = {
     answers,
     early_access_lead_id: opt(body.early_access_lead_id, 200),
@@ -913,7 +925,7 @@ export async function storeFormA(body: Record<string, unknown>): Promise<FormAWr
     }
     const r = await db.query<{ id: string; inserted: boolean }>(
       `INSERT INTO engine_vfarm_leads (full_name, email, organization_name, source_surface, source_campaign, submitted_at, form_a)
-       VALUES ($1, $2, $3, 'form_a', $4, $5, $6::jsonb)
+       VALUES ($1, $2, $3, $7, $4, $5, $6::jsonb)
        ON CONFLICT ((form_a->>'buyer_intake_id')) WHERE form_a ? 'buyer_intake_id'
        DO UPDATE SET full_name = EXCLUDED.full_name,
                      email = EXCLUDED.email,
@@ -922,7 +934,7 @@ export async function storeFormA(body: Record<string, unknown>): Promise<FormAWr
                      submitted_at = EXCLUDED.submitted_at,
                      form_a = EXCLUDED.form_a || jsonb_build_object('resubmissions', COALESCE(engine_vfarm_leads.form_a->'resubmissions', '[]'::jsonb))
        RETURNING id, (xmax = 0) AS inserted`,
-      [name, email, org, stored.source_campaign, submittedAt, JSON.stringify(stored)],
+      [name, email, org, stored.source_campaign, submittedAt, JSON.stringify(stored), surface],
     );
     // The link the signup came from, if the website intake has already posted it (10 Nov 2026).
     await applyAttribution(db as unknown as { query: typeof query }, email);
@@ -936,7 +948,7 @@ export async function storeFormA(body: Record<string, unknown>): Promise<FormAWr
   // writes the event the next time the process starts.
   if (!out.merged_into) {
     await vfarmCustomerEvents
-      .recordLead({ id: out.id, buyer_intake_id: buyer, early_access_lead_id: stored.early_access_lead_id, correlation_id: stored.correlation_id, source_campaign: stored.source_campaign, source_surface: 'form_a', at: submittedAt })
+      .recordLead({ id: out.id, buyer_intake_id: buyer, early_access_lead_id: stored.early_access_lead_id, correlation_id: stored.correlation_id, source_campaign: stored.source_campaign, source_surface: surface, at: submittedAt })
       .catch((e) => console.error(`[vfarm-customers] lead event not recorded for ${buyer}: ${(e as Error).message}`));
   }
   const known = new Set(FORM_A_QUESTIONS);

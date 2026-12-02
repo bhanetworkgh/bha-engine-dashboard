@@ -16943,3 +16943,10 @@ Files:      src/data/formA.ts
 Problem:    FORM_A_QUESTIONS held Form A's 23 questions and no lane, so a lead carrying it would list "Early Access lane" under unexpected_questions and show it outside the groups.
 Fix:        "Early Access lane" added to "Who they are", after Email address. Question 20 keeps its live Form A title (read from the live form 2 Dec: still the reservation wording), because a key that differs from Form A's is a different key. The System Registry row for xxME1VLRkPdlLpaV was renamed from the retired "Lead Notifier" to "vFarm Early Access — Website Intake" with its real trigger (write_registry, audit 9780).
 Decision:   Form A itself still has no lane question and requires 20 of its 23; that change is on Google's side and is the next step before the site or the intake workflow change goes live.
+
+## 2026-12-02 — Form A retired: the website lead is written straight to the dashboard
+Intent:     Destiny's 16 Nov decision (C0ASMPYQLG3 1794832065.523199): the /vfarm site is the only Early Access source. n8n's Website Intake posts each signup to /api/engine/vfarm-leads itself instead of submitting into Hardik's Form A.
+Files:      server/src/earlyAccess.ts, server/src/feeds.ts, server/test/vfarm-lead-attribution.test.cjs
+Problem:    storeFormA wrote source_surface 'form_a' on every lead, so a website signup would read as Form A.
+Fix:        storeFormA takes an optional source_surface, 'website' or 'form_a' (anything else stays form_a, so held leads read the same); the lead event carries it and Home's feed says "Website /vfarm". Organisation was already optional. New check in test:vfarm-lead-attribution: a four-field website signup stores with no organisation, its lane, source website and its tags.
+Decision:   An allow-list rather than a free string, so a typo cannot invent a surface the pages do not know.

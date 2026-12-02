@@ -255,7 +255,7 @@ export async function moved(now = Date.now()): Promise<FeedItem[]> {
       at: iso(l.created_at),
       what: 'Early Access lead',
       title: l.full_name,
-      detail: [l.organization_name, l.source_surface === 'form_a' ? 'Form A' : l.source_surface].filter(Boolean).join(' · '),
+      detail: [l.organization_name, l.source_surface === 'form_a' ? 'Form A' : l.source_surface === 'website' ? 'Website /vfarm' : l.source_surface].filter(Boolean).join(' · '),
       where: 'vFarm',
       status: null,
       health: 'ok',
