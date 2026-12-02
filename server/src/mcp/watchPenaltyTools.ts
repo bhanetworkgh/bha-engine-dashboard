@@ -4,6 +4,7 @@
  *                           the overrides, and every open watch in scope grouped for Jason's 30-day Pilot 1 push.
  *   switch_watch_penalty    write connection, no agent's scope: on or off, Destiny or Jason, a reason. On only after
  *                           the announcement has gone out; only escalations after it count.
+ *                           With announcement_link it records the single public announcement instead (2 Dec 2026).
  *   override_watch_penalty  write connection, no agent's scope: Destiny or Jason, a written reason, kept on record.
  */
 import * as wp from '../watchPenalty';
@@ -26,13 +27,19 @@ export const readWatchPenalties: ToolDefinition = {
 
 export const switchWatchPenalty: ToolDefinition = {
   name: 'switch_watch_penalty',
-  description: 'Switch the Decision Watch pay penalty on or off. Destiny (U0AEW3TBYH1) or Jason (U0A9V97949F) only, as requester_user_id, with a reason. Switch it on only after the announcement has been posted: only escalations after the moment it is switched on count, and nothing is applied backwards. Off stops new penalties; ones already recorded stay. Audited on engine_mcp_writes (kind watch_penalty).',
-  inputSchema: { type: 'object', properties: { on: { type: 'boolean' }, reason: { type: 'string' }, requester_user_id: { type: 'string' } }, required: ['on', 'reason', 'requester_user_id'], additionalProperties: false },
+  description: 'Switch the Decision Watch pay penalty on or off, or record its announcement. With announcement_link (the Slack link of the single public announcement) it records the announcement instead of switching: its date brings the rule into full policy effect, and every penalty applied before it is named in the audit record as a pre-announcement application (SOP e2b7864b); `on` is then ignored. The switch cannot be turned on until the announcement is on record. Destiny (U0AEW3TBYH1) or Jason (U0A9V97949F) only, as requester_user_id, with a reason. Switch it on only after the announcement has been posted: only escalations after the moment it is switched on count, and nothing is applied backwards. Off stops new penalties; ones already recorded stay. Audited on engine_mcp_writes (kind watch_penalty).',
+  inputSchema: { type: 'object', properties: { on: { type: 'boolean' }, reason: { type: 'string' }, requester_user_id: { type: 'string' }, announcement_link: { type: 'string', description: 'The Slack link of the posted announcement. Records it; does not switch.' }, announced_at: { type: 'string', description: 'ISO time it was posted; read from the link when left out.' } }, required: ['reason', 'requester_user_id'], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Switch the watch pay penalty' },
   handler: async (args, deps) => {
     const requester = typeof args.requester_user_id === 'string' ? args.requester_user_id.trim() : null;
     if (deps.agent) return { ok: false, reason: 'not_on_agent_token', message: 'A person switches the pay penalty, never an agent.' };
     const audit = await auditOpen({ tool: 'switch_watch_penalty', args, access: deps.access, kind: 'watch_penalty', requester, dry_run: false });
+    if (typeof args.announcement_link === 'string' && args.announcement_link.trim()) {
+      const r = await wp.recordAnnouncement(args.announcement_link, requester, typeof args.announced_at === 'string' ? args.announced_at : undefined);
+      await auditClose(audit, { outcome: r.ok ? 'applied' : 'refused', detail: String(r.ok ? 'announcement recorded' : r.reason) });
+      return { ...r, audit_id: audit };
+    }
+    if (typeof args.on !== 'boolean') { await auditClose(audit, { outcome: 'refused', detail: 'on_required' }); return { ok: false, reason: 'on_required', message: 'Send on (true or false), or announcement_link.', audit_id: audit }; }
     const r = await wp.setSwitch(args.on === true, requester, String(args.reason ?? ''));
     await auditClose(audit, { outcome: r.ok ? 'applied' : 'refused', detail: String(r.ok ? (args.on ? 'on' : 'off') : r.reason) });
     return { ...r, audit_id: audit };

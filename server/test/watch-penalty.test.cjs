@@ -73,4 +73,28 @@ ok('scope is vFarm, KIOSK and CST only (25 Nov); the 30-day push groups watches 
 assert.match(wp.cardFlag({ watch_id: 'DW-1-ABCD', share: 0.1, penalty_id: 'WP-1-ABCD', level: 1 }), /^Watch penalty: DW-1-ABCD 10%/);
 ok('the review card names the penalty by watch id');
 
+{
+  const rows = [
+    { penalty_id: 'WP-1795625573785-0O3L', watch_id: 'DW-1794572178931-0O3L', owner_user_id: 'U0BNQGG020Y', lane: 'KIOSK', share: '0.1', status: 'applied', escalated_at: '2026-11-25T16:52:53.785Z', applied_at: '2026-11-26T20:54:11.788Z' },
+    { penalty_id: 'WP-1796167691789-37U8', watch_id: 'DW-1795007392460-37U8', owner_user_id: 'U0BNQGG020Y', lane: 'KIOSK', share: '0.25', status: 'applied', escalated_at: '2026-12-01T23:28:11.789Z', applied_at: '2026-12-02T18:38:25.783Z' },
+    { penalty_id: 'WP-9-LATE', watch_id: 'DW-9-LATE', owner_user_id: 'U1', lane: 'CST', share: '0.1', status: 'pending', escalated_at: '2026-12-04T10:00:00Z', applied_at: null },
+    { penalty_id: 'WP-8-OVR', watch_id: 'DW-8-OVR', owner_user_id: 'U1', lane: 'CST', share: '0.1', status: 'overridden', escalated_at: '2026-11-27T10:00:00Z', applied_at: null },
+  ];
+  const none = wp.auditOf(rows, null);
+  assert.equal(none.policy_complete, false);
+  assert.equal(none.pre_announcement.length, 3);
+  assert.match(none.note, /not on record yet/);
+  const a = wp.auditOf(rows, { at: '2026-12-03T09:00:00Z', link: 'https://x.slack.com/archives/C1/p1796288400000000' });
+  assert.equal(a.policy_complete, true);
+  assert.deepEqual(a.pre_announcement.map((p) => p.penalty_id), ['WP-1795625573785-0O3L', 'WP-1796167691789-37U8']);
+  assert.match(a.note, /Policy-complete from 2026-12-03/);
+  assert.match(a.note, /WP-1795625573785-0O3L \(10% on 2026-11-26/);
+  assert.match(a.note, /WP-1796167691789-37U8 \(25% on 2026-12-02/);
+  assert.doesNotMatch(a.note, /WP-8-OVR|WP-9-LATE/);
+}
+ok('the audit names the penalties applied before the announcement and the date it took full effect; overrides and later ones are left out');
+
+assert.deepEqual([...wp.RULE.lanes], ['VFARM', 'KIOSK', 'CST']);
+ok('the scope is vFarm, KIOSK and CST only (SOP a4ed8707)');
+
 console.log(`watch penalty: ${n} checks passed`);

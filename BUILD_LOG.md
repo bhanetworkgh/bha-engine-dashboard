@@ -17008,3 +17008,10 @@ Files:      server/src/mcp/doctrineDrillTools.ts, CLAUDE.md, BUILD_LOG.md
 Problem:    CI typecheck: `{ ok: true, dry_run: dry, ...r }` named dry_run twice (storeDoctrine's answer already carries it).
 Fix:        Return `{ ok: true, ...r }`. CI run 46963540489 green on both jobs.
 Decision:   One tool, write_doctrine_record, calling systemFeeds.storeDoctrine, so the no-silent-edits rules are the route's own. Destiny or Jason, refused on any agent token, dry_run, audited kind doctrine. Same day: DW-1794538348114-NXK2 closed as answered on Jason's 18:41 message (audit 9938).
+
+## 2026-12-02 22:10 — Watch pay penalty: the announcement and its audit on record
+Intent:     Jason (C0ASMPYQLG3 1793891836.825299, 2 Dec): penalties are not policy-complete until the single public announcement is on record (SOP e2b7864b); the two applied before it stand (option a) with an explicit audit note; wire it so the pattern does not repeat.
+Files:      server/src/watchPenalty.ts, server/src/mcp/watchPenaltyTools.ts, server/test/watch-penalty.test.cjs, CLAUDE.md
+Problem:    The rule went live on 23 Nov with no announcement, and nothing in the engine knew an announcement was owed: WP-1795625573785-0O3L (10%, 26 Nov) and WP-1796167691789-37U8 (25%, 2 Dec), both Kavin's KIOSK watches, were applied before it. The file's header comment also still listed the old, wider scope.
+Fix:        recordAnnouncement() stores the announcement's Slack link and date (meta watch_penalty.announcement, read from the link's ts), and writes one watch_penalty_announced event naming every penalty applied before it. auditOf() (pure) builds the audit note. read() returns announcement, policy_complete, audit and pre_announcement per penalty. setSwitch refuses to turn the rule on without an announcement on record. switch_watch_penalty takes announcement_link. Header comment corrected to VFARM, KIOSK, CST.
+Decision:   Recorded through the existing switch tool rather than a new one, so the tool count is unchanged and the one place that turns the rule on is the one that knows about the announcement. The date of full effect is the message's own ts, not when it was recorded.
