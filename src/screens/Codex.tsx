@@ -555,7 +555,8 @@ export default function Codex() {
       genuinely returned none.
     */
     ready: Boolean(loaded) && (entries.length > 0 || loaded!.entries.length === 0),
-    keyOf: (e) => ({ natural: e.codex_entry_id ?? e.submission_id, id: e.id }),
+    // A watch reminder may name a log by its submission id after it has a Codex entry id (2 Dec 2026).
+    keyOf: (e) => ({ natural: e.codex_entry_id ?? e.submission_id, id: e.id, aliases: [e.submission_id] }),
     openId: open,
     setOpenId: setOpen,
     onMissing: (id) => setToast({ text: `No Codex entry here is called ${id}. It may have been deleted, or the link may be to a submission this dashboard never held.`, tone: 'failing' }),

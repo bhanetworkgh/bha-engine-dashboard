@@ -34,8 +34,8 @@ export function useRecordLink<T>({
   rows: T[];
   /** False while the rows are still arriving, so a link is not called missing before it was looked for. */
   ready: boolean;
-  /** The record's own id, and the internal id the panel opens by. */
-  keyOf: (row: T) => { natural: string | null; id: string };
+  /** The record's own id, the internal id the panel opens by, and any other id a link may name it by. */
+  keyOf: (row: T) => { natural: string | null; id: string; aliases?: Array<string | null | undefined> };
   openId: string | null;
   setOpenId: (id: string | null) => void;
   /** Said once, when the rows are in and the link names nothing they hold. */
@@ -74,7 +74,7 @@ export function useRecordLink<T>({
     const want = decodeURIComponent(recordId);
     const found = rows.find((r) => {
       const k = keyOf(r);
-      return k.natural === want || k.id === want;
+      return k.natural === want || k.id === want || (k.aliases ?? []).includes(want);
     });
     if (found) {
       const id = keyOf(found).id;
