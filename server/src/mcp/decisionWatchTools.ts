@@ -58,7 +58,7 @@ export const openDecisionWatch: ToolDefinition = {
       thread_link: { type: 'string', description: 'A Slack link to the thread, or to any message in it.' },
       channel_id: { type: 'string', description: 'With thread_ts, instead of thread_link: the channel or DM id (C…, G…, D…).' },
       thread_ts: { type: 'string', description: 'The thread\'s parent message ts, e.g. 1791733223.226019.' },
-      record_id: { type: 'string', description: 'Optional. The loop (LOOP-…) or backlog task (TASK-…) that tracks this. Closing it closes the watch.' },
+      record_id: { type: 'string', description: 'Optional. The loop (LOOP-…) or backlog task (TASK-…) that tracks this. Closing it closes the watch. Never a DW- id (SOP 5a501f7c): a DW- id is resolved to its one open evidence loop (a loop whose Parent names it), and refused with the create_record call to make one when it has none.' },
       sop_refs: { type: 'string', description: 'Optional. The SOP it ties to: title and BHARAG id.' },
       ns_refs: { type: 'string', description: 'Optional. The North Star position or lane ranking it ties to.' },
       next_step: { type: 'string', description: 'Optional. The next logged step expected of the owner, in a sentence.' },
@@ -130,9 +130,24 @@ export const openDecisionWatch: ToolDefinition = {
         if (!threadCheck.ok) return refuse(threadCheck.reason, threadCheck.message);
         thread = threadCheck.root;
       }
-      const recordId = str(args, 'record_id') || null;
+      let recordId = str(args, 'record_id') || null;
+      // SOP 5a501f7c (Decision Watch Record Binding, Jason 1 Dec 2026): record_id is always a LOOP- or TASK- id, never a
+      // DW- id. A DW- id is resolved to that decision's evidence loop (an open loop whose Parent names it) when there is
+      // exactly one, and refused otherwise with the call that makes one (2 Dec 2026, Destiny — 219J).
+      let fromParent: string | null = null;
+      if (recordId && /^DW-/i.test(recordId)) {
+        const ev = await dw.evidenceLoopsFor(recordId);
+        if (ev.length === 1) {
+          fromParent = recordId;
+          recordId = ev[0];
+        } else if (ev.length > 1) {
+          return refuse('dw_record_id', `record_id must be a LOOP- or TASK- id, never a DW- id (SOP 5a501f7c, Decision Watch Record Binding). ${recordId} has ${ev.length} open evidence loops (${ev.join(', ')}): pass the one this watch tracks as record_id.`);
+        } else {
+          return refuse('dw_record_id', `record_id must be a LOOP- or TASK- id, never a DW- id (SOP 5a501f7c, Decision Watch Record Binding). ${recordId} has no open evidence loop yet: create one first with create_record kind "loops" (its owner, lane, what closes it, and Parent: "${recordId}"), then open this watch with that LOOP- id as record_id.`);
+        }
+      }
       const recordKind = recordId ? (recordId.startsWith('LOOP-') ? 'loops' : recordId.startsWith('TASK-') ? 'lane_backlog' : null) : null;
-      if (recordId && !recordKind) return refuse('bad_record_id', `"${recordId}" is not a loop id (LOOP-…) or a backlog task id (TASK-…).`);
+      if (recordId && !recordKind) return refuse('bad_record_id', `"${recordId}" is not a loop id (LOOP-…) or a backlog task id (TASK-…). A Decision Watch's record_id is always one of those (SOP 5a501f7c).`);
       const waitMinutes = fixture && typeof args.wait_minutes === 'number' ? args.wait_minutes : typeof args.wait_hours === 'number' ? args.wait_hours * 60 : undefined;
       const input: dw.OpenInput = {
         decision: str(args, 'decision'),
@@ -152,7 +167,7 @@ export const openDecisionWatch: ToolDefinition = {
         close_on_reply: false,
       };
       if (args.dry_run === true) {
-        return { outcome: 'dry_run', detail: null, answer: { ok: true, dry_run: true, thread_checked: threadCheck?.ok ? threadCheck.checked : null, channel_setup: registered?.message ?? null, would_watch: { ...input, wait_minutes: input.wait_minutes ?? dw.RULE.wait_hours * 60, max_reminders: dw.RULE.max_reminders } } };
+        return { outcome: 'dry_run', detail: null, answer: { ok: true, dry_run: true, record_from_parent: fromParent ? { parent: fromParent, evidence_loop: recordId } : null, thread_checked: threadCheck?.ok ? threadCheck.checked : null, channel_setup: registered?.message ?? null, would_watch: { ...input, wait_minutes: input.wait_minutes ?? dw.RULE.wait_hours * 60, max_reminders: dw.RULE.max_reminders } } };
       }
       const r = await dw.open(input);
       if (!r.ok) return refuse(r.reason, r.message);
@@ -165,6 +180,7 @@ export const openDecisionWatch: ToolDefinition = {
           ok: true,
           created: r.created,
           watch_id: r.watch.watch_id,
+          record_from_parent: fromParent ? { parent: fromParent, evidence_loop: recordId, note: `record_id ${fromParent} is a watch, so its evidence loop ${recordId} is tracked instead (SOP 5a501f7c).` } : null,
           channel_setup: registered?.message ?? null,
           next_action: shown.next_action,
           next_action_at: shown.next_action_at,

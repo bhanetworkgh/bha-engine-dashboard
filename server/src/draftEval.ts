@@ -40,7 +40,8 @@
  * writes to `engine_eval_runs` (whose readers treat every row as production).
  */
 import * as engineEvents from './engineEvents';
-import { mediaDraftChecks, type MediaDraftSpec } from './mediaEval';
+import { mediaDraftChecks, parseDraft, type MediaDraftSpec } from './mediaEval';
+import { sourceIds } from './mediaPosts';
 import * as n8nMcp from './n8nMcp';
 import { query } from './pg';
 import * as researchSignals from './researchSignals';
@@ -130,6 +131,29 @@ export function score(answer: string, error: string | null, checksJson: unknown)
   // A Media Twin draft, held to the rules POST /api/engine/media-posts and Approve hold it to (mediaEval.ts).
   if (checks.media_draft) for (const r of mediaDraftChecks(answer, checks.media_draft as MediaDraftSpec | true)) add(r.name, r.ok, r.detail);
   return { passed: results.every((r) => r.ok), results };
+}
+
+/**
+ * A Media Twin case's checks with held_ids filled in: the draft's loop and Codex ids that are held on the dashboard,
+ * read the way POST /api/engine/media-posts reads them, so a failure story resting on a real record is judged as it
+ * would be in production (2 Dec 2026, 219J). Any other case, or a lookup that fails, is returned unchanged.
+ */
+export async function withHeldIds(answer: string, checksJson: unknown): Promise<unknown> {
+  try {
+    const checks = (typeof checksJson === 'string' ? JSON.parse(checksJson || '{}') : checksJson) as Dict;
+    const md = checks?.media_draft;
+    if (!md) return checksJson;
+    const ids = sourceIds(parseDraft(answer)?.sources);
+    if (!ids.length) return checksJson;
+    const held = (await query<{ id: string }>(
+      `SELECT natural_id AS id FROM engine_loops WHERE natural_id = ANY($1::text[])
+       UNION SELECT fields->>'Codex Entry ID' FROM engine_codex_submissions WHERE fields->>'Codex Entry ID' = ANY($1::text[])`,
+      [ids],
+    )).rows.map((r) => String(r.id));
+    return { ...checks, media_draft: { ...(md === true ? {} : (md as Dict)), held_ids: held } };
+  } catch {
+    return checksJson;
+  }
 }
 
 export interface EvalCase { case_id: string; question: string; checks: string; repeats: number }
@@ -461,7 +485,7 @@ async function run(
         stop = { state: 'stopped_credit', detail: `stopped at ${it.c.case_id} (repeat ${it.repeat}): ${provider} credit is out. The answers so far are a partial run, not a verdict. The agent said: ${String(ans.error).slice(0, 300)}` };
         return;
       }
-      const s = score(ans.response, ans.error, it.c.checks);
+      const s = score(ans.response, ans.error, await withHeldIds(ans.response, it.c.checks));
       results.push({
         case_id: it.c.case_id,
         repeat: it.repeat,

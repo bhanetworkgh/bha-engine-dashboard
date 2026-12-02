@@ -278,6 +278,23 @@ async function recordState(kind: string, id: string): Promise<{ found: boolean; 
  * one owner; the second watch was answered with the first (a different loop) and
  * never made. A watch with no linked record keys on '' as before.
  */
+/**
+ * The open evidence loops of a decision watch (SOP 5a501f7c, 2 Dec 2026): loops still Open or In Progress whose Parent
+ * field names the watch, one row per loop_id (the newest, as countOpenLoops reads them). open_decision_watch uses it to
+ * turn a DW- id passed as record_id into the loop that tracks it.
+ */
+export async function evidenceLoopsFor(watchId: string): Promise<string[]> {
+  const r = await query<{ id: string }>(
+    `SELECT id FROM (
+       SELECT DISTINCT ON (COALESCE(fields->>'loop_id', natural_id)) COALESCE(fields->>'loop_id', natural_id) AS id, fields->>'Status' AS status
+         FROM engine_loops WHERE upper(trim(fields->>'Parent')) = upper(trim($1))
+        ORDER BY COALESCE(fields->>'loop_id', natural_id), updated_at DESC NULLS LAST) x
+      WHERE status IN ('Open', 'In Progress') ORDER BY id`,
+    [watchId],
+  );
+  return r.rows.map((x) => x.id);
+}
+
 export async function open(input: OpenInput): Promise<OpenResult> {
   const decision = input.decision.trim();
   if (decision.length < 8) return { ok: false, reason: 'decision_required', message: 'Say what is being waited on, in a sentence.' };

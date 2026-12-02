@@ -88,7 +88,9 @@ const FAILURE_STORY = /\b(failed|died|broke|went\s+wrong|stopped\s+working|actin
 const RECORD_ID = /\b(LOOP-\d{10,}-[A-Z0-9]{4}|CODEX-[A-Za-z0-9-]+)\b/g;
 
 /** A sentence that says this is the aim or the test, not the track record. Next to a claim, it makes the claim a target. */
-const FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+|now\s+)?(designing|building|testing|working\s+toward|aiming)\b|\b(what|how)\s+we(['’]re| are)\s+(building|designing|testing)\b|\bbeing\s+(built|designed|tested)\s+to\b|\b(the\s+)?(reliability\s+|plumbing\s+)?(rule|contract)\s+(we|that\s+we)\b|\bthe\s+target\b|\bour\s+target\b|\bin\s+stage\s*1\b|\b(not|n['’]t)\s+(yet\s+)?proven\b|\b(that['’]?s|that\s+is|this\s+is)\s+(the|our)\s+goal\b|\b(the|our)\s+goal\s+(is|we)\b|\bnot\s+there\s+yet\b|\bwe\s+want\b|\bwe(['’]re| are)\s+(trying|working(\s+hard)?)\s+(to|on|toward)\b/i;
+const FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+|now\s+)?(designing|building|testing|working\s+toward|aiming)\b|\b(what|how)\s+we(['’]re| are)\s+(building|designing|testing)\b|\bbeing\s+(built|designed|tested)\s+to\b|\b(the\s+)?(reliability\s+|plumbing\s+)?(rule|contract)\s+(we|that\s+we)\b|\bthe\s+target\b|\bour\s+target\b|\bin\s+stage\s*1\b|\b(not|n['’]t)\s+(yet\s+)?proven\b|\b(that['’]?s|that\s+is|this\s+is)\s+(the|our)\s+goal\b|\b(the|our)\s+goal\s+(is|we)\b|\bnot\s+there\s+yet\b|\bwe\s+want\b|\bwe(['’]re| are)\s+(trying|working(\s+hard)?)\s+(to|on|toward)\b|\b(still|work)\s+in\s+progress\b/i;
+// 2 Dec 2026 (219J, O6D0 MT-BK-06): "Still in progress, but this is what building an appliance ... looks like" says it is
+// not done, so it frames the claim in the same sentence.
 // 7 Nov 2026 (9MSP, Destiny): "That's the goal", "We're not there yet", "we want", "we're working hard to" frame a claim
 // too. Rewrite JHYC used them and was still marked target on Facebook and Instagram.
 
@@ -121,6 +123,35 @@ export const PILOT_STATE: { id: string; re: RegExp; why: string }[] = [
 export const isFarmRule = (rule: string): boolean => FARM_RULES.includes(rule);
 /** The aim, said in the same sentence. Narrower than FRAMED: "in Stage 1" alone does not make "the rack is live" a goal. */
 const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building|designing|working)\s+(toward|towards|to)\b|\b(that['’]?s|that\s+is|this\s+is|the|our)\s+goal\b|\bnot\s+(yet|there\s+yet)\b|\bwill\s+be\b|\b(once|when|until|before)\s+stage\s*(1|one)\b|\baim(ing)?\s+(to|for)\b/i;
+
+/**
+ * A sentence that declines a claim (2 Dec 2026, Destiny — 219J, O6D0 MT-BK-07: "We're not claiming pesticide-free",
+ * "We are not going to tell you any of that today"). A flagged claim named in order to say it is not being made is not a
+ * claim. A question ("Is vFarm food pesticide-free?") is cleared only when the same text also carries such a sentence,
+ * so a post can raise the question people ask and answer it honestly; a question left hanging is still flagged. Blocked
+ * and target claims are never cleared by this: only flagged ones (food, harvest timing, numbers), which Jason reads anyway.
+ */
+const DECLINES = /\b(not|never|n['’]t|no\s+longer)\s+(claim(ing)?|say(ing)?|tell(ing)?(\s+you)?|promis(e|ing)|going\s+to\s+(say|tell|claim|promise))\b|\bwe\s+(don['’]t|do\s+not|won['’]t|will\s+not|can['’]t|cannot)\s+(say|claim|tell|promise)\b|\bwe\s+(aren['’]t|are\s+not)\s+(claiming|saying|promising)\b/i;
+/**
+ * What a sentence still claims once the parts that decline are taken out (2 Dec 2026, reviewer on 219J). A decline
+ * counts only for its own clause: "We're not claiming pesticide-free, but it is pesticide-free" still claims it, so the
+ * sentence is cut at but / however / though / although / yet, a semicolon or a dash, and a clause that declines is
+ * dropped. Commas do not cut, so "We're not claiming pesticide-free, healthier or faster today" declines all three. A
+ * question is dropped only when the first sentence after its run of questions declines ("Is it healthier? We're not
+ * saying that."); a question left hanging, or answered with anything else, still counts.
+ */
+const CLAUSE = /\s*(?:[;\u2014\u2013]|\s-\s|,?\s+\b(?:but|however|though|although|yet(?!\s+to\b))\b)\s*/i;
+function undeclinedParts(all: string[]): string[] {
+  return all.map((s, i) => {
+    if (/\?\s*$/.test(s)) {
+      let j = i + 1;
+      while (j < all.length && /\?\s*$/.test(all[j])) j++;
+      if (j < all.length && DECLINES.test(all[j])) return '';
+      return s;
+    }
+    return s.split(CLAUSE).filter((c) => !DECLINES.test(c)).join(' ').trim();
+  });
+}
 
 /** Words that make a number a claim about how the farm performs or what it earns. */
 const PERFORMANCE = /\b(yield|yields|harvest|harvests|revenue|profit|profits|margin|roi|return|returns|earn|earns|earning|income|cost|costs|cheaper|save|saves|saving|savings|faster|more|less|times|grow|grows|growth|output|water|energy|kg|kilo|kilos|lbs|pounds|tons|tonnes|per\s+(month|year|week|day|square|sq))\b/i;
@@ -174,12 +205,17 @@ export function claimCheck(text: string): { status: ClaimStatus; findings: Claim
   for (const f of PILOT_STATE) {
     for (const line of lines) if (f.re.test(line) && !FARM_FRAMED.test(line)) findings.push({ status: 'target', rule: f.id, text: line.slice(0, 300), why: f.why });
   }
+  const kept = undeclinedParts(lines);
   for (const f of FLAGGED) {
-    for (const line of lines) if (f.re.test(line)) findings.push({ status: 'flagged', rule: f.id, text: line.slice(0, 300), why: f.why });
+    lines.forEach((line, i) => { if (f.re.test(kept[i])) findings.push({ status: 'flagged', rule: f.id, text: line.slice(0, 300), why: f.why }); });
   }
-  for (const s of sentences(text)) {
+  const all = sentences(text);
+  const keptAll = undeclinedParts(all);
+  for (const [i, full] of all.entries()) {
+    const s = keptAll[i];
+    if (!s) continue;
     if (MONEY_OR_PCT.test(s) || (HAS_NUMBER.test(s) && PERFORMANCE.test(s) && !/^\s*(day|part|step|week)\s*\d/i.test(s))) {
-      findings.push({ status: 'flagged', rule: 'performance_or_revenue_number', text: s.slice(0, 300), why: 'A number about how the farm performs or what it earns: Jason checks it before it goes out.' });
+      findings.push({ status: 'flagged', rule: 'performance_or_revenue_number', text: full.slice(0, 300), why: 'A number about how the farm performs or what it earns: Jason checks it before it goes out.' });
     }
   }
   return { status: worst(findings.map((f) => f.status)), findings };
