@@ -478,6 +478,7 @@ function WatchPenalties() {
         <span className={data.on ? 'font-medium text-ink' : 'text-degraded'}>{data.on ? `On since ${when(data.enabled_at)}` : 'Off: no escalation is judged until it is switched on, after the announcement.'}</span>
       </p>
       <p className="px-6 pb-3 text-[12px] text-faint md:px-8">{data.rule}</p>
+      {data.audit && <p className="px-6 pb-3 text-[12.5px] md:px-8"><span className={data.policy_complete ? 'text-dim' : 'text-degraded'}>{data.audit.note}</span></p>}
       <h2 className="px-6 pb-2 pt-2 text-[15px] font-semibold text-ink md:px-8">Watches in penalty</h2>
       {data.in_penalty.length === 0 ? <EmptyState>No watch is in penalty.</EmptyState> : (
         <TableFrame grow={false} label="Watches in penalty">
@@ -485,7 +486,7 @@ function WatchPenalties() {
           <tbody>
             {data.in_penalty.map((p) => (
               <tr key={p.penalty_id} className="border-b border-line align-top">
-                <td className="tabular px-3 py-2 text-ink">{p.penalty_id}</td>
+                <td className="tabular px-3 py-2 text-ink">{p.penalty_id}{p.pre_announcement && <div className="text-[11.5px] text-faint">before the announcement</div>}</td>
                 <td className="tabular px-3 py-2 text-dim">{p.watch_id}</td>
                 <td className="px-3 py-2 text-dim">{p.owner_user_id}</td>
                 <td className="tabular px-3 py-2 text-dim">{when(p.escalated_at)}</td>

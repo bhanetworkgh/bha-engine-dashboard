@@ -2,9 +2,14 @@
  * The Decision Watch pay penalty (23 Nov 2026, Destiny — LOOP-1795365194865-CV3L; Jason approved it word for
  * word on 22 Nov in DM D0AF0DG8ZPY 1795018876.890439, and set the push to 30 days the same day).
  *
- * Scope: a watch whose lane, or whose linked loop's lane, is CST, KIOSK, vFarm hardware, CAPITAL, or an engine
- * lane (Bays, North Star, Research Twin, Genie, Media Twin). A watch with no lane is not in scope, and the in-scope
- * list says how many sit outside it so they can be given one.
+ * Scope (25 Nov 2026, Jason; SOP a4ed8707): a watch whose lane, or whose linked loop's lane, is VFARM, KIOSK or
+ * CST. A watch with no lane is not in scope, and the in-scope list says how many sit outside it so they can be given
+ * one. Any widening needs Jason's separate explicit approval.
+ *
+ * The announcement (2 Dec 2026, Jason, same thread; SOP e2b7864b): penalties are not policy-complete until the single
+ * public announcement is on record. recordAnnouncement() records its Slack link and date; the switch cannot be turned
+ * on without one; and every penalty applied before it is named in the audit record as a pre-announcement application,
+ * with the date the announcement brought the rule into full policy effect.
  *
  * Clean response (protects the builder): before the watch escalates, the owner posts in its thread either evidence
  * (a link, or a record id such as LOOP-, DW-, CODEX-, EV-, INC-, a PR) or a blocker with a new date. A blocker on
@@ -41,6 +46,7 @@ export const RULE = {
 } as const;
 
 const META_ON = 'watch_penalty.enabled_at';
+const META_ANNOUNCED = 'watch_penalty.announcement';
 const PAGE = `${(process.env.PUBLIC_DASHBOARD_URL || 'https://dashboard.bhanetwork.org').replace(/\/+$/, '')}`;
 export const WARNING = 'This watch carries a pay penalty if it escalates: if it gets three reminders with no evidence and no blocker with a new date posted here, and you log work meanwhile, 10% of a day comes off your next log (25% the second time, 50% from the third, reset after 30 days with none).';
 
@@ -164,6 +170,7 @@ export async function setSwitch(on: boolean, by: string | null, reason: string):
   if (!by || !ADMIN_IDS.includes(by)) return { ok: false, reason: 'not_permitted', message: 'Only Destiny or Jason switches the watch pay penalty on or off.' };
   if (reason.trim().length < 3) return { ok: false, reason: 'reason_required', message: 'Say why, in a few words.' };
   const was = await enabledAt();
+  if (on && !was && !(await announcement())) return { ok: false, reason: 'announcement_required', message: 'Record the single public announcement first (its Slack link): penalties are not policy-complete until it is on record (SOP e2b7864b).' };
   if (on && was) return { ok: true, unchanged: true, enabled_at: was.toISOString(), message: `Already on since ${was.toISOString()}.` };
   if (!on && !was) return { ok: true, unchanged: true, message: 'Already off.' };
   const at = new Date();
@@ -171,6 +178,48 @@ export async function setSwitch(on: boolean, by: string | null, reason: string):
   onCache = null;
   await engineEvents.record({ event_type: on ? 'watch_penalty_switched_on' : 'watch_penalty_switched_off', subject_id: 'watch_penalty', lane: 'BAYS', actor: by, detail: { reason: reason.trim().slice(0, 300), at: at.toISOString() }, dedupe_key: `wp:switch:${at.getTime()}` });
   return { ok: true, on, ...(on ? { enabled_at: at.toISOString(), message: `On from ${at.toISOString()}. Only escalations after this count; nothing is applied backwards.` } : { message: 'Off. Penalties already recorded stay as they are.' }) };
+}
+
+/* ------------------------------------------------------------------ the announcement and its audit */
+
+export interface Announcement { at: string; link: string; by: string }
+const SLACK_LINK = /^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d{16}/;
+
+export async function announcement(): Promise<Announcement | null> {
+  const v = await getMeta(META_ANNOUNCED).catch(() => null);
+  if (!v) return null;
+  try { const a = JSON.parse(v) as Announcement; return a && a.at && a.link ? a : null; } catch { return null; }
+}
+
+/** Pure. Which penalties came before the announcement, and the audit note that says so. */
+export function auditOf(rows: Pick<PenaltyRow, 'penalty_id' | 'watch_id' | 'owner_user_id' | 'lane' | 'share' | 'status' | 'escalated_at' | 'applied_at'>[], a: Pick<Announcement, 'at' | 'link'> | null): { policy_complete: boolean; in_full_effect_from: string | null; pre_announcement: { penalty_id: string; watch_id: string; owner_user_id: string; lane: string; share: number; status: string; at: string }[]; note: string } {
+  const cut = a ? new Date(a.at).getTime() : Infinity;
+  const pre = rows
+    .filter((r) => r.status !== 'overridden' && new Date(r.applied_at ?? r.escalated_at).getTime() < cut)
+    .map((r) => ({ penalty_id: r.penalty_id, watch_id: r.watch_id, owner_user_id: r.owner_user_id, lane: r.lane, share: Number(r.share), status: r.status, at: new Date(r.applied_at ?? r.escalated_at).toISOString() }))
+    .sort((x, y) => x.at.localeCompare(y.at));
+  const list = pre.map((p) => `${p.penalty_id} (${pct(p.share)} on ${p.at.slice(0, 10)}, ${p.lane} watch ${p.watch_id})`).join('; ');
+  const note = !a
+    ? `Not policy-complete: the single public announcement is not on record yet.${pre.length ? ` ${pre.length} penalt${pre.length === 1 ? 'y was' : 'ies were'} applied before it: ${list}.` : ''}`
+    : `Policy-complete from ${a.at.slice(0, 10)}, the date of the announcement (${a.link}).${pre.length ? ` ${pre.length} penalt${pre.length === 1 ? 'y was' : 'ies were'} applied before the announcement and stand as pre-announcement applications (Jason, 2 Dec 2026, option a): ${list}.` : ' No penalty was applied before it.'}`;
+  return { policy_complete: !!a, in_full_effect_from: a ? a.at : null, pre_announcement: pre, note };
+}
+
+/** Records the single public announcement: its Slack link and when it was posted. Writes the audit record once. */
+export async function recordAnnouncement(link: string, by: string | null, postedAt?: string): Promise<Record<string, unknown>> {
+  if (!by || !ADMIN_IDS.includes(by)) return { ok: false, reason: 'not_permitted', message: 'Only Destiny or Jason records the watch pay penalty announcement.' };
+  const url = String(link ?? '').trim();
+  if (!SLACK_LINK.test(url)) return { ok: false, reason: 'bad_link', message: 'The announcement link must be the Slack message link (https://<workspace>.slack.com/archives/<channel>/p<ts>).' };
+  const was = await announcement();
+  if (was) return { ok: true, unchanged: true, announcement: was, message: `Already on record: ${was.link} (${was.at}).` };
+  const fromTs = url.match(/\/p(\d{10})(\d{6})/);
+  const at = postedAt && !Number.isNaN(new Date(postedAt).getTime()) ? new Date(postedAt) : fromTs ? new Date(Number(`${fromTs[1]}.${fromTs[2]}`) * 1000) : new Date();
+  const a: Announcement = { at: at.toISOString(), link: url, by };
+  const rows = (await query<PenaltyRow>(`SELECT * FROM engine_watch_penalties ORDER BY escalated_at`)).rows;
+  const audit = auditOf(rows, a);
+  await setMeta(META_ANNOUNCED, JSON.stringify(a));
+  await engineEvents.record({ event_type: 'watch_penalty_announced', subject_id: 'watch_penalty', lane: 'BAYS', actor: by, detail: { link: url, at: a.at, lanes: RULE.lanes, pre_announcement: audit.pre_announcement, note: audit.note }, dedupe_key: `wp:announced:${url}` });
+  return { ok: true, announcement: a, audit };
 }
 
 /* ------------------------------------------------------------------ scope */
@@ -405,11 +454,17 @@ export async function read(): Promise<Record<string, unknown>> {
   const on = await enabledAt();
   const rows = (await query<PenaltyRow>(`SELECT * FROM engine_watch_penalties ORDER BY escalated_at DESC LIMIT 100`)).rows;
   const scope = await inScope();
+  const a = await announcement();
+  const audit = auditOf(rows, a);
+  const pre = new Set(audit.pre_announcement.map((p) => p.penalty_id));
   return {
     on: !!on,
     enabled_at: on ? on.toISOString() : null,
+    announcement: a,
+    policy_complete: audit.policy_complete,
+    audit,
     rule: `Watches on ${RULE.lanes.join(', ')} (its own lane or its loop's). A watch escalates after three reminders with no movement. If, by then, its owner posted neither evidence nor a blocker with a new date in its thread, and submitted a log during that silent stretch, ${RULE.shares.map(pct).join(', ')} of a day comes off their next log (1st, 2nd, 3rd and after), reset after ${RULE.reset_days} days with none. Applied through the pay note, never by hand; overrides need a written reason. Nothing is applied backwards.`,
-    in_penalty: rows.filter((r) => r.status !== 'overridden'),
+    in_penalty: rows.filter((r) => r.status !== 'overridden').map((r) => ({ ...r, pre_announcement: pre.has(r.penalty_id) })),
     overridden: rows.filter((r) => r.status === 'overridden'),
     in_scope: scope,
     page: `${PAGE}/logstream?tab=watch-penalties`,
