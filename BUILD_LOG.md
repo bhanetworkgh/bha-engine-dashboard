@@ -17016,3 +17016,9 @@ Problem:    The watch reminder itself said "The watch closes once what is owed i
 Fix:        proofRecordOf reads the Codex id, submission id or tracked record from the watch; the reminder names it with its link and says Slack alone does not count. The sweep answers an owner reply that looks like proof once, as Genie in the thread, with where it goes (claim event decision_watch_proof_pointer keyed on the reply, given back if the post fails).
 Decision:   The pointer never closes the watch and does not write the Codex row for the builder: the builder or a person fills the field, as the SOP says. No migration.
 Review:     The link a reminder builds from a submission id did not open the entry once the log had a Codex entry id (row 540 is CODEX-20261120-UNDATED-kavin-g-n-relay-solder-fix): useRecordLink matched only codex_entry_id or the row id. Codex now passes submission_id as an alias (RecordLink keyOf.aliases), so /codex/<submission id> opens it. Watch ISHV named neither id, so its next step now names both (update_decision_watch), or the pointer would only say "the record it belongs to".
+
+## 2026-12-02 23:15 — Proof pointer and the watch Supervisor say the same thing
+Intent:     t1 told a builder to "open the Codex entry and set Proof type", but no screen lets a builder set it after approval, and t4-watch-supervisor accepts a "proof type:" or "evidence:" reply in the watch thread and writes it onto the log.
+Files:      server/src/decisionWatch.ts, server/test/decision-watch-proof.test.cjs, BUILD_LOG.md
+Fix:        a reply starting "proof type:" or "evidence:" is the Supervisor's to record, so Genie no longer answers it with "Slack does not count"; the pointer for a Codex record now tells the builder to reply in those two forms.
+Decision:   t1 and t4 merge together: alone, t1 would point at a Supervisor that is not live.

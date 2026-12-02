@@ -20,7 +20,9 @@ assert.equal(dw.proofRecordOf({ ...base, decision: 'a plain decision' }), null, 
 console.log('ok - the record a watch\'s proof belongs on is read from the watch, never guessed');
 
 const kavinReply = 'Proof type: live_natural\nEvidence:\n• UNO offline fix: commit f974078 (uno-bridge 1.3.1)';
-assert.equal(dw.looksLikeProof(kavinReply), true);
+assert.equal(dw.looksLikeProof(kavinReply), false, 'a "proof type:" reply is the Supervisor\'s to write onto the record');
+assert.equal(dw.looksLikeProof('evidence: https://github.com/bhanetworkgh/bhavfarm/commit/3f9a2c1e'), false);
+assert.equal(dw.looksLikeProof('Here is the proof, commit f974078 on uno-bridge 1.3.1, flash verified'), true);
 assert.equal(dw.looksLikeProof('Flash verified, 22,562 bytes written and read back'), true);
 assert.equal(dw.looksLikeProof('I will get to this tomorrow, sorry for the delay'), false);
 assert.equal(dw.looksLikeProof('ok'), false);
@@ -29,7 +31,8 @@ console.log('ok - proof pasted in Slack is recognised, an ordinary reply is not'
 const t = dw.proofPointerText(kavin);
 assert.match(t, /^<@U0BNQGG020Y>/);
 assert.match(t, /Slack alone does not count as proof/);
-assert.match(t, /set \*Proof type\*/);
+assert.match(t, /starting `proof type:`/);
+assert.match(t, /starting `evidence:`/);
 assert.match(t, /\/codex\/U0BNQGG020Y_1795199474423\|open it>/);
 assert.match(t, /`DW-1-TEST` can close/);
 assert.doesNotMatch(t, /—/, 'no em dashes');

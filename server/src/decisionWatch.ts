@@ -811,10 +811,18 @@ export function proofRecordOf(w: Pick<WatchRow, 'decision' | 'next_step' | 'reco
   return null;
 }
 
+/** A builder reply the watch Supervisor reads and writes onto the log: it starts "proof type:" or "evidence:". */
+export function isSupervisorReply(text: string): boolean {
+  return /^\s*\*?(proof[ _-]?type|evidence)\*?\s*[:=-]/i.test(String(text ?? '').replace(/<@[A-Z0-9]+>/g, '').trim());
+}
+
 /** A reply that reads like proof pasted into Slack: a proof type, commits, an evidence list, test output. */
 export function looksLikeProof(text: string | undefined | null): boolean {
   const t = String(text ?? '');
   if (t.length < 20) return false;
+  // A reply in the Supervisor's own form is written onto the record by watchSupervisor.ts (2 Dec 2026), so Genie
+  // does not answer it with "Slack does not count": that would contradict the Supervisor recording it.
+  if (isSupervisorReply(t)) return false;
   return /\bproof[ _-]?type\b|\blive_natural\b|\btest_forced\b|\bevidence\s*:|\bcommit\s+[0-9a-f]{7,40}\b|\b(flash|test)\s+(verified|output|passed)\b/i.test(t);
 }
 
@@ -823,7 +831,7 @@ export function proofPointerText(w: Pick<WatchRow, 'owner_user_id' | 'decision' 
   const target = proofRecordOf(w);
   const where = target
     ? target.kind === 'codex'
-      ? `Put it on ${target.label}: <${target.url}|open it>, set *Proof type* and add these links (commits, files, test output) to its evidence fields.`
+      ? `Put it on ${target.label} (<${target.url}|open it>): reply in this thread with a message starting \`proof type:\` (test_forced or live_natural and one line on what proves it), and one starting \`evidence:\` with the commit, PR, EV- record or file links. The watch Supervisor writes both onto that Codex entry as your answer and checks every link.`
       : `Put it on ${target.label}: <${target.url}|open it> and add these links there.`
     : 'Put it on the record it belongs to (its Codex entry, loop, or an evidence document) and add these links there.';
   return [
