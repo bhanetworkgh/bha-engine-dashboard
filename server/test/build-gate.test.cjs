@@ -54,16 +54,17 @@ function memDb(board = []) {
       if (/FROM engine_income_board_items/.test(sql)) return { rows: board.map((record_id) => ({ record_id })) };
       if (/FROM engine_loops WHERE natural_id = ANY/.test(sql)) return { rows: p[0].filter((id) => loopLanes[id]).map((id) => ({ lane: loopLanes[id] })) };
       if (/^\s*INSERT INTO engine_build_gates/.test(sql)) {
-        const [gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuseJ, matches, top_score, strong, status, northStar] = p;
-        rows.set(gate_id, { gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why: JSON.parse(scope_why), reuse: JSON.parse(reuseJ), matches: JSON.parse(matches), top_score, strong, status, north_star: JSON.parse(northStar), attempts: [], outcome: null, choice: null, choice_target: null, interaction_id: null });
+        const [gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuseJ, matches, top_score, strong, status, northStar, ask_key] = p;
+        rows.set(gate_id, { gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why: JSON.parse(scope_why), reuse: JSON.parse(reuseJ), matches: JSON.parse(matches), top_score, strong, status, north_star: JSON.parse(northStar), ask_key: ask_key ?? null, attempts: [], outcome: null, choice: null, choice_target: null, interaction_id: null, exploration_kind: null, created_ms: Date.now() });
         return { rows: [] };
       }
+      if (/WHERE ask_key = \$1 AND requester = \$2/.test(sql)) return { rows: [...rows.values()].filter((r) => r.ask_key === p[0] && r.requester === p[1] && Date.now() - r.created_ms < p[2] * 60_000).slice(0, 1) };
       if (/SELECT \* FROM engine_build_gates WHERE gate_id = \$1/.test(sql)) return { rows: rows.has(p[0]) ? [rows.get(p[0])] : [] };
       if (/SET attempts = attempts/.test(sql)) { const r = rows.get(p[0]); r.attempts.push(...JSON.parse(p[1])); return { rows: [] }; }
       if (/SET choice = \$2/.test(sql)) {
         const r = rows.get(p[0]);
         if (!r || r.status !== 'awaiting_choice') return { rows: [] };
-        Object.assign(r, { choice: p[1], choice_target: p[2], choice_reason: p[3], choice_by: p[4], exempt: p[5], status: p[6], interaction_id: p[7] ?? r.interaction_id, why: p[8] ? JSON.parse(p[8]) : null, why_missing: p[9], exploration: p[10], upside: p[11] });
+        Object.assign(r, { choice: p[1], choice_target: p[2], choice_reason: p[3], choice_by: p[4], exempt: p[5], status: p[6], interaction_id: p[7] ?? r.interaction_id, why: p[8] ? JSON.parse(p[8]) : null, why_missing: p[9], exploration: p[10], upside: p[11], exploration_kind: p[12] });
         return { rows: [r] };
       }
       if (/SET outcome = \$2/.test(sql)) { const r = rows.get(p[0]); Object.assign(r, { outcome: p[1], outcome_reason: p[2], outcome_by: p[3], status: 'done' }); return { rows: [] }; }
@@ -170,6 +171,45 @@ function memDb(board = []) {
   assert.equal(chat.accepted, true, 'the chat app has no WHY box yet, so it is not blocked');
   assert.equal(chat.why_missing, true, 'and the missing WHY is recorded');
   ok('7. North Star counter-proposal on every gate; the three-part WHY when the build does not follow it; exploration on its own track');
+
+  // 8. 3 Dec 2026 fixes, from Genie's read of the Phase 1 completion record
+  // a) a build that went against North Star with the WHY is on the exploration track (Jason, 2 Dec)
+  assert.deepEqual(gate.explorationOf(false, false, why), { exploration: true, kind: 'deviation' });
+  assert.deepEqual(gate.explorationOf(false, true, why), { exploration: false, kind: null }, 'an aligned build is not a deviation');
+  assert.deepEqual(gate.explorationOf(false, false, null), { exploration: false, kind: null }, 'no WHY, no track');
+  assert.deepEqual(gate.explorationOf(true, true, why), { exploration: true, kind: 'flagged' });
+  reuseMatches = [];
+  const g5 = await gate.start({ surface: 'claude_code', requester: 'U0AEW3TBYH1', text: 'Genie planner: a tidier debrief line' }, db);
+  assert.equal(g5.north_star.aligned, false, 'Genie is rank 10');
+  const dev = await gate.choose({ gate_id: g5.gate_id, choice: 'new', reason: 'small planner change', why, by: 'U0AEW3TBYH1' }, db);
+  assert.equal(dev.exploration, true);
+  assert.equal(dev.exploration_kind, 'deviation');
+  assert.equal(db.rows.get(g5.gate_id).exploration_kind, 'deviation');
+  ok('8a. a build against North Star with the three-part WHY counts on the exploration track, as a deviation');
+  // b) one ask is one gate
+  const n0 = db.rows.size;
+  const s1 = await gate.start({ surface: 'genie_slack', requester: 'U0A9V97949F', text: 'Close 1YA9\nupdate_record', source_ref: 'GAP-1', ask_key: 'slack:C1:111.1:abc' }, db);
+  const s2 = await gate.start({ surface: 'genie_slack', requester: 'U0A9V97949F', text: 'Close 1YA9\nlog_sop', source_ref: 'GAP-2', ask_key: 'slack:C1:111.1:abc' }, db);
+  assert.equal(s2.gate_id, s1.gate_id, 'the second card of the same ask shares the first gate');
+  assert.equal(s2.shared_gate, true);
+  assert.equal(db.rows.size, n0 + 1, 'one gate, not two');
+  const s3 = await gate.start({ surface: 'genie_slack', requester: 'U0A9V97949F', text: 'A different ask', source_ref: 'GAP-3', ask_key: 'slack:C1:111.1:xyz' }, db);
+  assert.notEqual(s3.gate_id, s1.gate_id, 'a different ask is its own gate');
+  ok('8b. one ask is one gate: a second card for the same ask in the window shares it');
+  // c) a Codex log's own named loops are references, not a rebuild
+  assert.equal(gate.judgedTop('codex', [{ score: 1, how: 'id' }, { score: 0.4, how: 'words' }]), 0.4);
+  assert.equal(gate.judgedTop('genie_slack', [{ score: 1, how: 'id' }]), 1, 'a Genie build naming the loop it extends still counts');
+  reuseMatches = [{ kind: 'loop', id: 'LOOP-1796180508332-5VCM', title: 'a loop the log opened', score: 1, shared: 0, how: 'id' }];
+  const lg = await gate.start({ surface: 'codex', requester: 'U0AEW3TBYH1', text: 'Session log naming LOOP-1796180508332-5VCM' }, db);
+  assert.equal(lg.strong, false);
+  assert.equal(lg.status, 'logged');
+  ok('8c. a Codex log matching only the loops it names is not a strong match');
+  // d) the open-gate nudge goes to the builder, else whoever chose, never to Genie or someone who left
+  assert.equal(gate.nudgeTo({ requester: 'U0AF011R821', choice_by: 'U0A9V97949F' }, []), 'U0AF011R821');
+  assert.equal(gate.nudgeTo({ requester: 'genie', choice_by: 'U0A9V97949F' }, []), 'U0A9V97949F');
+  assert.equal(gate.nudgeTo({ requester: 'U0BKT6MAW2Y', choice_by: 'U0AEW3TBYH1' }, ['U0BKT6MAW2Y']), 'U0AEW3TBYH1');
+  assert.equal(gate.nudgeTo({ requester: 'genie', choice_by: null }, []), null);
+  ok('8d. an open gate is nudged to its builder, else whoever chose');
 
   // The Approve card maps onto the gate
   const plan = { reuse: { matches: [{ id: 'LOOP-1-AAAA', score: 0.55 }, { id: 'BP-ENGINE-1', score: 0.82 }] } };

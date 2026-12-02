@@ -54,6 +54,10 @@ export const RULE = {
   min_why_part: 5,
   /** Jason's exploration share, as a band. */
   exploration_target: [0.05, 0.1],
+  /** One ask is one gate: a second start for the same ask (the same thread and words) inside this window shares the first. */
+  share_window_min: 30,
+  /** An in-scope gate chosen this long ago with no used / not used answer gets a nudge, and again after the same wait. */
+  open_nudge_hours: 24,
 } as const;
 
 export const SURFACES = ['genie_slack', 'genie_chat', 'claude_code', 'codex', 'other'] as const;
@@ -244,7 +248,24 @@ async function event(type: string, gate: string, actor: string, detail: Row): Pr
   }
 }
 
-export interface StartInput { surface?: string; requester?: string; text?: string; build_ref?: string | null; source_ref?: string | null; thread?: string | null; exclude_submission_id?: string | null; dry_run?: boolean }
+export interface StartInput { surface?: string; requester?: string; text?: string; build_ref?: string | null; source_ref?: string | null; thread?: string | null; exclude_submission_id?: string | null; ask_key?: string | null; dry_run?: boolean }
+
+/**
+ * The score a gate is judged on. A Codex log names the loops it worked on, so a loop matched by its id in a log is the
+ * log's own reference, never a sign the work is a rebuild (3 Dec 2026: Destiny's 2 Dec log matched LOOP-…-5VCM at 100%
+ * only because that log opened it). Everywhere else a named record counts: it is what the build extends. Pure.
+ */
+export function judgedTop(surface: string, matches: Array<{ score: number; how?: string | null }>): number {
+  return matches.filter((m) => !(surface === 'codex' && m.how === 'id')).reduce((a, m) => Math.max(a, m.score), 0);
+}
+
+/** Exploration on the gate: flagged by the builder, or a build that went against North Star with the WHY (Jason, 2 Dec:
+ * "any deviation requires the three-part WHY and goes onto an exploration track"). Pure. */
+export function explorationOf(flagged: boolean, aligned: boolean | null | undefined, why: Why | null): { exploration: boolean; kind: 'flagged' | 'deviation' | null } {
+  if (flagged) return { exploration: true, kind: 'flagged' };
+  if (aligned === false && why) return { exploration: true, kind: 'deviation' };
+  return { exploration: false, kind: null };
+}
 
 export async function start(b: StartInput, db: Queryable = { query } as Queryable): Promise<Row> {
   const surface = (SURFACES as readonly string[]).includes(str(b.surface, 20)) ? (str(b.surface, 20) as Surface) : null;
@@ -254,24 +275,39 @@ export async function start(b: StartInput, db: Queryable = { query } as Queryabl
   const text = str(b.text, 6000);
   if (!text) throw new GateError(422, 'text_required', 'text is required: what the build is (goal and change).');
   const build_ref = str(b.build_ref, 200) || null;
+  // One ask is one gate (3 Dec 2026): Genie raises a card per tool call, so one ask of Jason's made three gates in 40
+  // seconds (RW7E, OJ01, 06QV). A start for the same ask inside the window answers with the gate already open.
+  const ask_key = str(b.ask_key, 200) || null;
+  if (ask_key && !b.dry_run) {
+    const held = await db.query<Row>(
+      `SELECT * FROM engine_build_gates WHERE ask_key = $1 AND requester = $2 AND created_at > now() - make_interval(mins => $3) ORDER BY created_at ASC LIMIT 1`,
+      [ask_key, requester, RULE.share_window_min],
+    );
+    const first = held.rows[0];
+    if (first) {
+      await event('build_gate_shared', String(first.gate_id), requester, { surface, source_ref: str(b.source_ref, 120) || null, ask_key });
+      return { ok: true, ...first, shared_gate: true, next: `This ask already has gate ${String(first.gate_id)}; this step is part of the same build and is recorded there.` };
+    }
+  }
   const gate_id = newId();
   // Sovereign first: the reuse check runs before anything else is decided or stored.
   const check = await reuseCheck.check({ text: `${text}\n${build_ref ?? ''}`, source_ref: gate_id, thread: str(b.thread, 80) || null, exclude_submission_id: str(b.exclude_submission_id, 80) });
   const matches = check.matches.map((m) => ({ kind: m.kind, id: m.id, title: m.title, score: Math.round(m.score * 1000) / 1000, how: m.how, status: m.status ?? null, trust: m.trust ?? null }));
-  const top = matches.reduce((a, m) => Math.max(a, m.score), 0);
+  const top = judgedTop(surface, matches);
   const strong = top >= RULE.strong;
   const scope = inGenieBuilderScope({ text, build_ref, income_board_ids: await incomeBoardIds(db) });
   const status = surface === 'codex' ? 'logged' : 'awaiting_choice';
   const north_star = await northStarFor(`${text}\n${build_ref ?? ''}`, db);
+  if (!('ran' in north_star)) throw new GateError(500, 'north_star_empty', 'The North Star read came back empty; a gate is never saved without it.');
   const gate = {
     gate_id, surface, requester, build_ref, source_ref: str(b.source_ref, 120) || null, in_scope: scope.in_scope, scope_why: scope.why,
     reuse: { ran: check.ran, reason: check.reason ?? null, summary: check.summary, steps: check.steps }, matches, top_score: top, strong, status, north_star,
   };
   if (b.dry_run) return { ok: true, dry_run: true, ...gate, gate_id: null, would_be: gate_id };
   await db.query(
-    `INSERT INTO engine_build_gates (gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuse, matches, top_score, strong, status, north_star)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13,$14::jsonb)`,
-    [gate_id, surface, requester, text, build_ref, gate.source_ref, scope.in_scope, JSON.stringify(scope.why), JSON.stringify(gate.reuse), JSON.stringify(matches), top, strong, status, JSON.stringify(north_star)],
+    `INSERT INTO engine_build_gates (gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuse, matches, top_score, strong, status, north_star, ask_key)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13,$14::jsonb,$15)`,
+    [gate_id, surface, requester, text, build_ref, gate.source_ref, scope.in_scope, JSON.stringify(scope.why), JSON.stringify(gate.reuse), JSON.stringify(matches), top, strong, status, JSON.stringify(north_star), ask_key],
   );
   // Every match shown is a trust line, whatever its kind (a loop or a Codex log as much as a build pattern).
   await trust.recordShown(matches.filter((m) => m.kind !== 'pattern').map((m) => m.id), gate_id, str(b.thread, 80) || null);
@@ -342,22 +378,23 @@ export async function choose(b: { gate_id?: string; choice?: string; target?: st
   const target = choice === 'new' ? null : str(b.target, 80);
   const status = choice === 'use_existing' ? 'reused' : 'accepted';
   const whyMissing = whyAsked && !parsed.why;
+  const track = explorationOf(exploration, ns.aligned, parsed.why);
   const reasonText = str(b.reason, 2000) || (parsed.why ? whyText(parsed.why) : '') || null;
-  if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { choice, target, status, exempt: v.exempt, why: parsed.why, why_missing: whyMissing, exploration }, ...(v.warning ? { warning: v.warning } : {}) };
+  if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { choice, target, status, exempt: v.exempt, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind }, ...(v.warning ? { warning: v.warning } : {}) };
   const done = await db.query<Row>(
     `UPDATE engine_build_gates SET choice = $2, choice_target = $3, choice_reason = $4, choice_by = $5, exempt = $6, status = $7, chosen_at = now(),
-            interaction_id = coalesce($8, interaction_id), why = $9::jsonb, why_missing = $10, exploration = $11, upside = $12, updated_at = now()
+            interaction_id = coalesce($8, interaction_id), why = $9::jsonb, why_missing = $10, exploration = $11, upside = $12, exploration_kind = $13, updated_at = now()
       WHERE gate_id = $1 AND status = 'awaiting_choice' RETURNING *`,
-    [gate_id, choice, target, reasonText, by, v.exempt, status, str(b.interaction_id, 80) || null, parsed.why ? JSON.stringify(parsed.why) : null, whyMissing, exploration, exploration ? upside : null],
+    [gate_id, choice, target, reasonText, by, v.exempt, status, str(b.interaction_id, 80) || null, parsed.why ? JSON.stringify(parsed.why) : null, whyMissing, track.exploration, exploration ? upside : null, track.kind],
   );
   if (!done.rows[0]) throw new GateError(409, 'already_chosen', `${gate_id} was chosen on a moment ago.`);
   const thread = null;
   if (target) await trust.vote({ pattern_id: target, kind: 'up', reason: choice, voter: by, thread, source_ref: `${gate_id}:choice` });
   // An exploration build is a different track: going ahead over a match is not a vote against it.
   if (choice === 'new' && !exploration) for (const m of g.matches.filter((x) => x.score >= RULE.strong)) await trust.vote({ pattern_id: m.id, kind: 'down', reason: 'overridden', voter: by, thread, source_ref: `${gate_id}:choice` });
-  await event('build_gate_chosen', gate_id, by, { choice, target, exempt: v.exempt, in_scope: row.in_scope, aligned: ns.aligned ?? null, why: parsed.why, why_missing: whyMissing, exploration, upside: exploration ? upside : null });
+  await event('build_gate_chosen', gate_id, by, { choice, target, exempt: v.exempt, in_scope: row.in_scope, aligned: ns.aligned ?? null, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, upside: exploration ? upside : null });
   const notes = [v.warning, whyMissing ? 'The WHY was asked for and not given (Genie\'s chat app has no box for it yet): recorded as missing.' : null].filter(Boolean).join(' ');
-  return { ok: true, gate_id, accepted: true, choice, target, exempt: v.exempt, status, why: parsed.why, why_missing: whyMissing, exploration, ...(notes ? { warning: notes } : {}), next: row.in_scope ? 'In scope: record used or not used (record_build_outcome) before this build is marked done.' : 'Record used or not used when the build is finished.' };
+  return { ok: true, gate_id, accepted: true, choice, target, exempt: v.exempt, status, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, ...(notes ? { warning: notes } : {}), next: row.in_scope ? 'In scope: record used or not used (record_build_outcome) before this build is marked done.' : 'Record used or not used when the build is finished.' };
 }
 
 export async function outcome(b: { gate_id?: string; used?: unknown; reason?: string | null; by?: string; interaction_id?: string | null; dry_run?: boolean }, db: Queryable = { query } as Queryable): Promise<Row> {
@@ -435,6 +472,10 @@ export async function record(limit = 20, db: Queryable = { query } as Queryable)
             count(*) FILTER (WHERE why IS NOT NULL)::int AS why_logged,
             count(*) FILTER (WHERE why_missing)::int AS why_missing,
             count(*) FILTER (WHERE exploration)::int AS exploration,
+            count(*) FILTER (WHERE exploration AND exploration_kind = 'flagged')::int AS exploration_flagged,
+            count(*) FILTER (WHERE exploration AND exploration_kind = 'deviation')::int AS exploration_deviation,
+            count(*) FILTER (WHERE north_star ? 'backfilled_at')::int AS ns_backfilled,
+            count(*) FILTER (WHERE in_scope AND status IN ('accepted','reused') AND outcome IS NULL AND nudged_at IS NOT NULL)::int AS open_nudged,
             count(*) FILTER (WHERE choice IS NOT NULL AND status <> 'logged')::int AS chosen
        FROM engine_build_gates`,
   );
@@ -442,17 +483,93 @@ export async function record(limit = 20, db: Queryable = { query } as Queryable)
   const surfaces = await db.query<{ surface: string; n: number }>(`SELECT surface, count(*)::int AS n FROM engine_build_gates GROUP BY 1`);
   const rows = await db.query<Row>(
     `SELECT gate_id, surface, requester, build_ref, in_scope, scope_why, top_score, strong, status, choice, choice_target, choice_reason, choice_by, exempt,
-            attempts, outcome, outcome_reason, interaction_id, matches, north_star, why, why_missing, exploration, upside, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+            attempts, outcome, outcome_reason, interaction_id, matches, north_star, why, why_missing, exploration, exploration_kind, upside, nudged_at, nudges, ask_key, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
        FROM engine_build_gates ORDER BY created_at DESC LIMIT $1`,
     [limit],
   );
   const sum = (s.rows[0] ?? {}) as Record<string, number>;
   const share = sum.chosen ? Math.round((sum.exploration / sum.chosen) * 1000) / 10 : null;
   return {
-    exploration_track: { builds: sum.exploration ?? 0, of_chosen: sum.chosen ?? 0, share_pct: share, target_pct: RULE.exploration_target.map((x) => x * 100), note: share === null ? 'No build has a choice yet.' : share < RULE.exploration_target[0] * 100 ? 'Under Jason\'s 5 to 10%.' : share > RULE.exploration_target[1] * 100 ? 'Over Jason\'s 5 to 10%.' : 'Inside Jason\'s 5 to 10%.' },
+    exploration_track: { builds: sum.exploration ?? 0, flagged: sum.exploration_flagged ?? 0, deviation: sum.exploration_deviation ?? 0, rule: 'A build is on the track when its builder flags it as an experiment, or when it went against North Star\'s counter-proposal with the three-part WHY (Jason, 2 Dec 2026).', of_chosen: sum.chosen ?? 0, share_pct: share, target_pct: RULE.exploration_target.map((x) => x * 100), note: share === null ? 'No build has a choice yet.' : share < RULE.exploration_target[0] * 100 ? 'Under Jason\'s 5 to 10%.' : share > RULE.exploration_target[1] * 100 ? 'Over Jason\'s 5 to 10%.' : 'Inside Jason\'s 5 to 10%.' },
     what: 'The start-a-build gate (2 Dec 2026): every build starts here. The reuse check runs first and every match is stored with its score; the builder\'s choice (new, extend, fork, use_existing) is logged before the work; at 70% or more "new" is refused unless it extends or forks with a reason or Destiny or Jason exempt it; a build in Jason\'s mandatory scope needs its used / not used answer before it is done. Each gate also carries North Star\'s counter-proposal (aligned with a top-3 lane, or not), the WHY in three parts where the build did not follow it, and the exploration flag.',
     threshold: RULE.strong,
     summary: { ...(s.rows[0] ?? {}), by_choice: Object.fromEntries(choices.rows.map((x) => [x.choice, x.n])), by_surface: Object.fromEntries(surfaces.rows.map((x) => [x.surface, x.n])) },
     gates: rows.rows,
   };
+}
+
+/* ------------------------------------------------------------------ upkeep (3 Dec 2026) */
+
+/**
+ * North Star on a gate made before the counter-proposal existed (BX1I, ZKT5: their north_star is {}). It is worked out
+ * now from today's ranking and stamped as added after the build, so nobody reads it as having been shown at the time;
+ * the WHY was not asked then and is not asked now. Idempotent: only an empty north_star is filled.
+ */
+export async function backfillNorthStar(db: Queryable = { query } as Queryable): Promise<{ filled: Array<{ gate_id: string; aligned: boolean | null }> }> {
+  const r = await db.query<{ gate_id: string; text: string; build_ref: string | null; created_at: string }>(
+    `SELECT gate_id, text, build_ref, created_at FROM engine_build_gates WHERE north_star = '{}'::jsonb ORDER BY created_at`,
+  );
+  const filled: Array<{ gate_id: string; aligned: boolean | null }> = [];
+  for (const g of r.rows) {
+    const ns = await northStarFor(`${g.text}\n${g.build_ref ?? ''}`, db);
+    const stamped = { ...ns, why_asked: false, backfilled_at: new Date().toISOString(), backfill_note: 'Added after the build (3 Dec 2026): this gate was made before the North Star counter-proposal existed, so it is set against the ranking as it stands now, and the WHY was not asked at the time.' };
+    const u = await db.query(`UPDATE engine_build_gates SET north_star = $2::jsonb, updated_at = now() WHERE gate_id = $1 AND north_star = '{}'::jsonb`, [g.gate_id, JSON.stringify(stamped)]);
+    if ((u as { rowCount?: number }).rowCount !== 0) {
+      filled.push({ gate_id: g.gate_id, aligned: ns.aligned });
+      await event('build_gate_north_star_backfilled', g.gate_id, 'engine', { aligned: ns.aligned, top: ns.top.map((t) => t.lane), build_lanes: ns.build_lanes.map((l) => l.lane) });
+    }
+  }
+  return { filled };
+}
+
+/** Who a gate's nudge goes to: the builder who asked, unless that is Genie or someone who has left; then who chose. Pure. */
+export function nudgeTo(g: { requester?: unknown; choice_by?: unknown }, former: readonly string[]): string | null {
+  const ok = (v: unknown) => { const id = str(v, 40); return /^U[A-Z0-9]{6,}$/.test(id) && !former.includes(id) ? id : null; };
+  return ok(g.requester) ?? ok(g.choice_by);
+}
+
+/**
+ * An in-scope gate chosen RULE.open_nudge_hours ago with no used / not used answer is not done, and nothing said so
+ * (IECX, 2 Dec). Each one is claimed on its row before the DM, so two instances never send it twice, and is nudged
+ * again after the same wait while it stays open. A DM Slack refuses gives the claim back.
+ */
+export async function nudgeOpenGates(send: (user: string, text: string, blocks: unknown[]) => Promise<{ ok: boolean; detail: string }>, former: readonly string[], db: Queryable = { query } as Queryable): Promise<{ open: number; sent: string[]; failed: Array<{ gate_id: string; detail: string }> }> {
+  const r = await db.query<Row>(
+    `SELECT gate_id, requester, choice_by, text, chosen_at, nudged_at FROM engine_build_gates
+      WHERE in_scope AND status IN ('accepted','reused') AND outcome IS NULL
+        AND chosen_at < now() - make_interval(hours => $1)
+        AND (nudged_at IS NULL OR nudged_at < now() - make_interval(hours => $1))
+      ORDER BY chosen_at`,
+    [RULE.open_nudge_hours],
+  );
+  const sent: string[] = [];
+  const failed: Array<{ gate_id: string; detail: string }> = [];
+  for (const g of r.rows) {
+    const gate_id = String(g.gate_id);
+    const to = nudgeTo(g, former);
+    if (!to) { failed.push({ gate_id, detail: 'nobody to ask: the requester and the chooser are Genie or have left' }); continue; }
+    const claim = await db.query<Row>(
+      `UPDATE engine_build_gates SET nudged_at = now(), nudges = nudges + 1 WHERE gate_id = $1 AND outcome IS NULL AND (nudged_at IS NULL OR nudged_at < now() - make_interval(hours => $2)) RETURNING nudged_at`,
+      [gate_id, RULE.open_nudge_hours],
+    );
+    if (!claim.rows[0]) continue;
+    const what = str(g.text, 160);
+    const chosen = new Date(String(g.chosen_at)).toISOString().slice(0, 16).replace('T', ' ');
+    const text = `Your build ${gate_id} is not done yet: it needs its used / not used answer.`;
+    const blocks = [
+      { type: 'section', text: { type: 'mrkdwn', text: `*Your build \`${gate_id}\` is not done yet*\nIt went through the start-a-build gate on ${chosen} UTC and has no used / not used answer, so by SOP 0393fdbe it does not count as done.` } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*What it was:* ${what}` } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*To finish it,* tell Genie one of these:\n• \`${gate_id} used\`\n• \`${gate_id} not used, because …\`` } },
+    ];
+    const d = await send(to, text, blocks);
+    if (d.ok) {
+      sent.push(gate_id);
+      await event('build_gate_nudged', gate_id, 'engine', { to, nudged_at: claim.rows[0].nudged_at });
+    } else {
+      await db.query(`UPDATE engine_build_gates SET nudged_at = $2, nudges = greatest(nudges - 1, 0) WHERE gate_id = $1`, [gate_id, g.nudged_at ?? null]);
+      failed.push({ gate_id, detail: d.detail });
+      console.error(`[build-gate] ${gate_id}: nudge to ${to} not sent: ${d.detail}`);
+    }
+  }
+  return { open: r.rows.length, sent, failed };
 }

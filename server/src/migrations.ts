@@ -5664,6 +5664,29 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_build_gates ADD CONSTRAINT engine_build_gates_exploration_upside CHECK (NOT exploration OR (upside IS NOT NULL AND why IS NOT NULL))`,
     ],
   },
+  {
+    // 3 Dec 2026, Destiny: Genie's read of the Phase 1 completion record (C0ASMPYQLG3 1796140937.447999) found the record
+    // did not back four claims. One ask is one gate (ask_key), a build that went against North Star with the WHY is on
+    // the exploration track (exploration_kind 'deviation', Jason's 2 Dec rule), an open in-scope gate is nudged
+    // (nudged_at, nudges), and no new gate is saved with an empty North Star (NOT VALID: the two older rows are filled
+    // at boot by buildGate.backfillNorthStar and stamped as added after).
+    id: 180,
+    name: 'engine_build_gates: one gate per ask, the deviation exploration track, open-gate nudges, North Star never empty (3 Dec 2026, Destiny)',
+    statements: [
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS ask_key text`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS exploration_kind text`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS nudged_at timestamptz`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS nudges integer NOT NULL DEFAULT 0`,
+      `CREATE INDEX IF NOT EXISTS engine_build_gates_ask ON engine_build_gates (ask_key, requester, created_at)`,
+      `ALTER TABLE engine_build_gates DROP CONSTRAINT IF EXISTS engine_build_gates_exploration_upside`,
+      `ALTER TABLE engine_build_gates ADD CONSTRAINT engine_build_gates_exploration_kind CHECK (exploration_kind IS NULL OR exploration_kind IN ('flagged','deviation'))`,
+      `UPDATE engine_build_gates SET exploration_kind = 'flagged' WHERE exploration AND exploration_kind IS NULL`,
+      `UPDATE engine_build_gates SET exploration = true, exploration_kind = 'deviation', updated_at = now()
+        WHERE NOT exploration AND choice IS NOT NULL AND north_star->>'aligned' = 'false' AND why IS NOT NULL`,
+      `ALTER TABLE engine_build_gates ADD CONSTRAINT engine_build_gates_exploration_track CHECK (NOT exploration OR (why IS NOT NULL AND ((exploration_kind = 'flagged' AND upside IS NOT NULL) OR exploration_kind = 'deviation')))`,
+      `ALTER TABLE engine_build_gates ADD CONSTRAINT engine_build_gates_north_star_set CHECK (north_star <> '{}'::jsonb) NOT VALID`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

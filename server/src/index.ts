@@ -104,6 +104,9 @@ import * as loopConvergence from './loopConvergence';
 import * as patternTrust from './patternTrust';
 import * as reuseCheck from './reuseCheck';
 import * as builderTrailBoot from './builderTrail';
+import * as buildGateUpkeep from './buildGate';
+import { FORMER_BUILDERS as GATE_FORMER } from './sources';
+import * as gateTimers from './timers';
 import * as recordCheck from './recordCheck';
 import * as intentHeal from './intentHeal';
 import * as layer0Notice from './layer0Notice';
@@ -3907,6 +3910,25 @@ async function boot(): Promise<void> {
       await mirror.logWrite({ endpoint: 'boot', kind: 'codex', method: 'BUILDER_TRAIL', key_label: null, outcome: r.changed ? 'updated' : 'unchanged', detail: `Builder trail (Phase 1): ${r.checked} checked, ${r.changed} changed; ${Object.entries(r.by_state).map(([k, v]) => `${k} ${v}`).join(', ')}; violations: ${r.violations.map((v) => v.id).join(', ') || 'none'}`.slice(0, 900) });
     })
     .catch((e: unknown) => console.error(`  builder trail: boot rerun failed: ${e instanceof Error ? e.message : String(e)}`));
+
+  // The start-a-build gate's upkeep (3 Dec 2026): North Star on the gates made before it existed, once per boot and
+  // idempotent; then, hourly, a nudge for every in-scope gate chosen over a day ago with no used / not used answer.
+  void buildGateUpkeep.backfillNorthStar()
+    .then(async (r) => {
+      console.log(`  build gate: North Star filled on ${r.filled.length} older gate(s)`);
+      if (r.filled.length) await mirror.logWrite({ endpoint: 'boot', kind: 'build_gates', method: 'NORTH_STAR_BACKFILL', key_label: null, outcome: 'updated', detail: `North Star added after the build on ${r.filled.map((g) => `${g.gate_id} (aligned ${String(g.aligned)})`).join(', ')}`.slice(0, 600) });
+    })
+    .catch((e: unknown) => console.error(`  build gate: North Star backfill failed: ${e instanceof Error ? e.message : String(e)}`));
+  {
+    const tick = () => {
+      gateTimers.beat('build gate open nudge');
+      void buildGateUpkeep.nudgeOpenGates((u, t, bl) => slack.dm(u, t, bl), GATE_FORMER)
+        .then((r) => { if (r.sent.length || r.failed.length) console.log(`  build gate: ${r.open} open past ${buildGateUpkeep.RULE.open_nudge_hours}h, nudged ${r.sent.join(', ') || 'none'}${r.failed.length ? `, not sent: ${r.failed.map((f) => `${f.gate_id} (${f.detail})`).join('; ')}` : ''}`); })
+        .catch((e: unknown) => console.error(`  build gate: open nudge failed: ${e instanceof Error ? e.message : String(e)}`));
+    };
+    setTimeout(tick, 180_000).unref();
+    setInterval(tick, 60 * 60_000).unref();
+  }
 
   server.listen(PORT, () => {
     console.log(`BHA engine dashboard on http://localhost:${PORT}`);
