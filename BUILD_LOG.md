@@ -16971,3 +16971,10 @@ Files:      server/src/leadFlow.ts, server/src/mcp/buyerFlowTools.ts, server/src
 Problem:    Genie (#bha-media-twin 1796058163.688259, 09:47 UTC): "No lane or source_page field is visible on it, so I can't confirm the Household lane or the /vfarm source", and "The read lists 8 leads, 6 of them Form A" when 7 are held (one closed). The read left those fields out and its list drops closed leads.
 Fix:        each lead now carries source_surface, source_page, lane (the form's choice) and utm {source, medium, campaign}; counts.by_surface gives all and open per surface; a rule says counts include closed leads and the list does not. Still no name, email, organisation or written answer; the test asserts a written answer does not leak.
 Decision:   the lane is a fixed choice, not personal, so it is returned; the free-text note never is.
+
+## 2026-12-02 16:40 — CST lane owner is Destiny
+Intent:     Stop every new CST loop for Destiny being refused as lane_owner_mismatch.
+Files:      server/src/writeGuards.ts
+Problem:    create_record for LOOP-1796225668885-L2KX (CST, assigned to Destiny) answered "CST is owned by U0AC6RFNP3P, and this loop is assigned to U0AEW3TBYH1" (audit 9843). LANE_OWNERS still named Ahad after the vFarm Assist takeover.
+Fix:        LANE_OWNERS.CST is Destiny (U0AEW3TBYH1). Ahad's past loops, logs and pay stay under his name.
+Decision:   Jason, C0AD3PM603T 1796081815.078069 (1 Dec): Ahad is no longer an active executor and the CST lane is Destiny's. Ahad is not added to FORMER_BUILDERS here; that is a separate call.

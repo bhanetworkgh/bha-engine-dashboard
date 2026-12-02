@@ -56,7 +56,7 @@ export const LANE_OWNERS: Record<string, string> = {
   CAD_API: 'U0AEW3TBYH1', // Destiny (Hardik left BHA, 28 Nov 2026)
   MEDIA: 'U0AEW3TBYH1', // Destiny (Hardik left BHA, 28 Nov 2026) -- Media Twin and the Canon Render visual lane
   GENIE: 'U0AEW3TBYH1', // Destiny, from 12 Nov 2026 (was Kaiqi, who has left BHA)
-  CST: 'U0AC6RFNP3P', // Ahad
+  CST: 'U0AEW3TBYH1', // Destiny, from 2 Dec 2026 (was Ahad; Jason, C0AD3PM603T 1796081815.078069: Ahad is no longer an active executor)
   BAYS: 'U0AEW3TBYH1', // Destiny
 };
 
