@@ -5,7 +5,11 @@
  *
  * Six factors, each scored 0 to 5, weighted to a total of 100:
  *
- *   gates the Oct 31 launch       25   tag (no launch dependency graph exists yet)
+ *   gates the launch              25   tag (no launch dependency graph exists yet).
+ *                                      From 2 Dec 2026 the launch is the first paid
+ *                                      Pilot 1 on the Production-Income Board; it was
+ *                                      the Oct 31 launch until then. The key keeps its
+ *                                      name gates_oct31 so stored tags and callers hold.
  *   blocks other people's work    20   tag (nothing records which lane waits on which)
  *   engine leverage               20   tag (Jason: "tagged by us")
  *   commercial impact             15   commercial lanes: read from their cards;
@@ -36,7 +40,7 @@ export const WEIGHTS = {
 export type Factor = keyof typeof WEIGHTS;
 
 export const DEFINITIONS: Record<Factor, string> = {
-  gates_oct31: 'How directly finishing this lane gates the Oct 31 launch. 0 not at all, 5 the launch cannot happen without it. A tag, until a launch dependency graph exists.',
+  gates_oct31: 'How directly finishing this lane gates the launch: from 2 Dec 2026 the first paid Pilot 1 on the Production-Income Board (it was the Oct 31 launch until then; the key keeps its old name). 0 not at all, 5 the launch cannot happen without it. A tag, until a launch dependency graph exists.',
   blocks_others: 'How much other people’s work waits on this lane. 0 nobody, 5 several builders stalled. A tag, until lanes record what they wait on.',
   engine_leverage: 'How much closing this lane improves or unlocks automation, or stabilises infra everything depends on. 0 none, 5 core. A tag set by us.',
   commercial_impact: 'Commercial lanes: from their cards — confidence High 4, Medium 3, Low 2, plus 1 when readiness is Media-Ready or Outbound-Ready. Work lanes: a tag. A tag set on a commercial lane overrides the cards.',
