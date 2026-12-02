@@ -79,6 +79,9 @@ jobs:
       - run: npm run test:builder-trail
       # 2 Dec 2026 (Genie Builder Phase 1, M7V3): the start-a-build gate's scope, 70% rule, used / not used and trail.
       - run: npm run test:build-gate
+      # SE8L (3 Dec 2026, Jason on YEAO): the doctrine gap to Research Twin rule and the episode logic, pure.
+      - run: npm run test:se8l-episode
+      - run: npm run test:research-signals-open
       - run: npm run test:bharag-db-watch
       - run: npm run test:media-log
       # Media Rule-1, first tests (30 Nov 2026, Destiny as Media owner; Jason in C0AFPJ5S1C1 1794599763.338649):
@@ -142,6 +145,19 @@ jobs:
             postgres://*@127.0.0.1:5432/*_test|postgres://*@localhost:5432/*_test) echo "DATABASE_URL is the job's throwaway database." ;;
             *) echo "::error::DATABASE_URL is not a local _test database; refusing to run."; exit 1 ;;
           esac
+      # SE8L / YEAO controlled end-to-end proof (3 Dec 2026, Jason): one gap reaches Research Twin as one job,
+      # never a second under retry or replay, and the watcher writes only on a state change. The episode test
+      # needs a database holding no doctrine, so it runs first; the write-rule test seeds its own.
+      - name: test:se8l-episode-db (one gap, one Research Twin job, no duplicates)
+        run: |
+          npm run test:se8l-episode-db 2>&1 | tee se8l-episode.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:se8l-episode-db failed."; exit 1; }
+          grep -q 'SE8L episode database checks passed' se8l-episode.log || { echo "::error::test:se8l-episode-db did not finish."; exit 1; }
+      - name: test:se8l-writes (state-change-only writes)
+        run: |
+          npm run test:se8l-writes 2>&1 | tee se8l-writes.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:se8l-writes failed."; exit 1; }
+          grep -q 'SE8L write-rule database checks passed' se8l-writes.log || { echo "::error::test:se8l-writes did not finish."; exit 1; }
       # Each test skips its database half, and still passes, when it has no _test database. So each step
       # fails if the skip line appears, and passes only if a check that exists only in the database half
       # was printed.

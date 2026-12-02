@@ -16985,3 +16985,10 @@ Files:      server/src/buildGate.ts, server/src/migrations.ts (180), server/src/
 Problem:    BX1I and ZKT5 carried north_star {} (made before the counter-proposal existed). IECX was accepted with no used / not used answer and nothing told anyone. The exploration track read 0 of 11 although five builds went against North Star with the WHY, which Jason's rule puts on that track. One ask of Jason's made three gates in 40 seconds (RW7E, OJ01, 06QV: one per Genie card). And Destiny's own session log matched LOOP-…-5VCM at 100% only because the log opened it.
 Fix:        backfillNorthStar at boot (stamped as added after); a CHECK that no new gate has an empty north_star; nudgeOpenGates hourly; explorationOf (flagged or deviation) on every choice, with migration 180 backfilling the deviations; ask_key on Genie's cards so one ask shares one gate; judgedTop leaves a Codex log's own named loops out of its strength.
 Decision:   The backfilled North Star says it was added later rather than pretending it was shown at the time. The OJ01 0% against RW7E's 100% was not a flipped score: OJ01 was a different card (log_sop) that named no full loop id. IECX's answer is Jegan's or Jason's to give, so it is nudged, never filled in.
+
+## 2026-12-03 — SE8L proof in CI and the trigger spec
+Intent:     Jason on DW-1792507157643-YEAO: a short spec of when a doctrine gap opens a Research Twin job, and proof of state-change-only writes, before the watcher is turned on.
+Files:      docs/contracts/se8l-triggers-and-writes.md, .github/workflows/ci.yml, BUILD_LOG.md
+Problem:    The rule and the writes were built on 27 Oct, but nothing ran their database tests, and the spec was only in code, so Genie could not find X, Y, A, B, Z or P.
+Fix:        The spec and evidence checklist written from the code; test:se8l-episode and test:research-signals-open in the unit job, test:se8l-episode-db and test:se8l-writes in the database job, each required to print its last line.
+Decision:   The episode test runs before the write-rule test, because it needs a database holding no doctrine. The watcher stays off.
