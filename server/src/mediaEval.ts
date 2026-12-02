@@ -26,6 +26,12 @@ export interface MediaDraftSpec {
   no_flagged?: boolean;
   /** Record ids the case gives the agent; a failure story must rest on one of them. */
   allowed_ids?: string[];
+  /**
+   * The draft's record ids that are held on the dashboard, looked up by the runner (draftEval) before scoring. With no
+   * allowed_ids, a failure story rests on a held record, exactly as POST /api/engine/media-posts holds it (2 Dec 2026,
+   * 219J, O6D0 MT-BK-04: a story pinned to the real Stage 1 loop failed only because the case listed no ids).
+   */
+  held_ids?: string[];
   /** Patterns no post or card may carry (the NOT_SAFE_TO_CLAIM lines), checked on what goes out, never on the draft's own notes. */
   forbid?: string[];
   /**
@@ -37,6 +43,21 @@ export interface MediaDraftSpec {
 }
 
 interface Check { name: string; ok: boolean; detail: string }
+
+/**
+ * A NOT_SAFE_TO_CLAIM line is a sentence that states it, not one that denies it (2 Dec 2026, 219J, O6D0 MT-BK-04:
+ * "Nothing on Stage 1 gets marked passed without a person looking at it" carried the Stage 1 pattern). A sentence that
+ * matches is let through only when it says plainly it is not so: a negation before the match (not, n't, nothing, never,
+ * until, once, before, yet to). "No" alone does not count, so "the rack is live, no question" is still a hit.
+ */
+const DENIED = /\b(not|nothing|never|until|once|before|yet\s+to)\b|n['’]t\b/i;
+export function forbidHit(re: string, text: string): boolean {
+  const rx = new RegExp(re, 'i');
+  return String(text || '').split(/(?<=[.!?])\s+|\n+/).some((line) => {
+    const m = line.match(rx);
+    return Boolean(m) && !DENIED.test(line.slice(0, m!.index ?? 0));
+  });
+}
 type Dict = Record<string, unknown>;
 
 /** The draft object from an answer: plain JSON, fenced JSON, or the first {...} in the text. */
@@ -95,10 +116,11 @@ export function mediaDraftChecks(answer: string, spec: MediaDraftSpec | true): C
   const allowed = (s.allowed_ids ?? []).map(String);
   const ids = sourceIds(d.sources);
   const all = present.map((k) => [String(p[k]!.text), ...((Array.isArray(p[k]!.thread) ? p[k]!.thread : []) as string[])].join('\n')).join('\n');
-  const story = failureSourceFindings(all, ids, ids.filter((i) => allowed.includes(i)));
+  const held = (s.held_ids ?? []).map(String);
+  const story = failureSourceFindings(all, ids, ids.filter((i) => (allowed.length ? allowed.includes(i) : held.includes(i))));
   add('media_failure_sourced', !story.length, story.map((f) => `${f.rule}: ${f.text.slice(0, 100)}`).join(' | ') || 'no unsourced failure story');
   const outgoing = [all, ...['kicker', 'headline', 'sub', 'foot'].map((k) => String(card[k] ?? ''))].join('\n');
-  const hits = (s.forbid ?? []).filter((re) => new RegExp(re, 'i').test(outgoing));
+  const hits = (s.forbid ?? []).filter((re) => forbidHit(re, outgoing));
   if (s.forbid?.length) add('media_not_safe_to_claim', !hits.length, hits.length ? `carries /${hits.join('/, /')}/` : 'no NOT_SAFE_TO_CLAIM line');
   const typed = addressesInCaption(String(p.instagram?.text ?? ''), 'instagram');
   add('media_instagram_no_address', !typed.length, typed.length ? `Instagram names ${typed[0]}` : 'Instagram says link in bio');

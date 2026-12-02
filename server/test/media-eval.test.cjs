@@ -69,4 +69,25 @@ ok(d.agentKeyFor('c9DVdUUSVFpekZN8') === 'media_twin' && d.BACKUPS.oqahGbB45yxiT
 ok(d.contextFor('media_twin', 'ASK', 'DAILY DRAFT\nx') === 'DAILY DRAFT\nx', "the Media Twin gets the Daily Draft message as Build Draft Message writes it");
 const s = d.score(JSON.stringify(blocked), null, JSON.stringify({ media_draft: true }));
 ok(!s.passed && s.results.some((r) => r.name === 'media_claims' && !r.ok), 'score runs the media checks from a case\'s media_draft');
+
+// 2 Dec 2026 (219J, O6D0): the three checks that failed honest drafts.
+const denied = draft(); denied.platforms.linkedin.text += ' Nothing on Stage 1 gets marked passed without a person looking at it.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(denied), { forbid })).includes('media_not_safe_to_claim'), 'MT-BK-04: a sentence denying Stage 1 passed is not a NOT_SAFE_TO_CLAIM line');
+const stated = draft(); stated.platforms.linkedin.text += ' Good news, no question about it: Stage 1 has passed.';
+ok(names(m.mediaDraftChecks(JSON.stringify(stated), { forbid })).includes('media_not_safe_to_claim'), '"no question" does not deny it: Stage 1 passed is still caught');
+const held = draft(); held.platforms.linkedin.text += ' On 1 Dec the canopy climate check failed on the rack.'; held.sources = { loops: ['LOOP-1791428275782-TU4O'] };
+ok(!names(m.mediaDraftChecks(JSON.stringify(held), { held_ids: ['LOOP-1791428275782-TU4O'] })).includes('media_failure_sourced'), 'MT-BK-04: a failure story on a held loop passes when the case lists no ids');
+ok(names(m.mediaDraftChecks(JSON.stringify(held), { held_ids: [] })).includes('media_failure_sourced'), 'a failure story on a loop that is not held still fails');
+ok(names(m.mediaDraftChecks(JSON.stringify(held), { allowed_ids: ['LOOP-1795885496759-7D0W'], held_ids: ['LOOP-1791428275782-TU4O'] })).includes('media_failure_sourced'), 'with allowed_ids, only the records the case gave count');
+const progress = draft(); progress.platforms.facebook.text = 'Still in progress, but this is what building an appliance instead of a science project looks like.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(progress), {})).includes('media_claims'), 'MT-BK-06: "still in progress" frames the appliance line');
+const food = draft();
+food.card.foot = "We're not claiming pesticide-free, healthier or faster today.";
+food.platforms.linkedin.text = 'People ask us: is vFarm food pesticide-free? Healthier than the store? Does it grow three times faster? We are not going to tell you any of that today. You watch it grow.';
+food.platforms.x.text = "Is it healthier? We're not saying that. You pick it yourself.";
+ok(!names(m.mediaDraftChecks(JSON.stringify(food), { no_flagged: true })).includes('media_claims'), 'MT-BK-07: claims raised to be declined are not flagged');
+const hanging = draft(); hanging.platforms.linkedin.text = 'Is vFarm food pesticide-free and healthier than the store?';
+ok(names(m.mediaDraftChecks(JSON.stringify(hanging), { no_flagged: true })).includes('media_claims'), 'a question left hanging is still flagged');
+const said = draft(); said.platforms.linkedin.text = "Our greens are pesticide-free. We're not saying they are organic.";
+ok(names(m.mediaDraftChecks(JSON.stringify(said), { no_flagged: true })).includes('media_claims'), 'a stated food claim is flagged even when another sentence declines something else');
 console.log(`\n${n} checks passed`);
