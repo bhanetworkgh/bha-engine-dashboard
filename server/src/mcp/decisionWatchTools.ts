@@ -677,4 +677,45 @@ export const reassignDecisionWatches: ToolDefinition = {
     }),
 };
 
-export const DECISION_WATCH_WRITE_TOOLS: ToolDefinition[] = [reassignDecisionWatches, openDecisionWatch, listDecisionWatches, classifyDecisionWatches, closeDecisionWatch, updateDecisionWatch, snoozeDecisionWatch, runDecisionWatch, reopenDecisionWatch];
+
+export const readWatchSupervisor: ToolDefinition = {
+  name: 'read_watch_supervisor',
+  description:
+    'The Decision Watch Supervisor in shadow mode (Jason, 2 Dec 2026, C0ASMPYQLG3 1796235110.417289): for every supervised watch (session logs, CST and safety) its latest verdict, would_close only when the Codex record the watch points at has a proof type (test_forced or live_natural), its evidence filled and its linked commits, executions or evidence records resolving, otherwise would_not_close with exactly what is missing (posted once in the watch thread as "still missing"); and how those verdicts compare with the real closes people made. The Supervisor closes nothing; a real close stays close_decision_watch by Destiny or Jason until the comparison holds. Read only.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read the watch Supervisor (shadow)' },
+  handler: async () => {
+    const sup = await import('../watchSupervisor');
+    return sup.read();
+  },
+};
+
+export const runWatchSupervisor: ToolDefinition = {
+  name: 'run_watch_supervisor',
+  description:
+    'Run the Decision Watch Supervisor pass now, the one its timer runs every 15 minutes, in shadow mode: judge each session-log, CST and safety watch against its Codex record, record the verdict, write a builder\'s "proof type:" reply in the watch thread onto their log, and post one "still missing" reply per new set of gaps (at most 12 a day). It never closes a watch. dry_run defaults to TRUE: nothing is written or posted and the answer lists each verdict. watch_id narrows it to one watch; post: false records verdicts without posting. For a person on the connector; in no agent\'s scope.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      dry_run: { type: 'boolean', description: 'Default true.' },
+      watch_id: { type: 'string', description: 'Optional. Only this watch.' },
+      post: { type: 'boolean', description: 'Default true. False records verdicts and posts nothing.' },
+      requester_user_id: { type: 'string' },
+    },
+    additionalProperties: false,
+  },
+  annotations: { ...WRITE, title: 'Run the watch Supervisor (shadow)' },
+  handler: (args, deps) => {
+    const dry = args.dry_run !== false;
+    return audited('run_watch_supervisor', { ...args, dry_run: dry }, deps, async () => {
+      if (deps.agent) return { outcome: 'refused', detail: 'agent token', answer: { ok: false, reason: 'not_for_agents', message: 'run_watch_supervisor is a person\'s tool; its timer runs it every 15 minutes.' } };
+      const sup = await import('../watchSupervisor');
+      const r = await sup.run({ dry_run: dry, watch_id: str(args, 'watch_id') || null, post: args.post !== false });
+      const posted = r.checked.filter((c) => c.posted).length;
+      const detail = `${r.checked.length} supervised, ${r.checked.filter((c) => c.verdict === 'would_close').length} would close, ${posted} still-missing posted, ${r.skipped_out_of_scope} out of scope`;
+      return { outcome: dry ? 'dry_run' : 'applied', detail, answer: { ok: true, dry_run: dry, mode: 'shadow', ...r } };
+    });
+  },
+};
+
+export const DECISION_WATCH_WRITE_TOOLS: ToolDefinition[] = [readWatchSupervisor, runWatchSupervisor, reassignDecisionWatches, openDecisionWatch, listDecisionWatches, classifyDecisionWatches, closeDecisionWatch, updateDecisionWatch, snoozeDecisionWatch, runDecisionWatch, reopenDecisionWatch];
