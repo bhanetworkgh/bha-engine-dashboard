@@ -1000,6 +1000,52 @@ export function retryEnvelope(
 }
 
 
+/**
+ * One farm as the Monitoring Twin judges it, read lean for vFarm Assist's call line (3 Dec 2026, D5): the farm,
+ * its devices with the twin's own judged state, and its open incidents with their ledger ids, from the same
+ * tables `monitoringData` reads, so `vfarmEvidence.evidenceStatus` gives the same verdict. None of the
+ * history, uptime, rover or ledger-report reads, which took 80 s on 3 Dec. The farm is found by id, code or
+ * name; anything but exactly one match is an empty list.
+ */
+export async function farmForStatus(ref: string, db: Queryable = { query }) {
+  const now = Date.now();
+  const farms = await db.query<{ farm_id: string; name: string | null; code: string | null; snapshot_at: string; synthetic: boolean; fields: unknown; unlisted_at: string | null }>(
+    `SELECT farm_id, name, code, ${ISO('snapshot_at')} AS snapshot_at, coalesce((fields->>'synthetic')::boolean, false) AS synthetic, fields, ${ISO('unlisted_at')} AS unlisted_at
+       FROM engine_vfarm_farms
+      WHERE farm_id = $1 OR lower(regexp_replace(coalesce(code, ''), '[^a-z0-9]', '', 'gi')) = lower(regexp_replace($1, '[^a-z0-9]', '', 'gi'))
+         OR lower(regexp_replace(coalesce(name, ''), '[^a-z0-9]', '', 'gi')) = lower(regexp_replace($1, '[^a-z0-9]', '', 'gi'))`,
+    [ref],
+  );
+  if (farms.rows.length !== 1) return [];
+  const f = farms.rows[0];
+  const [devices, incidents] = await Promise.all([
+    db.query<{ device_id: string; state: string | null }>(
+      `SELECT d.device_id, s.state FROM engine_vfarm_devices d
+         LEFT JOIN engine_monitoring_device_state s ON s.farm_id = d.farm_id AND s.device_id = d.device_id
+        WHERE d.farm_id = $1 ORDER BY d.device_id`,
+      [f.farm_id],
+    ),
+    db.query<{ incident_id: string; device_id: string | null; kind: string; ledger_id: string | null }>(
+      `SELECT incident_id, device_id, kind, ledger_id FROM engine_monitoring_incidents WHERE farm_id = $1 AND closed_at IS NULL ORDER BY opened_at DESC LIMIT 50`,
+      [f.farm_id],
+    ),
+  ]);
+  const feedAge = Math.round((now - Date.parse(f.snapshot_at)) / 1000);
+  const identity = identityOf(f.fields);
+  return [{
+    farm_id: f.farm_id,
+    name: f.name ?? f.code ?? f.farm_id,
+    code: f.code,
+    synthetic: f.synthetic,
+    listed: !f.unlisted_at,
+    unlisted_since: f.unlisted_at,
+    feed: { last_snapshot_at: f.snapshot_at, age_s: feedAge, silent: !f.unlisted_at && feedAge > THRESHOLDS.feed_silent_s },
+    envelope: { cabinet_id: identity.cabinet_id, burn_in_state: identity.burn_in_state },
+    devices: devices.rows,
+    open_incidents: incidents.rows.map((i) => ({ ...i, canonical_id: i.ledger_id })),
+  }];
+}
+
 export async function monitoringData(db: Queryable = { query }) {
   const now = Date.now();
   // Reading history (migration 87): how much each farm has, and from when. Read on its own so a

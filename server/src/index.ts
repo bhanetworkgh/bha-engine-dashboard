@@ -481,8 +481,9 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
     }
     const caller = url.searchParams.get('caller_id') ?? undefined;
     // An unmapped caller is answered without any read; a mapped one waits at most READ.wait_ms.
-    const farms = cstFarmStatus.mappingFor(m.mode, caller).farm_ref
-      ? ((await cstFarmStatus.farmsFor(() => monitoringTwin.monitoringData()).catch((e) => { console.error('[cst-farm-status] monitoring read', e); return null; })) as cstFarmStatus.MonitoredFarm[] | null)
+    const ref = cstFarmStatus.mappingFor(m.mode, caller).farm_ref;
+    const farms = ref
+      ? ((await cstFarmStatus.farmsFor(async () => ({ farms: await monitoringTwin.farmForStatus(ref) }), Date.now, cstFarmStatus.READ.wait_ms, ref).catch((e) => { console.error('[cst-farm-status] monitoring read', e); return null; })) as cstFarmStatus.MonitoredFarm[] | null)
       : [];
     const a = cstFarmStatus.answer(m.mode, caller, farms);
     const masked = cstFarmStatus.e164(caller)?.replace(/\d(?=\d{4})/g, '*') ?? 'none';

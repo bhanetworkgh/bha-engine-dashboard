@@ -17186,3 +17186,10 @@ Files:      server/src/cstFarmStatus.ts (mappingFor, farmsFor, READ), server/src
 Problem:    The first real ElevenLabs test run (suite_3401m8xkgc0sfygvakk8r69zv6ga, branch farm-status-3-dec) reached the route and mapped correctly, engine_writes 09:25:52 "preview: caller +*******0199 mapped=true health=degraded incidents=3", but took 80,443 ms and 81,804 ms while the deploy booted, so ElevenLabs answered "HTTP 504". The agent handled it safely (no farm data, offered a person). Usually the twin's read is about 3 s (read_monitoring_twin, 1 to 2 Dec).
 Fix:        The caller is mapped before anything is read, so an unmapped caller costs no read. A mapped caller's read is shared (one at a time), reused for 60 s, and waited on for at most 9 s; past that the answer is monitoring_read_failed and the read carries on to fill the cache for the agent's retry. A failed read is never kept.
 Decision:   Bounded and honest over complete: a caller hears "I couldn't read it just now" rather than silence.
+
+## 2026-12-03 09:40 — The call line reads one farm lean, from the twin's own judged tables (D5)
+Intent:     Answer a mapped caller inside the call.
+Files:      server/src/monitoringTwin.ts (farmForStatus), server/src/cstFarmStatus.ts (cache keyed by farm), server/src/index.ts
+Problem:    Run 2 (suite_1501m8xkw2g9eddasngf08hwbtbj) proved the unmapped path and the bounded wait (engine_writes 09:31:04, "mapped=true (monitoring_read_failed)", 9,002 ms; the agent said it could not read the farm and offered a person), but the whole twin read still took 80 to 91 s, so no mapped caller would ever hear a status.
+Fix:        farmForStatus reads only the farm, its devices with the twin's judged state (engine_monitoring_device_state) and its open incidents with ledger ids, the same rows monitoringData reads, so evidenceStatus gives the same verdict. The same query through query_postgres for the real rack took 28 ms (30 devices, 24 LIVE, 5 GONE, rover OFFLINE; INC-BAYS.MONITORING-1447, -1446, -930 open).
+Decision:   No history, uptime or rover scans on a phone call: a caller gets the evidence verdict and nothing it rests on.

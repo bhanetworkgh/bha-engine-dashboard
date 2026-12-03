@@ -87,28 +87,32 @@ export function mappingFor(mode: Mode, callerRaw: string | undefined, env: Recor
 }
 
 /** How long one Monitoring Twin read is reused, and how long a caller waits for a fresh one. The twin's read
- * usually takes about 3 s but took 80 s while a deploy booted (3 Dec 2026), and a voice call cannot wait that long. */
+ * whole read took 80 to 90 s on 3 Dec 2026, so the call line reads one farm lean (monitoringTwin.farmForStatus); a
+ * voice call still never waits longer than this. */
 export const READ = { reuse_ms: 60_000, wait_ms: 9_000 } as const;
 
-let held: { at: number; farms: unknown[] } | null = null;
-let running: Promise<unknown[]> | null = null;
+const held = new Map<string, { at: number; farms: unknown[] }>();
+const running = new Map<string, Promise<unknown[]>>();
 
 /**
  * The Monitoring Twin's farms, read through the same function Engine Health reads, reused for READ.reuse_ms.
  * One read at a time; a caller waits at most READ.wait_ms and then gets null (the agent says it could not
  * look), while the read carries on and fills the cache for the next ask. A failed read is never cached.
  */
-export async function farmsFor(read: () => Promise<{ farms: unknown[] }>, now: () => number = Date.now, waitMs: number = READ.wait_ms): Promise<unknown[] | null> {
-  if (held && now() - held.at < READ.reuse_ms) return held.farms;
-  if (!running) {
-    const p = read().then((r) => { held = { at: now(), farms: r.farms }; return r.farms; });
-    running = p;
-    p.catch(() => undefined).finally(() => { if (running === p) running = null; });
+export async function farmsFor(read: () => Promise<{ farms: unknown[] }>, now: () => number = Date.now, waitMs: number = READ.wait_ms, key = 'all'): Promise<unknown[] | null> {
+  const h = held.get(key);
+  if (h && now() - h.at < READ.reuse_ms) return h.farms;
+  let run = running.get(key);
+  if (!run) {
+    const p = read().then((r) => { held.set(key, { at: now(), farms: r.farms }); return r.farms; });
+    run = p;
+    running.set(key, p);
+    p.catch(() => undefined).finally(() => { if (running.get(key) === p) running.delete(key); });
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const wait = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs); });
   try {
-    return await Promise.race([running, wait]);
+    return await Promise.race([run, wait]);
   } catch {
     return null;
   } finally {
@@ -117,7 +121,7 @@ export async function farmsFor(read: () => Promise<{ farms: unknown[] }>, now: (
 }
 
 /** For tests: forget the held read. */
-export function _resetFarmsCache(): void { held = null; running = null; }
+export function _resetFarmsCache(): void { held.clear(); running.clear(); }
 
 export type MonitoredFarm = FarmLike & {
   code?: string | null;
