@@ -17207,3 +17207,10 @@ Files:      server/src/watchLessons.ts, server/src/migrations.ts (186)
 Problem:    "[watch-lessons] 17 escalated watches read: 2 reasons stored" and seven more earlier: the replies were status updates and "please close", filed as category other. They answered nothing, because the escalation never asked.
 Fix:        RULE.capture_from (2026-12-03T09:28Z, when the ask went live); migration 186 removes the nine rows and their decision_watch_miss_reason events. Also the first pass now runs 90 s after boot (redeploys had been starving the 10-minute first tick).
 Decision:   Remove rather than keep: a reason that was never given is invented data on Engine screens and in North Star's read.
+
+## 2026-12-03 09:55 — The rover's rover_state verdict, readable by CST (APA3)
+Intent:     Let bha_cst's topology stop reading the sleeping rover as offline, using the twin's own rule.
+Files:      server/src/monitoringTwin.ts (roverStates), server/src/index.ts (GET /api/engine/rover-state), CLAUDE.md
+Problem:    CST's /api/v1/admin/vfarm/topology judged vfarm-rover-01 by presence alone, so a rover resting between passes read DEGRADED (ZV2O, EV-1796227553900-YHKM). The verdict that already fixes this lives only on the dashboard (roverVerdict, INC-BAYS.MONITORING-632).
+Fix:        A read-only route, x-dashboard-key, returning each rover's newest rover_state row with roverVerdict's decides, quiet and fault. CST holds ENGINE_DASHBOARD_KEY already.
+Decision:   One rule, served from one place; CST does not copy it.

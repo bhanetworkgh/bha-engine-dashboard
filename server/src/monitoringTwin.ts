@@ -489,6 +489,24 @@ export function roverVerdict(row: RoverStateRow | null | undefined, now: number)
   return { decides: false, quiet: false, fault: null, why: `rover ${state || 'unknown'}, so presence decides` };
 }
 
+/**
+ * Each rover's newest rover_state row on one farm with the verdict the twin judges it by (3 Dec 2026, APA3:
+ * CST's topology read the sleeping rover as offline). `GET /api/engine/rover-state?farm_id=` serves it, so
+ * CST asks this one rule instead of keeping a second copy of it.
+ */
+export async function roverStates(farmId: string, db: Queryable = { query }) {
+  const now = Date.now();
+  const rs = await db.query<{ device_id: string; row: RoverStateRow }>(
+    `SELECT coalesce(device_id, source_id) AS device_id, row FROM engine_vfarm_history
+      WHERE section = 'rover_state' AND gone_at IS NULL AND farm_id = $1`,
+    [farmId],
+  );
+  return rs.rows.map((r) => {
+    const v = roverVerdict(r.row, now);
+    return { device_id: r.device_id, state: r.row?.state ?? null, alarm: r.row?.alarm === true, at: r.row?.at ?? null, decides: v.decides, quiet: v.quiet, fault: v.fault, why: v.why };
+  });
+}
+
 export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual') {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();

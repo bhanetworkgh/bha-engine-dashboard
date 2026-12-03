@@ -1641,6 +1641,14 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       await mirror.logWrite({ endpoint, kind: 'monitoring_twin', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: 'read', detail: `${r.farms.length} farm(s), ${r.counts.open_incidents} open incident(s)`, ms: Date.now() - t0 });
       return send(res, 200, { ok: true, ...r });
     }
+    // Each rover's rover_state verdict on one farm, for CST's topology (3 Dec 2026, APA3).
+    if (p === '/api/engine/rover-state' && method === 'GET') {
+      const farmId = (url.searchParams.get('farm_id') ?? '').trim();
+      if (!farmId) throw new HttpError(422, 'farm_id is required.');
+      const rovers = await monitoringTwin.roverStates(farmId);
+      await mirror.logWrite({ endpoint, kind: 'monitoring_twin', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: 'read', detail: `rover_state for ${farmId}: ${rovers.map((r) => `${r.device_id} ${String(r.state)}${r.decides ? (r.quiet ? ' quiet' : ' fault') : ' undecided'}`).join(', ') || 'none'}`, ms: Date.now() - t0 });
+      return send(res, 200, { ok: true, farm_id: farmId, fresh_s: monitoringTwin.ROVER_STATE_FRESH_S, rovers });
+    }
     const TWIN_WRITES: Record<string, (b: Record<string, unknown>) => Promise<Record<string, unknown>>> = {
       '/api/engine/monitoring-profile': (b) => monitoringTwin.storeProfile(b),
       '/api/engine/monitoring-cycle': (b) => monitoringTwin.storeCycle(b),
