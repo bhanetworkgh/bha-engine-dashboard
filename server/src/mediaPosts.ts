@@ -88,7 +88,7 @@ const FAILURE_STORY = /\b(failed|died|broke|went\s+wrong|stopped\s+working|actin
 const RECORD_ID = /\b(LOOP-\d{10,}-[A-Z0-9]{4}|CODEX-[A-Za-z0-9-]+)\b/g;
 
 /** A sentence that says this is the aim or the test, not the track record. Next to a claim, it makes the claim a target. */
-const FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+|now\s+)?(designing|building|testing|working\s+toward|aiming)\b|\b(what|how)\s+we(['’]re| are)\s+(building|designing|testing)\b|\bbeing\s+(built|designed|tested)\s+to\b|\b(the\s+)?(reliability\s+|plumbing\s+)?(rule|contract)\s+(we|that\s+we)\b|\bthe\s+target\b|\bour\s+target\b|\bin\s+stage\s*1\b|\b(not|n['’]t)\s+(yet\s+)?proven\b|\b(that['’]?s|that\s+is|this\s+is)\s+(the|our)\s+goal\b|\b(the|our)\s+goal\s+(is|we)\b|\bnot\s+there\s+yet\b|\bwe\s+want\b|\bwe(['’]re| are)\s+(trying|working(\s+hard)?)\s+(to|on|toward)\b|\b(still|work)\s+in\s+progress\b/i;
+const FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+|now\s+)?(designing|building|testing|working\s+toward|aiming)\b|\b(what|how)\s+we(['’]re| are)\s+(building|designing|testing)\b|\bbeing\s+(built|designed|tested)\s+to\b|\b(the\s+)?(reliability\s+|plumbing\s+)?(rule|contract)\s+(we|that\s+we)\b|\bthe\s+target\b|\bour\s+target\b|\bin\s+stage\s*1\b|\b(not|n['’]t)\s+(yet\s+)?proven\b|\b(that['’]?s|that\s+is|this\s+is)\s+(the|our)\s+goal\b|\b(the|our)\s+goal\s+(is|we)\b|\bnot\s+there\s+yet\b|\bwe\s+want\b|\bwe(['’]re| are)\s+(trying|working(\s+hard)?)\s+(to|on|toward)\b|\b(still|work)\s+in\s+progress\b|\bas\s+we\s+(build|design|test)\b/i;
 // 2 Dec 2026 (219J, O6D0 MT-BK-06): "Still in progress, but this is what building an appliance ... looks like" says it is
 // not done, so it frames the claim in the same sentence.
 // 7 Nov 2026 (9MSP, Destiny): "That's the goal", "We're not there yet", "we want", "we're working hard to" frame a claim
@@ -131,7 +131,7 @@ const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building
  * so a post can raise the question people ask and answer it honestly; a question left hanging is still flagged. Blocked
  * and target claims are never cleared by this: only flagged ones (food, harvest timing, numbers), which Jason reads anyway.
  */
-const DECLINES = /\b(not|never|n['’]t|no\s+longer)\s+(claim(ing)?|say(ing)?|tell(ing)?(\s+you)?|promis(e|ing)|going\s+to\s+(say|tell|claim|promise))\b|\bwe\s+(don['’]t|do\s+not|won['’]t|will\s+not|can['’]t|cannot)\s+(say|claim|tell|promise)\b|\bwe\s+(aren['’]t|are\s+not)\s+(claiming|saying|promising)\b/i;
+const DECLINES = /\b(not|never|n['’]t|no\s+longer)\s+(claim(ing)?|say(ing)?|tell(ing)?(\s+you)?|promis(e|ing)|going\s+to\s+(say|tell|claim|promise))\b|\bwe\s+(don['’]t|do\s+not|won['’]t|will\s+not|can['’]t|cannot)\s+(say|claim|tell|promise)\b|\bwe\s+(aren['’]t|are\s+not)\s+(claiming|saying|promising)\b|^\s*no\s+[a-z-]+(\s+[a-z-]+)?\s+(claims?|stats|statistics|numbers|promises)\b/i;
 /**
  * What a sentence still claims once the parts that decline are taken out (2 Dec 2026, reviewer on 219J). A decline
  * counts only for its own clause: "We're not claiming pesticide-free, but it is pesticide-free" still claims it, so the

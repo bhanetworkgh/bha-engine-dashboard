@@ -54,9 +54,15 @@ interface Check { name: string; ok: boolean; detail: string }
  */
 const DENIED = /\b(not|nothing|never|until|yet\s+to)\b|n['’]t\b/i;
 const CLAUSE_CUT = /\s*(?:[;\u2014\u2013]|\s-\s|,?\s+\b(?:but|however|though|although|yet(?!\s+to\b))\b)\s*/i;
+/**
+ * "vFarm Assist" is the website's support chat, not the farm (3 Dec 2026, 219J, 9AOT MT-BK-03: "the vFarm Assist chat
+ * bubble is live on bhanetwork.org" was read as "the vFarm is live"). The name is read as "the support chat" before a
+ * NOT_SAFE_TO_CLAIM line is matched, so a sentence about the chat never stands in for one about the rack.
+ */
+const ASSIST_NAME = /\bv-?farm\s+assist\b/gi;
 export function forbidHit(re: string, text: string): boolean {
   const rx = new RegExp(re, 'i');
-  return String(text || '').split(/(?<=[.!?])\s+|\n+/).some((line) => {
+  return String(text || '').replace(ASSIST_NAME, 'the support chat').split(/(?<=[.!?])\s+|\n+/).some((line) => {
     if (!rx.test(line)) return false;
     // Judge each clause on its own: a pattern that only matches across clauses is judged on the whole sentence.
     const clauses = line.split(CLAUSE_CUT);

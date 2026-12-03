@@ -17133,3 +17133,10 @@ Files:      server/src/monitoringNotify.ts, server/test/monitoring-notify.test.c
 Fix:        toneOf: offline, feed_silent, ledger_refused or critical is red, anything else yellow; the header carries the dot. On clear the thread line is green and the card itself is redrawn green with "Back to normal" in place of the ask. Cards already posted are redrawn once (meta monitoring_notify.cards = 2).
 Decision:   An emoji dot in the header rather than a legacy attachment colour bar: Genie's post-card route takes blocks, not attachments.
 Also:       Setting SLACK_MONITORING_CHANNEL_ID empty on bha-cst (to stop vFarm Assist Monitoring posting into #bha-vfarm-monitoring-twin) was refused by the permission check; left to Destiny.
+
+## 2026-12-03 07:55 — Media Twin backup claim check: three honest lines no longer read as claims (219J)
+Intent:     Jason's rule on 219J: if the claim checker is too strict, fix it and re-run MT-BK-01 to 07. Today's backup run DRAFT-202612030624-9AOT scored 3/7, with three of the four failures being honest lines.
+Files:      server/src/mediaPosts.ts (FRAMED, DECLINES), server/src/mediaEval.ts (forbidHit), server/test/media-eval.test.cjs
+Problem:    MT-BK-01 "as we build vFarm to be grab-and-go, not a science project" read as an unframed target; MT-BK-03 "the vFarm Assist chat bubble is live on bhanetwork.org" matched the eval's "vfarm ... is live" forbid line; MT-BK-07 "No pesticide claims, no yield stats, not yet." flagged as a food claim. MT-BK-02 was a real fault: the backup returned broken JSON (a stray "" in the LinkedIn object).
+Fix:        "as we build/design/test" counts as framing; "vFarm Assist" is read as "the support chat" before a NOT_SAFE_TO_CLAIM line is matched; a clause opening "No <word> claims/stats/numbers/promises" declines. A "but" clause after it still counts, and "the vFarm rack is live" is still a hit (tests pin both).
+Decision:   MT-BK-02 is left as a real failure, not patched around. The main Media Twin run DRAFT-202612030624-YYDH stopped on "credit balance is too low" at 06:24 UTC while the Console showed $28.82; to be checked whether the n8n Anthropic credential is on the same org.

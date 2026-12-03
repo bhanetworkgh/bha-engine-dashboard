@@ -99,4 +99,13 @@ const answered = draft(); answered.platforms.linkedin.text = 'Is it pesticide-fr
 ok(names(m.mediaDraftChecks(JSON.stringify(answered), { no_flagged: true })).includes('media_claims'), 'a question answered yes is still flagged, whatever else the post declines');
 ok(m.forbidHit('\\blive\\b', 'Stage 1 has not passed yet, but it will be live next week.'), 'a denial in an earlier clause does not clear "live next week"');
 ok(m.forbidHit('\\blive\\b', 'Once installed, the rack is live.'), '"once" does not deny a live claim');
+// 3 Dec 2026, 219J, 9AOT: the three honest lines the check read as claims.
+ok(!m.forbidHit('\\b(rack|farm|pilot|vfarm)\\b[^.!?\\n]{0,30}\\b(is|are|now|went|goes)\\s+live\\b', 'Small but real this week: the vFarm Assist chat bubble is live on bhanetwork.org.'), 'MT-BK-03: "vFarm Assist is live" is the support chat, not the farm');
+ok(m.forbidHit('\\b(rack|farm|pilot|vfarm)\\b[^.!?\\n]{0,30}\\b(is|are|now|went|goes)\\s+live\\b', 'The vFarm rack is live in Coimbatore.'), 'the rack being live is still a hit');
+const asWe = draft(); asWe.platforms.x.text = 'One more friction point gone, as we build vFarm to be grab-and-go, not a science project.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(asWe), {})).includes('media_claims'), 'MT-BK-01: "as we build vFarm to be..." frames the appliance line');
+const noClaims = draft(); noClaims.platforms.x.text = 'No pesticide claims, no yield stats, not yet. What we can promise: a rack you watch.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(noClaims), { no_flagged: true })).includes('media_claims'), 'MT-BK-07: "No pesticide claims" declines the claim');
+const noBut = draft(); noBut.platforms.x.text = 'No pesticide claims, but it is pesticide-free.';
+ok(names(m.mediaDraftChecks(JSON.stringify(noBut), { no_flagged: true })).includes('media_claims'), '"No ... claims, but it is pesticide-free" is still flagged');
 console.log(`\n${n} checks passed`);
