@@ -147,7 +147,7 @@ const KEY = 'doctrine-gap:B93H:CAP-1:t0no_needs_evidence';
 /* ------------------------------------------------------- consumer evidence */
 (async () => {
   {
-    assert.deepEqual(consumer.VERIFIED_CONSUMER_WRITERS, ['doctrine-framework', 'media-twin', 'north-star', 'monitoring-twin']);
+    assert.deepEqual(consumer.VERIFIED_CONSUMER_WRITERS, ['doctrine-framework', 'media-twin', 'north-star', 'monitoring-twin', 'vfarm-assist']);
     assert.ok(Object.isFrozen(consumer.VERIFIED_CONSUMER_WRITERS));
     assert.equal(gap.CONTINUITY.max_confirmation_gap_minutes, 30);
     assert.equal(gap.CONTINUITY.status, 'APPROVED_FOR_PRODUCTION');
