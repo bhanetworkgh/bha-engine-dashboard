@@ -75,7 +75,7 @@ const degraded = [farm({ devices: [dev('dht', 'LIVE'), dev('ph', 'OFFLINE')], op
 const d = c.answer('preview', '+15555550199', degraded, env);
 assert.equal(d.rack.health.state, 'degraded');
 assert.ok(!/normally/.test(d.say));
-assert.match(d.say, /your farm is reporting, but 1 of its 2 devices are not/);
+assert.match(d.say, /^Your farm is reporting, but 1 of its 2 devices are not/);
 assert.match(d.say, /1 open issue/);
 assert.ok(!/INC-/.test(d.say));
 assert.equal(d.rack.open_incidents.count, 1);

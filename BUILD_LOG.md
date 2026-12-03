@@ -17193,3 +17193,10 @@ Files:      server/src/monitoringTwin.ts (farmForStatus), server/src/cstFarmStat
 Problem:    Run 2 (suite_1501m8xkw2g9eddasngf08hwbtbj) proved the unmapped path and the bounded wait (engine_writes 09:31:04, "mapped=true (monitoring_read_failed)", 9,002 ms; the agent said it could not read the farm and offered a person), but the whole twin read still took 80 to 91 s, so no mapped caller would ever hear a status.
 Fix:        farmForStatus reads only the farm, its devices with the twin's judged state (engine_monitoring_device_state) and its open incidents with ledger ids, the same rows monitoringData reads, so evidenceStatus gives the same verdict. The same query through query_postgres for the real rack took 28 ms (30 devices, 24 LIVE, 5 GONE, rover OFFLINE; INC-BAYS.MONITORING-1447, -1446, -930 open).
 Decision:   No history, uptime or rover scans on a phone call: a caller gets the evidence verdict and nothing it rests on.
+
+## 2026-12-03 09:45 — Farm status proved end to end on the voice agent's test branch (D5, 9YQU)
+Intent:     Prove the call line on real data, then record it.
+Files:      server/src/cstFarmStatus.ts (the spoken sentence starts with a capital), server/test/cst-farm-status.test.cjs
+Problem:    None left in the path. Run 3 spoke "your farm is reporting…" from a lower-case sentence; harmless on a call, fixed for the chat channels.
+Fix:        ElevenLabs suite_9101m8xm70svexh94yknyvqwp9p7 on branch farm-status-3-dec, real tool calls: the team test line heard "Your farm is reporting, but six of its thirty devices are not, so I can only speak for twenty four. There are three open issues on it that the team is tracking." (engine_writes 09:36:53, 115 ms, health=degraded incidents=3); an unknown number heard "I can't look at a farm on this line yet" and was offered a person (09:36:54, 0 ms). Both passed.
+Decision:   Main keeps no farm-status tool until A7LA, 1FU2 and PV5C are live and Jegan confirms the rack profile (SOP 64a268b0).

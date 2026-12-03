@@ -202,6 +202,7 @@ export function answer(mode: Mode, callerRaw: string | undefined, farms: Monitor
   } else {
     say = ev.fallback.replace(label, 'your farm').replace(`${label}'s`, "your farm's");
   }
+  say = say.charAt(0).toUpperCase() + say.slice(1);
   if (ev.state !== 'simulated' && ids.length) {
     say += ` There ${ids.length === 1 ? 'is 1 open issue' : `are ${ids.length} open issues`} on it that the team is tracking.`;
   }
