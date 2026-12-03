@@ -25,7 +25,6 @@
  */
 import { query } from './pg';
 import type { ConsumerEvidence } from './doctrineGap';
-import { record } from './engineEvents';
 
 export const USE_EVENT = 'doctrine_claim_used';
 export const USE_SCHEMA = 'doctrine.claim.use.v1';
@@ -107,7 +106,9 @@ export interface UseInput {
 export async function recordUse(u: UseInput): Promise<{ written: boolean; id: number | null; reason: string | null }> {
   try {
     if (!VERIFIED_CONSUMER_WRITERS.includes(u.actor)) return { written: false, id: null, reason: `actor ${u.actor} is not on VERIFIED_CONSUMER_WRITERS` };
+    // Loaded at call time: a static import here would close a require cycle through systemFeeds.
     const sf = await import('./systemFeeds');
+    const { record } = await import('./engineEvents');
     const read = await sf.doctrineClaims({ doctrine_id: u.doctrine_id, claim_id: u.claim_id });
     const claim = read.claims.find((c) => c.doctrine_id === u.doctrine_id && c.claim_id === u.claim_id);
     if (!claim) return { written: false, id: null, reason: `${u.doctrine_id} ${u.claim_id} is not a claim in force` };

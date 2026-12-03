@@ -7,9 +7,9 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
-const consumer = require(path.join(DIST, 'server/src/doctrineConsumer.js'));
-const events = require(path.join(DIST, 'server/src/engineEvents.js'));
 const systemFeeds = require(path.join(DIST, 'server/src/systemFeeds.js'));
+const events = require(path.join(DIST, 'server/src/engineEvents.js'));
+const consumer = require(path.join(DIST, 'server/src/doctrineConsumer.js'));
 
 (async () => {
   // 1. vFarm Assist joined the list; the open route still refuses a use.
