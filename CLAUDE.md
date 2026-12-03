@@ -3320,6 +3320,26 @@ default for either: unset is 503 naming the variable; a wrong key is 401. Every 
 (13 Nov 2026, Jason: rack care stays out of CST until Jegan's sources and deep-clean confirmation are logged): the
 agent gets its title and who owes it under `held`, never its text. `npm run test:cst-help`.
 
+**Farm status on the call line, read through Engine Health's own path** (3 Dec 2026, Destiny — D5,
+LOOP-1790682740121-9YQU; Jason's rule in C0ASMPYQLG3 1796225708.845059, SOP 64a268b0). `server/src/cstFarmStatus.ts`,
+`GET /api/public/cst-farm-status?caller_id=+E164` with `x-cst-farm-key`, for vFarm Assist's `get_farm_status`
+webhook tool (it sends `{{system__caller_id}}`). It reads `monitoringTwin.monitoringData` and
+`vfarmEvidence.evidenceStatus`, the data Engine Health and `read_monitoring_twin` read, never a separate path into
+vFarm: bha_cst's own `POST /webhooks/elevenlabs/tools/farm-status` reads vFarm directly and is not the path Assist
+uses. **Who hears a farm is decided by the key and the caller's number, never the agent**: `CST_FARM_STATUS_KEY`
+(live) maps a caller only through their own record in the customer database signup writes, which does not exist
+yet (A7LA, 1FU2, PV5C), so every live call answers `not_mapped` (`customer_database_not_live`) and the agent offers a
+person; `liveMapping` is the one function to fill when it lands. `CST_FARM_STATUS_PREVIEW_KEY` (testing) maps only
+the team's test lines in `CST_FARM_STATUS_TEST_CALLERS` (`+E164=farm ref, ...`) and says TEST MODE. A mapped caller
+gets Jason's minimum rack profile field by field (rack id with cabinet id, location and timezone, health and last
+seen, last completed cycle, open incidents), every field not held saying so (location and last cycle wait on
+Jegan, DW-1796236287861-YVIB), and one sentence `say` built from the evidence state: live, degraded, silent,
+absent or simulated, open issues counted and never named. A failed read or a farm not held reports nothing. No
+default for either key (503 naming the variable; a wrong key is 401). Every call is a `read` line on
+`engine_writes`, kind `cst_farm_status`, the number masked. **The live agent's main branch does not carry the
+tool until A7LA, 1FU2 and PV5C are live and Jegan confirms the profile**; the tool is tested on a branch with no
+live traffic. `npm run test:cst-farm-status`.
+
 **A republished help page leaves no older copy** (21 Nov 2026, Destiny: Hardik's OT7N pass asked for proof the old wording is no longer served, and publish only ever added). After `publish_help_page` reads the new copy back and records it in_corpus, `helpPages.retireOldCopies` deletes every other document in cst-help-manuals whose metadata `page_id` is the page and reads each again; a copy counts as removed only when BHARAG no longer has it, and a workspace not read to the end is never a clean result. It never undoes the publish: what was not removed is on the answer and on one `help_page_old_copies_removed` event. `remove_old_copies: true` does only that for a page already in_corpus (refused `old_copies_remain`, naming what is left). `npm run test:help-old-copies`.
 
 **The missing Codex log check** (2026-10-22, Destiny — DW-1792516757092-9EP8; Jason, 20 Oct: a

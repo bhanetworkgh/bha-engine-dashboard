@@ -159,6 +159,7 @@ import * as mediaPosts from './mediaPosts';
 import * as mediaMeasure from './mediaMeasure';
 import * as helpPages from './helpPages';
 import * as cstHelp from './cstHelp';
+import * as cstFarmStatus from './cstFarmStatus';
 import * as evidence from './evidence';
 import * as codeChecks from './codeChecks';
 import * as publicationDecision from './publicationDecision';
@@ -464,6 +465,30 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
     const view = cstHelp.agentView(await helpPages.list(), m.mode);
     void mirror.logWrite({ endpoint: p, kind: 'help_pages', method, key_label: cstHelp.KEY_VARS[m.mode], outcome: 'read', detail: `${m.mode}: ${view.pages.length} page(s) — ${view.pages.map((x) => `${x.page_id} ${x.status}`).join(', ') || 'none'}${view.held.length ? `; held: ${view.held.map((x) => x.page_id).join(', ')}` : ''}`, ms: Date.now() - t0 });
     return send(res, 200, { ok: true, ...view }, { 'Cache-Control': 'no-store' });
+  }
+  // vFarm Assist's farm status on the call line (3 Dec 2026, D5, 9YQU). The same Monitoring Twin read
+  // Engine Health shows; the key decides the mode and the caller's own number decides the farm, never the
+  // agent (SOP 64a268b0). cstFarmStatus.ts.
+  if (p === '/api/public/cst-farm-status') {
+    if (method !== 'GET') throw new HttpError(405, 'GET the farm status.');
+    const t0 = Date.now();
+    const hk = req.headers['x-cst-farm-key'];
+    const m = cstFarmStatus.modeFor(Array.isArray(hk) ? hk[0] : hk);
+    if (!m.ok) {
+      void mirror.logWrite({ endpoint: p, kind: 'cst_farm_status', method, key_label: null, outcome: m.status === 401 ? 'unauthorised' : 'error', detail: m.reason, ms: Date.now() - t0 });
+      return send(res, m.status, { ok: false, reason: m.reason });
+    }
+    const caller = url.searchParams.get('caller_id') ?? undefined;
+    let farms: cstFarmStatus.MonitoredFarm[] | null = null;
+    try {
+      farms = (await monitoringTwin.monitoringData()).farms as unknown as cstFarmStatus.MonitoredFarm[];
+    } catch (e) {
+      console.error('[cst-farm-status] monitoring read', e);
+    }
+    const a = cstFarmStatus.answer(m.mode, caller, farms);
+    const masked = cstFarmStatus.e164(caller)?.replace(/\d(?=\d{4})/g, '*') ?? 'none';
+    void mirror.logWrite({ endpoint: p, kind: 'cst_farm_status', method, key_label: cstFarmStatus.KEY_VARS[m.mode], outcome: 'read', detail: `${m.mode}: caller ${masked} mapped=${a.caller_mapped}${a.reason ? ` (${a.reason})` : ''}${a.rack ? ` health=${a.rack.health.state} incidents=${a.rack.open_incidents.count}` : ''}`, ms: Date.now() - t0 });
+    return send(res, 200, a, { 'Cache-Control': 'no-store' });
   }
   if (p === '/api/public/vfarm-doctrine' && method === 'GET') {
     const origin = earlyAccess.originOf(req);
@@ -4054,6 +4079,7 @@ async function boot(): Promise<void> {
     );
     {
       const sc = stripeLedger.configured();
+      console.log(`  cst farm status: /api/public/cst-farm-status — live ${process.env.CST_FARM_STATUS_KEY ? 'on' : 'off (CST_FARM_STATUS_KEY not set)'}, preview ${process.env.CST_FARM_STATUS_PREVIEW_KEY ? 'on' : 'off (CST_FARM_STATUS_PREVIEW_KEY not set)'}`);
       console.log(`  cst help: /api/public/cst-help — live ${process.env.CST_HELP_KEY ? 'on' : 'off (CST_HELP_KEY not set)'}, preview ${process.env.CST_HELP_PREVIEW_KEY ? 'on' : 'off (CST_HELP_PREVIEW_KEY not set)'}`);
       console.log(`  stripe: webhook /api/public/stripe/webhook — sandbox ${sc.test ? 'on' : `off (${stripeLedger.SECRET_VARS.test} not set)`}, live ${sc.live ? 'on' : `off (${stripeLedger.SECRET_VARS.live} not set)`}`);
     }
