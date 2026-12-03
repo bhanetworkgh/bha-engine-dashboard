@@ -50,6 +50,7 @@ import * as genieSlack from './genieSlack';
 import * as timers from './timers';
 import { isFormerBuilder } from './sources';
 import * as watchPenalty from './watchPenalty';
+import * as watchLessons from './watchLessons';
 
 export const RULE = {
   wait_hours: 24,
@@ -887,7 +888,7 @@ export function proofPointerText(w: Pick<WatchRow, 'owner_user_id' | 'decision' 
   ].join('\n');
 }
 
-export function reminderText(w: WatchRow, n: number, now: Date, penaltyWarning: string | null = null): string {
+export function reminderText(w: WatchRow, n: number, now: Date, penaltyWarning: string | null = null, lesson: string[] = []): string {
   const quiet = hoursWords((now.getTime() - new Date(w.quiet_since).getTime()) / 60_000);
   const lines = [
     `${w.fixture ? 'TEST. ' : ''}:eyes: *Decision Watch* ${mention(w.owner_user_id)}, this is still waiting on you:`,
@@ -908,6 +909,9 @@ export function reminderText(w: WatchRow, n: number, now: Date, penaltyWarning: 
   // 30 Oct 2026 (Jason's reminder contract): the post says why it was picked and that the full list goes by DM.
   const step = RULE.thread_step_hours[Math.min(n - 1, RULE.thread_step_hours.length - 1)];
   const picked = `Posted under the 24-hour / 72-hour / 7-day rule: reminder ${n} of ${w.max_reminders}, after ${n === 1 ? 'the first quiet wait' : `${step === 168 ? '7 days' : `${step} hours`} quiet`}, longest-waiting first. One reminder per person per ${RULE.owner_gap_hours} hours across all their watches; the full list of what you are holding comes by DM.`;
+  // 3 Dec 2026 (Jason, D0AF0DG8ZPY 1796170692.647259): from reminder 2 the post says why this class of watch
+  // matters to the engine and what escalating it costs, with the owner's own past reason (watchLessons).
+  lines.push(...lesson);
   lines.push(`_Reminder ${n} of ${w.max_reminders}. No movement for ${quiet}. ${closes} (\`${w.watch_id}\`)_`);
   if (penaltyWarning) lines.push(`:warning: *Pay penalty:* ${penaltyWarning} Post evidence, or a blocker with what it waits on, who, and a new date, here before it escalates.`);
   lines.push(`_${picked}_`);
@@ -924,7 +928,9 @@ export function escalationText(w: WatchRow, penaltyWarning: string | null = null
     ...(w.ns_refs ? [`*North Star:* ${w.ns_refs}`] : []),
     `*Lane owner:* ${mention(w.owner_user_id)}${w.lane ? ` (${w.lane})` : ''}. *Next logged step:* ${w.next_step || 'a decision, or a named blocker.'}`,
     ...(penaltyWarning ? ['_This watch is under the Decision Watch pay rule: within 10 minutes the engine checks whether a clean response was posted and whether work was logged meanwhile, and says here if a penalty applies._'] : []),
-    `_This watch (\`${w.watch_id}\`) has stopped. Nothing more will be posted about it._`,
+    // 3 Dec 2026 (Jason): an escalation is a training event. The owner's first reply is read for why it was missed.
+    ...(w.thread_ts && !w.fixture ? [`_${watchLessons.askLine(w.owner_user_id)}_`] : []),
+    `_This watch (\`${w.watch_id}\`) has stopped reminding. Nothing more will be posted about it except one note once you say why it was missed._`,
   ].join('\n');
 }
 
@@ -1443,7 +1449,8 @@ export async function sweep(now = new Date(), opts: { dry?: boolean; only?: stri
       );
       if (!claim.rowCount) continue;
       const warn = await watchPenalty.warningFor(live);
-      const p = w.thread_ts ? await post(w.channel_id as string, reminderText(live, n, now, warn), w.thread_ts, w.owner_user_id) : await post(w.owner_user_id, reminderText(live, n, now, warn), null);
+      const lesson = w.fixture ? [] : await watchLessons.forReminder(live, n);
+      const p = w.thread_ts ? await post(w.channel_id as string, reminderText(live, n, now, warn, lesson), w.thread_ts, w.owner_user_id) : await post(w.owner_user_id, reminderText(live, n, now, warn, lesson), null);
       if (!p.ok) {
         // Nothing went out, so the claim is given back and the next pass tries again.
         await query(

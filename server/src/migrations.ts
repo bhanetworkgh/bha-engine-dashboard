@@ -5738,6 +5738,49 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_build_gates ADD CONSTRAINT engine_build_gates_revenue_path CHECK (revenue_path IS NULL OR revenue_path IN ('early_vfarm_signups','971_calls','named_pilot'))`,
     ],
   },
+  {
+    // Decision Watch lessons (3 Dec 2026, Destiny — Jason in D0AF0DG8ZPY 1796170692.647259, LOOP-1796240725185-Z2Z5):
+    // an escalation asks why it was missed, and each class of watch carries a note on why answering it helps the
+    // engine and what ignoring it costs. Reminders 2 and 3 reuse the note. The pay penalty is not touched.
+    id: 185,
+    name: 'engine_watch_class_notes and engine_watch_miss_reasons (3 Dec 2026, Destiny)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_watch_class_notes (
+         class      text PRIMARY KEY,
+         helps      text NOT NULL,
+         harms      text NOT NULL,
+         written_by text,
+         updated_at timestamptz NOT NULL DEFAULT now(),
+         history    jsonb NOT NULL DEFAULT '[]'::jsonb
+       )`,
+      `INSERT INTO engine_watch_class_notes (class, helps, harms, written_by) VALUES
+        ('vFarm', 'Rack and hardware decisions are what the first paid Pilot 1 waits on. An answer lets the gates, the Monitoring Twin and the Income Board move, and the next builder starts from a known state.', 'Left unanswered, the Pilot 1 gate stays false, the install date slides, and the engine spends its time reminding instead of building.', 'U0AEW3TBYH1'),
+        ('CST', 'CST decisions become what customers actually hear. An answer turns into the reply the voice and WhatsApp agents give, and keeps the help pages and hand-offs honest.', 'Left unanswered, a customer gets no answer or the wrong one, a person has to step in by hand, and CST cannot go live for the pilot.', 'U0AEW3TBYH1'),
+        ('Engine', 'Engine decisions are how Bays, North Star, Research Twin and Genie learn what to do next. An answer becomes a rule the agents reuse, so nobody has to ask the same question twice.', 'Left unanswered, the agents keep guessing, the same faults come back, and the engine shows open work that nobody owns.', 'U0AEW3TBYH1'),
+        ('Media', 'Media decisions settle what BHA says in public. An answer lets the Media Twin draft from a claim we can stand behind.', 'Left unanswered, drafts stall or wait on claims nobody approved, and the buyers we are trying to reach hear nothing.', 'U0AEW3TBYH1'),
+        ('Capital', 'Capital decisions unblock money: the pilot offer, the charge gate and the buyer flow.', 'Left unanswered, nothing can be charged and the first paid pilot waits.', 'U0AEW3TBYH1'),
+        ('General', 'An answer moves the record forward and tells the engine the decision is settled, so the work behind it can carry on.', 'Left unanswered, the work behind it stops and the watch keeps pulling attention from everyone in the thread.', 'U0AEW3TBYH1')
+       ON CONFLICT (class) DO NOTHING`,
+      `CREATE TABLE IF NOT EXISTS engine_watch_miss_reasons (
+         id            bigserial PRIMARY KEY,
+         watch_id      text NOT NULL UNIQUE,
+         owner_user_id text NOT NULL,
+         class         text NOT NULL,
+         lane          text,
+         category      text NOT NULL CHECK (category IN ('forgot','didnt_see','unclear','blocked','other')),
+         reason_text   text NOT NULL,
+         reply_ts      text,
+         reply_link    text,
+         escalated_at  timestamptz,
+         answered_at   timestamptz NOT NULL,
+         ack_ts        text,
+         ack_as        text,
+         ack_error     text,
+         created_at    timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_watch_miss_reasons_owner ON engine_watch_miss_reasons (owner_user_id, class, answered_at DESC)`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

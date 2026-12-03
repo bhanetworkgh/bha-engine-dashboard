@@ -119,6 +119,7 @@ import * as slackTools from './mcp/slackTools';
 import * as publishGate from './publishGate';
 import * as draftEval from './draftEval';
 import * as decisionWatch from './decisionWatch';
+import * as watchLessons from './watchLessons';
 import * as patternCapture from './patternCapture';
 import * as codexGap from './codexGap';
 import * as changeAnnounce from './changeAnnounce';
@@ -4149,6 +4150,7 @@ async function boot(): Promise<void> {
     void draftEval.markInterrupted().then((n) => { if (n) console.log(`[draft-eval] ${n} run(s) left running by the last process marked interrupted`); }).catch((e) => console.error(`[draft-eval] interrupted runs not marked: ${(e as Error).message}`));
     draftEval.startSweeping();
     decisionWatch.startSweeping();
+    watchLessons.startSweeping();
     patternCapture.startSweeping();
     codexGap.startSweeping();
     watchPenalty.startSweeping();

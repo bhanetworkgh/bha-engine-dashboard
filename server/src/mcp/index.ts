@@ -254,6 +254,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'read_true_home', 'read_record_history',
         // 2026-11-20: the Production-Income Board (Jason, 1795202126.334919). A read.
         'read_income_board',
+        // 2026-12-03 (Jason, D0AF0DG8ZPY 1796170692.647259): Decision Watch lessons. A read.
+        'read_watch_lessons',
 ]);
 
 const AGENT_KEYS: ReadonlyArray<AgentKey> = (
@@ -298,6 +300,9 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         'read_true_home', 'read_record_history',
         // 2026-11-20: the Production-Income Board (Jason, 1795202126.334919). A read.
         'read_income_board',
+        // 2026-12-03 (Jason, D0AF0DG8ZPY 1796170692.647259): Decision Watch lessons, so North Star ties a watch
+        // near escalation to engine health. A read.
+        'read_watch_lessons',
       ]),
     },
     {
@@ -403,6 +408,8 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         'read_income_board', 'set_income_board_item',
         // 2026-11-23 (Destiny, LOOP-1795365194865-CV3L): the Decision Watch pay penalty, read only.
         'read_watch_penalties',
+        // 2026-12-03: Decision Watch lessons (why each class matters, why watches were missed). A read.
+        'read_watch_lessons',
         // 2026-11-14 (D4): the daily outside digest from BHA RSS, the one read of outside sources.
         'read_outside_digest',
         // 2026-11-17 (Genie rebuild 7 and 8): one shared memory, and what every part of the engine is doing.

@@ -149,6 +149,7 @@
     "test:intent-check": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/intent-check.test.cjs",
     "test:watch-classify": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/watch-classify.test.cjs",
     "test:decision-watch-search": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-search.test.cjs",
+    "test:watch-lessons": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/watch-lessons.test.cjs",
     "test:watch-penalty": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/watch-penalty.test.cjs",
     "test:income-board-v2": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/income-board-v2.test.cjs",
     "test:knowledge-capture": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/knowledge-capture.test.cjs",
