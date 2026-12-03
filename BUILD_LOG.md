@@ -17100,3 +17100,10 @@ Files:      server/src/monitoringNotify.ts (new), server/src/monitoringTwin.ts, 
 Problem:    The twin opened incidents and mirrored them to the ledger, and nobody was told. INC-BAYS.MONITORING-1301 (humidity) and -1302 (temperature) opened and cleared overnight with no person asked. monitoringTwin.ts had no Slack call at all. vFarm's own pipeline posts to #vfarm-alerts (Jegan, Kavin), every alert twice, and no reply is kept.
 Fix:        A real-farm incident open 15 minutes is posted once as Genie in #vfarm-alerts tagging the VFARM_HARDWARE owner; a clear line goes in its thread; a person's reply is saved on the incident as the action and as a monitoring_alert_action event. Claimed on the row before the post, given back if Genie cannot post. Destiny joined the channel and added Genie the same morning.
 Decision:   15 minutes, not on open: 793 of 910 faults from 9 Nov to 1 Dec cleared on their own, and posting each would bury the ones that need a person. The open rover incident (since 20 Nov) gets one alert on the first pass, which is true and wanted.
+
+## 2026-12-03 06:00 — A whole farm dropping is one alert
+Intent:     Stop a farm-wide drop becoming one alert per device.
+Files:      server/src/monitoringNotify.ts, server/test/monitoring-notify.test.cjs
+Problem:    First live pass at 04:51 UTC posted the rover alert (1796273487.814629) and the temperature alert (1796273488.068159), and the temperature clear in its thread. About 23 devices on v-farm went offline at 04:52, which would have been 23 posts 15 minutes later.
+Fix:        Five or more devices due on one farm at once are one alert naming every device, one thread for all; the clear line goes once when every incident in the thread has closed; a reply is saved on each. Logstream's farm-event rule, same number.
+Decision:   Same threshold as Logstream (5), so the two read a farm event the same way.

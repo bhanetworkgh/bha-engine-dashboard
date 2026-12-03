@@ -46,6 +46,18 @@ const ok = (m) => { count++; console.log(`  ok ${m}`); };
   assert.deepEqual(r.map((m) => m.ts), ['100.2']);
   ok('only a person\'s reply counts as the action');
 }
+{
+  const mk = (d, farm = 'v-farm') => ({ incident_id: 'I-' + d, farm_id: farm, device_id: d, kind: 'offline', metric: null, severity: 'warning', detail: '', last_value: null, range_min: null, range_max: null, stage: null, ledger_id: null, opened_at: new Date().toISOString() });
+  const many = ['a', 'b', 'c', 'd', 'e', 'f'].map((d) => mk(d));
+  const g = n.groupDue([...many, mk('z', 'other')]);
+  assert.equal(g.farms.length, 1);
+  assert.equal(g.farms[0].rows.length, 6);
+  assert.deepEqual(g.singles.map((r) => r.device_id), ['z']);
+  const t = n.farmText('v-farm', many, 'U0AF011R821');
+  assert.ok(t.includes('6 devices offline on v-farm') && t.includes('a, b, c, d, e, f') && t.includes('<@U0AF011R821>'));
+  assert.equal(n.groupDue(many.slice(0, 4)).farms.length, 0);
+  ok('five or more devices on one farm are one alert, fewer are one each');
+}
 assert.equal(n.CHANNEL(), 'C0BSD4FFMEC');
 ok('alerts go to #vfarm-alerts by default');
 console.log(`monitoring-notify: ${count} passed`);

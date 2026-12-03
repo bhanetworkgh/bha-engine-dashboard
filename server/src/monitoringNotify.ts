@@ -23,6 +23,8 @@ export const RULE = {
   after_min: 15,
   /** Posts a pass may make, so a farm-wide drop cannot flood the channel. */
   max_per_pass: 5,
+  /** This many devices on one farm due at once is one farm alert, never one each (Logstream's farm event rule). */
+  farm_event_devices: 5,
   /** Tries before an alert is left with its error for a person. */
   max_attempts: 5,
   /** Replies are read for this long after the alert. */
@@ -85,8 +87,57 @@ export function personReplies(messages: SlackMsg[], alertTs: string): SlackMsg[]
   return messages.filter((m) => m.ts && m.ts !== alertTs && !m.bot_id && !m.subtype && m.user && m.text?.trim());
 }
 
+/** One alert for a whole farm dropping: every device named, one thread. Pure. */
+export function farmText(farm: string, rows: AlertRow[], owner: string): string {
+  const kinds = [...new Set(rows.map((r) => KIND_WORDS[r.kind] ?? r.kind))].join(', ');
+  const devices = rows.map((r) => r.device_id ?? r.farm_id);
+  const shown = devices.slice(0, 30).join(', ') + (devices.length > 30 ? ` and ${devices.length - 30} more` : '');
+  return [
+    `*Monitoring Twin: ${rows.length} devices ${kinds} on ${farm}*`,
+    shown,
+    `One alert for the whole farm, so it reads as one event. <${PAGE()}|Monitoring Twin>`,
+    `<@${owner}> please reply in this thread with what you checked or changed. Your reply is saved on each incident as the action taken.`,
+  ].join('\n');
+}
+
+/** Split what is due into farm events and single alerts. Pure. */
+export function groupDue(rows: AlertRow[]): { farms: { farm: string; rows: AlertRow[] }[]; singles: AlertRow[] } {
+  const byFarm = new Map<string, AlertRow[]>();
+  for (const r of rows) byFarm.set(r.farm_id, [...(byFarm.get(r.farm_id) ?? []), r]);
+  const farms: { farm: string; rows: AlertRow[] }[] = [];
+  const singles: AlertRow[] = [];
+  for (const [farm, list] of byFarm) {
+    if (list.filter((r) => r.device_id).length >= RULE.farm_event_devices) farms.push({ farm, rows: list });
+    else singles.push(...list);
+  }
+  return { farms, singles };
+}
+
 const link = (channel: string, ts: string, thread?: string) =>
   `${WORKSPACE}/archives/${channel}/p${ts.replace('.', '')}${thread && thread !== ts ? `?thread_ts=${thread}&cid=${channel}` : ''}`;
+
+async function postFor(rows: AlertRow[], text: string, failed: string[]): Promise<boolean> {
+  const ids = rows.map((r) => r.incident_id);
+  const claim = await query<{ incident_id: string }>(`UPDATE engine_monitoring_incidents SET notified_at = now() WHERE incident_id = ANY($1) AND notified_at IS NULL RETURNING incident_id`, [ids]);
+  if (!claim.rowCount) return false;
+  const claimed = claim.rows.map((x) => x.incident_id);
+  const owner = OWNER();
+  const res = await postAsGenie(CHANNEL(), text, [], undefined, { guarded: true });
+  if (!res.ok) {
+    await query(`UPDATE engine_monitoring_incidents SET notified_at = NULL, notify_error = $2, notify_attempts = notify_attempts + 1 WHERE incident_id = ANY($1)`, [claimed, res.error.slice(0, 500)]);
+    failed.push(`${claimed.join(', ')}: ${res.error}`);
+    return false;
+  }
+  const channel = res.channel ?? CHANNEL();
+  await query(
+    `UPDATE engine_monitoring_incidents SET notify_channel = $2, notify_ts = $3, notify_to = $4, notify_error = NULL, notify_attempts = notify_attempts + 1 WHERE incident_id = ANY($1)`,
+    [claimed, channel, res.ts, owner],
+  );
+  for (const r of rows.filter((x) => claimed.includes(x.incident_id))) {
+    await record({ event_type: 'monitoring_alert_notified', subject_id: r.ledger_id ?? r.incident_id, lane: 'VFARM_HARDWARE', actor: 'monitoring-twin', detail: { incident_id: r.incident_id, ledger_id: r.ledger_id, channel, ts: res.ts, told: owner, via: 'slack', shared_with: claimed.length, link: link(channel, res.ts) }, dedupe_key: `monitoring_alert_notified:${r.incident_id}` }).catch(() => undefined);
+  }
+  return true;
+}
 
 async function notifyDue(): Promise<{ posted: number; failed: string[] }> {
   const due = await query<AlertRow>(
@@ -95,46 +146,41 @@ async function notifyDue(): Promise<{ posted: number; failed: string[] }> {
        FROM engine_monitoring_incidents
       WHERE NOT synthetic AND closed_at IS NULL AND notified_at IS NULL AND notify_attempts < $1
         AND opened_at <= now() - make_interval(mins => $2)
-      ORDER BY opened_at LIMIT $3`,
-    [RULE.max_attempts, RULE.after_min, RULE.max_per_pass],
+      ORDER BY opened_at LIMIT 200`,
+    [RULE.max_attempts, RULE.after_min],
   );
   let posted = 0;
   const failed: string[] = [];
-  for (const r of due.rows) {
-    const claim = await query(`UPDATE engine_monitoring_incidents SET notified_at = now() WHERE incident_id = $1 AND notified_at IS NULL RETURNING incident_id`, [r.incident_id]);
-    if (!claim.rowCount) continue;
-    const owner = OWNER();
-    const text = alertText(r, owner);
-    const res = await postAsGenie(CHANNEL(), text, [], undefined, { guarded: true });
-    if (!res.ok) {
-      await query(`UPDATE engine_monitoring_incidents SET notified_at = NULL, notify_error = $2, notify_attempts = notify_attempts + 1 WHERE incident_id = $1`, [r.incident_id, res.error.slice(0, 500)]);
-      failed.push(`${r.incident_id}: ${res.error}`);
-      continue;
-    }
-    const channel = res.channel ?? CHANNEL();
-    await query(
-      `UPDATE engine_monitoring_incidents SET notify_channel = $2, notify_ts = $3, notify_to = $4, notify_error = NULL, notify_attempts = notify_attempts + 1 WHERE incident_id = $1`,
-      [r.incident_id, channel, res.ts, owner],
-    );
-    await record({ event_type: 'monitoring_alert_notified', subject_id: r.ledger_id ?? r.incident_id, lane: 'VFARM_HARDWARE', actor: 'monitoring-twin', detail: { incident_id: r.incident_id, ledger_id: r.ledger_id, channel, ts: res.ts, told: owner, via: 'slack', link: link(channel, res.ts) }, dedupe_key: `monitoring_alert_notified:${r.incident_id}` }).catch(() => undefined);
-    posted++;
+  const { farms, singles } = groupDue(due.rows);
+  for (const f of farms) {
+    if (posted >= RULE.max_per_pass) break;
+    if (await postFor(f.rows, farmText(f.farm, f.rows, OWNER()), failed)) posted++;
+  }
+  for (const r of singles) {
+    if (posted >= RULE.max_per_pass) break;
+    if (await postFor([r], alertText(r, OWNER()), failed)) posted++;
   }
   return { posted, failed };
 }
 
 async function clearDue(): Promise<number> {
-  const due = await query<{ incident_id: string; notify_channel: string; notify_ts: string; closed_at: string; close_reason: string | null }>(
-    `SELECT incident_id, notify_channel, notify_ts, to_char(closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS closed_at, close_reason
+  const due = await query<{ notify_channel: string; notify_ts: string; closed_at: string; close_reason: string | null; n: number }>(
+    `SELECT notify_channel, notify_ts,
+            to_char(max(closed_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS closed_at,
+            min(close_reason) AS close_reason, count(*)::int AS n
        FROM engine_monitoring_incidents
-      WHERE notify_ts IS NOT NULL AND closed_at IS NOT NULL AND cleared_posted_at IS NULL LIMIT 20`,
+      WHERE notify_ts IS NOT NULL AND cleared_posted_at IS NULL
+      GROUP BY notify_channel, notify_ts
+     HAVING bool_and(closed_at IS NOT NULL) LIMIT 20`,
   );
   let n = 0;
   for (const r of due.rows) {
-    const claim = await query(`UPDATE engine_monitoring_incidents SET cleared_posted_at = now() WHERE incident_id = $1 AND cleared_posted_at IS NULL RETURNING incident_id`, [r.incident_id]);
+    const claim = await query(`UPDATE engine_monitoring_incidents SET cleared_posted_at = now() WHERE notify_ts = $1 AND cleared_posted_at IS NULL RETURNING incident_id`, [r.notify_ts]);
     if (!claim.rowCount) continue;
-    const res = await postAsGenie(r.notify_channel, clearText(r.closed_at, r.close_reason), [], undefined, { thread_ts: r.notify_ts, guarded: true });
+    const text = r.n > 1 ? clearText(r.closed_at, `all ${r.n} cleared`) : clearText(r.closed_at, r.close_reason);
+    const res = await postAsGenie(r.notify_channel, text, [], undefined, { thread_ts: r.notify_ts, guarded: true });
     if (!res.ok) {
-      await query(`UPDATE engine_monitoring_incidents SET cleared_posted_at = NULL, notify_error = $2 WHERE incident_id = $1`, [r.incident_id, `clear not posted: ${res.error}`.slice(0, 500)]);
+      await query(`UPDATE engine_monitoring_incidents SET cleared_posted_at = NULL, notify_error = $2 WHERE notify_ts = $1`, [r.notify_ts, `clear not posted: ${res.error}`.slice(0, 500)]);
       continue;
     }
     n++;
@@ -145,13 +191,15 @@ async function clearDue(): Promise<number> {
 async function readActions(): Promise<{ written: number; errors: string[] }> {
   const rows = await query<{ incident_id: string; ledger_id: string | null; notify_channel: string; notify_ts: string; action_at: string | null }>(
     `SELECT incident_id, ledger_id, notify_channel, notify_ts, action_at FROM engine_monitoring_incidents
-      WHERE notify_ts IS NOT NULL AND notified_at > now() - make_interval(hours => $1)`,
+      WHERE notify_ts IS NOT NULL AND notified_at > now() - make_interval(hours => $1) ORDER BY notify_ts`,
     [RULE.reply_window_h],
   );
   let written = 0;
   const errors: string[] = [];
+  const threads = new Map<string, { ok: true; messages: unknown[] } | { ok: false; error: string }>();
   for (const r of rows.rows) {
-    const read = await readThreadAsGenie(r.notify_channel, r.notify_ts);
+    if (!threads.has(r.notify_ts)) threads.set(r.notify_ts, await readThreadAsGenie(r.notify_channel, r.notify_ts));
+    const read = threads.get(r.notify_ts)!;
     if (!read.ok) { errors.push(read.error); continue; }
     for (const m of personReplies(read.messages as SlackMsg[], r.notify_ts)) {
       const at = new Date(parseFloat(m.ts!) * 1000).toISOString();
