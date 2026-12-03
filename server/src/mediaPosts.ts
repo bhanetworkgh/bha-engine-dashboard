@@ -88,7 +88,7 @@ const FAILURE_STORY = /\b(failed|died|broke|went\s+wrong|stopped\s+working|actin
 const RECORD_ID = /\b(LOOP-\d{10,}-[A-Z0-9]{4}|CODEX-[A-Za-z0-9-]+)\b/g;
 
 /** A sentence that says this is the aim or the test, not the track record. Next to a claim, it makes the claim a target. */
-const FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+|now\s+)?(designing|building|testing|working\s+toward|aiming)\b|\b(what|how)\s+we(['’]re| are)\s+(building|designing|testing)\b|\bbeing\s+(built|designed|tested)\s+to\b|\b(the\s+)?(reliability\s+|plumbing\s+)?(rule|contract)\s+(we|that\s+we)\b|\bthe\s+target\b|\bour\s+target\b|\bin\s+stage\s*1\b|\b(not|n['’]t)\s+(yet\s+)?proven\b|\b(that['’]?s|that\s+is|this\s+is)\s+(the|our)\s+goal\b|\b(the|our)\s+goal\s+(is|we)\b|\bnot\s+there\s+yet\b|\bwe\s+want\b|\bwe(['’]re| are)\s+(trying|working(\s+hard)?)\s+(to|on|toward)\b|\b(still|work)\s+in\s+progress\b|\bas\s+we\s+(build|design|test)\b|\b(the|our)\s+(bigger|real|whole|long[\s-]term|end)\s+(target|goal|aim)\b|\b(step|steps|move|moving|closer)\s+towards?\b|\b(is|that['’]s|that\s+is)\s+(the|our)\s+direction\b/i;
+const FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+|now\s+)?(designing|building|testing|working\s+toward|aiming)\b|\b(what|how)\s+we(['’]re| are)\s+(building|designing|testing)\b|\bbeing\s+(built|designed|tested)\s+to\b|\b(the\s+)?(reliability\s+|plumbing\s+)?(rule|contract)\s+(we|that\s+we)\b|\bthe\s+target\b|\bour\s+target\b|\bin\s+stage\s*1\b|\b(not|n['’]t)\s+(yet\s+)?proven\b|\b(that['’]?s|that\s+is|this\s+is)\s+(the|our)\s+goal\b|\b(the|our)\s+goal\s+(is|we)\b|\bnot\s+there\s+yet\b|\bwe\s+want\b|\bwe(['’]re| are)\s+(trying|working(\s+hard)?)\s+(to|on|toward)\b|\b(still|work)\s+in\s+progress\b|\bas\s+we\s+(build|design|test)\b|\b(the|our)\s+(bigger|real|whole|long[\s-]term|end)\s+(target|goal|aim)\b|\b(step|steps|move|moving|closer)\s+towards?\b|\b(is|that['’]s|that\s+is)\s+(the|our)\s+direction\b|\b(behind|toward|towards|of|for)\s+building\s+v-?farm\s+(to|into|so)\b/i;
 // 2 Dec 2026 (219J, O6D0 MT-BK-06): "Still in progress, but this is what building an appliance ... looks like" says it is
 // not done, so it frames the claim in the same sentence.
 // 7 Nov 2026 (9MSP, Destiny): "That's the goal", "We're not there yet", "we want", "we're working hard to" frame a claim
@@ -124,7 +124,7 @@ export const isFarmRule = (rule: string): boolean => FARM_RULES.includes(rule);
 /** The aim, said in the same sentence. Narrower than FRAMED: "in Stage 1" alone does not make "the rack is live" a goal. */
 /** The dust-collector contrast: what other farms and home units become. */
 const DUST_CONTRAST = /\b(end(s|ed)?\s+up|turn(s|ed)?\s+into|become(s)?|collect(s|ing)?\s+dust|dust\s+collector)\b/i;
-const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building|designing|working)\s+(toward|towards|to)\b|\b(that['’]?s|that\s+is|this\s+is|the|our)\s+goal\b|\bnot\s+(yet|there\s+yet)\b|\bwill\s+be\b|\b(once|when|until|before)\s+stage\s*(1|one)\b|\baim(ing)?\s+(to|for)\b|\bbefore\s+it\s+(ever\s+)?(goes|gets|reaches|touches)\b|\b(was|were)\s+(supposed|meant|planned|due)\s+to\b|\bthe\s+(date|day)\s+we\s+(set|picked|planned|aimed)\b/i;
+const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building|designing|working)\s+(toward|towards|to)\b|\b(that['’]?s|that\s+is|this\s+is|the|our)\s+goal\b|\bnot\s+(yet|there\s+yet)\b|\bwill\s+be\b|\b(once|when|until|before)\s+stage\s*(1|one)\b|\baim(ing)?\s+(to|for)\b|\bbefore\s+it\s+(ever\s+)?(goes|gets|reaches|touches)\b|\b(was|were)\s+(supposed|meant|planned|due)\s+to\b|\bthe\s+(date|day)\s+we\s+(set|picked|planned|aimed)\b|\b(we['’]d|we\s+would|would)\s+(call|say|mark|declare)\b/i;
 
 /**
  * A sentence that declines a claim (2 Dec 2026, Destiny — 219J, O6D0 MT-BK-07: "We're not claiming pesticide-free",
@@ -142,12 +142,14 @@ const DECLINES = /\b(not|never|n['’]t|no\s+longer)\s+(claim(ing)?|say(ing)?|te
  * question is dropped only when the first sentence after its run of questions declines ("Is it healthier? We're not
  * saying that."); a question left hanging, or answered with anything else, still counts.
  */
+const ASKED = /\b(ask(s|ed)?|wonder(s|ed)?|want(s|ed)?\s+to\s+know)\b[^.!?]*\b(whether|if)\b/i;
 const CLAUSE = /\s*(?:[;\u2014\u2013]|\s-\s|,?\s+\b(?:but|however|though|although|yet(?!\s+to\b))\b)\s*/i;
 function undeclinedParts(all: string[]): string[] {
   return all.map((s, i) => {
-    if (/\?\s*$/.test(s)) {
+    // A reported question ("we get asked whether it's pesticide-free") is a question too (3 Dec 2026, 219J, BJ70 MT-BK-07).
+    if (/\?\s*$/.test(s) || ASKED.test(s)) {
       let j = i + 1;
-      while (j < all.length && /\?\s*$/.test(all[j])) j++;
+      while (j < all.length && (/\?\s*$/.test(all[j]) || ASKED.test(all[j]))) j++;
       if (j < all.length && DECLINES.test(all[j])) return '';
       return s;
     }
@@ -204,6 +206,8 @@ export function claimCheck(text: string): { status: ClaimStatus; findings: Claim
       // "Most home units end up as science projects collecting dust" is the contrast about other products, not a claim
       // about vFarm (3 Dec 2026, 219J, VTZU MT-BK-07); a sentence that names vFarm is still judged.
       if (t.id === 'appliance_not_science_project' && DUST_CONTRAST.test(line) && !/\bv-?farm\b/i.test(line)) continue;
+      // About the vFarm Assist chat ("no science project to figure out" to ask a question), not the farm (BJ70 MT-BK-04).
+      if (t.id === 'appliance_not_science_project' && /\bv-?farm\s+assist\b/i.test(line)) continue;
       findings.push({ status: 'target', rule: t.id, text: line.slice(0, 300), why: t.why });
     }
   });

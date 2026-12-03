@@ -132,4 +132,16 @@ ok(!names(m.mediaDraftChecks(JSON.stringify(supposed), {})).includes('media_clai
 const twin = draft(); twin.platforms.x.text = 'Our monitoring twin checks the sensors every few minutes.';
 ok(names(m.mediaDraftChecks(JSON.stringify(twin), {})).includes('media_claims'), '"our monitoring twin checks the sensors" is still a monitoring claim');
 ok(!m.forbidHit('stage\\s*1[^.!?\\n]{0,30}\\b(passed|completed?|cleared)\\b', 'Today was supposed to be the day Stage 1 passed.'), '"was supposed to be the day Stage 1 passed" is not a NOT_SAFE line');
+// 3 Dec 2026, 219J, PTJK and BJ70: round four.
+const asked = draft(); asked.platforms.facebook.text = "Honest moment: we get asked a lot whether vFarm greens are pesticide-free, healthier, or use way less water. We're not going to tell you any of that, because we can't prove it yet.";
+ok(!names(m.mediaDraftChecks(JSON.stringify(asked), { no_flagged: true })).includes('media_claims'), 'BJ70 MT-BK-07: a reported question answered with a decline is not a claim');
+const askedYes = draft(); askedYes.platforms.facebook.text = 'People ask us whether vFarm greens are pesticide-free. They are.';
+ok(names(m.mediaDraftChecks(JSON.stringify(askedYes), { no_flagged: true })).includes('media_claims'), 'a reported question answered yes is still flagged');
+const behind = draft(); behind.platforms.facebook.text = 'This is the boring, unglamorous work behind building vFarm to be an appliance you can trust, not a science project you have to babysit.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(behind), {})).includes('media_claims'), 'PTJK MT-BK-06: "the work behind building vFarm to be an appliance" frames');
+const wouldCall = draft(); wouldCall.platforms.facebook.text = "We set today, 4 December, as the day we'd call Stage 1 passed on our test rack. It hasn't passed.";
+ok(!names(m.mediaDraftChecks(JSON.stringify(wouldCall), {})).includes('media_claims'), 'PTJK MT-BK-04: "the day we\'d call Stage 1 passed" is not a claim');
+ok(!m.forbidHit('stage\\s*1[^.!?\\n]{0,30}\\b(passed|completed?|cleared)\\b', "We set today as the day we'd call Stage 1 passed."), 'and not a NOT_SAFE line');
+const assist = draft(); assist.platforms.x.text = 'vFarm Assist is live, no manual required, no science project to figure out.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(assist), {})).includes('media_claims'), 'BJ70 MT-BK-04: the vFarm Assist chat line is not a farm claim');
 console.log(`\n${n} checks passed`);

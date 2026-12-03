@@ -52,7 +52,7 @@ interface Check { name: string; ok: boolean; detail: string }
  * a negation in an earlier clause does not carry past but / however / though / although / yet, a semicolon or a dash:
  * "Stage 1 has not passed yet, but it will be live next week" is still a hit (reviewer, 2 Dec 2026).
  */
-const DENIED = /\b(not|nothing|never|until|yet\s+to|(was|were)\s+(supposed|meant|planned|due)\s+to)\b|n['’]t\b/i;
+const DENIED = /\b(not|nothing|never|until|yet\s+to|(was|were)\s+(supposed|meant|planned|due)\s+to|we['’]d\s+(call|say|mark)|would\s+(call|say|mark))\b|n['’]t\b/i;
 const CLAUSE_CUT = /\s*(?:[;\u2014\u2013]|\s-\s|,?\s+\b(?:but|however|though|although|yet(?!\s+to\b))\b)\s*/i;
 /**
  * "vFarm Assist" is the website's support chat, not the farm (3 Dec 2026, 219J, 9AOT MT-BK-03: "the vFarm Assist chat
