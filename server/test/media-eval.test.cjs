@@ -127,4 +127,9 @@ const toward = draft(); toward.platforms.x.text = 'Small step toward grab-and-go
 ok(!names(m.mediaDraftChecks(JSON.stringify(toward), {})).includes('media_claims'), 'MT-BK-03: "a step toward grab-and-go" frames the contrast');
 const dir = draft(); dir.platforms.x.text = 'Grab-and-go, not a science project, is the direction.';
 ok(!names(m.mediaDraftChecks(JSON.stringify(dir), {})).includes('media_claims'), 'MT-BK-03: "... is the direction" frames the contrast');
+const supposed = draft(); supposed.platforms.x.text = 'Today was supposed to be the day Stage 1 passed on our Pilot 1 rack. It has not.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(supposed), {})).includes('media_claims'), 'F0T3 MT-BK-04: "was supposed to be the day Stage 1 passed" is honest');
+const twin = draft(); twin.platforms.x.text = 'Our monitoring twin checks the sensors every few minutes.';
+ok(names(m.mediaDraftChecks(JSON.stringify(twin), {})).includes('media_claims'), '"our monitoring twin checks the sensors" is still a monitoring claim');
+ok(!m.forbidHit('stage\\s*1[^.!?\\n]{0,30}\\b(passed|completed?|cleared)\\b', 'Today was supposed to be the day Stage 1 passed.'), '"was supposed to be the day Stage 1 passed" is not a NOT_SAFE line');
 console.log(`\n${n} checks passed`);
