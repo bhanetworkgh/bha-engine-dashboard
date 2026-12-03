@@ -17114,3 +17114,10 @@ Files:      server/src/monitoringNotify.ts, server/src/migrations.ts (182), serv
 Problem:    Genie's three alerts and one clear sat in #vfarm-alerts beside vFarm's own double posts; plain mrkdwn lines.
 Fix:        CHANNEL() defaults to C0B8JTE51PG; alertBlocks, farmBlocks, clearBlocks (header, bullet list, owner tagged, Open Monitoring Twin button) beside the text fallback. Migration 182 resets the notify columns of the still-open incidents posted in #vfarm-alerts so the next pass posts them in the new channel; the old posts are deleted with delete_slack_messages. The notified event's dedupe key now carries the channel. A not_in_channel refusal uses no try.
 Decision:   A closed incident is not posted again: the rule only posts open ones.
+
+## 2026-12-03 06:55 — delete_slack_messages reads a Genie-only channel through Genie
+Intent:     Delete Genie's three alerts in #vfarm-alerts after the move.
+Files:      server/src/slackDelete.ts
+Problem:    "could not read it: Bays: not_in_channel; North Star: not_in_channel; Research Twin: not_in_channel" — only Genie is in that channel, and find() read with the three bot tokens only.
+Fix:        When no bot token can read it, one message or one thread is read through Genie's read-thread route; deleting already went through Genie.
+Decision:   A channel-wide search still needs a bot token; only named messages fall back.

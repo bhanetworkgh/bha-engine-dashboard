@@ -20,6 +20,7 @@
  * post. Genie says who it is in Slack on the same route, which is how a Genie post is told from a person's.
  */
 import * as slack from './slack';
+import { readThreadAsGenie } from './genieSlack';
 
 export const MAX_DELETE = 50;
 export const MAX_WINDOW_HOURS = 168;
@@ -113,6 +114,13 @@ async function read(method: string, params: Record<string, unknown>, list: Bot[]
     const r = await slack.botCall(method, params, 'form', b.token);
     if (r.ok) return { ok: true, body: r };
     errors.push(`${b.name}: ${r.error}`);
+  }
+  // A channel only Genie is in (3 Dec 2026: #vfarm-alerts): one message or one thread is read through Genie.
+  const root = method === 'conversations.replies' ? params.ts : method === 'conversations.history' && params.oldest === params.latest ? params.latest : null;
+  if (root && list.some((b) => b.via === 'genie') && typeof params.channel === 'string' && !params.cursor) {
+    const g = await readThreadAsGenie(params.channel, String(root));
+    if (g.ok) return { ok: true, body: { ok: true, messages: g.messages } as unknown as slack.SlackBody };
+    errors.push(`Genie: ${g.error}`);
   }
   return { ok: false, error: errors.join('; ') || 'no Slack token is set on this server' };
 }
