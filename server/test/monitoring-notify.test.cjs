@@ -58,6 +58,11 @@ const ok = (m) => { count++; console.log(`  ok ${m}`); };
   assert.equal(n.groupDue(many.slice(0, 4)).farms.length, 0);
   ok('five or more devices on one farm are one alert, fewer are one each');
 }
+assert.equal(n.openFor(20 * 60_000), '20 min');
+assert.equal(n.openFor(5 * 3_600_000), '5 hours');
+assert.equal(n.openFor(18479 * 60_000), '13 days');
+assert.ok(n.alertText({ incident_id: 'I', farm_id: '21dd', farm_name: 'v-farm', device_id: 'x', kind: 'offline', metric: null, severity: 'warning', detail: 'd', last_value: null, range_min: null, range_max: null, stage: null, ledger_id: null, opened_at: new Date().toISOString() }, 'U1').includes('x on v-farm'));
+ok('time open reads in minutes, hours or days, and the farm by its name');
 assert.equal(n.CHANNEL(), 'C0BSD4FFMEC');
 ok('alerts go to #vfarm-alerts by default');
 console.log(`monitoring-notify: ${count} passed`);

@@ -50,6 +50,16 @@ export interface AlertRow {
   stage: string | null;
   ledger_id: string | null;
   opened_at: string;
+  farm_name?: string | null;
+}
+
+/** How long, in words a person reads at a glance. Pure. */
+export function openFor(ms: number): string {
+  const m = Math.max(0, Math.round(ms / 60_000));
+  if (m < 120) return `${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} hours`;
+  return `${Math.round(h / 24)} days`;
 }
 
 const KIND_WORDS: Record<string, string> = {
@@ -63,14 +73,14 @@ const KIND_WORDS: Record<string, string> = {
 /** What the alert says. Pure. */
 export function alertText(r: AlertRow, owner: string): string {
   const what = r.kind === 'out_of_range' ? `${r.metric ?? 'reading'} out of range` : KIND_WORDS[r.kind] ?? r.kind.replace(/_/g, ' ');
-  const where = r.device_id ? `${r.device_id} on ${r.farm_id}` : r.farm_id;
+  const farm = r.farm_name || r.farm_id;
+  const where = r.device_id ? `${r.device_id} on ${farm}` : farm;
   const lines = [`*Monitoring Twin: ${what}* (${r.severity})`, `${where}`];
   if (r.kind === 'out_of_range' && r.last_value != null) {
     const range = r.range_min != null || r.range_max != null ? ` against ${r.range_min ?? '?'} to ${r.range_max ?? '?'}` : '';
     lines.push(`Reading ${r.last_value}${range}${r.stage ? `, stage ${r.stage}` : ''}.`);
   } else if (r.detail) lines.push(r.detail.slice(0, 400));
-  const mins = Math.max(0, Math.round((Date.now() - Date.parse(r.opened_at)) / 60_000));
-  lines.push(`Open ${mins} min. Incident ${r.ledger_id ?? r.incident_id}. <${PAGE()}|Monitoring Twin>`);
+  lines.push(`Open ${openFor(Date.now() - Date.parse(r.opened_at))}. Incident ${r.ledger_id ?? r.incident_id}. <${PAGE()}|Monitoring Twin>`);
   lines.push(`<@${owner}> please reply in this thread with what you checked or changed. Your reply is saved on the incident as the action taken.`);
   return lines.join('\n');
 }
@@ -141,12 +151,13 @@ async function postFor(rows: AlertRow[], text: string, failed: string[]): Promis
 
 async function notifyDue(): Promise<{ posted: number; failed: string[] }> {
   const due = await query<AlertRow>(
-    `SELECT incident_id, farm_id, device_id, kind, metric, severity, detail, last_value, range_min, range_max, stage, ledger_id,
-            to_char(opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS opened_at
-       FROM engine_monitoring_incidents
+    `SELECT i.incident_id, i.farm_id, i.device_id, i.kind, i.metric, i.severity, i.detail, i.last_value, i.range_min, i.range_max, i.stage, i.ledger_id,
+            to_char(i.opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS opened_at,
+            (SELECT f.name FROM engine_vfarm_farms f WHERE f.farm_id = i.farm_id) AS farm_name
+       FROM engine_monitoring_incidents i
       WHERE NOT synthetic AND closed_at IS NULL AND notified_at IS NULL AND notify_attempts < $1
         AND opened_at <= now() - make_interval(mins => $2)
-      ORDER BY opened_at LIMIT 200`,
+      ORDER BY i.opened_at LIMIT 200`,
     [RULE.max_attempts, RULE.after_min],
   );
   let posted = 0;
@@ -154,7 +165,7 @@ async function notifyDue(): Promise<{ posted: number; failed: string[] }> {
   const { farms, singles } = groupDue(due.rows);
   for (const f of farms) {
     if (posted >= RULE.max_per_pass) break;
-    if (await postFor(f.rows, farmText(f.farm, f.rows, OWNER()), failed)) posted++;
+    if (await postFor(f.rows, farmText(f.rows[0].farm_name || f.farm, f.rows, OWNER()), failed)) posted++;
   }
   for (const r of singles) {
     if (posted >= RULE.max_per_pass) break;
