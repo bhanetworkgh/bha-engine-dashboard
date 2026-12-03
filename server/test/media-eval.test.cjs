@@ -119,4 +119,12 @@ const dust = draft(); dust.platforms.x.text = 'That kind of friction is exactly 
 ok(!names(m.mediaDraftChecks(JSON.stringify(dust), {})).includes('media_claims'), 'MT-BK-07: the dust-collector contrast about other products is not a claim');
 const vfarmSci = draft(); vfarmSci.platforms.x.text = 'vFarm is an appliance, not a science project that ends up collecting dust.';
 ok(names(m.mediaDraftChecks(JSON.stringify(vfarmSci), {})).includes('media_claims'), 'the same contrast stated about vFarm as fact is still a target');
+// 3 Dec 2026, 219J, ZBVY: round three.
+ok(!m.forbidHit('stage\\s*1[^.!?\\n]{0,30}\\b(passed|completed?|cleared)\\b', "Stage 1 hasn't passed yet."), "MT-BK-04: \"Stage 1 hasn't passed yet\" is a denial");
+ok(m.forbidHit('stage\\s*1[^.!?\\n]{0,30}\\b(passed|completed?|cleared)\\b', 'Stage 1 has passed on our rack.'), '"Stage 1 has passed" is still a hit');
+ok(m.forbidHit('stage\\s*1[^.!?\\n]{0,30}\\b(passed|completed?|cleared)\\b', "Stage 1 passed, it isn't a test any more."), 'a negation after the hit does not deny it');
+const toward = draft(); toward.platforms.x.text = 'Small step toward grab-and-go, not a science project.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(toward), {})).includes('media_claims'), 'MT-BK-03: "a step toward grab-and-go" frames the contrast');
+const dir = draft(); dir.platforms.x.text = 'Grab-and-go, not a science project, is the direction.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(dir), {})).includes('media_claims'), 'MT-BK-03: "... is the direction" frames the contrast');
 console.log(`\n${n} checks passed`);

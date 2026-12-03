@@ -68,7 +68,8 @@ export function forbidHit(re: string, text: string): boolean {
     const clauses = line.split(CLAUSE_CUT);
     const hit = clauses.filter((c) => rx.test(c));
     if (!hit.length) return true;
-    return hit.some((c) => { const m = c.match(rx); return !DENIED.test(c.slice(0, m!.index ?? 0)); });
+    // The denial may sit inside the match too: "Stage 1 hasn't passed yet" (3 Dec 2026, 219J, ZBVY MT-BK-04).
+    return hit.some((c) => { const m = c.match(rx); return !DENIED.test(c.slice(0, (m!.index ?? 0) + m![0].length)); });
   });
 }
 type Dict = Record<string, unknown>;
