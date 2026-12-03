@@ -73,6 +73,52 @@ export function liveMapping(_caller: string): { farm_ref: string | null; reason:
   return { farm_ref: null, reason: 'customer_database_not_live' };
 }
 
+/** The farm reference a caller is mapped to, or why none. Decided before anything is read, so an unmapped
+ * caller costs no monitoring read at all. */
+export function mappingFor(mode: Mode, callerRaw: string | undefined, env: Record<string, string | undefined> = process.env): { caller: string | null; farm_ref: string | null; reason: string | null } {
+  const caller = e164(callerRaw);
+  if (!caller) return { caller: null, farm_ref: null, reason: 'no_caller_id' };
+  if (mode === 'live') {
+    const m = liveMapping(caller);
+    return { caller, farm_ref: m.farm_ref, reason: m.farm_ref ? null : m.reason };
+  }
+  const ref = testCallers(env).get(caller) ?? null;
+  return { caller, farm_ref: ref, reason: ref ? null : 'not_a_team_test_line' };
+}
+
+/** How long one Monitoring Twin read is reused, and how long a caller waits for a fresh one. The twin's read
+ * usually takes about 3 s but took 80 s while a deploy booted (3 Dec 2026), and a voice call cannot wait that long. */
+export const READ = { reuse_ms: 60_000, wait_ms: 9_000 } as const;
+
+let held: { at: number; farms: unknown[] } | null = null;
+let running: Promise<unknown[]> | null = null;
+
+/**
+ * The Monitoring Twin's farms, read through the same function Engine Health reads, reused for READ.reuse_ms.
+ * One read at a time; a caller waits at most READ.wait_ms and then gets null (the agent says it could not
+ * look), while the read carries on and fills the cache for the next ask. A failed read is never cached.
+ */
+export async function farmsFor(read: () => Promise<{ farms: unknown[] }>, now: () => number = Date.now, waitMs: number = READ.wait_ms): Promise<unknown[] | null> {
+  if (held && now() - held.at < READ.reuse_ms) return held.farms;
+  if (!running) {
+    const p = read().then((r) => { held = { at: now(), farms: r.farms }; return r.farms; });
+    running = p;
+    p.catch(() => undefined).finally(() => { if (running === p) running = null; });
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs); });
+  try {
+    return await Promise.race([running, wait]);
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** For tests: forget the held read. */
+export function _resetFarmsCache(): void { held = null; running = null; }
+
 export type MonitoredFarm = FarmLike & {
   code?: string | null;
   name?: string | null;
@@ -106,14 +152,13 @@ const HANDOFF = 'Say only the sentence in say, in your own words but adding noth
 /** Pure: what the agent is handed, for one caller, given the farms the Monitoring Twin holds. */
 export function answer(mode: Mode, callerRaw: string | undefined, farms: MonitoredFarm[] | null, env: Record<string, string | undefined> = process.env): FarmStatusAnswer {
   const test = mode === 'preview' ? 'TEST MODE (team test line). ' : '';
-  const caller = e164(callerRaw);
   const notMapped = (reason: string): FarmStatusAnswer => ({
     ok: true, mode, caller_mapped: false, reason, say: NOT_MAPPED_SAY, rack: null,
     instruction: `${test}This caller is not mapped to a farm (${reason}). Give no farm information of any kind, not even whether a farm exists. Say the sentence in say and offer a person.`,
   });
-  if (!caller) return notMapped('no_caller_id');
-  const ref = mode === 'live' ? liveMapping(caller).farm_ref : testCallers(env).get(caller) ?? null;
-  if (!ref) return notMapped(mode === 'live' ? liveMapping(caller).reason : 'not_a_team_test_line');
+  const m = mappingFor(mode, callerRaw, env);
+  const ref = m.farm_ref;
+  if (!ref) return notMapped(m.reason ?? 'not_mapped');
   if (!farms) {
     return {
       ok: true, mode, caller_mapped: true, reason: 'monitoring_read_failed',

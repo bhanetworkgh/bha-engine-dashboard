@@ -480,12 +480,10 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       return send(res, m.status, { ok: false, reason: m.reason });
     }
     const caller = url.searchParams.get('caller_id') ?? undefined;
-    let farms: cstFarmStatus.MonitoredFarm[] | null = null;
-    try {
-      farms = (await monitoringTwin.monitoringData()).farms as unknown as cstFarmStatus.MonitoredFarm[];
-    } catch (e) {
-      console.error('[cst-farm-status] monitoring read', e);
-    }
+    // An unmapped caller is answered without any read; a mapped one waits at most READ.wait_ms.
+    const farms = cstFarmStatus.mappingFor(m.mode, caller).farm_ref
+      ? ((await cstFarmStatus.farmsFor(() => monitoringTwin.monitoringData()).catch((e) => { console.error('[cst-farm-status] monitoring read', e); return null; })) as cstFarmStatus.MonitoredFarm[] | null)
+      : [];
     const a = cstFarmStatus.answer(m.mode, caller, farms);
     const masked = cstFarmStatus.e164(caller)?.replace(/\d(?=\d{4})/g, '*') ?? 'none';
     void mirror.logWrite({ endpoint: p, kind: 'cst_farm_status', method, key_label: cstFarmStatus.KEY_VARS[m.mode], outcome: 'read', detail: `${m.mode}: caller ${masked} mapped=${a.caller_mapped}${a.reason ? ` (${a.reason})` : ''}${a.rack ? ` health=${a.rack.health.state} incidents=${a.rack.open_incidents.count}` : ''}`, ms: Date.now() - t0 });

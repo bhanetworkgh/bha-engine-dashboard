@@ -102,3 +102,32 @@ assert.ok(!/normally/.test(failed.say));
 ok('a farm not held, or a read that failed, reports nothing and offers a person');
 
 console.log(`cst-farm-status: ${n} checks passed`);
+
+// The read: an answer is reused, a slow read answers null within the wait and fills the cache for the next ask,
+// and a failed read is never cached.
+(async () => {
+  c._resetFarmsCache();
+  let reads = 0;
+  let t = 1000;
+  const fast = async () => { reads += 1; return { farms: ['a'] }; };
+  assert.deepEqual(await c.farmsFor(fast, () => t, 50), ['a']);
+  assert.deepEqual(await c.farmsFor(fast, () => t + 1000, 50), ['a']);
+  assert.equal(reads, 1);
+  t += c.READ.reuse_ms + 1;
+  await c.farmsFor(fast, () => t, 50);
+  assert.equal(reads, 2);
+  c._resetFarmsCache();
+  let release;
+  const slow = () => new Promise((r) => { release = () => r({ farms: ['b'] }); });
+  assert.equal(await c.farmsFor(slow, () => t, 20), null);
+  release();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(await c.farmsFor(async () => { throw new Error('not read again'); }, () => t, 20), ['b']);
+  c._resetFarmsCache();
+  assert.equal(await c.farmsFor(async () => { throw new Error('db down'); }, () => t, 20), null);
+  assert.deepEqual(await c.farmsFor(async () => ({ farms: ['c'] }), () => t, 20), ['c']);
+  assert.equal(c.mappingFor('live', '+15555550199', env).farm_ref, null);
+  assert.equal(c.mappingFor('preview', '+15555550199', env).farm_ref, 'Vfarm_01');
+  console.log('  ok  the read is reused for a minute, a slow read answers null in time and fills the cache, a failure is not kept');
+  console.log('cst-farm-status: read checks passed');
+})().catch((e) => { console.error(e); process.exit(1); });
