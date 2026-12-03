@@ -296,7 +296,9 @@ let timer: NodeJS.Timeout | null = null;
 let busy = false;
 export function startSweeping(): void {
   if (timer) return;
-  timer = setInterval(() => {
+  // The first pass runs 90 seconds after boot, not after the first 10 minutes: Render redeploys several times a day,
+  // and a first tick that waits out the whole interval never comes on a busy deploy day (3 Dec 2026).
+  const pass = () => {
     timers.beat('watch lessons');
     if (busy) return;
     busy = true;
@@ -304,6 +306,8 @@ export function startSweeping(): void {
       .then((c) => { if (c.captured.length || c.unread.length) console.log(`[watch-lessons] ${c.looked_at} escalated watches read: ${c.captured.length} reasons stored, ${c.unread.length} unread`); })
       .catch((e) => console.error(`[watch-lessons] pass failed: ${e instanceof Error ? e.message : String(e)}`))
       .finally(() => (busy = false));
-  }, RULE.tick_minutes * 60_000);
+  };
+  setTimeout(pass, 90_000).unref();
+  timer = setInterval(pass, RULE.tick_minutes * 60_000);
   timer.unref();
 }
