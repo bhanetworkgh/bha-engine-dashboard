@@ -17086,3 +17086,10 @@ Files:      server/src/watchPenalty.ts (openWarningText), server/src/decisionWat
 Problem:    Opening an in-scope watch posted nothing, so the first the owner heard of the penalty was reminder 1. test:intent-check and test:mcp-write were in no CI job, so the 2 Dec anchor and working-builder changes were proven by their own unit checks only.
 Fix:        One note in the watch's thread (or the owner's DM with no thread) when an in-scope watch is opened with the rule on, posted as Genie with the Bays fallback, kept on the watch's history, one decision_watch_penalty_warned event; a refused post never undoes the open and is said on the answer. Both test sets now run in CI.
 Decision:   The open note does not count toward the daily reminder cap: it is one line per watch, said once, at the moment the person is asked. Announcement recorded the same morning (audit 9996), so the rule is in full policy from 2 Dec 21:35 UTC.
+
+## 2026-12-03 05:30 — complete_parked_log takes a log whose Layer 0 row is already closed
+Intent:     Put Ahad's supplied proof type and commercial answers on his 28 Nov log and clear Jason's "Codex incomplete" banner.
+Files:      server/src/reviewCard.ts, server/test/review-card.test.cjs, .github/workflows/ci.yml, CLAUDE.md
+Problem:    complete_parked_log refused both of Ahad's logs: "U0AC6RFNP3P_1795881507333 has 0 pending Layer 0 rows; there is nothing to complete." The Layer 0 rows were closed (20 and 30 Nov) while the Codex rows still listed the parts missing and the cards still carried the banner.
+Fix:        With no pending Layer 0 row, the missing list is the Codex row's Layer0 Missing plus the answers given (closedHoldMissing); the closed Layer 0 row is not written. Commercial added to ANSWER_FIELD. test:review-card added to the CI unit job.
+Decision:   The 19 Nov log is completed only once Ahad answers relog, so its card never says complete while a part is still owed.

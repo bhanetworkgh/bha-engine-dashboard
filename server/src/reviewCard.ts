@@ -337,9 +337,12 @@ export async function suggestionFor(b: Obj): Promise<Obj> {
  *     "In review, incomplete" notice (layer0Notice);
  *   - Jason's card loses its "Codex incomplete" banner, gains a line with what was supplied, and its buttons'
  *     missing part is emptied, so Approve needs no early reason.
- * Nothing is reviewed or scored again. Refused for a log that is not Pending or has no pending Layer 0 row.
+ * Nothing is reviewed or scored again. Refused for a log that is not Pending.
+ * A log whose Layer 0 row was already closed while the Codex row still lists what is missing (3 Dec 2026, Destiny:
+ * Ahad's 19 and 28 Nov logs) is completed the same way from the Codex row's own `Layer0 Missing` and the answers
+ * given; the closed Layer 0 row is left as it is. Refused when neither names anything to complete.
  */
-const ANSWER_FIELD: Record<string, string> = { proof_type: 'Proof Type', relog: 'Relog' };
+const ANSWER_FIELD: Record<string, string> = { proof_type: 'Proof Type', relog: 'Relog', commercial: 'Commercial' };
 
 export function completedCard(blocks: Block[], supplied: string): Block[] {
   const out = blocks.map((b) => JSON.parse(JSON.stringify(b)) as Block);
@@ -361,6 +364,11 @@ export function completedCard(blocks: Block[], supplied: string): Block[] {
   return out;
 }
 
+/** With the Layer 0 row already closed: what the Codex row still lists, plus any answer given for a part it no longer lists (an answer already copied onto the row). */
+export function closedHoldMissing(listed: string[], answered: string[]): string[] {
+  return [...new Set([...listed, ...answered].map((m) => m.trim()).filter(Boolean))];
+}
+
 export async function completeParked(b: Obj, write: (kind: 'codex' | 'layer0', id: string, fields: Obj) => Promise<unknown>): Promise<Obj> {
   const id = String(b.submission_id ?? '').trim();
   const answers = (b.answers && typeof b.answers === 'object' ? b.answers : {}) as Record<string, unknown>;
@@ -370,9 +378,11 @@ export async function completeParked(b: Obj, write: (kind: 'codex' | 'layer0', i
   const f = c.rows[0].fields;
   if (String(f['Jason Status'] ?? 'Pending') !== 'Pending') throw new CardError('not_pending', `${id} is ${f['Jason Status']}, not waiting on Jason.`, 409);
   const h = await query<{ id: string; fields: Obj }>(`SELECT id::text, fields FROM engine_layer0_holds WHERE natural_id = $1 AND fields->>'Status' = 'pending_builder_input'`, [id]);
-  if (h.rows.length !== 1) throw new CardError('not_parked', `${id} has ${h.rows.length} pending Layer 0 rows; there is nothing to complete.`, 409);
-  let missing: string[] = [];
-  try { missing = JSON.parse(String(h.rows[0].fields['Missing Fields'] ?? '[]')); } catch { missing = []; }
+  if (h.rows.length > 1) throw new CardError('ambiguous', `${id} has ${h.rows.length} pending Layer 0 rows.`, 409);
+  const hold = h.rows[0] ?? null;
+  const listOf = (v: unknown): string[] => { try { const a = JSON.parse(String(v ?? '[]')); return Array.isArray(a) ? a.map(String) : []; } catch { return []; } };
+  const missing = hold ? listOf(hold.fields['Missing Fields']) : closedHoldMissing(listOf(f['Layer0 Missing']), Object.keys(answers));
+  if (!missing.length) throw new CardError('not_parked', `${id} has no pending Layer 0 row and its Codex row lists nothing missing; there is nothing to complete.`, 409);
   const gap = missing.filter((m) => !(typeof answers[m] === 'string' && (answers[m] as string).trim().length >= 3));
   if (gap.length) throw new CardError('answers_missing', `Answers are needed for: ${gap.join(', ')}.`);
   const at = new Date().toISOString();
@@ -392,7 +402,7 @@ export async function completeParked(b: Obj, write: (kind: 'codex' | 'layer0', i
   const blocks = completedCard(m.blocks, supplied);
   if (b.dry_run === true) return { ok: true, dry_run: true, submission_id: id, missing, fields: add, blocks_before: m.blocks.length, blocks_after: blocks.length };
   await write('codex', c.rows[0].id, { ...add, 'Layer0 Missing': '[]' });
-  await write('layer0', h.rows[0].id, { ...add, Status: 'completed' });
+  if (hold) await write('layer0', hold.id, { ...add, Status: 'completed' });
   const u = await slack.botCall('chat.update', { channel, ts, text: String(m.text ?? '').replace(/In review, incomplete/g, 'Codex complete').slice(0, 300) || 'Builder log review', blocks });
   if (!u.ok) return { ok: false, raise: true, submission_id: id, completed: true, card_updated: false, message: `The log is completed in the dashboard, but Slack refused the card update: ${u.error}.` };
   return { ok: true, submission_id: id, completed: true, card_updated: true, missing, link: `${WORKSPACE}/archives/${channel}/p${ts.replace('.', '')}` };

@@ -103,4 +103,11 @@ ok('shares read as percentages of a day, redrawn from the numbers so an old stor
   assert.ok(JSON.stringify(bare.blocks).includes('<@U0AD1V1D65N>'));
   ok('an early approval says why, a processed log shows its Codex ID, and a missing row still tags the builder from the Submission ID');
 }
+{
+  assert.deepEqual(c.closedHoldMissing(['relog'], ['proof_type']), ['relog', 'proof_type'], 'what the row lists plus what was answered');
+  assert.deepEqual(c.closedHoldMissing([], ['proof_type', 'commercial']), ['proof_type', 'commercial'], 'answers already copied onto the row still complete it');
+  assert.deepEqual(c.closedHoldMissing([], []), [], 'nothing listed and nothing answered is nothing to complete');
+  assert.deepEqual(c.closedHoldMissing(['proof_type'], ['proof_type', ' ']), ['proof_type'], 'no repeats, no blanks');
+  ok('a log whose Layer 0 row is already closed completes from what its Codex row lists and the answers given');
+}
 console.log(`review-card: ${n} passed`);
