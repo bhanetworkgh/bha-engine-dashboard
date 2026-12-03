@@ -88,7 +88,7 @@ const FAILURE_STORY = /\b(failed|died|broke|went\s+wrong|stopped\s+working|actin
 const RECORD_ID = /\b(LOOP-\d{10,}-[A-Z0-9]{4}|CODEX-[A-Za-z0-9-]+)\b/g;
 
 /** A sentence that says this is the aim or the test, not the track record. Next to a claim, it makes the claim a target. */
-const FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+|now\s+)?(designing|building|testing|working\s+toward|aiming)\b|\b(what|how)\s+we(['’]re| are)\s+(building|designing|testing)\b|\bbeing\s+(built|designed|tested)\s+to\b|\b(the\s+)?(reliability\s+|plumbing\s+)?(rule|contract)\s+(we|that\s+we)\b|\bthe\s+target\b|\bour\s+target\b|\bin\s+stage\s*1\b|\b(not|n['’]t)\s+(yet\s+)?proven\b|\b(that['’]?s|that\s+is|this\s+is)\s+(the|our)\s+goal\b|\b(the|our)\s+goal\s+(is|we)\b|\bnot\s+there\s+yet\b|\bwe\s+want\b|\bwe(['’]re| are)\s+(trying|working(\s+hard)?)\s+(to|on|toward)\b|\b(still|work)\s+in\s+progress\b|\bas\s+we\s+(build|design|test)\b/i;
+const FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+|now\s+)?(designing|building|testing|working\s+toward|aiming)\b|\b(what|how)\s+we(['’]re| are)\s+(building|designing|testing)\b|\bbeing\s+(built|designed|tested)\s+to\b|\b(the\s+)?(reliability\s+|plumbing\s+)?(rule|contract)\s+(we|that\s+we)\b|\bthe\s+target\b|\bour\s+target\b|\bin\s+stage\s*1\b|\b(not|n['’]t)\s+(yet\s+)?proven\b|\b(that['’]?s|that\s+is|this\s+is)\s+(the|our)\s+goal\b|\b(the|our)\s+goal\s+(is|we)\b|\bnot\s+there\s+yet\b|\bwe\s+want\b|\bwe(['’]re| are)\s+(trying|working(\s+hard)?)\s+(to|on|toward)\b|\b(still|work)\s+in\s+progress\b|\bas\s+we\s+(build|design|test)\b|\b(the|our)\s+(bigger|real|whole|long[\s-]term|end)\s+(target|goal|aim)\b/i;
 // 2 Dec 2026 (219J, O6D0 MT-BK-06): "Still in progress, but this is what building an appliance ... looks like" says it is
 // not done, so it frames the claim in the same sentence.
 // 7 Nov 2026 (9MSP, Destiny): "That's the goal", "We're not there yet", "we want", "we're working hard to" frame a claim
@@ -122,7 +122,9 @@ export const PILOT_STATE: { id: string; re: RegExp; why: string }[] = [
 ];
 export const isFarmRule = (rule: string): boolean => FARM_RULES.includes(rule);
 /** The aim, said in the same sentence. Narrower than FRAMED: "in Stage 1" alone does not make "the rack is live" a goal. */
-const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building|designing|working)\s+(toward|towards|to)\b|\b(that['’]?s|that\s+is|this\s+is|the|our)\s+goal\b|\bnot\s+(yet|there\s+yet)\b|\bwill\s+be\b|\b(once|when|until|before)\s+stage\s*(1|one)\b|\baim(ing)?\s+(to|for)\b/i;
+/** The dust-collector contrast: what other farms and home units become. */
+const DUST_CONTRAST = /\b(end(s|ed)?\s+up|turn(s|ed)?\s+into|become(s)?|collect(s|ing)?\s+dust|dust\s+collector)\b/i;
+const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building|designing|working)\s+(toward|towards|to)\b|\b(that['’]?s|that\s+is|this\s+is|the|our)\s+goal\b|\bnot\s+(yet|there\s+yet)\b|\bwill\s+be\b|\b(once|when|until|before)\s+stage\s*(1|one)\b|\baim(ing)?\s+(to|for)\b|\bbefore\s+it\s+(ever\s+)?(goes|gets|reaches|touches)\b/i;
 
 /**
  * A sentence that declines a claim (2 Dec 2026, Destiny — 219J, O6D0 MT-BK-07: "We're not claiming pesticide-free",
@@ -197,7 +199,13 @@ export function claimCheck(text: string): { status: ClaimStatus; findings: Claim
       while (j < lines.length && short(lines[j]) && TARGET.some((t) => t.re.test(lines[j])) && !FRAMED.test(lines[j])) j++;
       if (j > i + 1 && FRAMED.test(lines[j] ?? '')) return;
     }
-    for (const t of TARGET) if (t.re.test(line)) findings.push({ status: 'target', rule: t.id, text: line.slice(0, 300), why: t.why });
+    for (const t of TARGET) {
+      if (!t.re.test(line)) continue;
+      // "Most home units end up as science projects collecting dust" is the contrast about other products, not a claim
+      // about vFarm (3 Dec 2026, 219J, VTZU MT-BK-07); a sentence that names vFarm is still judged.
+      if (t.id === 'appliance_not_science_project' && DUST_CONTRAST.test(line) && !/\bv-?farm\b/i.test(line)) continue;
+      findings.push({ status: 'target', rule: t.id, text: line.slice(0, 300), why: t.why });
+    }
   });
   for (const f of FARM_STATE) {
     for (const line of lines) if (f.re.test(line) && !FARM_FRAMED.test(line)) findings.push({ status: 'target', rule: f.id, text: line.slice(0, 300), why: f.why });

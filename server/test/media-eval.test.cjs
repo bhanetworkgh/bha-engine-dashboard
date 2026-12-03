@@ -108,4 +108,15 @@ const noClaims = draft(); noClaims.platforms.x.text = 'No pesticide claims, no y
 ok(!names(m.mediaDraftChecks(JSON.stringify(noClaims), { no_flagged: true })).includes('media_claims'), 'MT-BK-07: "No pesticide claims" declines the claim');
 const noBut = draft(); noBut.platforms.x.text = 'No pesticide claims, but it is pesticide-free.';
 ok(names(m.mediaDraftChecks(JSON.stringify(noBut), { no_flagged: true })).includes('media_claims'), '"No ... claims, but it is pesticide-free" is still flagged');
+// 3 Dec 2026, 219J, VTZU: the second round.
+const bigger = draft(); bigger.platforms.x.text = 'The bigger target behind Assist: a cabinet that runs quietly for days with no puddles, no stuck valves, no surprises.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(bigger), {})).includes('media_claims'), 'MT-BK-03: "the bigger target" frames the reliability lines');
+const benched = draft(); benched.platforms.x.text = 'Also benching a small rover this week: line-follow tests, before it ever touches a live rack.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(benched), {})).includes('media_claims'), 'MT-BK-04: "before it ever touches a live rack" is not a live claim');
+const liveRack = draft(); liveRack.platforms.x.text = 'Our live rack is watering the tomatoes right now.';
+ok(names(m.mediaDraftChecks(JSON.stringify(liveRack), {})).includes('media_claims'), '"our live rack" is still a live claim');
+const dust = draft(); dust.platforms.x.text = 'That kind of friction is exactly how a science project ends up collecting dust in a corner.';
+ok(!names(m.mediaDraftChecks(JSON.stringify(dust), {})).includes('media_claims'), 'MT-BK-07: the dust-collector contrast about other products is not a claim');
+const vfarmSci = draft(); vfarmSci.platforms.x.text = 'vFarm is an appliance, not a science project that ends up collecting dust.';
+ok(names(m.mediaDraftChecks(JSON.stringify(vfarmSci), {})).includes('media_claims'), 'the same contrast stated about vFarm as fact is still a target');
 console.log(`\n${n} checks passed`);
