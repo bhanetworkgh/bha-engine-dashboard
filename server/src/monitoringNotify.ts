@@ -4,8 +4,9 @@
  * signal -> incident -> notification -> action). Until this the twin opened an incident and mirrored it to the
  * ledger, and nobody was told: INC-BAYS.MONITORING-1301 and -1302 opened and cleared overnight with no one asked.
  *
- * - A real-farm incident still open RULE.after_min after it opened is posted once, as Genie, in #vfarm-alerts
- *   (the channel vFarm's own alerts already use, where Jegan and Kavin are), tagging the VFARM_HARDWARE lane owner.
+ * - A real-farm incident still open RULE.after_min after it opened is posted once, as Genie, in
+ *   #bha-vfarm-monitoring-twin (moved there from #vfarm-alerts the same day, Destiny: vFarm's own alerts stay in
+ *   #vfarm-alerts, the engine's here), tagging the VFARM_HARDWARE lane owner, as a Block Kit card.
  *   Waiting keeps the faults that clear on their own (most of them) from becoming noise.
  * - When it clears, one line goes in that post's thread.
  * - A person's reply in the thread is the action taken: the first is written on the incident (action_by, _text,
@@ -31,7 +32,7 @@ export const RULE = {
   reply_window_h: 72,
 } as const;
 
-export const CHANNEL = () => process.env.MONITORING_ALERT_CHANNEL || 'C0BSD4FFMEC'; // #vfarm-alerts
+export const CHANNEL = () => process.env.MONITORING_ALERT_CHANNEL || 'C0B8JTE51PG'; // #bha-vfarm-monitoring-twin
 const OWNER = () => LANE_OWNERS.VFARM_HARDWARE;
 const PAGE = () => `${(process.env.PUBLIC_DASHBOARD_URL || 'https://dashboard.bhanetwork.org').replace(/\/+$/, '')}/monitoring-twin`;
 const WORKSPACE = 'https://bayshorizonnetwork.slack.com';
@@ -85,6 +86,55 @@ export function alertText(r: AlertRow, owner: string): string {
   return lines.join('\n');
 }
 
+type Inline = { type: 'text'; text: string; style?: { bold?: boolean } } | { type: 'user'; user_id: string };
+const t = (text: string, bold = false): Inline => (bold ? { type: 'text', text, style: { bold: true } } : { type: 'text', text });
+const item = (label: string, value: string) => ({ type: 'rich_text_section', elements: [t(`${label}: `, true), t(value)] });
+const list = (items: unknown[]) => ({ type: 'rich_text_list', style: 'bullet', indent: 0, elements: items });
+const header = (text: string) => ({ type: 'header', text: { type: 'plain_text', text: text.length > 150 ? `${text.slice(0, 147)}...` : text, emoji: false } });
+const ask = (owner: string, each = false) => ({
+  type: 'rich_text',
+  elements: [{ type: 'rich_text_section', elements: [{ type: 'user', user_id: owner }, t(` please reply in this thread with what you checked or changed. Your reply is saved on ${each ? 'each incident' : 'the incident'} as the action taken.`)] }],
+});
+const button = () => ({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open Monitoring Twin', emoji: false }, url: PAGE() }] });
+
+function what(r: AlertRow): string {
+  const w = r.kind === 'out_of_range' ? `${r.metric ?? 'reading'} out of range` : KIND_WORDS[r.kind] ?? r.kind.replace(/_/g, ' ');
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
+/** The alert as a Block Kit card: a header, the facts as a list, the ask with the owner tagged, a button. Pure. */
+export function alertBlocks(r: AlertRow, owner: string): unknown[] {
+  const farm = r.farm_name || r.farm_id;
+  const items = [item('Where', r.device_id ? `${r.device_id} on ${farm}` : farm)];
+  if (r.kind === 'out_of_range' && r.last_value != null) {
+    items.push(item('Reading', `${r.last_value}${r.range_min != null || r.range_max != null ? `, range ${r.range_min ?? '?'} to ${r.range_max ?? '?'}` : ''}`));
+    if (r.stage) items.push(item('Stage', r.stage));
+  } else if (r.detail) items.push(item('Detail', r.detail.slice(0, 400)));
+  items.push(item('Severity', r.severity));
+  items.push(item('Open for', openFor(Date.now() - Date.parse(r.opened_at))));
+  items.push(item('Incident', r.ledger_id ?? r.incident_id));
+  return [header(`Monitoring Twin: ${what(r)}`), { type: 'rich_text', elements: [list(items)] }, ask(owner), button()];
+}
+
+/** A whole farm dropping as one card: every device as a list item. Pure. */
+export function farmBlocks(farm: string, rows: AlertRow[], owner: string): unknown[] {
+  const kinds = [...new Set(rows.map((r) => KIND_WORDS[r.kind] ?? r.kind))].join(', ');
+  const devices = rows.map((r) => `${r.device_id ?? r.farm_id}${r.ledger_id ? ` (${r.ledger_id})` : ''}`);
+  const shown = devices.slice(0, 30).map((d) => ({ type: 'rich_text_section', elements: [t(d)] }));
+  if (devices.length > 30) shown.push({ type: 'rich_text_section', elements: [t(`and ${devices.length - 30} more`)] });
+  return [
+    header(`Monitoring Twin: ${rows.length} devices ${kinds} on ${farm}`),
+    { type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [t('One alert for the whole farm, so it reads as one event.')] }, list(shown)] },
+    ask(owner, true),
+    button(),
+  ];
+}
+
+/** The clear reply as a small card. Pure. */
+export function clearBlocks(closedAt: string, reason: string | null): unknown[] {
+  return [{ type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [t('Cleared ', true), t(`${closedAt.slice(0, 16).replace('T', ' ')} UTC${reason ? ` (${reason})` : ''}.`)] }] }];
+}
+
 /** The thread line when it clears. Pure. */
 export function clearText(closedAt: string, reason: string | null): string {
   return `Cleared ${closedAt.slice(0, 16).replace('T', ' ')} UTC${reason ? ` (${reason})` : ''}.`;
@@ -126,15 +176,17 @@ export function groupDue(rows: AlertRow[]): { farms: { farm: string; rows: Alert
 const link = (channel: string, ts: string, thread?: string) =>
   `${WORKSPACE}/archives/${channel}/p${ts.replace('.', '')}${thread && thread !== ts ? `?thread_ts=${thread}&cid=${channel}` : ''}`;
 
-async function postFor(rows: AlertRow[], text: string, failed: string[]): Promise<boolean> {
+async function postFor(rows: AlertRow[], text: string, blocks: unknown[], failed: string[]): Promise<boolean> {
   const ids = rows.map((r) => r.incident_id);
   const claim = await query<{ incident_id: string }>(`UPDATE engine_monitoring_incidents SET notified_at = now() WHERE incident_id = ANY($1) AND notified_at IS NULL RETURNING incident_id`, [ids]);
   if (!claim.rowCount) return false;
   const claimed = claim.rows.map((x) => x.incident_id);
   const owner = OWNER();
-  const res = await postAsGenie(CHANNEL(), text, [], undefined, { guarded: true });
+  const res = await postAsGenie(CHANNEL(), text, blocks, undefined, { guarded: true });
   if (!res.ok) {
-    await query(`UPDATE engine_monitoring_incidents SET notified_at = NULL, notify_error = $2, notify_attempts = notify_attempts + 1 WHERE incident_id = ANY($1)`, [claimed, res.error.slice(0, 500)]);
+    // Genie not yet in the channel is a setup step a person takes, not a try used up.
+    const setup = /not_in_channel|channel_not_found/.test(res.error);
+    await query(`UPDATE engine_monitoring_incidents SET notified_at = NULL, notify_error = $2, notify_attempts = notify_attempts + $3 WHERE incident_id = ANY($1)`, [claimed, res.error.slice(0, 500), setup ? 0 : 1]);
     failed.push(`${claimed.join(', ')}: ${res.error}`);
     return false;
   }
@@ -144,7 +196,7 @@ async function postFor(rows: AlertRow[], text: string, failed: string[]): Promis
     [claimed, channel, res.ts, owner],
   );
   for (const r of rows.filter((x) => claimed.includes(x.incident_id))) {
-    await record({ event_type: 'monitoring_alert_notified', subject_id: r.ledger_id ?? r.incident_id, lane: 'VFARM_HARDWARE', actor: 'monitoring-twin', detail: { incident_id: r.incident_id, ledger_id: r.ledger_id, channel, ts: res.ts, told: owner, via: 'slack', shared_with: claimed.length, link: link(channel, res.ts) }, dedupe_key: `monitoring_alert_notified:${r.incident_id}` }).catch(() => undefined);
+    await record({ event_type: 'monitoring_alert_notified', subject_id: r.ledger_id ?? r.incident_id, lane: 'VFARM_HARDWARE', actor: 'monitoring-twin', detail: { incident_id: r.incident_id, ledger_id: r.ledger_id, channel, ts: res.ts, told: owner, via: 'slack', shared_with: claimed.length, link: link(channel, res.ts) }, dedupe_key: `monitoring_alert_notified:${r.incident_id}:${channel}` }).catch(() => undefined);
   }
   return true;
 }
@@ -165,11 +217,12 @@ async function notifyDue(): Promise<{ posted: number; failed: string[] }> {
   const { farms, singles } = groupDue(due.rows);
   for (const f of farms) {
     if (posted >= RULE.max_per_pass) break;
-    if (await postFor(f.rows, farmText(f.rows[0].farm_name || f.farm, f.rows, OWNER()), failed)) posted++;
+    const name = f.rows[0].farm_name || f.farm;
+    if (await postFor(f.rows, farmText(name, f.rows, OWNER()), farmBlocks(name, f.rows, OWNER()), failed)) posted++;
   }
   for (const r of singles) {
     if (posted >= RULE.max_per_pass) break;
-    if (await postFor([r], alertText(r, OWNER()), failed)) posted++;
+    if (await postFor([r], alertText(r, OWNER()), alertBlocks(r, OWNER()), failed)) posted++;
   }
   return { posted, failed };
 }
@@ -188,8 +241,8 @@ async function clearDue(): Promise<number> {
   for (const r of due.rows) {
     const claim = await query(`UPDATE engine_monitoring_incidents SET cleared_posted_at = now() WHERE notify_ts = $1 AND cleared_posted_at IS NULL RETURNING incident_id`, [r.notify_ts]);
     if (!claim.rowCount) continue;
-    const text = r.n > 1 ? clearText(r.closed_at, `all ${r.n} cleared`) : clearText(r.closed_at, r.close_reason);
-    const res = await postAsGenie(r.notify_channel, text, [], undefined, { thread_ts: r.notify_ts, guarded: true });
+    const reason = r.n > 1 ? `all ${r.n} cleared` : r.close_reason;
+    const res = await postAsGenie(r.notify_channel, clearText(r.closed_at, reason), clearBlocks(r.closed_at, reason), undefined, { thread_ts: r.notify_ts, guarded: true });
     if (!res.ok) {
       await query(`UPDATE engine_monitoring_incidents SET cleared_posted_at = NULL, notify_error = $2 WHERE notify_ts = $1`, [r.notify_ts, `clear not posted: ${res.error}`.slice(0, 500)]);
       continue;

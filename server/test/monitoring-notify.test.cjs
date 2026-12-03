@@ -63,6 +63,23 @@ assert.equal(n.openFor(5 * 3_600_000), '5 hours');
 assert.equal(n.openFor(18479 * 60_000), '13 days');
 assert.ok(n.alertText({ incident_id: 'I', farm_id: '21dd', farm_name: 'v-farm', device_id: 'x', kind: 'offline', metric: null, severity: 'warning', detail: 'd', last_value: null, range_min: null, range_max: null, stage: null, ledger_id: null, opened_at: new Date().toISOString() }, 'U1').includes('x on v-farm'));
 ok('time open reads in minutes, hours or days, and the farm by its name');
-assert.equal(n.CHANNEL(), 'C0BSD4FFMEC');
-ok('alerts go to #vfarm-alerts by default');
+assert.equal(n.CHANNEL(), 'C0B8JTE51PG');
+ok('alerts go to #bha-vfarm-monitoring-twin by default');
+{
+  const row = { incident_id: 'I', farm_id: '21dd', farm_name: 'v-farm', device_id: 'rack2_dht', kind: 'out_of_range', metric: 'temperature', severity: 'warning', detail: 'x', last_value: 28.3, range_min: 18.5, range_max: 27, stage: 'flowering', ledger_id: 'INC-BAYS.MONITORING-1446', opened_at: new Date(Date.now() - 20 * 60_000).toISOString() };
+  const b = n.alertBlocks(row, 'U0AF011R821');
+  assert.equal(b[0].type, 'header');
+  assert.equal(b[0].text.text, 'Monitoring Twin: Temperature out of range');
+  const items = b[1].elements[0];
+  assert.equal(items.type, 'rich_text_list');
+  const flat = JSON.stringify(b);
+  for (const want of ['Where: ', 'rack2_dht on v-farm', '28.3, range 18.5 to 27', 'flowering', 'INC-BAYS.MONITORING-1446', '"user_id":"U0AF011R821"', 'Open Monitoring Twin']) assert.ok(flat.includes(want), want);
+  assert.ok(!flat.includes('—'), 'no em dash');
+  const fb = n.farmBlocks('v-farm', Array.from({ length: 32 }, (_, i) => ({ ...row, kind: 'offline', device_id: 'd' + i, ledger_id: null })), 'U1');
+  assert.equal(fb[0].text.text, 'Monitoring Twin: 32 devices offline on v-farm');
+  assert.equal(fb[1].elements[1].elements.length, 31);
+  assert.ok(JSON.stringify(fb).includes('and 2 more'));
+  assert.ok(JSON.stringify(n.clearBlocks('2026-12-03T05:10:00Z', 'cleared on the next snapshot')).includes('2026-12-03 05:10 UTC (cleared on the next snapshot).'));
+  ok('the alert, the farm alert and the clear are Block Kit cards with the facts as a list');
+}
 console.log(`monitoring-notify: ${count} passed`);

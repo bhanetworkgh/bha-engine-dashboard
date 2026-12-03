@@ -5706,6 +5706,17 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS action_link text`,
     ],
   },
+  {
+    // The engine's alerts move to #bha-vfarm-monitoring-twin (3 Dec 2026, Destiny): vFarm's own alerts keep
+    // #vfarm-alerts. The posts made there were deleted, so the incidents still open are posted again in the new
+    // channel; a closed one is left closed. Its action columns are kept (none had a reply).
+    id: 182,
+    name: 'engine_monitoring_incidents: alerts move to #bha-vfarm-monitoring-twin (3 Dec 2026, Destiny)',
+    statements: [
+      `UPDATE engine_monitoring_incidents SET notified_at = NULL, notify_channel = NULL, notify_ts = NULL, notify_to = NULL, notify_error = NULL, notify_attempts = 0
+        WHERE notify_channel = 'C0BSD4FFMEC' AND closed_at IS NULL`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

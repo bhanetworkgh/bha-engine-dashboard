@@ -17107,3 +17107,10 @@ Files:      server/src/monitoringNotify.ts, server/test/monitoring-notify.test.c
 Problem:    First live pass at 04:51 UTC posted the rover alert (1796273487.814629) and the temperature alert (1796273488.068159), and the temperature clear in its thread. About 23 devices on v-farm went offline at 04:52, which would have been 23 posts 15 minutes later.
 Fix:        Five or more devices due on one farm at once are one alert naming every device, one thread for all; the clear line goes once when every incident in the thread has closed; a reply is saved on each. Logstream's farm-event rule, same number.
 Decision:   Same threshold as Logstream (5), so the two read a farm event the same way.
+
+## 2026-12-03 06:45 — Monitoring Twin alerts move to #bha-vfarm-monitoring-twin, as Block Kit cards
+Intent:     Destiny: a clean split, vFarm's own alerts stay in #vfarm-alerts and the engine's go to Jason's #bha-vfarm-monitoring-twin (C0B8JTE51PG); the cards in proper Block Kit with the facts as a rich text list.
+Files:      server/src/monitoringNotify.ts, server/src/migrations.ts (182), server/test/monitoring-notify.test.cjs, CLAUDE.md
+Problem:    Genie's three alerts and one clear sat in #vfarm-alerts beside vFarm's own double posts; plain mrkdwn lines.
+Fix:        CHANNEL() defaults to C0B8JTE51PG; alertBlocks, farmBlocks, clearBlocks (header, bullet list, owner tagged, Open Monitoring Twin button) beside the text fallback. Migration 182 resets the notify columns of the still-open incidents posted in #vfarm-alerts so the next pass posts them in the new channel; the old posts are deleted with delete_slack_messages. The notified event's dedupe key now carries the channel. A not_in_channel refusal uses no try.
+Decision:   A closed incident is not posted again: the rule only posts open ones.
