@@ -5717,6 +5717,18 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
         WHERE notify_channel = 'C0BSD4FFMEC' AND closed_at IS NULL`,
     ],
   },
+  {
+    // 182 ran while the outgoing instance still had the old channel, and it posted the three open alerts in
+    // #vfarm-alerts again a few seconds later (05:36 UTC); those posts were deleted. Reset once more, now that
+    // no running code names #vfarm-alerts. A closed incident's deleted post is unlinked so its thread is not read.
+    id: 183,
+    name: 'engine_monitoring_incidents: undo the handover reposts in #vfarm-alerts (3 Dec 2026, Destiny)',
+    statements: [
+      `UPDATE engine_monitoring_incidents SET notified_at = NULL, notify_channel = NULL, notify_ts = NULL, notify_to = NULL, notify_error = NULL, notify_attempts = 0
+        WHERE notify_channel = 'C0BSD4FFMEC' AND closed_at IS NULL`,
+      `UPDATE engine_monitoring_incidents SET notify_channel = NULL, notify_ts = NULL WHERE notify_channel = 'C0BSD4FFMEC' AND closed_at IS NOT NULL`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

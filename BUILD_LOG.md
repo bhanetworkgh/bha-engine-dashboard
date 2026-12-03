@@ -17121,3 +17121,8 @@ Files:      server/src/slackDelete.ts
 Problem:    "could not read it: Bays: not_in_channel; North Star: not_in_channel; Research Twin: not_in_channel" — only Genie is in that channel, and find() read with the three bot tokens only.
 Fix:        When no bot token can read it, one message or one thread is read through Genie's read-thread route; deleting already went through Genie.
 Decision:   A channel-wide search still needs a bot token; only named messages fall back.
+
+## 2026-12-03 07:05 — Migration 183: the deploy handover reposted the alerts in #vfarm-alerts
+Problem:    Migration 182 reset the open incidents while the outgoing instance still ran the old code; it posted INC-BAYS.MONITORING-930, -1446 and -1447 in #vfarm-alerts again at 05:36 UTC.
+Fix:        Deleted those three posts (audit 10014) and the first four (audit 10013); migration 183 resets the open ones again, now that no running code names #vfarm-alerts, and unlinks the closed one's deleted post.
+Decision:   A reset that changes where something posts lands one deploy after the code that changes the channel, never in the same one.
