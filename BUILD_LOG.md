@@ -17161,3 +17161,9 @@ Files:      server/src/buildGate.ts (revenuePath, parseAssetPlan, judgeChoice, c
 Problem:    The gate asked for the three-part WHY but accepted one naming no revenue path, and had nowhere to record the asset plan Jason asked for.
 Fix:        judgeChoice refuses revenue_path_required and asset_plan_required when the WHY is asked or the build is exploration; the gate stores revenue_path and asset_plan; commercial_impact is not read.
 Decision:   Applied only where the WHY is asked or exploration is ticked: an aligned build already serves VFARM_HARDWARE, BAYS or CST, Jason's income path.
+## 2026-12-03 — SE8L: the engine records real use of claims
+Intent:     Jason's next SE8L milestone (C0AF7AGC2UV 1796249650.049539): an engine-owned record of real claim use, wired into the vFarm Assist and Monitoring Twin revenue surfaces.
+Files:      server/src/doctrineConsumer.ts, server/src/monitoringNotify.ts, server/src/systemFeeds.ts, server/test/doctrine-claim-use.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    No subsystem wrote doctrine_claim_used, so no doctrine gap could ever show a verified consumer or a real hit.
+Fix:        recordUse writes the event in process. Monitoring Twin: each real-farm alert told to a person is a use of B93H 1.1/1.2. vFarm Assist: each real turn whose reply speaks to a VFARM-EA claim (assistClaims) is a use of it. vfarm-assist added to VERIFIED_CONSUMER_WRITERS on Jason's message.
+Decision:   Uses are decided by the engine from what really happened (a confirmed Slack post, a stored real turn), never from a caller saying a claim was used. A use on a surface the claim does not allow is still written, marked allowed: false. The watcher stays off until Jason records the enable.

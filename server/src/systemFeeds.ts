@@ -30,6 +30,7 @@ import { query, withTransaction } from './pg';
 import * as events from './events';
 import { BURN_IN_STATES, burnInState, SHARED_WITH, readingValue } from './monitoringTwin';
 import { evidenceBlock } from './evidenceRules';
+import { assistClaims, recordUse } from './doctrineConsumer';
 
 export class FeedError extends Error {
   constructor(public status: number, message: string) {
@@ -1172,7 +1173,27 @@ export async function storeCst(body: Obj): Promise<CstStoreResult & { dry_run: b
   if (list.length > 200) throw new FeedError(413, `${list.length} events in one call; send at most 200.`);
   // Every event is checked before any is written, so one bad event in a batch writes nothing.
   const evs = list.map((e, i) => cstEvent(e, batch ? `events[${i}]` : 'The event'));
-  return tx(body.dry_run === true, async (db) => {
+  const out = await storeCstRows(body.dry_run === true, evs);
+  if (!out.dry_run) void recordAssistUses(evs);
+  return out;
+}
+
+/**
+ * vFarm Assist's real use of a VFARM-EA claim (SE8L consumer evidence, Jason 3 Dec 2026): a real turn
+ * whose reply speaks to a claim, matched in code by assistClaims. Test traffic never counts. Never
+ * awaited by the store, never able to fail it.
+ */
+async function recordAssistUses(evs: ReturnType<typeof cstEvent>[]) {
+  for (const ev of evs) {
+    if (ev.type !== 'turn' || cstTestReason(ev.turn_id, ev.payload) !== null) continue;
+    for (const claim_id of assistClaims(ev.row.reply)) {
+      await recordUse({ actor: 'vfarm-assist', doctrine_id: 'VFARM-EA', claim_id, surface: 'vfarm', ref: ev.turn_id, lane: 'CST', at: typeof ev.row.occurred_at === 'string' ? ev.row.occurred_at : undefined, context: { channel: ev.row.channel ?? null, conversation_id: ev.row.conversation_id ?? null } });
+    }
+  }
+}
+
+async function storeCstRows(dry: boolean, evs: ReturnType<typeof cstEvent>[]) {
+  return tx(dry, async (db) => {
     let inserted = 0;
     let updated = 0;
     let unchanged = 0;

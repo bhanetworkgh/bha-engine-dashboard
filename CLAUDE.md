@@ -5024,6 +5024,14 @@ tables, written only by `server/src/doctrineEpisodes.ts`:
   `doctrine_claim_used` with a 403 (`externalUseRefusal`) and logs it `rejected`, so a use is written
   only in process. None of the four writes one yet, so today no gap can reach Research Twin. A sweep
   is never a hit.
+- **The engine writes real uses itself** (3 Dec 2026, Jason in C0AF7AGC2UV 1796249650.049539: record
+  real use of claims, wired into vFarm Assist and the Monitoring Twin). `doctrineConsumer.recordUse`,
+  in process only, one row per actor, claim, surface and ref, proof_type live_natural, and a claim
+  used where its allowed_use says no is still written with `allowed: false`. `vfarm-assist` joined
+  VERIFIED_CONSUMER_WRITERS on that message. The Monitoring Twin writes a use of B93H 1.1/1.2 for each
+  real-farm alert monitoringNotify tells a person; vFarm Assist writes a use of a VFARM-EA claim for
+  each real turn whose reply speaks to it (`assistClaims`, pure, matched from the reply's own words),
+  after systemFeeds stores it. Test traffic and simulated farms never write one. `npm run test:claim-use`.
 - **Two changes to the shared `open()`**, for every trigger: a job carrying the
   signal's key that the row was never told about is adopted whatever its status
   (before, a resolved one was invisible and a second job opened), and a status outside

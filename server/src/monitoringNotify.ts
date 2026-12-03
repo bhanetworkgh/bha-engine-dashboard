@@ -21,6 +21,7 @@ import { record } from './engineEvents';
 import { postAsGenie, readThreadAsGenie } from './genieSlack';
 import { LANE_OWNERS } from './writeGuards';
 import { getMeta, setMeta } from './db';
+import { recordUse, MONITORING_CLAIM } from './doctrineConsumer';
 
 export const RULE = {
   /** Minutes an incident must stay open before anyone is told. */
@@ -215,6 +216,8 @@ async function postFor(rows: AlertRow[], text: string, blocks: unknown[], failed
   );
   for (const r of rows.filter((x) => claimed.includes(x.incident_id))) {
     await record({ event_type: 'monitoring_alert_notified', subject_id: r.ledger_id ?? r.incident_id, lane: 'VFARM_HARDWARE', actor: 'monitoring-twin', detail: { incident_id: r.incident_id, ledger_id: r.ledger_id, channel, ts: res.ts, told: owner, via: 'slack', shared_with: claimed.length, link: link(channel, res.ts) }, dedupe_key: `monitoring_alert_notified:${r.incident_id}:${channel}` }).catch(() => undefined);
+    // A real-farm alert told to a person is a real use of B93H 1.1/1.2 (SE8L consumer evidence, Jason 3 Dec 2026).
+    await recordUse({ actor: 'monitoring-twin', ...MONITORING_CLAIM, surface: 'vfarm', ref: r.incident_id, lane: 'VFARM_HARDWARE', context: { farm_id: r.farm_id, ledger_id: r.ledger_id, kind: r.kind, link: link(channel, res.ts) } });
   }
   return true;
 }

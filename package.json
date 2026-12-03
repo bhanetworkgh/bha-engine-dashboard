@@ -129,6 +129,7 @@
     "test:qndm-drill": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/doctrine-drill.db.test.cjs",
     "test:se8l-writes": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/doctrine-gap-writes.db.test.cjs",
     "test:se8l-resolver": "npm run build:server --silent && node server/test/doctrine-gap-resolver.test.cjs",
+    "test:claim-use": "npm run build:server --silent && node server/test/doctrine-claim-use.test.cjs",
     "test:se8l-episode": "npm run build:server --silent && node server/test/doctrine-gap-episode.test.cjs",
     "test:se8l-episode-db": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/doctrine-gap-episode.db.test.cjs",
     "test:research-signals-open": "npm run build:server --silent && node server/test/research-signals-open.test.cjs",
