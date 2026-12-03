@@ -5729,6 +5729,15 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `UPDATE engine_monitoring_incidents SET notify_channel = NULL, notify_ts = NULL WHERE notify_channel = 'C0BSD4FFMEC' AND closed_at IS NOT NULL`,
     ],
   },
+  {
+    id: 184,
+    name: 'engine_build_gates: SOP 5e8ecd30, the revenue path and the reusable-asset plan (3 Dec 2026, Destiny)',
+    statements: [
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS revenue_path text`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS asset_plan jsonb`,
+      `ALTER TABLE engine_build_gates ADD CONSTRAINT engine_build_gates_revenue_path CHECK (revenue_path IS NULL OR revenue_path IN ('early_vfarm_signups','971_calls','named_pilot'))`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

@@ -27,6 +27,10 @@
  *   - exploration: a build marked as an experiment, judged on its upside. It needs the upside and the WHY, is not
  *                 refused over a strong match, casts no overridden vote on the match, and is counted on its own track
  *                 against Jason's 5 to 10%.
+ *   - SOP 5e8ecd30 (Jason, 2 Dec 2026, C0ASMPYQLG3 1796175730.901369): a build that does not serve a top-3 lane (the
+ *                 WHY is asked) or is an exploration build passes only when its WHY names a revenue path (early vFarm
+ *                 signups, 971 calls or a named pilot; revenuePath) and it carries a reusable-asset plan: how many
+ *                 pieces, for which lanes, where each is used (parseAssetPlan). commercial_impact is not read.
  * Trust (patternTrust.ts): every match the gate shows is a `shown` line, every extend, fork or use_existing is an up on
  * its target, "new" over a strong match is an overridden down on it, and every used / not used answer is an up or a
  * not_useful down on what was recommended. Nothing here changes pay.
@@ -52,6 +56,8 @@ export const RULE = {
   ns_top: 3,
   /** Each part of the WHY is at least this long. */
   min_why_part: 5,
+  /** SOP 5e8ecd30: an asset plan names where its pieces are used in at least this many characters. */
+  min_asset_use: 10,
   /** Jason's exploration share, as a band. */
   exploration_target: [0.05, 0.1],
   /** One ask is one gate: a second start for the same ask (the same thread and words) inside this window shares the first. */
@@ -113,7 +119,7 @@ export interface GateState { strong: boolean; top_score: number; matches: Array<
  * Whether a choice is accepted on this gate. Pure, exported for the test.
  * Returns { ok, exempt } or { ok: false, reason, message }.
  */
-export function judgeChoice(g: GateState, c: { choice: string; target?: string | null; reason?: string | null; by?: string | null; why?: Why | null; why_required?: boolean; exploration?: boolean; upside?: string | null }): { ok: true; exempt: boolean; warning?: string } | { ok: false; reason: string; message: string } {
+export function judgeChoice(g: GateState, c: { choice: string; target?: string | null; reason?: string | null; by?: string | null; why?: Why | null; why_required?: boolean; exploration?: boolean; upside?: string | null; asset_plan?: AssetPlan | null }): { ok: true; exempt: boolean; warning?: string } | { ok: false; reason: string; message: string } {
   const choice = str(c.choice, 20);
   const reason = str(c.reason, 2000);
   const by = str(c.by, 40);
@@ -123,6 +129,11 @@ export function judgeChoice(g: GateState, c: { choice: string; target?: string |
     if (!c.why) return { ok: false, reason: 'why_required', message: `An exploration build logs the WHY, in three parts:\n${WHY_TEMPLATE}` };
   } else if (c.why_required && !c.why) {
     return { ok: false, reason: 'why_required', message: `This build does not serve one of North Star's top ${RULE.ns_top} lanes, so it logs the WHY before it goes ahead, in three parts:\n${WHY_TEMPLATE}` };
+  }
+  // SOP 5e8ecd30: off the top lanes, or an experiment, the WHY names the revenue path and the build plans its reusable pieces.
+  if ((c.exploration || c.why_required) && c.why) {
+    if (!revenuePath(whyText(c.why))) return { ok: false, reason: 'revenue_path_required', message: `Off North Star's top ${RULE.ns_top} lanes a build passes only when its WHY names the revenue path it speeds up: early vFarm signups, 971 calls, or a named pilot (SOP 5e8ecd30).` };
+    if (!c.asset_plan) return { ok: false, reason: 'asset_plan_required', message: `Off North Star's top ${RULE.ns_top} lanes a build passes only with a reusable-asset plan (SOP 5e8ecd30):\n${ASSET_TEMPLATE}` };
   }
   if (choice === 'new' && c.exploration) return { ok: true, exempt: false, ...(g.strong ? { warning: 'Exploration: a strong match exists and this goes ahead as an experiment, on its own track.' } : {}) };
   if (choice === 'new') {
@@ -224,6 +235,45 @@ export function parseWhy(v: unknown): { why: Why | null; missing: Array<keyof Wh
 }
 
 export const whyText = (w: Why) => `North Star: ${w.north_star}\nProblem: ${w.problem}\nAlternative rejected: ${w.alternative_rejected}`;
+
+/* ------------------------------------------------------------------ 2d. SOP 5e8ecd30 (pure) */
+
+export type RevenuePath = 'early_vfarm_signups' | '971_calls' | 'named_pilot';
+/** The revenue path a WHY names, or null. Jason's three: early vFarm signups, 971 calls, a named pilot. Pure. */
+export function revenuePath(text: string): RevenuePath | null {
+  const t = String(text ?? '');
+  if (/\b(?:early[ -]access|v ?farm[^.\n]{0,30}sign[ -]?ups?|sign[ -]?ups?[^.\n]{0,30}v ?farm|early v ?farm)\b/i.test(t)) return 'early_vfarm_signups';
+  if (/\b971\b/.test(t)) return '971_calls';
+  if (/\b(?:pilot\s*\d+|p1(?:\.\d)?|stage\s*1|pilot\s+(?:with|for|at)\s+[A-Za-z]\w+)\b/i.test(t)) return 'named_pilot';
+  return null;
+}
+
+export interface AssetPlan { pieces: number; lanes: string[]; used_in: string }
+export const ASSET_TEMPLATE = 'Pieces: <how many reusable pieces>\nLanes: <the lanes they serve, comma separated>\nUsed in: <where each piece will be used>';
+
+/** The reusable-asset plan, from fields or labelled lines: piece count, target lanes, where each is used. Pure. */
+export function parseAssetPlan(v: unknown): { plan: AssetPlan | null; missing: Array<keyof AssetPlan> } {
+  let pieces = NaN;
+  let lanesRaw: unknown = '';
+  let used = '';
+  if (v && typeof v === 'object') {
+    const r = v as Record<string, unknown>;
+    pieces = Number(r.pieces ?? r.piece_count);
+    lanesRaw = r.lanes ?? r.target_lanes;
+    used = str(r.used_in ?? r.where ?? r.uses, 1000);
+  } else if (typeof v === 'string') {
+    const grab = (re: RegExp) => str((v.match(re) ?? [])[1], 1000);
+    pieces = Number(grab(/pieces?(?:\s+count)?\s*[:\-]\s*(\d+)/i));
+    lanesRaw = grab(/(?:target\s+)?lanes?\s*[:\-]\s*([^\n]+)/i);
+    used = grab(/(?:used\s+in|where(?:\s+used)?|uses?)\s*[:\-]\s*([^\n]+)/i);
+  }
+  const lanes = (Array.isArray(lanesRaw) ? lanesRaw.map(String) : String(lanesRaw ?? '').split(/[,;/]|\band\b/)).map((x) => str(x, 40)).filter((x) => x.length >= 2);
+  const missing: Array<keyof AssetPlan> = [];
+  if (!Number.isInteger(pieces) || pieces < 1) missing.push('pieces');
+  if (!lanes.length) missing.push('lanes');
+  if (used.length < RULE.min_asset_use) missing.push('used_in');
+  return { plan: missing.length ? null : { pieces, lanes: [...new Set(lanes)], used_in: used }, missing };
+}
 
 /** Why an in-scope gate is not done yet; empty when it is (or when it is out of scope). Pure. */
 export function doneBlockers(g: { in_scope: boolean; status: string; outcome: string | null } | null): string[] {
@@ -350,7 +400,7 @@ export async function get(gate_id: string, db: Queryable = { query } as Queryabl
 const scoreOf = (v: unknown) => Number(v ?? 0);
 const matchesOf = (row: Row) => (Array.isArray(row.matches) ? (row.matches as Array<{ id: string; kind: string; score: number }>) : []);
 
-export async function choose(b: { gate_id?: string; choice?: string; target?: string | null; reason?: string | null; why?: unknown; exploration?: boolean; upside?: string | null; by?: string; interaction_id?: string | null; dry_run?: boolean }, db: Queryable = { query } as Queryable): Promise<Row> {
+export async function choose(b: { gate_id?: string; choice?: string; target?: string | null; reason?: string | null; why?: unknown; exploration?: boolean; upside?: string | null; asset_plan?: unknown; by?: string; interaction_id?: string | null; dry_run?: boolean }, db: Queryable = { query } as Queryable): Promise<Row> {
   const gate_id = str(b.gate_id, 40);
   const row = await get(gate_id, db);
   if (!row) throw new GateError(404, 'not_found', `No gate ${gate_id}.`);
@@ -366,35 +416,40 @@ export async function choose(b: { gate_id?: string; choice?: string; target?: st
   const whyRequired = whyAsked && row.surface !== 'genie_chat';
   const exploration = b.exploration === true;
   const upside = str(b.upside, 1000) || null;
-  const v = judgeChoice(g, { choice: str(b.choice, 20), target: b.target, reason: b.reason, by, why: parsed.why, why_required: whyRequired, exploration, upside });
+  const assets = parseAssetPlan(b.asset_plan ?? b.reason);
+  const v = judgeChoice(g, { choice: str(b.choice, 20), target: b.target, reason: b.reason, by, why: parsed.why, why_required: whyRequired, exploration, upside, asset_plan: assets.plan });
   if (!v.ok) {
     if (!b.dry_run) {
       await db.query(`UPDATE engine_build_gates SET attempts = attempts || $2::jsonb, updated_at = now() WHERE gate_id = $1`, [gate_id, JSON.stringify([{ at: new Date().toISOString(), by, choice: str(b.choice, 20), target: str(b.target, 80) || null, refused: v.reason }])]);
       await event('build_gate_refused', gate_id, by, { choice: str(b.choice, 20), reason: v.reason });
     }
-    return { ok: false, gate_id, accepted: false, reason: v.reason, message: v.message, ...(v.reason === 'why_required' ? { why_template: WHY_TEMPLATE, why_missing_parts: parsed.missing, north_star: ns.proposal ?? null } : {}), ...(b.dry_run ? { dry_run: true } : {}) };
+    return { ok: false, gate_id, accepted: false, reason: v.reason, message: v.message, ...(v.reason === 'why_required' ? { why_template: WHY_TEMPLATE, why_missing_parts: parsed.missing, north_star: ns.proposal ?? null } : {}), ...(v.reason === 'asset_plan_required' ? { asset_template: ASSET_TEMPLATE, asset_missing_parts: assets.missing } : {}), ...(v.reason === 'revenue_path_required' ? { north_star: ns.proposal ?? null } : {}), ...(b.dry_run ? { dry_run: true } : {}) };
   }
+  const sopRequired = whyRequired || exploration;
+  const revenue = sopRequired && parsed.why ? revenuePath(whyText(parsed.why)) : null;
+  const assetPlan = sopRequired ? assets.plan : null;
   const choice = str(b.choice, 20) as Choice;
   const target = choice === 'new' ? null : str(b.target, 80);
   const status = choice === 'use_existing' ? 'reused' : 'accepted';
   const whyMissing = whyAsked && !parsed.why;
   const track = explorationOf(exploration, ns.aligned, parsed.why);
   const reasonText = str(b.reason, 2000) || (parsed.why ? whyText(parsed.why) : '') || null;
-  if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { choice, target, status, exempt: v.exempt, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind }, ...(v.warning ? { warning: v.warning } : {}) };
+  if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { choice, target, status, exempt: v.exempt, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, revenue_path: revenue, asset_plan: assetPlan }, ...(v.warning ? { warning: v.warning } : {}) };
   const done = await db.query<Row>(
     `UPDATE engine_build_gates SET choice = $2, choice_target = $3, choice_reason = $4, choice_by = $5, exempt = $6, status = $7, chosen_at = now(),
-            interaction_id = coalesce($8, interaction_id), why = $9::jsonb, why_missing = $10, exploration = $11, upside = $12, exploration_kind = $13, updated_at = now()
+            interaction_id = coalesce($8, interaction_id), why = $9::jsonb, why_missing = $10, exploration = $11, upside = $12, exploration_kind = $13,
+            revenue_path = $14, asset_plan = $15::jsonb, updated_at = now()
       WHERE gate_id = $1 AND status = 'awaiting_choice' RETURNING *`,
-    [gate_id, choice, target, reasonText, by, v.exempt, status, str(b.interaction_id, 80) || null, parsed.why ? JSON.stringify(parsed.why) : null, whyMissing, track.exploration, exploration ? upside : null, track.kind],
+    [gate_id, choice, target, reasonText, by, v.exempt, status, str(b.interaction_id, 80) || null, parsed.why ? JSON.stringify(parsed.why) : null, whyMissing, track.exploration, exploration ? upside : null, track.kind, revenue, assetPlan ? JSON.stringify(assetPlan) : null],
   );
   if (!done.rows[0]) throw new GateError(409, 'already_chosen', `${gate_id} was chosen on a moment ago.`);
   const thread = null;
   if (target) await trust.vote({ pattern_id: target, kind: 'up', reason: choice, voter: by, thread, source_ref: `${gate_id}:choice` });
   // An exploration build is a different track: going ahead over a match is not a vote against it.
   if (choice === 'new' && !exploration) for (const m of g.matches.filter((x) => x.score >= RULE.strong)) await trust.vote({ pattern_id: m.id, kind: 'down', reason: 'overridden', voter: by, thread, source_ref: `${gate_id}:choice` });
-  await event('build_gate_chosen', gate_id, by, { choice, target, exempt: v.exempt, in_scope: row.in_scope, aligned: ns.aligned ?? null, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, upside: exploration ? upside : null });
+  await event('build_gate_chosen', gate_id, by, { choice, target, exempt: v.exempt, in_scope: row.in_scope, aligned: ns.aligned ?? null, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, upside: exploration ? upside : null, revenue_path: revenue, asset_plan: assetPlan });
   const notes = [v.warning, whyMissing ? 'The WHY was asked for and not given (Genie\'s chat app has no box for it yet): recorded as missing.' : null].filter(Boolean).join(' ');
-  return { ok: true, gate_id, accepted: true, choice, target, exempt: v.exempt, status, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, ...(notes ? { warning: notes } : {}), next: row.in_scope ? 'In scope: record used or not used (record_build_outcome) before this build is marked done.' : 'Record used or not used when the build is finished.' };
+  return { ok: true, gate_id, accepted: true, choice, target, exempt: v.exempt, status, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, revenue_path: revenue, asset_plan: assetPlan, ...(notes ? { warning: notes } : {}), next: row.in_scope ? 'In scope: record used or not used (record_build_outcome) before this build is marked done.' : 'Record used or not used when the build is finished.' };
 }
 
 export async function outcome(b: { gate_id?: string; used?: unknown; reason?: string | null; by?: string; interaction_id?: string | null; dry_run?: boolean }, db: Queryable = { query } as Queryable): Promise<Row> {
@@ -508,7 +563,7 @@ export async function record(limit = 20, db: Queryable = { query } as Queryable)
   const surfaces = await db.query<{ surface: string; n: number }>(`SELECT surface, count(*)::int AS n FROM engine_build_gates GROUP BY 1`);
   const rows = await db.query<Row>(
     `SELECT gate_id, surface, requester, build_ref, in_scope, scope_why, top_score, strong, status, choice, choice_target, choice_reason, choice_by, exempt,
-            attempts, outcome, outcome_reason, interaction_id, matches, north_star, why, why_missing, exploration, exploration_kind, upside, nudged_at, nudges, ask_key, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+            attempts, outcome, outcome_reason, interaction_id, matches, north_star, why, why_missing, exploration, exploration_kind, upside, revenue_path, asset_plan, nudged_at, nudges, ask_key, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
        FROM engine_build_gates ORDER BY created_at DESC LIMIT $1`,
     [limit],
   );

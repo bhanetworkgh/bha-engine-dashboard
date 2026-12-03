@@ -289,8 +289,8 @@ export async function decide(b: Row): Promise<Row> {
     }
     if (v.ok !== true) {
       // A refused WHY or upside opens the pop-up again, with the gate's own words and North Star's counter-proposal.
-      const needsWhy = v.reason === 'why_required' || v.reason === 'upside_required' || (!why && (v.reason === 'reason_required' || (v.reason === 'strong_match' && APPROVERS.has(who))));
-      return { ok: false, reason: needsWhy ? 'why_required' : String(v.reason), message: String(v.message), gate: gateId, choice: askedChoice || 'go_ahead', structured_why: v.reason === 'why_required' || v.reason === 'upside_required', north_star: (plan.north_star as Row | null | undefined)?.proposal ?? null, row };
+      const needsWhy = v.reason === 'why_required' || v.reason === 'upside_required' || v.reason === 'revenue_path_required' || v.reason === 'asset_plan_required' || (!why && (v.reason === 'reason_required' || (v.reason === 'strong_match' && APPROVERS.has(who))));
+      return { ok: false, reason: needsWhy ? 'why_required' : String(v.reason), message: String(v.message), gate: gateId, choice: askedChoice || 'go_ahead', structured_why: v.reason === 'why_required' || v.reason === 'upside_required' || v.reason === 'revenue_path_required' || v.reason === 'asset_plan_required', why_message: String(v.message), north_star: (plan.north_star as Row | null | undefined)?.proposal ?? null, row };
     }
   }
   const patternsUsed = choice === 'extend' ? matched : [];

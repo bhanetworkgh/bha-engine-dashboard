@@ -151,7 +151,7 @@ export const startBuild: ToolDefinition = {
 export const chooseBuildPath: ToolDefinition = {
   name: 'choose_build_path',
   description:
-    'Log the builder\'s choice on a start-a-build gate, before the work proceeds: new, extend <target>, fork <target> or use_existing <target>, the target being one of the gate\'s matches. On a match at 70% or more, new is refused unless the build extends or forks with a reason (10 characters or more), or Destiny or Jason exempt it with a written reason. When the gate\'s North Star counter-proposal says the build does not serve a top-3 lane, the WHY is required (why_required): why {north_star, problem, alternative_rejected}, each 5 characters or more, or the same three labelled lines in reason. exploration: true marks an experiment judged on its upside: it needs upside and the WHY, is not refused over a strong match, casts no vote against the match, and is counted on its own track (Jason\'s 5 to 10%). A refusal is kept on the gate (attempts) and accepts nothing. dry_run checks and writes nothing.',
+    'Log the builder\'s choice on a start-a-build gate, before the work proceeds: new, extend <target>, fork <target> or use_existing <target>, the target being one of the gate\'s matches. On a match at 70% or more, new is refused unless the build extends or forks with a reason (10 characters or more), or Destiny or Jason exempt it with a written reason. When the gate\'s North Star counter-proposal says the build does not serve a top-3 lane, the WHY is required (why_required): why {north_star, problem, alternative_rejected}, each 5 characters or more, or the same three labelled lines in reason. exploration: true marks an experiment judged on its upside: it needs upside and the WHY, is not refused over a strong match, casts no vote against the match, and is counted on its own track (Jason\'s 5 to 10%). SOP 5e8ecd30: when the WHY is asked or the build is exploration, the WHY must name a revenue path (early vFarm signups, 971 calls or a named pilot) and asset_plan {pieces, lanes, used_in} is required (or the same labelled lines in reason); refused as revenue_path_required or asset_plan_required. A refusal is kept on the gate (attempts) and accepts nothing. dry_run checks and writes nothing.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -171,6 +171,12 @@ export const chooseBuildPath: ToolDefinition = {
       },
       exploration: { type: 'boolean', description: 'An experiment, judged on its upside, on its own track.' },
       upside: { type: 'string', description: 'With exploration: what it could unlock if it works (10 characters or more).' },
+      asset_plan: {
+        type: 'object',
+        additionalProperties: false,
+        description: 'SOP 5e8ecd30: the reusable-asset plan, required off the top-3 lanes and for exploration.',
+        properties: { pieces: { type: 'integer', description: 'How many reusable pieces.' }, lanes: { type: 'array', items: { type: 'string' }, description: 'The lanes they serve.' }, used_in: { type: 'string', description: 'Where each piece will be used (10 characters or more).' } },
+      },
       requester_user_id: { type: 'string', description: 'Slack id of who chose.' },
       dry_run: { type: 'boolean' },
     },
@@ -181,7 +187,7 @@ export const chooseBuildPath: ToolDefinition = {
   handler: async (args, deps) => {
     const requester = sv(args.requester_user_id, 40) || null;
     const dry = args.dry_run === true;
-    return gateCall('choose_build_path', args, deps, requester, dry, () => buildGate.choose({ gate_id: sv(args.gate_id, 40), choice: sv(args.choice, 20), target: sv(args.target, 80) || null, reason: sv(args.reason, 2000) || null, why: args.why, exploration: args.exploration === true, upside: sv(args.upside, 1000) || null, by: requester ?? '', dry_run: dry }));
+    return gateCall('choose_build_path', args, deps, requester, dry, () => buildGate.choose({ gate_id: sv(args.gate_id, 40), choice: sv(args.choice, 20), target: sv(args.target, 80) || null, reason: sv(args.reason, 2000) || null, why: args.why, exploration: args.exploration === true, upside: sv(args.upside, 1000) || null, asset_plan: args.asset_plan, by: requester ?? '', dry_run: dry }));
   },
 };
 

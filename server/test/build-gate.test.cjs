@@ -64,7 +64,7 @@ function memDb(board = []) {
       if (/SET choice = \$2/.test(sql)) {
         const r = rows.get(p[0]);
         if (!r || r.status !== 'awaiting_choice') return { rows: [] };
-        Object.assign(r, { choice: p[1], choice_target: p[2], choice_reason: p[3], choice_by: p[4], exempt: p[5], status: p[6], interaction_id: p[7] ?? r.interaction_id, why: p[8] ? JSON.parse(p[8]) : null, why_missing: p[9], exploration: p[10], upside: p[11], exploration_kind: p[12] });
+        Object.assign(r, { choice: p[1], choice_target: p[2], choice_reason: p[3], choice_by: p[4], exempt: p[5], status: p[6], interaction_id: p[7] ?? r.interaction_id, why: p[8] ? JSON.parse(p[8]) : null, why_missing: p[9], exploration: p[10], upside: p[11], exploration_kind: p[12], revenue_path: p[13] ?? null, asset_plan: p[14] ? JSON.parse(p[14]) : null });
         return { rows: [r] };
       }
       if (/SET outcome = \$2/.test(sql)) { const r = rows.get(p[0]); Object.assign(r, { outcome: p[1], outcome_reason: p[2], outcome_by: p[3], status: 'done' }); return { rows: [] }; }
@@ -133,7 +133,7 @@ function memDb(board = []) {
   const noWhy = await gate.choose({ gate_id: g2.gate_id, choice: 'new', reason: 'nothing like it exists', by: 'U0AEW3TBYH1' }, db);
   assert.equal(noWhy.reason, 'why_required', 'off the twin\'s top lanes, a free reason is not the WHY');
   assert.match(noWhy.message, /North Star: /);
-  assert.equal((await gate.choose({ gate_id: g2.gate_id, choice: 'new', reason: 'North Star: engine leverage\nProblem: digests are read late\nAlternative rejected: a CST fix, already in hand', by: 'U0AEW3TBYH1', interaction_id: 'GB-T-9' }, db)).accepted, true);
+  assert.equal((await gate.choose({ gate_id: g2.gate_id, choice: 'new', reason: 'North Star: engine leverage for Pilot 1\nProblem: digests are read late\nAlternative rejected: a CST fix, already in hand\nPieces: 1\nLanes: BAYS\nUsed in: the morning digest every builder reads', by: 'U0AEW3TBYH1', interaction_id: 'GB-T-9' }, db)).accepted, true);
   assert.equal(db.rows.get(g2.gate_id).why.problem, 'digests are read late', 'the WHY is stored in its three parts');
   assert.match((await gate.productionBlockers({ interaction_id: 'GB-T-9' }, db)).join(' '), /used \/ not used/);
   assert.match((await gate.productionBlockers({ interaction_id: 'GB-NONE', plan_summary: 'Genie planner change', queued_at: '2026-12-02T10:00:00Z' }, db)).join(' '), /start-a-build gate/);
@@ -156,12 +156,13 @@ function memDb(board = []) {
   assert.equal(gate.judgeChoice(strong, { choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'short' }).reason, 'upside_required');
   assert.equal(gate.judgeChoice(strong, { choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'could halve the rack wiring' }).reason, 'why_required');
   const why = gate.parseWhy({ north_star: 'P1 income', problem: 'wiring takes a day', alternative_rejected: 'the current harness' }).why;
-  assert.equal(gate.judgeChoice(strong, { choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'could halve the rack wiring', why }).ok, true, 'exploration is not refused over a strong match');
+  const asset_plan = { pieces: 2, lanes: ['VFARM_HARDWARE'], used_in: 'the rack build sheet and the Stage 1 checklist' };
+  assert.equal(gate.judgeChoice(strong, { choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'could halve the rack wiring', why, asset_plan: gate.parseAssetPlan(asset_plan).plan }).ok, true, 'exploration is not refused over a strong match');
   reuseMatches = [{ kind: 'pattern', id: 'BP-RACK-1', title: 'Rack wiring', score: 0.9, shared: 6, how: 'words' }];
   const g3 = await gate.start({ surface: 'claude_code', requester: 'U0BNQGG020Y', text: 'Try a new rack harness layout for the PCB' }, db);
   assert.equal(g3.north_star.aligned, true, 'rack hardware is North Star\'s number 1');
   const before = trustRows.length;
-  const ex = await gate.choose({ gate_id: g3.gate_id, choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'could halve the rack wiring', why }, db);
+  const ex = await gate.choose({ gate_id: g3.gate_id, choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'could halve the rack wiring', why, asset_plan }, db);
   assert.equal(ex.accepted, true);
   assert.equal(trustRows.slice(before).filter((t) => t.reason === 'overridden').length, 0, 'an exploration build casts no vote against the match');
   assert.equal(db.rows.get(g3.gate_id).exploration, true);
@@ -181,11 +182,34 @@ function memDb(board = []) {
   reuseMatches = [];
   const g5 = await gate.start({ surface: 'claude_code', requester: 'U0AEW3TBYH1', text: 'Genie planner: a tidier debrief line' }, db);
   assert.equal(g5.north_star.aligned, false, 'Genie is rank 10');
-  const dev = await gate.choose({ gate_id: g5.gate_id, choice: 'new', reason: 'small planner change', why, by: 'U0AEW3TBYH1' }, db);
+  const dev = await gate.choose({ gate_id: g5.gate_id, choice: 'new', reason: 'small planner change', why, asset_plan, by: 'U0AEW3TBYH1' }, db);
   assert.equal(dev.exploration, true);
   assert.equal(dev.exploration_kind, 'deviation');
   assert.equal(db.rows.get(g5.gate_id).exploration_kind, 'deviation');
   ok('8a. a build against North Star with the three-part WHY counts on the exploration track, as a deviation');
+  // 9. SOP 5e8ecd30 (Jason, 2 Dec 2026, 1796175730.901369): off the top lanes or exploration, a revenue path and an asset plan
+  assert.equal(gate.revenuePath('more early vFarm signups from the site'), 'early_vfarm_signups');
+  assert.equal(gate.revenuePath('North Star: income\nProblem: few Early Access leads'), 'early_vfarm_signups');
+  assert.equal(gate.revenuePath('answers the 971 calls faster'), '971_calls');
+  assert.equal(gate.revenuePath('closes the Pilot 1 offer with Shibu'), 'named_pilot');
+  assert.equal(gate.revenuePath('engine leverage and less amnesia'), null, 'no revenue path named');
+  assert.deepEqual(gate.parseAssetPlan('Pieces: 6\nLanes: MEDIA, VFARM_HARDWARE\nUsed in: the /vfarm page and the Pilot 1 deck').plan, { pieces: 6, lanes: ['MEDIA', 'VFARM_HARDWARE'], used_in: 'the /vfarm page and the Pilot 1 deck' });
+  assert.deepEqual(gate.parseAssetPlan({ pieces: 0, lanes: [], used_in: 'x' }).missing, ['pieces', 'lanes', 'used_in']);
+  const noRevenue = gate.parseWhy({ north_star: 'engine leverage', problem: 'amnesia', alternative_rejected: 'a big rewrite' }).why;
+  const weakState = { strong: false, top_score: 0.1, matches: [] };
+  assert.equal(gate.judgeChoice(weakState, { choice: 'new', by: 'U1', why_required: true, why: noRevenue }).reason, 'revenue_path_required');
+  assert.equal(gate.judgeChoice(weakState, { choice: 'new', by: 'U1', why_required: true, why }).reason, 'asset_plan_required');
+  assert.equal(gate.judgeChoice(weakState, { choice: 'new', by: 'U1', why_required: true, why, asset_plan: gate.parseAssetPlan(asset_plan).plan }).ok, true);
+  assert.equal(gate.judgeChoice(weakState, { choice: 'new', by: 'U1', why: noRevenue }).ok, true, 'an aligned build is not held to it');
+  const g9 = await gate.start({ surface: 'claude_code', requester: 'U0AEW3TBYH1', text: 'Genie planner: another debrief line' }, db);
+  const r9 = await gate.choose({ gate_id: g9.gate_id, choice: 'new', why, by: 'U0AEW3TBYH1' }, db);
+  assert.equal(r9.reason, 'asset_plan_required');
+  assert.ok(r9.asset_template);
+  const a9 = await gate.choose({ gate_id: g9.gate_id, choice: 'new', why, asset_plan, by: 'U0AEW3TBYH1' }, db);
+  assert.equal(a9.accepted, true);
+  assert.equal(a9.revenue_path, 'named_pilot');
+  assert.equal(a9.asset_plan.pieces, 2);
+  ok('9. SOP 5e8ecd30: off the top lanes or exploration, the WHY names a revenue path and the build carries an asset plan');
   // b) one ask is one gate
   const n0 = db.rows.size;
   const s1 = await gate.start({ surface: 'genie_slack', requester: 'U0A9V97949F', text: 'Close 1YA9\nupdate_record', source_ref: 'GAP-1', ask_key: 'slack:C1:111.1:abc' }, db);
