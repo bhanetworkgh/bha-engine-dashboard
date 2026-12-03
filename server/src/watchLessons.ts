@@ -37,6 +37,12 @@ export const RULE = {
   tick_minutes: 10,
   /** Reminders from this number on carry the class note. */
   from_reminder: 2,
+  /**
+   * Only escalations posted after the ask went live are read (3 Dec 2026). An older escalation never asked why it
+   * was missed, so the owner's next reply there is a status update, not a reason: the first pass stored nine such
+   * replies as "other" and migration 186 removed them.
+   */
+  capture_from: '2026-12-03T09:28:00Z',
 } as const;
 
 export const CATEGORIES = ['forgot', 'didnt_see', 'unclear', 'blocked', 'other'] as const;
@@ -194,10 +200,11 @@ export async function capture(now = new Date(), opts: { dry?: boolean; watch_ids
        FROM engine_decision_watches w
       WHERE w.status = 'escalated' AND NOT w.fixture AND w.thread_ts IS NOT NULL AND w.channel_id IS NOT NULL AND w.closed_at IS NOT NULL
         AND ($3::text[] IS NOT NULL OR w.closed_at > $1::timestamptz - make_interval(days => $2::int))
+        AND w.closed_at >= $5::timestamptz
         AND ($3::text[] IS NULL OR w.watch_id = ANY($3::text[]))
         AND NOT EXISTS (SELECT 1 FROM engine_watch_miss_reasons m WHERE m.watch_id = w.watch_id)
       ORDER BY w.closed_at DESC LIMIT $4`,
-    [now.toISOString(), RULE.window_days, ids, RULE.per_pass],
+    [now.toISOString(), RULE.window_days, ids, RULE.per_pass, RULE.capture_from],
   );
   const { readSince, permalink } = await import('./decisionWatch');
   for (const w of r.rows) {

@@ -17200,3 +17200,10 @@ Files:      server/src/cstFarmStatus.ts (the spoken sentence starts with a capit
 Problem:    None left in the path. Run 3 spoke "your farm is reporting…" from a lower-case sentence; harmless on a call, fixed for the chat channels.
 Fix:        ElevenLabs suite_9101m8xm70svexh94yknyvqwp9p7 on branch farm-status-3-dec, real tool calls: the team test line heard "Your farm is reporting, but six of its thirty devices are not, so I can only speak for twenty four. There are three open issues on it that the team is tracking." (engine_writes 09:36:53, 115 ms, health=degraded incidents=3); an unknown number heard "I can't look at a farm on this line yet" and was offered a person (09:36:54, 0 ms). Both passed.
 Decision:   Main keeps no farm-status tool until A7LA, 1FU2 and PV5C are live and Jegan confirms the rack profile (SOP 64a268b0).
+
+## 2026-12-03 — Watch lessons read only escalations that asked why (Z2Z5)
+Intent:     The first capture pass (09:41 UTC) stored nine owner replies from escalations made before the ask existed.
+Files:      server/src/watchLessons.ts, server/src/migrations.ts (186)
+Problem:    "[watch-lessons] 17 escalated watches read: 2 reasons stored" and seven more earlier: the replies were status updates and "please close", filed as category other. They answered nothing, because the escalation never asked.
+Fix:        RULE.capture_from (2026-12-03T09:28Z, when the ask went live); migration 186 removes the nine rows and their decision_watch_miss_reason events. Also the first pass now runs 90 s after boot (redeploys had been starving the 10-minute first tick).
+Decision:   Remove rather than keep: a reason that was never given is invented data on Engine screens and in North Star's read.

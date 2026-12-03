@@ -5781,6 +5781,17 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE INDEX IF NOT EXISTS engine_watch_miss_reasons_owner ON engine_watch_miss_reasons (owner_user_id, class, answered_at DESC)`,
     ],
   },
+  {
+    // The first watch-lessons pass (3 Dec 2026, 09:41 UTC) read nine escalations from before the escalation post
+    // asked why a watch was missed, and stored the owner's next reply (status updates, "please close") as reasons.
+    // They were never answers to the question; removed, with their events. Only escalations from 09:28 UTC are read.
+    id: 186,
+    name: 'engine_watch_miss_reasons: remove replies to escalations that never asked why (3 Dec 2026, Destiny)',
+    statements: [
+      `DELETE FROM engine_events WHERE event_type = 'decision_watch_miss_reason' AND subject_id IN (SELECT watch_id FROM engine_watch_miss_reasons WHERE escalated_at < '2026-12-03T09:28:00Z')`,
+      `DELETE FROM engine_watch_miss_reasons WHERE escalated_at < '2026-12-03T09:28:00Z'`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
