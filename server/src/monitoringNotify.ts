@@ -8,7 +8,9 @@
  *   #bha-vfarm-monitoring-twin (moved there from #vfarm-alerts the same day, Destiny: vFarm's own alerts stay in
  *   #vfarm-alerts, the engine's here), tagging the VFARM_HARDWARE lane owner, as a Block Kit card.
  *   Waiting keeps the faults that clear on their own (most of them) from becoming noise.
- * - When it clears, one line goes in that post's thread.
+ * - Each card carries a colour label (Destiny, 3 Dec 2026): red when a device or feed is down or the fault is
+ *   critical, yellow for a warning. When it clears, one green line goes in that post's thread and the card itself
+ *   is redrawn green.
  * - A person's reply in the thread is the action taken: the first is written on the incident (action_by, _text,
  *   _at, _link) and every one is an `monitoring_alert_action` event.
  * The post is claimed on the row before it goes to Slack and given back if Genie cannot post, so an alert is never
@@ -18,6 +20,7 @@ import { query } from './pg';
 import { record } from './engineEvents';
 import { postAsGenie, readThreadAsGenie } from './genieSlack';
 import { LANE_OWNERS } from './writeGuards';
+import { getMeta, setMeta } from './db';
 
 export const RULE = {
   /** Minutes an incident must stay open before anyone is told. */
@@ -90,7 +93,21 @@ type Inline = { type: 'text'; text: string; style?: { bold?: boolean } } | { typ
 const t = (text: string, bold = false): Inline => (bold ? { type: 'text', text, style: { bold: true } } : { type: 'text', text });
 const item = (label: string, value: string) => ({ type: 'rich_text_section', elements: [t(`${label}: `, true), t(value)] });
 const list = (items: unknown[]) => ({ type: 'rich_text_list', style: 'bullet', indent: 0, elements: items });
-const header = (text: string) => ({ type: 'header', text: { type: 'plain_text', text: text.length > 150 ? `${text.slice(0, 147)}...` : text, emoji: false } });
+const header = (text: string) => ({ type: 'header', text: { type: 'plain_text', text: text.length > 150 ? `${text.slice(0, 147)}...` : text, emoji: true } });
+
+/** Colour labels (Destiny, 3 Dec 2026): red when something is down, yellow for a warning, green once it is back. */
+export type Tone = 'red' | 'yellow' | 'green';
+const DOT: Record<Tone, string> = { red: ':red_circle:', yellow: ':large_yellow_circle:', green: ':large_green_circle:' };
+const DOWN = new Set(['offline', 'feed_silent', 'ledger_refused']);
+/** Red for a device or feed that is down or a critical fault, yellow otherwise. Pure. */
+export function toneOf(r: Pick<AlertRow, 'kind' | 'severity'>): Tone {
+  return DOWN.has(r.kind) || r.severity === 'critical' ? 'red' : 'yellow';
+}
+export interface Cleared { at: string; reason: string | null }
+const clearedLine = (c: Cleared, each = false) => ({
+  type: 'rich_text',
+  elements: [{ type: 'rich_text_section', elements: [t(`Back to normal${each ? ' on every device' : ''}: `, true), t(`cleared ${c.at.slice(0, 16).replace('T', ' ')} UTC${c.reason ? ` (${c.reason})` : ''}.`)] }],
+});
 const ask = (owner: string, each = false) => ({
   type: 'rich_text',
   elements: [{ type: 'rich_text_section', elements: [{ type: 'user', user_id: owner }, t(` please reply in this thread with what you checked or changed. Your reply is saved on ${each ? 'each incident' : 'the incident'} as the action taken.`)] }],
@@ -103,7 +120,7 @@ function what(r: AlertRow): string {
 }
 
 /** The alert as a Block Kit card: a header, the facts as a list, the ask with the owner tagged, a button. Pure. */
-export function alertBlocks(r: AlertRow, owner: string): unknown[] {
+export function alertBlocks(r: AlertRow, owner: string, cleared?: Cleared): unknown[] {
   const farm = r.farm_name || r.farm_id;
   const items = [item('Where', r.device_id ? `${r.device_id} on ${farm}` : farm)];
   if (r.kind === 'out_of_range' && r.last_value != null) {
@@ -113,26 +130,27 @@ export function alertBlocks(r: AlertRow, owner: string): unknown[] {
   items.push(item('Severity', r.severity));
   items.push(item('Open for', openFor(Date.now() - Date.parse(r.opened_at))));
   items.push(item('Incident', r.ledger_id ?? r.incident_id));
-  return [header(`Monitoring Twin: ${what(r)}`), { type: 'rich_text', elements: [list(items)] }, ask(owner), button()];
+  const tone: Tone = cleared ? 'green' : toneOf(r);
+  return [header(`${DOT[tone]} Monitoring Twin: ${what(r)}${cleared ? ' (cleared)' : ''}`), { type: 'rich_text', elements: [list(items)] }, cleared ? clearedLine(cleared) : ask(owner), button()];
 }
 
 /** A whole farm dropping as one card: every device as a list item. Pure. */
-export function farmBlocks(farm: string, rows: AlertRow[], owner: string): unknown[] {
+export function farmBlocks(farm: string, rows: AlertRow[], owner: string, cleared?: Cleared): unknown[] {
   const kinds = [...new Set(rows.map((r) => KIND_WORDS[r.kind] ?? r.kind))].join(', ');
   const devices = rows.map((r) => `${r.device_id ?? r.farm_id}${r.ledger_id ? ` (${r.ledger_id})` : ''}`);
   const shown = devices.slice(0, 30).map((d) => ({ type: 'rich_text_section', elements: [t(d)] }));
   if (devices.length > 30) shown.push({ type: 'rich_text_section', elements: [t(`and ${devices.length - 30} more`)] });
   return [
-    header(`Monitoring Twin: ${rows.length} devices ${kinds} on ${farm}`),
+    header(`${DOT[cleared ? 'green' : rows.some((r) => toneOf(r) === 'red') ? 'red' : 'yellow']} Monitoring Twin: ${rows.length} devices ${kinds} on ${farm}${cleared ? ' (cleared)' : ''}`),
     { type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [t('One alert for the whole farm, so it reads as one event.')] }, list(shown)] },
-    ask(owner, true),
+    cleared ? clearedLine(cleared, true) : ask(owner, true),
     button(),
   ];
 }
 
 /** The clear reply as a small card. Pure. */
 export function clearBlocks(closedAt: string, reason: string | null): unknown[] {
-  return [{ type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [t('Cleared ', true), t(`${closedAt.slice(0, 16).replace('T', ' ')} UTC${reason ? ` (${reason})` : ''}.`)] }] }];
+  return [{ type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [{ type: 'emoji', name: 'large_green_circle' }, t(' Back to normal: ', true), t(`cleared ${closedAt.slice(0, 16).replace('T', ' ')} UTC${reason ? ` (${reason})` : ''}.`)] }] }];
 }
 
 /** The thread line when it clears. Pure. */
@@ -248,6 +266,7 @@ async function clearDue(): Promise<number> {
       continue;
     }
     n++;
+    await redraw(r.notify_channel, r.notify_ts, { at: r.closed_at, reason }).catch(() => undefined);
   }
   return n;
 }
@@ -280,6 +299,37 @@ async function readActions(): Promise<{ written: number; errors: string[] }> {
   return { written, errors };
 }
 
+const ROW_SQL = `SELECT i.incident_id, i.farm_id, i.device_id, i.kind, i.metric, i.severity, i.detail, i.last_value, i.range_min, i.range_max, i.stage, i.ledger_id,
+            to_char(i.opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS opened_at,
+            (SELECT f.name FROM engine_vfarm_farms f WHERE f.farm_id = i.farm_id) AS farm_name
+       FROM engine_monitoring_incidents i`;
+
+/** Rewrite one alert card in place: its colour and, once cleared, its last line. A card Slack will not rewrite stays as it was. */
+async function redraw(channel: string, ts: string, cleared?: Cleared): Promise<boolean> {
+  const rows = (await query<AlertRow>(`${ROW_SQL} WHERE i.notify_ts = $1 ORDER BY i.opened_at`, [ts])).rows;
+  if (!rows.length) return false;
+  const owner = OWNER();
+  const farm = rows.length > 1;
+  const name = rows[0].farm_name || rows[0].farm_id;
+  const blocks = farm ? farmBlocks(name, rows, owner, cleared) : alertBlocks(rows[0], owner, cleared);
+  const text = farm ? farmText(name, rows, owner) : alertText(rows[0], owner);
+  const res = await postAsGenie(channel, text, blocks, ts, { guarded: true });
+  return res.ok;
+}
+
+/** Cards posted before the colour labels are drawn again once (meta monitoring_notify.cards). */
+const CARDS_VERSION = '2';
+async function redrawOld(): Promise<void> {
+  if ((await getMeta('monitoring_notify.cards')) === CARDS_VERSION) return;
+  const cards = await query<{ notify_channel: string; notify_ts: string; closed_at: string | null; close_reason: string | null; all_closed: boolean }>(
+    `SELECT notify_channel, notify_ts, to_char(max(closed_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS closed_at,
+            min(close_reason) AS close_reason, bool_and(closed_at IS NOT NULL) AS all_closed
+       FROM engine_monitoring_incidents WHERE notify_ts IS NOT NULL GROUP BY notify_channel, notify_ts`,
+  );
+  for (const r of cards.rows) await redraw(r.notify_channel, r.notify_ts, r.all_closed && r.closed_at ? { at: r.closed_at, reason: r.close_reason } : undefined).catch(() => undefined);
+  await setMeta('monitoring_notify.cards', CARDS_VERSION);
+}
+
 let busy = false;
 
 /** One pass: alerts due, clears due, replies read. Never throws. */
@@ -287,6 +337,7 @@ export async function pass(): Promise<{ posted: number; cleared: number; actions
   if (busy) return { posted: 0, cleared: 0, actions: 0, failed: [] };
   busy = true;
   try {
+    await redrawOld().catch((e) => console.error(`[monitoring-notify] redraw failed: ${e instanceof Error ? e.message : String(e)}`));
     const n = await notifyDue();
     const cleared = await clearDue();
     const a = await readActions();

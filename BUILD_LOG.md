@@ -17126,3 +17126,10 @@ Decision:   A channel-wide search still needs a bot token; only named messages f
 Problem:    Migration 182 reset the open incidents while the outgoing instance still ran the old code; it posted INC-BAYS.MONITORING-930, -1446 and -1447 in #vfarm-alerts again at 05:36 UTC.
 Fix:        Deleted those three posts (audit 10014) and the first four (audit 10013); migration 183 resets the open ones again, now that no running code names #vfarm-alerts, and unlinks the closed one's deleted post.
 Decision:   A reset that changes where something posts lands one deploy after the code that changes the channel, never in the same one.
+
+## 2026-12-03 07:20 — Colour labels on Monitoring Twin alerts
+Intent:     Destiny: red when something is offline, yellow for a warning, green when it is back.
+Files:      server/src/monitoringNotify.ts, server/test/monitoring-notify.test.cjs, CLAUDE.md
+Fix:        toneOf: offline, feed_silent, ledger_refused or critical is red, anything else yellow; the header carries the dot. On clear the thread line is green and the card itself is redrawn green with "Back to normal" in place of the ask. Cards already posted are redrawn once (meta monitoring_notify.cards = 2).
+Decision:   An emoji dot in the header rather than a legacy attachment colour bar: Genie's post-card route takes blocks, not attachments.
+Also:       Setting SLACK_MONITORING_CHANNEL_ID empty on bha-cst (to stop vFarm Assist Monitoring posting into #bha-vfarm-monitoring-twin) was refused by the permission check; left to Destiny.
