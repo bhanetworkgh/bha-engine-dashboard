@@ -1,0 +1,51 @@
+/**
+ * The Monitoring Twin's alert and its action (3 Dec 2026, Destiny — LOOP-1796244662836-V9JB, monitoringNotify.ts).
+ * Pure parts only, no database. What is pinned:
+ *   - the alert names the reading, the range, the stage, the incident and the owner, and asks for a reply;
+ *   - the clear line carries the time and the reason;
+ *   - only a person's reply counts as the action: never the alert itself, a bot, or a system message.
+ */
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const Module = require('node:module');
+const realResolve = Module._resolveFilename;
+Module._resolveFilename = function (request, ...rest) {
+  if (request === 'pg') return require.resolve('./_pg-stub.cjs');
+  return realResolve.call(this, request, ...rest);
+};
+const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
+const n = require(path.join(DIST, 'server/src', 'monitoringNotify.js'));
+let count = 0;
+const ok = (m) => { count++; console.log(`  ok ${m}`); };
+
+{
+  const row = { incident_id: 'INC-VFARM.ENVIRONMENT-1', farm_id: 'v-farm', device_id: 'rack2_dht', kind: 'out_of_range', metric: 'temperature', severity: 'warning', detail: 'x', last_value: 28.7, range_min: 18.5, range_max: 27, stage: 'flowering', ledger_id: 'INC-BAYS.MONITORING-1302', opened_at: new Date(Date.now() - 20 * 60_000).toISOString() };
+  const t = n.alertText(row, 'U0AF011R821');
+  for (const want of ['temperature out of range', 'rack2_dht on v-farm', 'Reading 28.7 against 18.5 to 27, stage flowering.', 'INC-BAYS.MONITORING-1302', '<@U0AF011R821>', 'reply in this thread']) assert.ok(t.includes(want), want);
+  assert.ok(/Open 2\d min/.test(t));
+  assert.ok(!t.includes('—'), 'no em dash');
+  ok('an out-of-range alert names the reading, range, stage, incident and owner, and asks for a reply');
+  const off = n.alertText({ ...row, kind: 'offline', metric: null, device_id: 'vfarm-rover-01', detail: 'No report for 900 s.', ledger_id: null }, 'U0AF011R821');
+  assert.ok(off.includes('Monitoring Twin: offline') && off.includes('No report for 900 s.') && off.includes('INC-VFARM.ENVIRONMENT-1'));
+  ok('an offline alert carries its detail and falls back to the dashboard incident id');
+}
+{
+  assert.equal(n.clearText('2026-12-03T05:10:00Z', 'cleared on the next snapshot'), 'Cleared 2026-12-03 05:10 UTC (cleared on the next snapshot).');
+  assert.equal(n.clearText('2026-12-03T05:10:00Z', null), 'Cleared 2026-12-03 05:10 UTC.');
+  ok('the clear line carries the time and the reason');
+}
+{
+  const msgs = [
+    { ts: '100.1', bot_id: 'B1', text: 'alert' },
+    { ts: '100.2', user: 'U0AF011R821', text: 'Opened the vent, temp falling' },
+    { ts: '100.3', bot_id: 'B1', text: 'Cleared' },
+    { ts: '100.4', user: 'U1', subtype: 'channel_join', text: 'joined' },
+    { ts: '100.5', user: 'U2', text: '   ' },
+  ];
+  const r = n.personReplies(msgs, '100.1');
+  assert.deepEqual(r.map((m) => m.ts), ['100.2']);
+  ok('only a person\'s reply counts as the action');
+}
+assert.equal(n.CHANNEL(), 'C0BSD4FFMEC');
+ok('alerts go to #vfarm-alerts by default');
+console.log(`monitoring-notify: ${count} passed`);

@@ -5687,6 +5687,25 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_build_gates ADD CONSTRAINT engine_build_gates_north_star_set CHECK (north_star <> '{}'::jsonb) NOT VALID`,
     ],
   },
+  {
+    // The Monitoring Twin tells a person and keeps what they did (3 Dec 2026, Destiny — LOOP-1796244662836-V9JB,
+    // monitoringNotify.ts): where the alert went and when, its clear line, and the first person reply as the action.
+    id: 181,
+    name: 'engine_monitoring_incidents: notification and action (3 Dec 2026, Destiny)',
+    statements: [
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS notified_at timestamptz`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS notify_channel text`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS notify_ts text`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS notify_to text`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS notify_error text`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS notify_attempts integer NOT NULL DEFAULT 0`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS cleared_posted_at timestamptz`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS action_by text`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS action_text text`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS action_at timestamptz`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS action_link text`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

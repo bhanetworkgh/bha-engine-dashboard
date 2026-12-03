@@ -1,0 +1,189 @@
+/**
+ * The Monitoring Twin tells a person, and keeps what they did (3 Dec 2026, Destiny — LOOP-1796244662836-V9JB,
+ * gap 2 of SOP 369ba36e "vFarm P1 Monitoring Twin (Tomatoes)": one verified channel and one documented chain
+ * signal -> incident -> notification -> action). Until this the twin opened an incident and mirrored it to the
+ * ledger, and nobody was told: INC-BAYS.MONITORING-1301 and -1302 opened and cleared overnight with no one asked.
+ *
+ * - A real-farm incident still open RULE.after_min after it opened is posted once, as Genie, in #vfarm-alerts
+ *   (the channel vFarm's own alerts already use, where Jegan and Kavin are), tagging the VFARM_HARDWARE lane owner.
+ *   Waiting keeps the faults that clear on their own (most of them) from becoming noise.
+ * - When it clears, one line goes in that post's thread.
+ * - A person's reply in the thread is the action taken: the first is written on the incident (action_by, _text,
+ *   _at, _link) and every one is an `monitoring_alert_action` event.
+ * The post is claimed on the row before it goes to Slack and given back if Genie cannot post, so an alert is never
+ * sent twice and never silently skipped. A simulated farm is never posted. Never throws.
+ */
+import { query } from './pg';
+import { record } from './engineEvents';
+import { postAsGenie, readThreadAsGenie } from './genieSlack';
+import { LANE_OWNERS } from './writeGuards';
+
+export const RULE = {
+  /** Minutes an incident must stay open before anyone is told. */
+  after_min: 15,
+  /** Posts a pass may make, so a farm-wide drop cannot flood the channel. */
+  max_per_pass: 5,
+  /** Tries before an alert is left with its error for a person. */
+  max_attempts: 5,
+  /** Replies are read for this long after the alert. */
+  reply_window_h: 72,
+} as const;
+
+export const CHANNEL = () => process.env.MONITORING_ALERT_CHANNEL || 'C0BSD4FFMEC'; // #vfarm-alerts
+const OWNER = () => LANE_OWNERS.VFARM_HARDWARE;
+const PAGE = () => `${(process.env.PUBLIC_DASHBOARD_URL || 'https://dashboard.bhanetwork.org').replace(/\/+$/, '')}/monitoring-twin`;
+const WORKSPACE = 'https://bayshorizonnetwork.slack.com';
+
+export interface AlertRow {
+  incident_id: string;
+  farm_id: string;
+  device_id: string | null;
+  kind: string;
+  metric: string | null;
+  severity: string;
+  detail: string;
+  last_value: number | null;
+  range_min: number | null;
+  range_max: number | null;
+  stage: string | null;
+  ledger_id: string | null;
+  opened_at: string;
+}
+
+const KIND_WORDS: Record<string, string> = {
+  out_of_range: 'out of range',
+  offline: 'offline',
+  feed_silent: 'feed silent',
+  ledger_refused: 'ledger refused writes',
+  rover_pass: 'rover pass fault',
+};
+
+/** What the alert says. Pure. */
+export function alertText(r: AlertRow, owner: string): string {
+  const what = r.kind === 'out_of_range' ? `${r.metric ?? 'reading'} out of range` : KIND_WORDS[r.kind] ?? r.kind.replace(/_/g, ' ');
+  const where = r.device_id ? `${r.device_id} on ${r.farm_id}` : r.farm_id;
+  const lines = [`*Monitoring Twin: ${what}* (${r.severity})`, `${where}`];
+  if (r.kind === 'out_of_range' && r.last_value != null) {
+    const range = r.range_min != null || r.range_max != null ? ` against ${r.range_min ?? '?'} to ${r.range_max ?? '?'}` : '';
+    lines.push(`Reading ${r.last_value}${range}${r.stage ? `, stage ${r.stage}` : ''}.`);
+  } else if (r.detail) lines.push(r.detail.slice(0, 400));
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(r.opened_at)) / 60_000));
+  lines.push(`Open ${mins} min. Incident ${r.ledger_id ?? r.incident_id}. <${PAGE()}|Monitoring Twin>`);
+  lines.push(`<@${owner}> please reply in this thread with what you checked or changed. Your reply is saved on the incident as the action taken.`);
+  return lines.join('\n');
+}
+
+/** The thread line when it clears. Pure. */
+export function clearText(closedAt: string, reason: string | null): string {
+  return `Cleared ${closedAt.slice(0, 16).replace('T', ' ')} UTC${reason ? ` (${reason})` : ''}.`;
+}
+
+export interface SlackMsg { ts?: string; user?: string; bot_id?: string; subtype?: string; text?: string }
+
+/** Replies a person posted in the alert's thread: not the alert, not a bot, not a system message. Pure. */
+export function personReplies(messages: SlackMsg[], alertTs: string): SlackMsg[] {
+  return messages.filter((m) => m.ts && m.ts !== alertTs && !m.bot_id && !m.subtype && m.user && m.text?.trim());
+}
+
+const link = (channel: string, ts: string, thread?: string) =>
+  `${WORKSPACE}/archives/${channel}/p${ts.replace('.', '')}${thread && thread !== ts ? `?thread_ts=${thread}&cid=${channel}` : ''}`;
+
+async function notifyDue(): Promise<{ posted: number; failed: string[] }> {
+  const due = await query<AlertRow>(
+    `SELECT incident_id, farm_id, device_id, kind, metric, severity, detail, last_value, range_min, range_max, stage, ledger_id,
+            to_char(opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS opened_at
+       FROM engine_monitoring_incidents
+      WHERE NOT synthetic AND closed_at IS NULL AND notified_at IS NULL AND notify_attempts < $1
+        AND opened_at <= now() - make_interval(mins => $2)
+      ORDER BY opened_at LIMIT $3`,
+    [RULE.max_attempts, RULE.after_min, RULE.max_per_pass],
+  );
+  let posted = 0;
+  const failed: string[] = [];
+  for (const r of due.rows) {
+    const claim = await query(`UPDATE engine_monitoring_incidents SET notified_at = now() WHERE incident_id = $1 AND notified_at IS NULL RETURNING incident_id`, [r.incident_id]);
+    if (!claim.rowCount) continue;
+    const owner = OWNER();
+    const text = alertText(r, owner);
+    const res = await postAsGenie(CHANNEL(), text, [], undefined, { guarded: true });
+    if (!res.ok) {
+      await query(`UPDATE engine_monitoring_incidents SET notified_at = NULL, notify_error = $2, notify_attempts = notify_attempts + 1 WHERE incident_id = $1`, [r.incident_id, res.error.slice(0, 500)]);
+      failed.push(`${r.incident_id}: ${res.error}`);
+      continue;
+    }
+    const channel = res.channel ?? CHANNEL();
+    await query(
+      `UPDATE engine_monitoring_incidents SET notify_channel = $2, notify_ts = $3, notify_to = $4, notify_error = NULL, notify_attempts = notify_attempts + 1 WHERE incident_id = $1`,
+      [r.incident_id, channel, res.ts, owner],
+    );
+    await record({ event_type: 'monitoring_alert_notified', subject_id: r.ledger_id ?? r.incident_id, lane: 'VFARM_HARDWARE', actor: 'monitoring-twin', detail: { incident_id: r.incident_id, ledger_id: r.ledger_id, channel, ts: res.ts, told: owner, via: 'slack', link: link(channel, res.ts) }, dedupe_key: `monitoring_alert_notified:${r.incident_id}` }).catch(() => undefined);
+    posted++;
+  }
+  return { posted, failed };
+}
+
+async function clearDue(): Promise<number> {
+  const due = await query<{ incident_id: string; notify_channel: string; notify_ts: string; closed_at: string; close_reason: string | null }>(
+    `SELECT incident_id, notify_channel, notify_ts, to_char(closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS closed_at, close_reason
+       FROM engine_monitoring_incidents
+      WHERE notify_ts IS NOT NULL AND closed_at IS NOT NULL AND cleared_posted_at IS NULL LIMIT 20`,
+  );
+  let n = 0;
+  for (const r of due.rows) {
+    const claim = await query(`UPDATE engine_monitoring_incidents SET cleared_posted_at = now() WHERE incident_id = $1 AND cleared_posted_at IS NULL RETURNING incident_id`, [r.incident_id]);
+    if (!claim.rowCount) continue;
+    const res = await postAsGenie(r.notify_channel, clearText(r.closed_at, r.close_reason), [], undefined, { thread_ts: r.notify_ts, guarded: true });
+    if (!res.ok) {
+      await query(`UPDATE engine_monitoring_incidents SET cleared_posted_at = NULL, notify_error = $2 WHERE incident_id = $1`, [r.incident_id, `clear not posted: ${res.error}`.slice(0, 500)]);
+      continue;
+    }
+    n++;
+  }
+  return n;
+}
+
+async function readActions(): Promise<{ written: number; errors: string[] }> {
+  const rows = await query<{ incident_id: string; ledger_id: string | null; notify_channel: string; notify_ts: string; action_at: string | null }>(
+    `SELECT incident_id, ledger_id, notify_channel, notify_ts, action_at FROM engine_monitoring_incidents
+      WHERE notify_ts IS NOT NULL AND notified_at > now() - make_interval(hours => $1)`,
+    [RULE.reply_window_h],
+  );
+  let written = 0;
+  const errors: string[] = [];
+  for (const r of rows.rows) {
+    const read = await readThreadAsGenie(r.notify_channel, r.notify_ts);
+    if (!read.ok) { errors.push(read.error); continue; }
+    for (const m of personReplies(read.messages as SlackMsg[], r.notify_ts)) {
+      const at = new Date(parseFloat(m.ts!) * 1000).toISOString();
+      const href = link(r.notify_channel, m.ts!, r.notify_ts);
+      const ev = await record({ event_type: 'monitoring_alert_action', subject_id: r.ledger_id ?? r.incident_id, lane: 'VFARM_HARDWARE', actor: m.user!, detail: { incident_id: r.incident_id, by: m.user, text: m.text!.slice(0, 2000), at, link: href }, dedupe_key: `monitoring_alert_action:${r.incident_id}:${m.ts}` }).catch(() => ({ recorded: false }));
+      if (!ev.recorded) continue;
+      await query(
+        `UPDATE engine_monitoring_incidents SET action_by = $2, action_text = $3, action_at = $4, action_link = $5 WHERE incident_id = $1 AND action_at IS NULL`,
+        [r.incident_id, m.user, m.text!.slice(0, 2000), at, href],
+      );
+      written++;
+    }
+  }
+  return { written, errors };
+}
+
+let busy = false;
+
+/** One pass: alerts due, clears due, replies read. Never throws. */
+export async function pass(): Promise<{ posted: number; cleared: number; actions: number; failed: string[] }> {
+  if (busy) return { posted: 0, cleared: 0, actions: 0, failed: [] };
+  busy = true;
+  try {
+    const n = await notifyDue();
+    const cleared = await clearDue();
+    const a = await readActions();
+    if (n.posted || cleared || a.written || n.failed.length) console.log(`[monitoring-notify] ${n.posted} alerted, ${cleared} cleared, ${a.written} actions${n.failed.length ? `, refused: ${n.failed.slice(0, 3).join('; ')}` : ''}`);
+    return { posted: n.posted, cleared, actions: a.written, failed: n.failed };
+  } catch (e) {
+    console.error(`[monitoring-notify] pass failed: ${e instanceof Error ? e.message : String(e)}`);
+    return { posted: 0, cleared: 0, actions: 0, failed: [e instanceof Error ? e.message : String(e)] };
+  } finally {
+    busy = false;
+  }
+}

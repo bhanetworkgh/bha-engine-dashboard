@@ -55,6 +55,7 @@ import * as recurrence from './monitoringRecurrence';
 import * as rangeDoubt from './rangeDoubt';
 import * as mirror from './mirror';
 import * as monitoringCst from './monitoringCst';
+import * as monitoringNotify from './monitoringNotify';
 import * as timers from './timers';
 import { evidenceBlock } from './evidenceRules';
 
@@ -836,7 +837,9 @@ export async function afterSnapshot() {
     // After the ledger, so a job's context can carry each incident's ledger id.
     const recurring = await recurrence.sweep();
     const range_doubt = await rangeDoubt.sweep();
-    return { ...judged, ledger, recurring, range_doubt };
+    // After the ledger, so an alert names the ledger id (V9JB).
+    const alerts = await monitoringNotify.pass();
+    return { ...judged, ledger, recurring, range_doubt, alerts };
   } catch (e) {
     console.error(`[monitoring-twin] evaluation after a snapshot failed: ${(e as Error).message}`);
     return null;
@@ -853,6 +856,7 @@ export function startWatching() {
       .then(() => syncLedger())
       .then(() => recurrence.sweep())
       .then(() => rangeDoubt.sweep())
+      .then(() => monitoringNotify.pass())
       .catch((e) => console.error(`[monitoring-twin] minute check failed: ${(e as Error).message}`))
       .finally(() => {
         running = false;
@@ -1023,10 +1027,12 @@ export async function monitoringData(db: Queryable = { query }) {
     db.query<{ profile_id: string; version: number; previous_version: number | null; crop: string; reason: string; changed_by: string | null; created_at: string; content: { stages: Stage[]; sources?: unknown[]; day0?: string; reference_only_stages?: unknown[] } }>(
       `SELECT profile_id, version, previous_version, crop, reason, changed_by, ${ISO('created_at')} AS created_at, content FROM engine_monitoring_profiles ORDER BY profile_id, version DESC`,
     ),
-    db.query<{ incident_id: string; farm_id: string; device_id: string | null; kind: string; metric: string | null; severity: string; detail: string; first_value: number | null; last_value: number | null; range_min: number | null; range_max: number | null; stage: string | null; synthetic: boolean; opened_at: string; closed_at: string | null; close_reason: string | null; ledger_id: string | null; ledger_state: string; ledger_error: string | null; ledger_attempts: number; ledger_synced_at: string | null; opened_ms: string; closed_ms: string | null }>(
+    db.query<{ incident_id: string; farm_id: string; device_id: string | null; kind: string; metric: string | null; severity: string; detail: string; first_value: number | null; last_value: number | null; range_min: number | null; range_max: number | null; stage: string | null; synthetic: boolean; opened_at: string; closed_at: string | null; close_reason: string | null; ledger_id: string | null; ledger_state: string; ledger_error: string | null; ledger_attempts: number; ledger_synced_at: string | null; notify_channel: string | null; notify_ts: string | null; notify_to: string | null; notify_error: string | null; notified_at: string | null; cleared_posted_at: string | null; action_by: string | null; action_text: string | null; action_at: string | null; action_link: string | null; opened_ms: string; closed_ms: string | null }>(
       `SELECT incident_id, farm_id, device_id, kind, metric, severity, detail, first_value, last_value, range_min, range_max, stage, synthetic,
               ${ISO('opened_at')} AS opened_at, ${ISO('closed_at')} AS closed_at, close_reason,
               ledger_id, ledger_state, ledger_error, ledger_attempts, ${ISO('ledger_synced_at')} AS ledger_synced_at,
+              notify_channel, notify_ts, notify_to, notify_error, ${ISO('notified_at')} AS notified_at, ${ISO('cleared_posted_at')} AS cleared_posted_at,
+              action_by, action_text, ${ISO('action_at')} AS action_at, action_link,
               (extract(epoch FROM opened_at) * 1000)::bigint::text AS opened_ms, (extract(epoch FROM closed_at) * 1000)::bigint::text AS closed_ms
          FROM engine_monitoring_incidents
         WHERE closed_at IS NULL OR closed_at > now() - interval '7 days'
