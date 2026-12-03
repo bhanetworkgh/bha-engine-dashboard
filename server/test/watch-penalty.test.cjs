@@ -53,6 +53,15 @@ assert.equal(wp.levelFor([d('2026-10-01')], d('2026-11-23')), 1);
 assert.deepEqual([1, 2, 3, 4].map(wp.shareFor), [0.1, 0.25, 0.5, 0.5]);
 ok('10%, then 25%, then 50% from the third, reset after 30 days with no escalation');
 
+{
+  const t = wp.openWarningText('U0BNQGG020Y', 'DW-1-X', wp.WARNING);
+  assert.ok(t.startsWith('<@U0BNQGG020Y> this decision is now watched (DW-1-X).'));
+  assert.ok(t.includes(wp.WARNING));
+  assert.ok(t.includes('never penalized'));
+  assert.ok(!t.includes('\u2014'));
+}
+ok('the note posted on watch open names the owner and the watch, carries the warning and the blocker rule');
+
 assert.deepEqual(wp.takeOff(1, 0, 0.1), { credited: 0.9, held: 0, taken: 0.1 });
 assert.deepEqual(wp.takeOff(0.2, 0.5, 0.5), { credited: 0, held: 0.2, taken: 0.5 });
 assert.deepEqual(wp.takeOff(0, 0, 0.25), { credited: 0, held: 0, taken: 0 });

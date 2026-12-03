@@ -230,7 +230,7 @@ export interface OpenInput {
 
 /** Another open watch on the same person, so the caller can see an ask that is already being watched elsewhere. */
 export interface OtherWatch { watch_id: string; decision: string; thread_link: string | null; record_id: string | null; snoozed_until: string | null }
-export type OpenResult = { ok: true; created: boolean; watch: WatchRow; others: OtherWatch[] } | { ok: false; reason: string; message: string };
+export type OpenResult = { ok: true; created: boolean; watch: WatchRow; others: OtherWatch[]; penalty_warning?: { posted: boolean; link?: string; error?: string } | null } | { ok: false; reason: string; message: string };
 
 /** The owner's other open watches, newest first (22 Oct 2026: two watches on Kaiqi for one ask, in two threads). */
 export async function otherOpen(owner: string, except: string): Promise<OtherWatch[]> {
@@ -364,7 +364,36 @@ export async function open(input: OpenInput): Promise<OpenResult> {
   }
   const w = r.rows[0];
   await event('decision_watch_opened', w, `dw:${w.watch_id}:opened`, { owner: w.owner_user_id, wait_minutes: w.wait_minutes, via: w.created_via });
-  return { ok: true, created: true, watch: w, others: await otherOpen(w.owner_user_id, w.watch_id) };
+  return { ok: true, created: true, watch: w, others: await otherOpen(w.owner_user_id, w.watch_id), penalty_warning: await openWarning(w) };
+}
+
+/**
+ * The pay penalty warning on watch open (3 Dec 2026): an in-scope watch, with the rule on, gets one note
+ * in its thread (or its owner's DM when it has no thread) as soon as it is opened, like its reminders.
+ * Never able to undo the open: a note Slack refuses is kept on the watch's history and in the answer.
+ */
+async function openWarning(w: WatchRow): Promise<{ posted: boolean; link?: string; error?: string } | null> {
+  if (w.fixture) return null;
+  try {
+    const warning = await watchPenalty.warningFor(w);
+    if (!warning) return null;
+    const text = watchPenalty.openWarningText(w.owner_user_id, w.watch_id, warning);
+    const p = w.thread_ts && w.channel_id ? await post(w.channel_id, text, w.thread_ts, w.owner_user_id) : await post(w.owner_user_id, text, null);
+    const now = new Date();
+    if (!p.ok) {
+      await query(`UPDATE engine_decision_watches SET history = history || $2::jsonb WHERE watch_id = $1`, [w.watch_id, JSON.stringify([{ at: now.toISOString(), what: `pay penalty warning not posted: ${clip(p.error, 300)}` }])]);
+      return { posted: false, error: p.error };
+    }
+    const link = permalink(p.channel, p.ts);
+    await query(`UPDATE engine_decision_watches SET history = history || $2::jsonb WHERE watch_id = $1`, [w.watch_id, JSON.stringify([{ at: now.toISOString(), what: `pay penalty warning posted as ${p.as} (${link})`, post: 'true' }])]);
+    await fallbackEvent(w, 'open warning', p, now);
+    await event('decision_watch_penalty_warned', w, `dw:${w.watch_id}:penalty-warned`, { link, posted_as: p.as });
+    return { posted: true, link };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    console.error(`[decision-watch] pay penalty warning for ${w.watch_id} failed: ${error}`);
+    return { posted: false, error };
+  }
 }
 
 async function event(type: string, w: WatchRow, dedupe: string, detail: Record<string, unknown>): Promise<void> {

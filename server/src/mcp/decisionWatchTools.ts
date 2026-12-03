@@ -186,6 +186,7 @@ export const openDecisionWatch: ToolDefinition = {
           next_action_at: shown.next_action_at,
           watch: shown,
           owner_other_open: r.others,
+          pay_penalty_warning: r.penalty_warning ?? null,
           message: r.created
             ? `${registered ? `${registered.message} ` : ''}Watching. If <@${r.watch.owner_user_id}> has not replied and nothing has moved in ${shown.wait}, a reminder is posted as Bays. A reply from the owner restarts the wait and does not close it; close it with close_decision_watch, with proof, once what is owed is done. Say this plainly to the person; do not promise anything more than that.${r.others.length ? ` <@${r.watch.owner_user_id}> already has ${r.others.length} other open watch${r.others.length === 1 ? '' : 'es'} (owner_other_open): if one is the same ask, keep one, not both.` : ''}`
             : `This decision is already being watched as ${r.watch.watch_id}; no second watch was made, and nothing on it was changed. To attach an SOP or North Star reference to it, call update_decision_watch.`,

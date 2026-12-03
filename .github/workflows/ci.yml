@@ -58,6 +58,8 @@ jobs:
       - run: npm run test:knowledge-capture
       - run: npm run test:income-board-v2
       - run: npm run test:watch-penalty
+      # Genie's ask check, anchored on a person (3 Dec 2026): run in CI from today, it had none.
+      - run: npm run test:intent-check
       - run: npm run test:decision-watch-search
       - run: npm run test:decision-watch-proof
       # 29 Nov 2026: a leaver's open watch is never handed to someone who already holds one in that slot.
@@ -221,3 +223,10 @@ jobs:
               .then((r) => { const row = r.rows[0]; console.log(row); if (!row.gate || !row.evidence) process.exit(1); return c.end(); })
               .catch((e) => { console.error(e); process.exit(1); });
           "
+      # The MCP write connection end to end (3 Dec 2026): loops, the working-builder rule and the guards. Run in
+      # CI from today, it had none.
+      - name: test:mcp-write (database)
+        run: |
+          npm run test:mcp-write 2>&1 | tee mcp-write.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:mcp-write failed."; exit 1; }
+          grep -q 'mcp-write: all assertions passed' mcp-write.log || { echo "::error::test:mcp-write did not finish."; exit 1; }

@@ -248,6 +248,14 @@ export async function warningFor(w: Pick<WatchLite, 'lane' | 'record_kind' | 're
   }
 }
 
+/**
+ * The note posted once when an in-scope watch is opened (3 Dec 2026, Destiny — Jason's approved rule on
+ * DW-1795170241484-YAKW: "a warning note on watch open and on reminders 1-3"). Pure.
+ */
+export function openWarningText(owner: string, watchId: string, warning: string): string {
+  return `<@${owner}> this decision is now watched (${watchId}). ${warning} An honest blocker with a new date, posted here on time, is never penalized.`;
+}
+
 /** Jason's 30-day push group for a watch. Pure. */
 export function pushGroup(lane: string | null, text: string): string {
   const t = text.toLowerCase();
