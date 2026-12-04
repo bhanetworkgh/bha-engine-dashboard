@@ -16,6 +16,14 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.equal(ic.parseVerdict('Sure.\n```json\n{"match": true, "reason": "x", "asked": "y"}\n```').match, true); ok('a fenced verdict is read');
   assert.equal(ic.parseVerdict('I think it matches.'), null); ok('prose is never read as a verdict');
   assert.equal(ic.parseVerdict('{"match": "yes"}'), null); ok('a verdict whose match is not a boolean is refused');
+  {
+    const cut = ic.parseVerdict('{"match": false, "reason": "The entry writes \'Blocked By for both: Ahad (build)\', a blocker t');
+    assert.equal(cut.match, false); assert.match(cut.reason, /Blocked By for both/); assert.match(cut.reason, /cut off/);
+    ok('a verdict cut off mid-reason is read from its opening (IC-1796411756887-91B9)');
+    assert.equal(ic.parseVerdict('```json\n{"match": true, "reason": "fits the ask but').match, true); ok('a cut verdict inside an open fence is read');
+    assert.equal(ic.parseVerdict('{"reason": "looks fine", "match": tr'), null); ok('a cut answer whose match never arrived is not a verdict');
+    assert.equal(ic.parseVerdict('{"match": maybe'), null); ok('a cut answer with no boolean match is not a verdict');
+  }
 
   const tasks = ['Log review nudge -- Jason (every 6h)', 'Morning digest', 'Weekly sweep (Mon)', 'Weekly sweep (Fri)'];
   assert.equal(ic.matchTask(tasks, 'Log review nudge -- Jason'), tasks[0]); ok('a task named without its "(every 6h)" note is found (the 13 Nov 18:00 refusal)');

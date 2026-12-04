@@ -17250,3 +17250,10 @@ Files:      server/src/fallbackFailures.ts (new), server/src/index.ts, server/te
 Problem:    n8n's Error Trigger hands an error workflow the failed node's own error only. Execution 131528 (Bays — Submit Actions, Code Review) read "Your credit balance is too low to access the Anthropic API" although the OpenRouter fallback had been tried three times and refused with 402 each time.
 Fix:        POST /api/engine/execution-fallbacks {execution_id} (x-dashboard-key) reads the run (bounded at 24 MB) and names every node called fallback or backup that failed in it, with its own reason and how many tries, plus one sentence for the alert. Bays — Error Handler calls it and adds the sentence under What broke.
 Decision:   A backup is found by its node name (fallback / backup), which is how every model and HTTP backup in BHA's workflows is named. Read only; it changes nothing.
+
+## 2026-12-04 20:25 — Intent check reads a verdict cut off mid-answer
+Intent:     Stop a write going through unchecked when the backup model's verdict is cut off.
+Files:      server/src/intentCheck.ts, server/test/intent-check.test.cjs, CLAUDE.md
+Problem:    IC-1796411756887-91B9, 19:15 UTC: "anthropic: HTTP 400: Your credit balance is too low to access the Anthropic API...; openrouter: answer was not the JSON asked for (finish length): {"match": false, "reason": "The entry writes 'Blocked By for both: Ahad (build)', a blocker t…". Genie's update_records on TM9Z and GYI4 (audits 10505, 10508, 10509) went through unchecked although the model had already answered match false.
+Fix:        parseVerdict falls back to salvageCut: an unclosed JSON answer that already gave match true or false is read as that verdict, the reason marked "answer cut off". A cut answer with no boolean match stays unchecked.
+Decision:   Read the verdict rather than retry with more tokens: match is the first field asked for, so the decision is already made when the cut lands, and a retry costs a second call while Anthropic is out. The two TM9Z/GYI4 entries stay: their content matches what Jason asked and later confirmed.

@@ -553,7 +553,26 @@ export function parseVerdict(raw: string): { match: boolean; reason: string; ask
       /* next */
     }
   }
-  return null;
+  return salvageCut(raw);
+}
+
+/**
+ * A verdict cut off before its JSON closed (4 Dec 2026, Destiny: IC-1796411756887-91B9). The OpenRouter
+ * backup stopped at the token limit mid-reason after writing `{"match": false, "reason": "…`, and the write
+ * went through unchecked although the model had already said it did not match. The match is the first
+ * field the answer is asked for, so when the answer opens a JSON object, never closes it, and has already
+ * given match as true or false, that verdict is read, with the reason as far as it got. Anything else
+ * (prose, a closed object without a boolean match) is still not a verdict.
+ */
+function salvageCut(raw: string): { match: boolean; reason: string; asked: string } | null {
+  const body = raw.replace(/^[\s\S]*?```(?:json)?\s*/i, '').trim();
+  const at = body.indexOf('{');
+  if (at < 0 || body.indexOf('}', at) >= 0) return null;
+  const m = /^\{\s*"match"\s*:\s*(true|false)\b/.exec(body.slice(at));
+  if (!m) return null;
+  const r = /"reason"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(body.slice(at));
+  const reason = r ? r[1].replace(/\\(["\\])/g, '$1').replace(/\\n/g, ' ') : '';
+  return { match: m[1] === 'true', reason: `${reason.slice(0, 480)}${reason ? '…' : ''} (answer cut off; verdict read from its opening)`.trim(), asked: '' };
 }
 
 async function askModel(user: string): Promise<Verdict> {
