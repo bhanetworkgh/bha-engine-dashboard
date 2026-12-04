@@ -17242,3 +17242,11 @@ Files:      server/src/mcp/nudgeOutstandingTools.ts (new), server/src/mcp/tools.
 Problem:    Genie read Jegan's 145 loops and 39 watches through paged tool calls and ran out of rounds: run 1 "the two DMs have not been sent" (judged satisfied at 0.55), run 2 one DM of two with 12 of 43 loops, run 3 Jegan's DM with 2 of 27 open watches and 44 of 145 loops.
 Fix:        nudge_outstanding builds the whole list from engine_decision_watches and engine_loops and sends it through send_nudge's handler, in parts if needed. In Genie (581f5ed, da7a5df): the action gate fails a round that only read or says not done, the judge's own "not done" stands on an ask to act, and an ask to act gets up to 6 rounds.
 Decision:   A complete list is not a judgement, so the engine builds it and the model only decides who and why.
+
+## 2026-12-04 — Which backups also failed, for the error alerts
+
+Intent:     Destiny: the 4 Dec pipeline alerts blamed Anthropic alone while OpenRouter, the backup, was out of credit too.
+Files:      server/src/fallbackFailures.ts (new), server/src/index.ts, server/test/fallback-failures.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    n8n's Error Trigger hands an error workflow the failed node's own error only. Execution 131528 (Bays — Submit Actions, Code Review) read "Your credit balance is too low to access the Anthropic API" although the OpenRouter fallback had been tried three times and refused with 402 each time.
+Fix:        POST /api/engine/execution-fallbacks {execution_id} (x-dashboard-key) reads the run (bounded at 24 MB) and names every node called fallback or backup that failed in it, with its own reason and how many tries, plus one sentence for the alert. Bays — Error Handler calls it and adds the sentence under What broke.
+Decision:   A backup is found by its node name (fallback / backup), which is how every model and HTTP backup in BHA's workflows is named. Read only; it changes nothing.

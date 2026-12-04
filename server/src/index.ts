@@ -64,6 +64,8 @@ import * as bharag from './bharag';
 import { monthly } from './monthly';
 import { isStatKind, stats } from './stats';
 import { N8N_API_VAR, n8nBase, n8nConfigured } from './n8n';
+import * as n8n from './n8n';
+import * as fallbackFailures from './fallbackFailures';
 import { N8N_MCP_VAR, n8nMcpConfigured, n8nMcpUrl } from './n8nMcp';
 import * as slack from './slack';
 import * as google from './google';
@@ -891,6 +893,26 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       if (!Array.isArray(body.ids)) throw new HttpError(422, 'ids is required: a list of record ids.');
       const out = await recordCheck.check(body.ids);
       await mirror.logWrite({ endpoint, kind: 'record_check', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: null, outcome: 'read', detail: `${out.checked} checked, ${out.on_record} on record${out.not_on_record.length ? `, not held: ${out.not_on_record.join(', ')}` : ''}`.slice(0, 400), ms: Date.now() - t0 });
+      return send(res, 200, out);
+    }
+    // 4 Dec 2026 (Destiny): the error handlers ask which backups also failed in a run, because n8n's Error
+    // Trigger hands them the primary's error only (execution 131528 blamed Anthropic for an outage of both).
+    if (p === '/api/engine/execution-fallbacks') {
+      if (method !== 'POST') throw new HttpError(405, 'POST {execution_id}.');
+      const body = decodeBodyB64(await readJson(req, 4 * 1024));
+      const id = String(body.execution_id ?? '').trim();
+      if (!/^\d+$/.test(id)) throw new HttpError(422, 'execution_id is required: the n8n execution id, digits only.');
+      const read = await n8n.executionDetailBounded(id, 24 * 1024 * 1024);
+      const failures = read.status === 'ok' ? fallbackFailures.findFallbackFailures(read.execution) : [];
+      const out = {
+        ok: read.status === 'ok',
+        execution_id: id,
+        read: read.status,
+        ...(read.status === 'too_large' ? { bytes: read.bytes } : {}),
+        failures,
+        sentence: fallbackFailures.sentence(failures),
+      };
+      await mirror.logWrite({ endpoint, kind: 'n8n', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: id, outcome: 'read', detail: `${read.status}; ${failures.length} backup(s) failed${failures.length ? ': ' + failures.map((f) => f.node).join(', ') : ''}`.slice(0, 400), ms: Date.now() - t0 });
       return send(res, 200, out);
     }
     // run_stress_test (10 Nov 2026, LOOP-1794168643405-SK22), the same handler, for when the connector's tool list has not picked it up.
