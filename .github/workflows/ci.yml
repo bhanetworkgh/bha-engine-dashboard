@@ -210,6 +210,12 @@ jobs:
           npm run test:decision-watch 2>&1 | tee decision-watch.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:decision-watch failed."; exit 1; }
           grep -q 'ok  reminders and escalations are posted as Genie' decision-watch.log || { echo "::error::test:decision-watch did not reach its last check."; exit 1; }
+      # A watch's decision rewritten in place by Destiny or Jason (4 Dec 2026, PP66 / J0LZ).
+      - name: test:decision-watch-decision (database)
+        run: |
+          npm run test:decision-watch-decision 2>&1 | tee dw-decision.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:decision-watch-decision failed."; exit 1; }
+          grep -q 'test:decision-watch-decision: all checks passed' dw-decision.log || { echo "::error::test:decision-watch-decision did not finish."; exit 1; }
       # Anthropic credit out while the backup answers (30 Nov 2026): the alert must count fallbacks.
       - name: test:credit-out (database)
         run: |

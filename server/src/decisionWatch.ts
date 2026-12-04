@@ -583,7 +583,9 @@ export async function reassign(watchId: string, to: string, by: string, reason: 
 /* ---------------------------------------------------------------- update */
 
 export const UPDATABLE = ['sop_refs', 'ns_refs', 'next_step'] as const;
-export type Updatable = (typeof UPDATABLE)[number];
+export type Updatable = (typeof UPDATABLE)[number] | 'decision';
+/** The longest decision text a rewrite may set (4 Dec 2026). */
+export const DECISION_MAX = 3000;
 export type UpdateResult =
   | { ok: true; watch: WatchRow; changed: Array<{ field: Updatable; from: string | null; to: string | null }>; flipped?: boolean; unlinked?: string | null; gate?: string | null }
   | { ok: false; reason: string; message: string };
@@ -604,7 +606,7 @@ export type UpdateResult =
  * closing the watch, so it then closes on proof alone. Refused on a watch with no
  * thread: the record would be the only thing it could read.
  */
-export async function update(watchId: string, by: string, changes: Partial<Record<Updatable, string | null>>, opts: { append?: boolean; replace?: boolean; closeOnReply?: boolean; unlinkRecord?: boolean; proofGate?: string | null } = {}, now = new Date()): Promise<UpdateResult> {
+export async function update(watchId: string, by: string, changes: Partial<Record<Updatable, string | null>>, opts: { append?: boolean; replace?: boolean; closeOnReply?: boolean; unlinkRecord?: boolean; proofGate?: string | null; decision?: string } = {}, now = new Date()): Promise<UpdateResult> {
   const found = await query<WatchRow>(`SELECT * FROM engine_decision_watches WHERE watch_id = $1`, [watchId]);
   const w = found.rows[0];
   if (!w) return { ok: false, reason: 'not_found', message: `No watch has the id "${watchId}". Use list_decision_watches to find it.` };
@@ -614,6 +616,17 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
   if (opts.unlinkRecord && !(APPROVERS as readonly string[]).includes(by)) return { ok: false, reason: 'not_permitted', message: `Only Destiny or Jason can take the linked record off ${watchId}, because that removes a way it closes.` };
   if (opts.unlinkRecord && w.record_id && !w.thread_ts) return { ok: false, reason: 'no_thread', message: `${watchId} has no thread, so its linked ${w.record_id} is the only thing it can read. Open a watch on a thread instead.` };
   const unlinked = opts.unlinkRecord && w.record_id ? w.record_id : null;
+  // The decision text rewritten in place (4 Dec 2026, Jason on PP66 / DW-1793423107291-J0LZ: a new branch
+  // of the same decision belongs in the watch that already holds it, not in next_step or a second watch).
+  // Destiny or Jason only, always a whole replacement, never cleared: the owner and the thread still cannot change.
+  let decisionTo: string | null = null;
+  if (opts.decision !== undefined) {
+    if (!(APPROVERS as readonly string[]).includes(by)) return { ok: false, reason: 'not_permitted', message: `Only Destiny or Jason can rewrite what ${watchId} is waiting on.` };
+    const to = opts.decision.trim();
+    if (to.length < 8) return { ok: false, reason: 'decision_required', message: 'Say what is being waited on, in a sentence.' };
+    if (to.length > DECISION_MAX) return { ok: false, reason: 'too_long', message: `The decision text is ${to.length} characters; ${DECISION_MAX} at most. Put the literal next action in next_step.` };
+    if (to !== w.decision) decisionTo = to;
+  }
   // The proof gate (28 Nov 2026): set by Destiny or Jason; once set, changed or lifted only by whoever set it.
   let gate: { to: string | null } | null = null;
   if (opts.proofGate !== undefined) {
@@ -640,6 +653,7 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
   }
   // close_on_reply is history since 26 Oct 2026: no reply closes a watch, so there is nothing to flip.
   const flip = false;
+  if (decisionTo !== null) changed.unshift({ field: 'decision' as Updatable, from: w.decision, to: decisionTo });
   if (!changed.length && !flip && !unlinked && !gate) return { ok: true, watch: w, changed, flipped: false, unlinked: null };
   const next = Object.fromEntries(changed.map((c) => [c.field, c.to])) as Partial<Record<Updatable, string | null>>;
   const lines = changed.map((c) =>
@@ -663,10 +677,11 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
             proof_gate = CASE WHEN $12::boolean THEN $13 ELSE proof_gate END,
             proof_gate_by = CASE WHEN $12::boolean THEN (CASE WHEN $13::text IS NULL THEN NULL ELSE $14 END) ELSE proof_gate_by END,
             proof_gate_at = CASE WHEN $12::boolean THEN (CASE WHEN $13::text IS NULL THEN NULL ELSE $15::timestamptz END) ELSE proof_gate_at END,
+            decision = COALESCE($16::text, decision),
             history = history || $8::jsonb
       WHERE watch_id = $1 AND status = 'watching'
       RETURNING *`,
-    [watchId, 'sop_refs' in next, next.sop_refs ?? null, 'ns_refs' in next, next.ns_refs ?? null, 'next_step' in next, next.next_step ?? null, JSON.stringify([{ at: now.toISOString(), what: `updated by ${by}: ${line}` }]), flip, opts.closeOnReply === true, Boolean(unlinked), Boolean(gate), gate?.to ?? null, by, now.toISOString()],
+    [watchId, 'sop_refs' in next, next.sop_refs ?? null, 'ns_refs' in next, next.ns_refs ?? null, 'next_step' in next, next.next_step ?? null, JSON.stringify([{ at: now.toISOString(), what: `updated by ${by}: ${line}` }]), flip, opts.closeOnReply === true, Boolean(unlinked), Boolean(gate), gate?.to ?? null, by, now.toISOString(), decisionTo],
   );
   if (!r.rows[0]) return { ok: false, reason: 'already_closed', message: `${watchId} closed while it was being changed. Nothing was changed.` };
   // Not deduped: every change is its own event.
