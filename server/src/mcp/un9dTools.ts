@@ -8,6 +8,7 @@
 import * as un9d from '../un9d';
 import * as stressTest from '../stressTest';
 import * as twin from '../monitoringTwin';
+import * as mw from '../monitoringWindows';
 import { query } from '../pg';
 import { ADMIN_IDS } from '../writeGuards';
 import { auditClose, auditOpen } from './writeTools';
@@ -163,4 +164,102 @@ export const setCropCycleTool: ToolDefinition = {
   },
 };
 
-export const UN9D_WRITE_TOOLS: ToolDefinition[] = [checkUn9dAcceptanceTool, runStressTestTool, setCropCycleTool];
+/**
+ * set_monitoring_window (4 Dec 2026, Destiny — Jason in C0ASMPYQLG3 1796409571.836749). Sets, moves or ends a planned
+ * maintenance window on a farm (monitoringWindows.ts): inside it, the named devices' offline incidents are not posted,
+ * are tagged planned_maintenance in the ledger and left out of uptime. Write connection, no agent's scope, refused on
+ * any agent token, Destiny or Jason, a reason, dry_run. Audited on engine_mcp_writes, kind `vfarm`.
+ */
+export const setMonitoringWindowTool: ToolDefinition = {
+  name: 'set_monitoring_window',
+  description:
+    "Set, move or end a planned maintenance window on one vFarm farm. Inside a window the devices it names (an entry ending in * is a prefix, so relay* is every relay) can go offline without it being an outage: their offline incidents are still opened and kept, but never posted to the monitoring channel, go to the ledger tagged planned_maintenance (Logstream and the self-healing scorecard count them apart), and are left out of the farm's uptime. covers_feed: true also covers the farm's feed going silent (use it when the gateway is in the window). Out-of-range readings are never covered. action set makes a new window (or, with window_id, moves an existing window's end); action end ends one now. A window should rest on a loop (loop_id). Setting one marks the covered incidents that already opened inside it. Destiny or Jason only, refused on any agent token, a reason of 3 to 1,000 characters. dry_run shows the window and the incidents it would mark, and writes nothing.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['set', 'end'] },
+      window_id: { type: 'string', description: 'An existing window (MW-...): with set, its end moves to ends_at; with end, it ends now.' },
+      farm_id: { type: 'string', description: 'The farm id as vFarm sends it (the real rack is 21dde23e-f7f6-46bc-9b54-e97fabaaafd7).' },
+      devices: { type: 'array', items: { type: 'string' }, description: 'Device ids; an entry ending in * is a prefix.' },
+      covers_feed: { type: 'boolean', description: 'Also cover the farm feed going silent.' },
+      starts_at: { type: 'string', description: 'ISO 8601. Default now.' },
+      ends_at: { type: 'string', description: 'ISO 8601, after starts_at, at most 30 days ahead.' },
+      loop_id: { type: 'string', description: 'The LOOP- the window rests on.' },
+      reason: { type: 'string', description: 'Why, 3 to 1,000 characters.' },
+      requester_user_id: { type: 'string', description: 'Slack id of the person asking: Destiny or Jason.' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['action', 'reason', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Set a planned maintenance window' },
+  handler: async (args, deps) => {
+    const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const requester = s(args.requester_user_id);
+    const reason = s(args.reason);
+    const dry = args.dry_run === true;
+    const audit = await auditOpen({ tool: 'set_monitoring_window', args, access: deps.access, kind: 'vfarm', requester: requester || null, dry_run: dry });
+    const refuse = async (why: string, message: string) => {
+      await auditClose(audit, { outcome: 'refused', detail: message });
+      return { ok: false, reason: why, message, audit_id: audit };
+    };
+    if (deps.agent) return refuse('not_permitted', 'A maintenance window is set by a person on the connector, never on an agent token.');
+    if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Destiny or Jason can set a maintenance window.');
+    if (reason.length < 3 || reason.length > 1000) return refuse('bad_request', 'reason is required, 3 to 1,000 characters.');
+    const action = s(args.action);
+    const windowId = s(args.window_id);
+    const held = windowId ? (await mw.recent(500)).find((w) => w.window_id === windowId) ?? null : null;
+    if (windowId && !held) return refuse('not_found', `No window ${windowId} is held.`);
+    if (action === 'end') {
+      if (!held) return refuse('bad_request', 'end needs window_id.');
+      if (held.ended_at) return refuse('already_ended', `${windowId} already ended at ${held.ended_at}.`);
+      if (dry) {
+        await auditClose(audit, { outcome: 'dry_run', detail: `would end ${windowId} now`, natural_id: windowId, before: held });
+        return { ok: true, dry_run: true, would_end: held, audit_id: audit };
+      }
+      await query(`UPDATE engine_monitoring_windows SET ended_at = now(), ended_by = $2, end_reason = $3 WHERE window_id = $1`, [windowId, requester, reason]);
+      await auditClose(audit, { outcome: 'applied', detail: `ended ${windowId}. ${reason}`, natural_id: windowId, before: held });
+      return { ok: true, ended: windowId, audit_id: audit };
+    }
+    if (action !== 'set') return refuse('bad_request', 'action is set or end.');
+    const ends = Date.parse(s(args.ends_at));
+    if (Number.isNaN(ends)) return refuse('bad_request', 'ends_at must be an ISO 8601 time.');
+    if (ends > Date.now() + 30 * 86_400_000) return refuse('bad_request', 'ends_at is at most 30 days ahead; set a new window after that.');
+    if (held) {
+      if (held.ended_at) return refuse('already_ended', `${windowId} already ended; set a new window.`);
+      if (ends <= Date.parse(held.starts_at)) return refuse('bad_request', 'ends_at must be after the window starts.');
+      const after = { ...held, ends_at: new Date(ends).toISOString() };
+      if (dry) {
+        await auditClose(audit, { outcome: 'dry_run', detail: `would move ${windowId} end to ${after.ends_at}`, natural_id: windowId, before: held, after });
+        return { ok: true, dry_run: true, before: held, would_set: after, audit_id: audit };
+      }
+      await query(`UPDATE engine_monitoring_windows SET ends_at = $2 WHERE window_id = $1`, [windowId, after.ends_at]);
+      const marked = await mw.backfill(after);
+      await auditClose(audit, { outcome: 'applied', detail: `${windowId} now ends ${after.ends_at}; ${marked.length} incident(s) marked. ${reason}`, natural_id: windowId, before: held, after: { ...after, marked } });
+      return { ok: true, window: after, marked, audit_id: audit };
+    }
+    const farmId = s(args.farm_id);
+    const farm = await query<{ farm_id: string }>(`SELECT farm_id FROM engine_vfarm_farms WHERE farm_id = $1`, [farmId]);
+    if (!farm.rows[0]) return refuse('farm_not_held', `No farm ${farmId} is held. Use the id vFarm sends in its snapshot.`);
+    const devices = Array.isArray(args.devices) ? (args.devices as unknown[]).map(s).filter(Boolean) : [];
+    const coversFeed = args.covers_feed === true;
+    if (!devices.length && !coversFeed) return refuse('bad_request', 'Name at least one device, or covers_feed: true.');
+    const starts = s(args.starts_at) ? Date.parse(s(args.starts_at)) : Date.now();
+    if (Number.isNaN(starts) || ends <= starts) return refuse('bad_request', 'starts_at must be an ISO 8601 time before ends_at.');
+    const loopId = s(args.loop_id) || null;
+    const w: mw.MonitoringWindow = { window_id: mw.newWindowId(), farm_id: farmId, devices, covers_feed: coversFeed, starts_at: new Date(starts).toISOString(), ends_at: new Date(ends).toISOString(), loop_id: loopId, reason, set_by: requester, ended_at: null };
+    if (dry) {
+      await auditClose(audit, { outcome: 'dry_run', detail: `would set a window on ${farmId} ${w.starts_at} to ${w.ends_at}`, natural_id: w.window_id, after: w });
+      return { ok: true, dry_run: true, would_set: w, audit_id: audit };
+    }
+    await query(
+      `INSERT INTO engine_monitoring_windows (window_id, farm_id, devices, covers_feed, starts_at, ends_at, loop_id, reason, set_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [w.window_id, w.farm_id, w.devices, w.covers_feed, w.starts_at, w.ends_at, w.loop_id, w.reason, w.set_by],
+    );
+    const marked = await mw.backfill(w);
+    await auditClose(audit, { outcome: 'applied', detail: `${w.window_id} on ${farmId} ${w.starts_at} to ${w.ends_at}; ${marked.length} incident(s) marked. ${reason}`, natural_id: w.window_id, after: { ...w, marked } });
+    return { ok: true, window: w, marked, audit_id: audit };
+  },
+};
+
+export const UN9D_WRITE_TOOLS: ToolDefinition[] = [checkUn9dAcceptanceTool, runStressTestTool, setCropCycleTool, setMonitoringWindowTool];

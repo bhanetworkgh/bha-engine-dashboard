@@ -123,7 +123,7 @@ const LOCK = 8134207619;
 const SWEEP_MS = 5 * 60_000;
 const ISO = `'YYYY-MM-DD"T"HH24:MI:SS"Z"'`;
 
-export type Excluded = 'test' | 'simulator' | 'refused_ask' | 'refused_click' | 'doctrine' | 'hard_block' | null;
+export type Excluded = 'test' | 'simulator' | 'refused_ask' | 'refused_click' | 'doctrine' | 'hard_block' | 'planned_maintenance' | null;
 
 /** A fault signature: the workflow plus the step that failed. */
 export const signatureOf = (workflow: string | null, node: string | null): string => `${(workflow ?? '').trim() || '(no workflow)'} :: ${(node ?? '').trim() || '(no step)'}`;
@@ -142,6 +142,8 @@ export function excludedReason(i: { workflow: string | null; node: string | null
   // A builder's hard block (28 Nov 2026, SOP 8996e4da): a person's power cut or outage, recorded as an incident
   // so an excused session can rest on it. Never an engine fault, so never counted as one.
   if (/^Excused session: hard block$/i.test(wf) || tags.includes('hard_block')) return 'hard_block';
+  // A device dark inside a planned maintenance window (monitoringWindows, 4 Dec 2026, Jason): planned work, not a fault.
+  if (tags.includes('planned_maintenance')) return 'planned_maintenance';
   return null;
 }
 

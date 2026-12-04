@@ -58,6 +58,7 @@ import * as monitoringCst from './monitoringCst';
 import * as monitoringNotify from './monitoringNotify';
 import * as timers from './timers';
 import { evidenceBlock } from './evidenceRules';
+import * as windows from './monitoringWindows';
 
 export class TwinError extends Error {
   constructor(
@@ -646,6 +647,7 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
     const nowKeys = new Set(faults.map(faultKey));
     let opened = 0;
     let closed = 0;
+    const planned = await windows.current(db);
     for (const f of faults) {
       const k = faultKey(f);
       if (openKeys.has(k)) {
@@ -653,9 +655,9 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
         continue;
       }
       await db.query(
-        `INSERT INTO engine_monitoring_incidents (incident_id, farm_id, device_id, kind, metric, severity, detail, first_value, last_value, range_min, range_max, stage, synthetic, opened_at, last_seen_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12, now(), now())`,
-        [newIncidentId(f.kind), f.farm_id, f.device_id, f.kind, f.metric, f.severity, f.detail, f.value, f.min, f.max, f.stage, f.synthetic],
+        `INSERT INTO engine_monitoring_incidents (incident_id, farm_id, device_id, kind, metric, severity, detail, first_value, last_value, range_min, range_max, stage, synthetic, opened_at, last_seen_at, planned_window_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12, now(), now(), $13)`,
+        [newIncidentId(f.kind), f.farm_id, f.device_id, f.kind, f.metric, f.severity, f.detail, f.value, f.min, f.max, f.stage, f.synthetic, windows.windowFor(planned, f, now)?.window_id ?? null],
       );
       opened++;
     }
@@ -697,6 +699,7 @@ type LedgerRow = {
   close_reason: string | null;
   ledger_id: string | null;
   ledger_state: string;
+  planned_window_id?: string | null;
 };
 
 /**
@@ -721,10 +724,10 @@ export function ledgerBody(r: LedgerRow) {
       workflow_or_scenario: r.synthetic ? 'Monitoring Twin (simulated farm)' : 'Monitoring Twin',
       failed_node_or_component: where + (r.metric ? ` · ${r.metric}` : ''),
       error_class: LEDGER_CLASS[r.kind] ?? 'MONITORING',
-      error_message: `${sim}${r.detail}${r.stage ? ` Stage: ${r.stage}.` : ''} Dashboard incident ${r.incident_id}.`,
+      error_message: `${sim}${r.detail}${r.stage ? ` Stage: ${r.stage}.` : ''}${r.planned_window_id ? ` Planned maintenance (${r.planned_window_id}): not an outage.` : ''} Dashboard incident ${r.incident_id}.`,
       error_message_original_bytes: null,
       execution_id: r.incident_id,
-      impact_tags: r.synthetic ? ['vfarm', 'monitoring', 'simulated'] : ['vfarm', 'monitoring'],
+      impact_tags: [...(r.synthetic ? ['vfarm', 'monitoring', 'simulated'] : ['vfarm', 'monitoring']), ...(r.planned_window_id ? ['planned_maintenance'] : [])],
       retry_policy: { retryable: false, max_retries: 0, retry_interval: '5m', retries_attempted: 0 },
       self_healing_strategy: 'Raised by the Monitoring Twin on the BHA Engine Dashboard. It closes itself in the ledger when the fault clears on the next snapshot or minute check; nothing here is retried.',
       research_needed: false,
@@ -793,7 +796,7 @@ export async function syncLedger(): Promise<{ opened: number; closed: number; fa
   try {
     const rows = await query<LedgerRow>(
       `SELECT incident_id, farm_id, device_id, kind, metric, severity, detail, stage, synthetic,
-              to_char(closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS closed_at, close_reason, ledger_id, ledger_state
+              to_char(closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS closed_at, close_reason, ledger_id, ledger_state, planned_window_id
          FROM engine_monitoring_incidents
         WHERE ledger_state = 'pending' OR (ledger_state = 'open' AND closed_at IS NOT NULL)
         ORDER BY opened_at
@@ -1091,12 +1094,12 @@ export async function monitoringData(db: Queryable = { query }) {
     db.query<{ profile_id: string; version: number; previous_version: number | null; crop: string; reason: string; changed_by: string | null; created_at: string; content: { stages: Stage[]; sources?: unknown[]; day0?: string; reference_only_stages?: unknown[] } }>(
       `SELECT profile_id, version, previous_version, crop, reason, changed_by, ${ISO('created_at')} AS created_at, content FROM engine_monitoring_profiles ORDER BY profile_id, version DESC`,
     ),
-    db.query<{ incident_id: string; farm_id: string; device_id: string | null; kind: string; metric: string | null; severity: string; detail: string; first_value: number | null; last_value: number | null; range_min: number | null; range_max: number | null; stage: string | null; synthetic: boolean; opened_at: string; closed_at: string | null; close_reason: string | null; ledger_id: string | null; ledger_state: string; ledger_error: string | null; ledger_attempts: number; ledger_synced_at: string | null; notify_channel: string | null; notify_ts: string | null; notify_to: string | null; notify_error: string | null; notified_at: string | null; cleared_posted_at: string | null; action_by: string | null; action_text: string | null; action_at: string | null; action_link: string | null; opened_ms: string; closed_ms: string | null }>(
+    db.query<{ incident_id: string; farm_id: string; device_id: string | null; kind: string; metric: string | null; severity: string; detail: string; first_value: number | null; last_value: number | null; range_min: number | null; range_max: number | null; stage: string | null; synthetic: boolean; opened_at: string; closed_at: string | null; close_reason: string | null; ledger_id: string | null; ledger_state: string; ledger_error: string | null; ledger_attempts: number; ledger_synced_at: string | null; notify_channel: string | null; notify_ts: string | null; notify_to: string | null; notify_error: string | null; notified_at: string | null; cleared_posted_at: string | null; action_by: string | null; action_text: string | null; action_at: string | null; action_link: string | null; planned_window_id: string | null; opened_ms: string; closed_ms: string | null }>(
       `SELECT incident_id, farm_id, device_id, kind, metric, severity, detail, first_value, last_value, range_min, range_max, stage, synthetic,
               ${ISO('opened_at')} AS opened_at, ${ISO('closed_at')} AS closed_at, close_reason,
               ledger_id, ledger_state, ledger_error, ledger_attempts, ${ISO('ledger_synced_at')} AS ledger_synced_at,
               notify_channel, notify_ts, notify_to, notify_error, ${ISO('notified_at')} AS notified_at, ${ISO('cleared_posted_at')} AS cleared_posted_at,
-              action_by, action_text, ${ISO('action_at')} AS action_at, action_link,
+              action_by, action_text, ${ISO('action_at')} AS action_at, action_link, planned_window_id,
               (extract(epoch FROM opened_at) * 1000)::bigint::text AS opened_ms, (extract(epoch FROM closed_at) * 1000)::bigint::text AS closed_ms
          FROM engine_monitoring_incidents
         WHERE closed_at IS NULL OR closed_at > now() - interval '7 days'
@@ -1163,7 +1166,8 @@ export async function monitoringData(db: Queryable = { query }) {
     const inc = incidents.rows.filter((i) => i.farm_id === f.farm_id);
     const w = watchOf.get(f.farm_id);
     const lo = Math.max(now - windowMs, w ? Number(w.first_watched_ms) : now);
-    const offline = inc.filter((i) => i.kind === 'offline').map((i) => ({ from: Number(i.opened_ms), to: i.closed_ms ? Number(i.closed_ms) : now }));
+    // Planned maintenance (monitoringWindows) is never downtime.
+    const offline = inc.filter((i) => i.kind === 'offline' && !i.planned_window_id).map((i) => ({ from: Number(i.opened_ms), to: i.closed_ms ? Number(i.closed_ms) : now }));
     const silent = inc.filter((i) => i.kind === 'feed_silent').map((i) => ({ from: Number(i.opened_ms), to: i.closed_ms ? Number(i.closed_ms) : now }));
     const observed = now - lo - unionMs(silent, lo, now);
     const down = unionMs(offline, lo, now);
@@ -1220,7 +1224,7 @@ export async function monitoringData(db: Queryable = { query }) {
         // nothing (28 Nov 2026, DW-1794181771227-53O8). Unknown, never 100.
         // 29 Nov 2026: nor is it a farm-wide figure while some devices have never reported (uptimeOf).
         ...uptimeOf(observed, down, devs.map((d) => d.state)),
-        note: `Share of the observed time (the last ${UPTIME_WINDOW_H} h, or since the twin started watching this farm if later, less any time the feed was silent) with no device OFFLINE.`,
+        note: `Share of the observed time (the last ${UPTIME_WINDOW_H} h, or since the twin started watching this farm if later, less any time the feed was silent) with no device OFFLINE. Offline time inside a planned maintenance window is not counted.`,
       },
       state_counts: counts,
       reading_history: history
@@ -1285,6 +1289,8 @@ export async function monitoringData(db: Queryable = { query }) {
       GONE: 'vFarm no longer lists the device',
     },
     farms: farmsOut,
+    // Planned maintenance windows (monitoringWindows): offline cards inside one are not posted, not outages and not downtime.
+    planned_windows: await windows.recent(10).catch(() => [] as windows.MonitoringWindow[]),
     customer_service: await monitoringCst.read(db, now),
     profiles: [...byId.entries()].map(([profile_id, versions]) => ({
       profile_id,

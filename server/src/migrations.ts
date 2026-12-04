@@ -5792,6 +5792,44 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `DELETE FROM engine_watch_miss_reasons WHERE escalated_at < '2026-12-03T09:28:00Z'`,
     ],
   },
+  {
+    // Planned maintenance windows (monitoringWindows.ts). Seeded with the one Jason approved on 4 Dec 2026
+    // (C0ASMPYQLG3 1796409571.836749, LOOP-1796409616586-KZTN): the Coimbatore rack's NFT install and sensor
+    // rewiring, from Jegan's request (12:13:39 UTC) to end of day Fri 11 Dec 2026 in India, where the rack is.
+    // pi_gateway_01 is in it, so the feed going silent is covered too.
+    id: 187,
+    name: 'engine_monitoring_windows and planned_window_id (4 Dec 2026, Destiny)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_monitoring_windows (
+         window_id   text PRIMARY KEY,
+         farm_id     text NOT NULL,
+         devices     text[] NOT NULL DEFAULT '{}',
+         covers_feed boolean NOT NULL DEFAULT false,
+         starts_at   timestamptz NOT NULL,
+         ends_at     timestamptz NOT NULL,
+         loop_id     text,
+         reason      text NOT NULL,
+         set_by      text NOT NULL,
+         created_at  timestamptz NOT NULL DEFAULT now(),
+         ended_at    timestamptz,
+         ended_by    text,
+         end_reason  text,
+         CHECK (ends_at > starts_at)
+       )`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS planned_window_id text`,
+      `INSERT INTO engine_monitoring_windows (window_id, farm_id, devices, covers_feed, starts_at, ends_at, loop_id, reason, set_by)
+       VALUES ('MW-1796386419080-KZTN', '21dde23e-f7f6-46bc-9b54-e97fabaaafd7',
+               ARRAY['pi_gateway_01','uno_board_01','rack1_mq7','rack1_soil','RACK1_TANK','RACK1_WTEMP','rack2_dht','relay*'], true,
+               '2026-12-04T12:13:39Z', '2026-12-11T18:30:00Z', 'LOOP-1796409616586-KZTN',
+               'Coimbatore rack: NFT channels install and sensor rewiring (Jegan, C0ASMPYQLG3 1796386419.080589); approved by Jason (1796409571.836749).',
+               'U0A9V97949F')
+       ON CONFLICT (window_id) DO NOTHING`,
+      `UPDATE engine_monitoring_incidents SET planned_window_id = 'MW-1796386419080-KZTN'
+        WHERE farm_id = '21dde23e-f7f6-46bc-9b54-e97fabaaafd7' AND planned_window_id IS NULL
+          AND opened_at >= '2026-12-04T12:13:39Z' AND opened_at < '2026-12-11T18:30:00Z'
+          AND (kind = 'feed_silent' OR (kind = 'offline' AND (lower(device_id) = ANY(ARRAY['pi_gateway_01','uno_board_01','rack1_mq7','rack1_soil','rack1_tank','rack1_wtemp','rack2_dht']) OR lower(device_id) LIKE 'relay%')))`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

@@ -13,6 +13,7 @@
  *   is redrawn green.
  * - A person's reply in the thread is the action taken: the first is written on the incident (action_by, _text,
  *   _at, _link) and every one is an `monitoring_alert_action` event.
+ * An incident inside a planned maintenance window (monitoringWindows, 4 Dec 2026) is never posted.
  * The post is claimed on the row before it goes to Slack and given back if Genie cannot post, so an alert is never
  * sent twice and never silently skipped. A simulated farm is never posted. Never throws.
  */
@@ -228,7 +229,7 @@ async function notifyDue(): Promise<{ posted: number; failed: string[] }> {
             to_char(i.opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS opened_at,
             (SELECT f.name FROM engine_vfarm_farms f WHERE f.farm_id = i.farm_id) AS farm_name
        FROM engine_monitoring_incidents i
-      WHERE NOT synthetic AND closed_at IS NULL AND notified_at IS NULL AND notify_attempts < $1
+      WHERE NOT synthetic AND closed_at IS NULL AND notified_at IS NULL AND notify_attempts < $1 AND planned_window_id IS NULL
         AND opened_at <= now() - make_interval(mins => $2)
       ORDER BY i.opened_at LIMIT 200`,
     [RULE.max_attempts, RULE.after_min],
