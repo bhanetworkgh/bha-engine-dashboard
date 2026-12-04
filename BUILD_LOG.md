@@ -17264,3 +17264,10 @@ Files:      server/src/monitoringWindows.ts (new), server/src/monitoringTwin.ts,
 Problem:    No maintenance-window rule existed for the Monitoring Twin; the only one was outageClass.ts, which covers clean reboots only.
 Fix:        engine_monitoring_windows; incidents opened inside a window carry planned_window_id; monitoringNotify skips them; the ledger body tags them planned_maintenance and says so in the message; logstream.excludedReason returns planned_maintenance; uptime leaves their offline time out. set_monitoring_window sets, moves or ends a window and backfills. Migration 187 seeds MW-1796386419080-KZTN.
 Decision:   The window ends at end of day Fri 11 Dec in India (18:30 UTC), where the rack is. Out-of-range readings are never covered: a reading is data. pi_gateway_01 is in the window, so feed_silent is covered. The tool is a person's (Destiny or Jason) for now, like set_crop_cycle.
+
+## 2026-12-04 22:10 — An escalated watch can be closed once Destiny or Jason rule
+Intent:     Close DW-1795199802687-ISHV (Kavin's relay proof, met after it escalated; Jason ruled it closed).
+Files:      server/src/decisionWatch.ts, server/src/mcp/decisionWatchTools.ts, server/test/watch-proof-gate.test.cjs, CLAUDE.md
+Problem:    close_decision_watch refused every close, Destiny's included: "DW-1795199802687-ISHV is already escalated. Nothing was changed." (audit 10568). close() only acted on status watching, and settle() updated only WHERE status = 'watching'.
+Fix:        closableFrom(status, by): watching closes as before; escalated closes only for Destiny or Jason (escalated_needs_ruling for anyone else); answered, moved and cancelled stay settled. settle() takes the status it moves from, and the history line says "after escalation".
+Decision:   Only the two people an escalation goes to can close it, on the same proof rule. The escalation event and any watch penalty stand.

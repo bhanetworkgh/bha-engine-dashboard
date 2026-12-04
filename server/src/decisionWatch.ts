@@ -406,13 +406,13 @@ async function event(type: string, w: WatchRow, dedupe: string, detail: Record<s
 
 /* ----------------------------------------------------------------- close */
 
-async function settle(w: WatchRow, status: WatchStatus, reason: string, by: string | null, now: Date): Promise<void> {
+async function settle(w: WatchRow, status: WatchStatus, reason: string, by: string | null, now: Date, from: WatchStatus = 'watching'): Promise<void> {
   const r = await query(
     `UPDATE engine_decision_watches
         SET status = $2, close_reason = $3, closed_by = $4, closed_at = $5, last_error = NULL,
             history = history || $6::jsonb
-      WHERE watch_id = $1 AND status = 'watching'`,
-    [w.watch_id, status, clip(reason, 600), by, now.toISOString(), JSON.stringify([{ at: now.toISOString(), what: `${status}: ${clip(reason, 300)}` }])],
+      WHERE watch_id = $1 AND status = $7`,
+    [w.watch_id, status, clip(reason, 600), by, now.toISOString(), JSON.stringify([{ at: now.toISOString(), what: `${status}${from === 'escalated' ? ' after escalation' : ''}: ${clip(reason, 300)}` }]), from],
   );
   if (r.rowCount) await event(status === 'escalated' ? 'decision_watch_escalated' : 'decision_watch_closed', w, `dw:${w.watch_id}:${status}`, { status, reason: clip(reason, 300), by });
 }
@@ -442,13 +442,30 @@ export async function close(watchId: string, by: string, status: 'answered' | 'c
   const found = await query<WatchRow>(`SELECT * FROM engine_decision_watches WHERE watch_id = $1`, [watchId]);
   const w = found.rows[0];
   if (!w) return { ok: false, reason: 'not_found', message: `No watch has the id "${watchId}". Use list_decision_watches to find it.` };
-  if (w.status !== 'watching') return { ok: false, reason: 'already_closed', message: `${watchId} is already ${w.status}.` };
+  const blocked = closableFrom(w.status, by);
+  if (blocked) return { ok: false, reason: blocked.reason, message: `${watchId} ${blocked.message}` };
   const may = by === w.created_by || by === w.owner_user_id || (APPROVERS as readonly string[]).includes(by);
   if (!may) return { ok: false, reason: 'not_permitted', message: `${watchId} can be closed by the person who asked for it, by its owner <@${w.owner_user_id}>, or by Destiny or Jason.` };
   const gated = gateRefusal(w, by);
   if (gated) return gated;
-  await settle(w, status, proof && !reason.includes(proof.trim()) ? `${reason} Proof: ${proof.trim()}` : reason, by, now);
+  await settle(w, status, proof && !reason.includes(proof.trim()) ? `${reason} Proof: ${proof.trim()}` : reason, by, now, w.status);
   return { ok: true, watch_id: watchId, status };
+}
+
+/**
+ * Which watches a close may act on (4 Dec 2026, Destiny: DW-1795199802687-ISHV was met after it
+ * escalated, Jason ruled it closed, and nobody could close it). An open watch closes as before. An
+ * escalated watch has gone to Jason and Destiny, so only they close it, on proof, once they have ruled;
+ * its close is dated and kept after the escalation in its history. Anything else is already settled.
+ * Pure, so the rule is tested without a database.
+ */
+export function closableFrom(status: WatchStatus, by: string): { reason: string; message: string } | null {
+  if (status === 'watching') return null;
+  if (status === 'escalated') {
+    if ((APPROVERS as readonly string[]).includes(by)) return null;
+    return { reason: 'escalated_needs_ruling', message: 'escalated to Jason and Destiny, so only they close it, once they have ruled. Ask one of them; they close it with the same proof.' };
+  }
+  return { reason: 'already_closed', message: `is already ${status}.` };
 }
 
 /** SOP 88f178e6 (Jason, 27 Nov 2026): the SOP a proof-gated watch's refusals name. */

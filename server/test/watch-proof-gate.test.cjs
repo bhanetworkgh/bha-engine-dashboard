@@ -28,4 +28,9 @@ ok(dw.heldSlot(leaver, DESTINY, [{ ...mine, owner_user_id: JASON }]) === null, '
 ok(dw.heldSlot(leaver, DESTINY, [{ ...mine, thread_ts: '10.2' }]) === null, 'another thread is no collision');
 ok(dw.heldSlot({ ...leaver, status: 'escalated' }, DESTINY, [mine]) === null, 'a closed leaver watch moves freely');
 ok(dw.heldSlot({ ...leaver, thread_ts: null }, DESTINY, [{ ...mine, thread_ts: null }]) === null, 'a watch with no thread has no slot');
+// 4 Dec 2026: an escalated watch is closed by Destiny or Jason once they have ruled, by nobody else.
+ok(dw.closableFrom('watching', GENIE) === null, 'an open watch closes as before');
+ok(dw.closableFrom('escalated', JASON) === null && dw.closableFrom('escalated', DESTINY) === null, 'Jason or Destiny close an escalated watch');
+ok(dw.closableFrom('escalated', GENIE).reason === 'escalated_needs_ruling', 'anyone else is told it needs their ruling');
+ok(dw.closableFrom('answered', JASON).reason === 'already_closed', 'a settled watch stays settled');
 console.log(`watch proof gate: ${n} checks passed`);
