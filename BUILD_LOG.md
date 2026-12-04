@@ -17214,3 +17214,8 @@ Files:      server/src/monitoringTwin.ts (roverStates), server/src/index.ts (GET
 Problem:    CST's /api/v1/admin/vfarm/topology judged vfarm-rover-01 by presence alone, so a rover resting between passes read DEGRADED (ZV2O, EV-1796227553900-YHKM). The verdict that already fixes this lives only on the dashboard (roverVerdict, INC-BAYS.MONITORING-632).
 Fix:        A read-only route, x-dashboard-key, returning each rover's newest rover_state row with roverVerdict's decides, quiet and fault. CST holds ENGINE_DASHBOARD_KEY already.
 Decision:   One rule, served from one place; CST does not copy it.
+
+## 2026-12-04 07:40 — edit_sop sets tags on an existing SOP (CV5J)
+Intent:     Jason, C0AFR4BH9UH 1792517879.363799: the brand-facing twin SOP (ad894374) and the video status SOP (1e60d370) need MEDIA_TWIN, ENGINE_PRODUCTS, RESONANCE, VFARM_P1, with no duplicate SOP, and a tag-edit path with an audit of the change (LOOP-1796324736299-CV5J).
+Files:      server/src/mcp/sopTools.ts, CLAUDE.md
+Fix:        edit_sop takes `tags`, the SOP's whole new tag set (upper case, digits, underscores, as log_sop). Written in place to metadata.tags through the same PATCH /documents/:id, so the id and links stay. The SOP's edit line and the audit line carry tags_before and tags_after with who asked and why; the read-back checks the stored set. dry_run shows the change. project_tags from the original ingest are BHARAG's and are not changed by a PATCH.

@@ -216,6 +216,12 @@ export const deleteSopTool: ToolDefinition = {
  * it is in Bays' scope so Bays can make the fix when one of them asks in Slack. The text before the
  * edit is kept whole on the audit line ("before"), and the edit is read back: verified only when the
  * stored title and text are what was sent.
+ *
+ * Tags (4 Dec 2026, Destiny — Jason in C0AFR4BH9UH 1792517879.363799: "I don't want duplicate SOPs just to
+ * fix tags"). `tags` sets the SOP's whole tag set in place (metadata.tags, where log_sop stores them), upper
+ * case, digits and underscores, the same rule as log_sop. The edit line on the SOP and the audit line keep
+ * the tags before and after, who asked and why; the read-back checks the stored set. The ingest's
+ * project_tags are BHARAG's own and are not changed by a PATCH.
  */
 type Replacement = { find: string; replace: string };
 
@@ -234,7 +240,7 @@ export function applyReplacements(text: string, reps: Replacement[]): { ok: true
 export const editSopTool: ToolDefinition = {
   name: 'edit_sop',
   description:
-    'Edit one SOP in BHARAG in place, by its BHARAG id: the id and every link to it stay the same, and no second SOP is made. Use it when Destiny or Jason asks for an SOP to be corrected (a wrong date, a wrong name, a changed rule), never log_sop or an ingest, which make a duplicate. Send `replacements` ([{find, replace}], each find occurring exactly once in the text as it is now) for a small fix, or `content` for the whole new text, and/or a new `title` (still "SOP -- ..."), and/or a new `source_link`. reason is required. requester_user_id: Destiny or Jason only. The old text is kept on the audit line and the edit is read back (verified true only when the stored text matches word for word and punctuation for punctuation; whitespace BHARAG normalises, such as sub-bullet indentation, is ignored and reported). dry_run shows the change and writes nothing. Returns {ok, edited, verified, id, changed}. Audited on engine_mcp_writes.',
+    'Edit one SOP in BHARAG in place, by its BHARAG id: the id and every link to it stay the same, and no second SOP is made. Use it when Destiny or Jason asks for an SOP to be corrected (a wrong date, a wrong name, a changed rule) or tagged, never log_sop or an ingest, which make a duplicate. Send `replacements` ([{find, replace}], each find occurring exactly once in the text as it is now) for a small fix, or `content` for the whole new text, and/or a new `title` (still "SOP -- ..."), and/or a new `source_link`, and/or `tags`, the SOP\'s whole new tag set (e.g. ["MEDIA_TWIN", "VFARM_P1"]; the tags before and after are kept on the SOP and the audit line). reason is required. requester_user_id: Destiny or Jason only. The old text is kept on the audit line and the edit is read back (verified true only when the stored text matches word for word and punctuation for punctuation; whitespace BHARAG normalises, such as sub-bullet indentation, is ignored and reported). dry_run shows the change and writes nothing. Returns {ok, edited, verified, id, changed}. Audited on engine_mcp_writes.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -247,6 +253,7 @@ export const editSopTool: ToolDefinition = {
       content: { type: 'string', description: 'The whole new text. Not with replacements.' },
       title: { type: 'string', description: 'A new title, starting "SOP -- ".' },
       source_link: { type: 'string', description: 'A new source link: the Slack message the rule came from.' },
+      tags: { type: 'array', items: { type: 'string' }, description: 'The SOP\'s whole new tag set, e.g. ["MEDIA_TWIN", "VFARM_P1"]: upper case, digits and underscores. Replaces the tags it has; send [] to clear them.' },
       reason: { type: 'string', description: 'Why, in a sentence, e.g. "date was 2 Nov, Jason stated it 8 Nov".' },
       requester_user_id: { type: 'string', description: 'Slack id of the person asking: Destiny or Jason.' },
       dry_run: { type: 'boolean' },
@@ -267,6 +274,7 @@ export const editSopTool: ToolDefinition = {
     const newTitle = typeof args.title === 'string' ? args.title.trim() : null;
     const newLinkRaw = typeof args.source_link === 'string' ? args.source_link.trim() : null;
     const newLink = newLinkRaw === null ? null : (slackSourceLink(newLinkRaw) ?? newLinkRaw);
+    const newTags = Array.isArray(args.tags) ? [...new Set((args.tags as unknown[]).map((t) => str(t).toUpperCase()).filter(Boolean))] : null;
     const audit = await auditOpen({ tool: 'edit_sop', args: { ...args, ...(newContent !== null ? { content: `${newContent.length} characters` } : {}) }, access: deps.access, kind: 'bharag_sop', requester, dry_run: dry });
     const refuse = async (why: string, message: string) => {
       await auditClose(audit, { outcome: 'refused', detail: `${why}: ${message}`, natural_id: id || null, guard_result: { reason: why } });
@@ -276,7 +284,11 @@ export const editSopTool: ToolDefinition = {
     if (!reason) return refuse('reason_required', 'Send a reason, e.g. "date was 2 Nov, Jason stated it 8 Nov".');
     if (!/^[0-9a-f-]{36}$/i.test(id)) return refuse('bad_id', 'id must be a BHARAG document id.');
     if (newContent !== null && reps.length) return refuse('content_and_replacements', 'Send content or replacements, not both.');
-    if (newContent === null && !reps.length && newTitle === null && newLink === null) return refuse('nothing_to_change', 'Send replacements, content, title or source_link.');
+    if (newContent === null && !reps.length && newTitle === null && newLink === null && newTags === null) return refuse('nothing_to_change', 'Send replacements, content, title, source_link or tags.');
+    if (newTags !== null) {
+      const badTag = newTags.find((t) => !/^[A-Z0-9_]{2,40}$/.test(t));
+      if (badTag) return refuse('bad_tag', `Tag "${badTag}" is not upper case, digits and underscores (2 to 40 characters).`);
+    }
     if (newContent !== null && !newContent.trim()) return refuse('empty', 'content is empty.');
     if (newTitle !== null && !/^SOP\s+--\s+\S/.test(newTitle)) return refuse('bad_title', 'title must start "SOP -- " followed by the rule\'s name.');
     if (newLinkRaw !== null && !slackSourceLink(newLinkRaw)) return refuse('bad_source', `${SOURCE_LINK_RULE} Sent: ${newLinkRaw.slice(0, 200)}`);
@@ -303,14 +315,17 @@ export const editSopTool: ToolDefinition = {
     if (newTitle !== null && newTitle !== d.sop.title) { changes.title = newTitle; changed.push('title'); }
     const prevMeta = (d.sop.metadata ?? {}) as Record<string, unknown>;
     const edits = Array.isArray(prevMeta.edits) ? (prevMeta.edits as unknown[]) : [];
-    const edit = { at: new Date().toISOString(), by: requester, reason, changed: [...changed, ...(newLink !== null && newLink !== d.sop.source_link ? ['source_link'] : [])], via: 'mcp:edit_sop' };
+    const oldTags = Array.isArray(prevMeta.tags) ? (prevMeta.tags as unknown[]).map((t) => str(t)).filter(Boolean) : [];
+    const tagsChange = newTags !== null && [...newTags].sort().join(',') !== [...oldTags].sort().join(',');
     if (newLink !== null && newLink !== d.sop.source_link) { changed.push('source_link'); }
+    if (tagsChange) changed.push('tags');
+    const edit = { at: new Date().toISOString(), by: requester, reason, changed: [...changed], via: 'mcp:edit_sop', ...(tagsChange ? { tags_before: oldTags, tags_after: newTags } : {}) };
     if (!changed.length) return refuse('no_change', 'What was sent is what the SOP already says.');
-    changes.metadata = { ...(newLink !== null && newLink !== d.sop.source_link ? { source_link: newLink } : {}), edits: [...edits, edit].slice(-20) };
-    const before = { id, title: d.sop.title, source_link: d.sop.source_link, content: oldText };
+    changes.metadata = { ...(newLink !== null && newLink !== d.sop.source_link ? { source_link: newLink } : {}), ...(tagsChange ? { tags: newTags } : {}), edits: [...edits, edit].slice(-20) };
+    const before = { id, title: d.sop.title, source_link: d.sop.source_link, tags: oldTags, content: oldText };
     if (dry) {
       await auditClose(audit, { outcome: 'dry_run', detail: `would edit ${id} "${d.sop.title}" (${changed.join(', ')})`, natural_id: id });
-      return { ok: true, edited: false, dry_run: true, id, title: changes.title ?? d.sop.title, changed, new_content: changes.content, message: 'Dry run: nothing was changed.', audit_id: audit };
+      return { ok: true, edited: false, dry_run: true, id, title: changes.title ?? d.sop.title, changed, ...(tagsChange ? { tags_before: oldTags, tags_after: newTags } : {}), new_content: changes.content, message: 'Dry run: nothing was changed.', audit_id: audit };
     }
     const r = await bharag.patchDocument(sops.keyVar(), id, changes);
     if (!r.ok) {
@@ -324,12 +339,14 @@ export const editSopTool: ToolDefinition = {
     if (!after.ok) readBack = `read-back failed: ${after.reason}`;
     else {
       const m = changes.content === undefined ? 'exact' : sameStoredText(after.sop.content, changes.content);
-      verified = after.sop.title === (changes.title ?? d.sop.title) && m !== 'differs';
-      readBack = READ_BACK[verified ? m : 'differs'];
+      const storedTags = Array.isArray((after.sop.metadata as Record<string, unknown> | null)?.tags) ? ((after.sop.metadata as Record<string, unknown>).tags as unknown[]).map((t) => str(t)) : [];
+      const tagsOk = !tagsChange || [...storedTags].sort().join(',') === [...(newTags ?? [])].sort().join(',');
+      verified = after.sop.title === (changes.title ?? d.sop.title) && m !== 'differs' && tagsOk;
+      readBack = tagsOk ? READ_BACK[verified ? m : 'differs'] : `stored tags read back as [${storedTags.join(', ')}], not what was sent`;
     }
     await auditClose(audit, { outcome: verified ? 'updated' : 'failed', detail: `edited ${id} in place (${changed.join(', ')}): ${readBack} — ${reason}`, natural_id: id, before, after: { id, title: changes.title ?? d.sop.title, changed, verified } });
     return verified
-      ? { ok: true, edited: true, verified: true, id, title: changes.title ?? d.sop.title, changed, read_back: readBack, message: `Edited "${changes.title ?? d.sop.title}" in place; same id, so every link still works. The old text is kept on audit line ${audit}.`, audit_id: audit }
+      ? { ok: true, edited: true, verified: true, id, title: changes.title ?? d.sop.title, changed, ...(tagsChange ? { tags_before: oldTags, tags_after: newTags } : {}), read_back: readBack, message: `Edited "${changes.title ?? d.sop.title}" in place; same id, so every link still works. The old text is kept on audit line ${audit}.`, audit_id: audit }
       : { ok: false, edited: true, verified: false, id, changed, read_back: readBack, reason: 'not_verified', message: 'BHARAG took the edit, but reading it back does not show what was sent.', raise: true, audit_id: audit };
   },
 };
