@@ -15,6 +15,7 @@
 
 import { getMeta, setMeta } from './db';
 import * as engineEvents from './engineEvents';
+import * as modelKeys from './modelKeys';
 import * as n8nMcp from './n8nMcp';
 import { query } from './pg';
 import * as publishGate from './publishGate';
@@ -86,8 +87,11 @@ export async function pass(read: Read = n8nMcp.getAgent): Promise<{ checked: num
       const meta = isDict(draft.agent) ? draft.agent : {};
       const version = typeof meta.activeVersionId === 'string' ? meta.activeVersionId : null;
       if (!version) continue; // not published: nothing is live to check
-      const skills = liveSkills(await read(row.agent_id, version));
+      const live = await read(row.agent_id, version);
+      const skills = liveSkills(live);
       out.checked += 1;
+      // 4 Dec 2026 (219J): the live model key is declared, and a key that is not BHA's is said.
+      await modelKeys.check({ agent_id: row.agent_id, name: row.name, version }, live);
 
       const held = await getMeta(KEY(row.agent_id));
       const before: Baseline | null = held ? JSON.parse(held) : null;

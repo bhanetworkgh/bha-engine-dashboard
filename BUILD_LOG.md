@@ -17226,3 +17226,11 @@ Files:      server/src/decisionWatch.ts, server/src/mcp/decisionWatchTools.ts, s
 Problem:    update_decision_watch refused the decision ("What is being waited on, the owner and the thread cannot be changed: that is a different watch"), so a new branch of the same decision could only go into next_step or a second watch.
 Fix:        update_decision_watch takes `decision`: Destiny or Jason only, a whole replacement of 8 to 3,000 characters, owner and thread still fixed. A history line and the decision_watch_updated event carry the old and new text. Agent description says to merge a new branch into the existing watch this way and keep next_step as the literal next action. npm run test:decision-watch-decision, run in CI's database job.
 Decision:   Destiny or Jason only, because rewriting what a person is held to is their call; the owner and thread stay fixed, since changing those is a different watch.
+
+
+## 2026-12-04 09:05 — every agent declares its model key (219J)
+Intent:     Jason's 4 Dec standard (C0A90TS44T1 1796360085.353149): every engine surface declares which org and key it runs on, defaults to BHA keys, and logs any switch away as an explicit event.
+Files:      server/src/modelKeys.ts (new), server/src/skillWatch.ts, server/src/providers.ts, server/test/model-keys.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    On 3 Dec Bays, North Star, Research Twin and Media Twin ran on an Anthropic key from another organisation, which ran out of credit; every agent fell to the backup and nothing said why.
+Fix:        BHA_MODEL_KEYS lists BHA's two model credentials. The daily skill watch now reads each live version's credential, stores it, writes agent_model_key_changed on a change and agent_model_key_not_bha (plus one alert) when it is not BHA's. read_providers shows model_key per agent. CI runs test:model-keys and test:skill-watch.
+Decision:   The check reads the live published version, not the draft, so a key changed and not yet published is not an alert. The list is code, not a setting, so adding a key is reviewed.

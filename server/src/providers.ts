@@ -14,6 +14,7 @@
  * A source that cannot be read says so and why; nothing falls back to a remembered value. Every
  * part says where its answer came from and when, so a stale read is never taken for a live one.
  */
+import * as modelKeys from './modelKeys';
 import { query } from './pg';
 import * as sr from './serviceReads';
 
@@ -122,10 +123,14 @@ export async function read(fetcher: typeof fetch = fetch) {
     ...CST_AGENTS.map((a) => elevenLabs(a.id, fetcher)),
   ]);
   const fb = new Map(fallbacks.rows.map((r) => [r.primary_agent, r]));
+  const keys = await modelKeys.declarations();
+  const keyOf = (id: string | undefined) => (id ? keys[id] ?? null : null);
   const agents = pairAgents(inv.rows).map((a) => {
     const f = a.main ? fb.get(a.main.agent_id) : undefined;
     return {
       ...a,
+      // 4 Dec 2026 (219J): the org and key each side runs on, as its live version last read.
+      model_key: { main: keyOf(a.main?.agent_id), backup: keyOf(a.backup?.agent_id) },
       last_fallback: f ? { at: f.at, answered: f.ok, proof_type: f.forced ? 'test_forced' : 'live_natural' } : null,
     };
   });
@@ -162,6 +167,7 @@ export async function read(fetcher: typeof fetch = fetch) {
     rules: [
       'An n8n agent\'s model is what n8n said at the last record_agent_inventory; record it again after an agent publish, or this is out of date.',
       'last_fallback.proof_type says whether the newest failover was forced for a test (test_forced) or happened on its own (live_natural).',
+      'model_key is the org and key each agent\'s LIVE version runs on, read by the daily skill watch; bha false means it is not on the BHA key list (server/src/modelKeys.ts) and an alert has gone to the engine alerts channel.',
     ],
   };
 }
