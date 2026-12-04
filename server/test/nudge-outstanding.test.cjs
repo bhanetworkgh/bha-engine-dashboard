@@ -33,7 +33,7 @@ r = n.buildMessages({ intro: 'Hi.', watches: [], loops: many });
 assert.ok(r.parts.length > 1);
 for (const p of r.parts) assert.ok(p.length <= n.PART_CHARS + 40, `part of ${p.length}`);
 assert.match(r.parts[0], /^_Part 1 of \d+_/);
-assert.equal((r.parts.join('\n').match(/LOOP-/g) || []).length, 600);
+assert.equal((r.parts.join('\n').match(/`LOOP-/g) || []).length, 600);
 assert.ok(r.parts[1].includes('(continued)'));
 
 // 3. Empty lists say none, never vanish.
