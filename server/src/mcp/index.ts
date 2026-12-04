@@ -171,6 +171,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'list_writable_kinds', 'find_records', 'create_record', 'update_record', 'archive_record', 'delete_record',
         'get_page_data', 'get_health', 'get_recovery_status', 'list_n8n_workflows', 'get_n8n_workflow',
         'read_slack_file', 'share_doc', 'grant_drive_access', 'create_doc', 'send_nudge', 'post_file',
+        // 2026-12-04 (Destiny): a nudge on everything a person holds, the complete list built in code.
+        'nudge_outstanding',
         'create_client_report_doc', 'get_execution_quota',
         // 2026-10-07: speech to text for a voice note or audio file (834A).
         'transcribe_slack_audio',

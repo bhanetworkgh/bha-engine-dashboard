@@ -2026,6 +2026,8 @@ each ask row, read from the agent node's own output and null when it gave none.
 them up per agent: tokens, never money, because no price is stored. A scheduled
 task run and a failed run carry none and are counted apart, never as nought.
 
+**`nudge_outstanding`, a nudge on everything a person holds** (4 Dec 2026, Destiny — Jason's 3 Dec ask in C0ASMPYQLG3 1795540055.503789, after Genie tried three times and sent 44 of Jegan's 145 loops). `server/src/mcp/nudgeOutstandingTools.ts`, write connection, in Bays' and so Genie's scope. One DM per person (numbered parts only when one message cannot carry it, `PART_CHARS` 30,000): every open Decision Watch, every escalated one under "Escalated, still owed", every Open or In Progress loop they are assignee or working builder on, one line each with id and links, `top` ids first. Built in code from the tables (`buildMessages`, pure), so nothing is cut; sent through `send_nudge`'s own handler (as Genie on Genie's token). `dry_run` returns the text and counts. `npm run test:nudge-outstanding`.
+
 **`delete_codex_log`, the Codex page's delete over MCP, with the pay rows** (31 Oct 2026,
 Destiny: no manual steps; Q2VC's approved test log B was refused by `delete_record`).
 `server/src/mcp/codexDeleteTools.ts`, write connection only, in no agent's scope, refused on any

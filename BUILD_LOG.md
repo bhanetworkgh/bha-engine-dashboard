@@ -17234,3 +17234,11 @@ Files:      server/src/modelKeys.ts (new), server/src/skillWatch.ts, server/src/
 Problem:    On 3 Dec Bays, North Star, Research Twin and Media Twin ran on an Anthropic key from another organisation, which ran out of credit; every agent fell to the backup and nothing said why.
 Fix:        BHA_MODEL_KEYS lists BHA's two model credentials. The daily skill watch now reads each live version's credential, stores it, writes agent_model_key_changed on a change and agent_model_key_not_bha (plus one alert) when it is not BHA's. read_providers shows model_key per agent. CI runs test:model-keys and test:skill-watch.
 Decision:   The check reads the live published version, not the draft, so a key changed and not yet published is not an alert. The list is code, not a setting, so adding a key is reviewed.
+
+
+## 2026-12-04 09:40 — nudge_outstanding: a complete nudge, built in code
+Intent:     Destiny: when Genie is told to do something it must do it. Jason's 3 Dec ask (nudge Jegan and Kavin on every outstanding watch and loop) failed three times.
+Files:      server/src/mcp/nudgeOutstandingTools.ts (new), server/src/mcp/tools.ts, server/src/mcp/index.ts, server/test/nudge-outstanding.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    Genie read Jegan's 145 loops and 39 watches through paged tool calls and ran out of rounds: run 1 "the two DMs have not been sent" (judged satisfied at 0.55), run 2 one DM of two with 12 of 43 loops, run 3 Jegan's DM with 2 of 27 open watches and 44 of 145 loops.
+Fix:        nudge_outstanding builds the whole list from engine_decision_watches and engine_loops and sends it through send_nudge's handler, in parts if needed. In Genie (581f5ed, da7a5df): the action gate fails a round that only read or says not done, the judge's own "not done" stands on an ask to act, and an ask to act gets up to 6 rounds.
+Decision:   A complete list is not a judgement, so the engine builds it and the model only decides who and why.
