@@ -114,6 +114,7 @@
     "test:intake2": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/intake2.test.cjs",
     "test:builder-trail": "npm run build:server --silent && node server/test/builder-trail.test.cjs",
     "test:build-gate": "npm run build:server --silent && node server/test/build-gate.test.cjs",
+    "test:proof-watch": "npm run build:server --silent && node server/test/proof-watch.test.cjs",
     "test:closure-bar": "npm run build:server --silent && node server/test/closure-bar.test.cjs",
     "test:build-record-gates": "npm run build:server --silent && node server/test/build-record-gates.test.cjs",
     "test:decision-watch-proof": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-proof.test.cjs",

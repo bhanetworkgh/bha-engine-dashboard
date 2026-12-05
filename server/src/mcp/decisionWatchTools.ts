@@ -20,6 +20,8 @@
 import * as dw from '../decisionWatch';
 import { destinationVerdict } from './slackTools';
 import * as channelRegister from '../channelRegister';
+import * as proofRule from '../proofRule';
+import { query } from '../pg';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition, ToolDeps } from './tools';
 
@@ -433,6 +435,11 @@ export const closeDecisionWatch: ToolDefinition = {
       if (reason.length < 3) return refuse('reason_required', 'Say why in a sentence.');
       const proof = str(args, 'proof');
       if (!dw.hasProof(proof)) return refuse('proof_required', `${id} is closed only on proof: pass proof as a link to where it was shown done or where the owner said to close it, or the id of the record that settles it (LOOP-…, TASK-…, the DW-… it was folded into). A reply or a promise to do it is not proof: leave it open, or snooze it to the date it is due.`);
+      if (deps.agent) {
+        const held = (await query<{ owner_user_id: string }>('SELECT owner_user_id FROM engine_decision_watches WHERE watch_id = $1', [id])).rows[0];
+        const gap = held ? proofRule.watchCloseGap(held.owner_user_id, proof, reason) : null;
+        if (gap) return refuse('proof_type_required', gap);
+      }
       if (args.dry_run === true) return { outcome: 'dry_run', detail: null, target: id, answer: { ok: true, dry_run: true, would_close: { watch_id: id, outcome, reason, proof } } };
       const r = await dw.close(id, requester, outcome, reason, new Date(), proof);
       if (!r.ok) return refuse(r.reason, r.message);

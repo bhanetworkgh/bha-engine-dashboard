@@ -878,7 +878,7 @@ const updateRecord: ToolDefinition = {
       }
     }
     const replacedOut = Object.keys(replaced).length ? { replaced } : {};
-    const plan = await guards.planUpdate(spec.kind, row, fields, requester, { registerPath: deps.internal === 'register_path' });
+    const plan = await guards.planUpdate(spec.kind, row, fields, requester, { registerPath: deps.internal === 'register_path', agent: deps.agent ?? null });
     if (!plan.ok) {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan });
       return refused(plan, { id: row.id, natural_id: row.natural_id, audit_id: audit });
@@ -999,7 +999,7 @@ const archiveRecord: ToolDefinition = {
     const archiveFields: Record<string, unknown> = { [spec.archive.field]: spec.archive.value };
     if (s(args, 'bar_outcome')) archiveFields['Closure Bar Outcome'] = s(args, 'bar_outcome');
     if (s(args, 'bar_change')) archiveFields['Closure Bar Change'] = s(args, 'bar_change');
-    const plan = await guards.planUpdate(spec.kind, row, archiveFields, requester);
+    const plan = await guards.planUpdate(spec.kind, row, archiveFields, requester, { agent: deps.agent ?? null, closeText: reason });
     if (!plan.ok) {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan });
       return refused(plan, { id: row.id, natural_id: row.natural_id, audit_id: audit });

@@ -25,6 +25,7 @@
  * written, and the caller writes it through `engineWrite`, the same function
  * n8n's POST and PATCH go through.
  */
+import * as proofRule from './proofRule';
 import { query } from './pg';
 import * as mirror from './mirror';
 import { CODEX_JASON_STATUS, JOB_STATUSES, SLACK_TO_BUILDER } from './sources';
@@ -307,7 +308,7 @@ export interface Check {
 
 export interface Refusal {
   ok: false;
-  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered';
+  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'proof_required';
   message: string;
   detail?: Record<string, unknown>;
   checks: Check[];
@@ -736,7 +737,7 @@ export function closureBarCheck(before: Record<string, unknown>, fields: Record<
   return null;
 }
 
-export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields: Record<string, unknown>, requester: string | null | undefined, opts: { registerPath?: boolean } = {}): Promise<UpdatePlan | Refusal> {
+export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields: Record<string, unknown>, requester: string | null | undefined, opts: { registerPath?: boolean; agent?: string | null; closeText?: string } = {}): Promise<UpdatePlan | Refusal> {
   const spec = writable(kind);
   const checks: Check[] = [];
   if (!spec) return refuse('not_writable', `"${kind}" is not a kind the MCP write tools can write. One of: ${WRITABLE_KINDS.join(', ')}.`, checks);
@@ -773,6 +774,19 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
     if (barGap) {
       checks.push({ guard: 'closure_bar', result: 'fail' });
       return refuse('closure_bar_unanswered', barGap, checks);
+    }
+    /*
+     * Proof type on every close (5 Dec 2026, Jason in D0AF0DG8ZPY 1796405808.603679): a Kavin or Jegan loop is not
+     * closed until the proof type and the proof are on the record. An agent's close is refused; a person on the
+     * connector is told and let through.
+     */
+    const proofGap = proofRule.loopCloseGap(row.fields, fields, opts.closeText ?? '');
+    if (proofGap) {
+      if (opts.agent) {
+        checks.push({ guard: 'proof_type', result: 'fail' });
+        return refuse('proof_required', proofGap, checks);
+      }
+      checks.push({ guard: 'proof_type', result: 'skipped', note: `not refused (a person, not an agent): ${proofGap}` });
     }
     if (str(fields.Status).toLowerCase() === 'closed' && str(fields['Closure Bar Outcome'])) {
       fields['Closure Bar Outcome'] = str(fields['Closure Bar Outcome']).toLowerCase();

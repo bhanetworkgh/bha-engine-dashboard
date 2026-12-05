@@ -128,6 +128,7 @@ import * as changeAnnounce from './changeAnnounce';
 import * as blockerAlerts from './blockerAlerts';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
+import * as proofWatch from './proofWatch';
 import * as acceptanceCheckTools from './mcp/acceptanceCheckTools';
 import * as renewalReminder from './renewalReminder';
 import * as skillWatch from './skillWatch';
@@ -2004,7 +2005,10 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       // A vFarm gate card (2026-10-09, 7S0O) uses the same two buttons; its id starts VFP-.
       // A code check card (2 Nov 2026) has one button, Mark reviewed; its id starts CCR-.
       // A held pay release card (18 Nov 2026, D7): Release / Not yet; its id starts HPR-.
-      const r = heldPayWatch.isCardId(approvalId)
+      // A proof type nudge on Jason's review card (5 Dec 2026, D6): its id starts PTN-.
+      const r = proofWatch.isNudgeId(approvalId)
+        ? await proofWatch.decide({ id: approvalId, decision, user_id: userId, channel_id: typeof b.channel_id === 'string' ? b.channel_id.trim() : null })
+        : heldPayWatch.isCardId(approvalId)
         ? await heldPayWatch.decide({ id: approvalId, decision, user_id: userId })
         : codeCheckDraft.isDraftId(approvalId)
         ? await codeCheckDraft.click({ id: approvalId, decision, user_id: userId })
@@ -2515,6 +2519,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
   if (p === '/api/comp-snapshot' && method === 'GET') return send(res, 200, await compSnapshot.read());
   // The Production-Income Board (20 Nov 2026, Destiny; Jason 1795202126.334919).
   if (p === '/api/watch-penalties' && method === 'GET') return send(res, 200, await watchPenalty.read());
+  if (p === '/api/proof-watch' && method === 'GET') return send(res, 200, await proofWatch.read());
   if (p === '/api/income-board' && method === 'GET') return send(res, 200, await shared('income-board', () => incomeBoard.read()));
   if (p === '/api/income-board/blockers' && method === 'GET') return send(res, 200, await shared('income-board-blockers', () => incomeBoard.blockers()));
   const blockedSet = p.match(/^\/api\/income-board\/blockers\/(LOOP-[^/]+)$/);
@@ -4189,6 +4194,7 @@ async function boot(): Promise<void> {
     watchLessons.startSweeping();
     patternCapture.startSweeping();
     codexGap.startSweeping();
+    proofWatch.startSweeping();
     watchPenalty.startSweeping();
     changeAnnounce.startSweeping();
     blockerAlerts.startSweeping();
