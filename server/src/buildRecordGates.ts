@@ -28,6 +28,7 @@
 import { query } from './pg';
 import * as reuse from './reuseCheck';
 import * as engineEvents from './engineEvents';
+import type { Check } from './writeGuards';
 
 export const RULE = {
   strong: 0.7,
@@ -44,7 +45,7 @@ const APPROVERS = ['U0AEW3TBYH1', 'U0A9V97949F'];
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 
 export interface GateRefusal { ok: false; gate: 'EDVU' | 'WRY3'; reason: string; message: string; missing?: string[] }
-export type GateResult = { ok: true; fields: Record<string, unknown>; checks: Array<{ guard: string; result: string; note?: string }> } | GateRefusal;
+export type GateResult = { ok: true; fields: Record<string, unknown>; checks: Array<Check> } | GateRefusal;
 
 const BUILD_WORDS = /\b(build|builds|building|implement\w*|wire|wiring|integrat\w*|automat\w*|ship|deploy\w*|develop\w*|prototyp\w*|refactor\w*|migrat\w*|firmware|pcb|fabricat\w*|assembl\w*|3d[- ]?print\w*|new (?:tool|route|endpoint|page|tab|workflow|gate|feature|agent|service|table|migration)s?)\b/i;
 /** Pure: does a record's text read as build work? */
@@ -168,7 +169,7 @@ async function blocked(type: string, r: GateRefusal, subject: string, requester:
 
 /** On create_record (loops, commercial). Returns the fields to write (reuse_check added) or a refusal. */
 export async function onCreate(kind: string, fields: Record<string, unknown>, requester: string, opts: { dry_run?: boolean } = {}): Promise<GateResult> {
-  const checks: Array<{ guard: string; result: string; note?: string }> = [];
+  const checks: Array<Check> = [];
   const out = { ...fields };
   if (kind !== 'loops' && kind !== 'commercial') return { ok: true, fields: out, checks };
   const text = workText(kind, out);
@@ -200,7 +201,7 @@ export async function onCreate(kind: string, fields: Record<string, unknown>, re
   return { ok: true, fields: out, checks };
 }
 
-async function p1Check(fields: Record<string, unknown>, selfId: string, requester: string, opts: { dry_run?: boolean }, how: string): Promise<{ ok: true; check: { guard: string; result: string; note?: string } } | GateRefusal> {
+async function p1Check(fields: Record<string, unknown>, selfId: string, requester: string, opts: { dry_run?: boolean }, how: string): Promise<{ ok: true; check: Check } | GateRefusal> {
   const assignee = str(fields.working_builder) || str(fields['Assignee Slack User ID']);
   const j = judgeThisSlips(fields.this_slips, selfId);
   let refusal: GateRefusal | null = j.ok ? null : j;
@@ -215,7 +216,7 @@ async function p1Check(fields: Record<string, unknown>, selfId: string, requeste
 }
 
 /** On update_record of a loop: gates only a P1 loop being reassigned, or an update that makes it P1. */
-export async function onUpdate(kind: string, before: Record<string, unknown>, change: Record<string, unknown>, selfId: string, requester: string, opts: { dry_run?: boolean } = {}): Promise<{ ok: true; check?: { guard: string; result: string; note?: string } } | GateRefusal> {
+export async function onUpdate(kind: string, before: Record<string, unknown>, change: Record<string, unknown>, selfId: string, requester: string, opts: { dry_run?: boolean } = {}): Promise<{ ok: true; check?: Check } | GateRefusal> {
   if (kind !== 'loops') return { ok: true };
   const after: Record<string, unknown> = { ...before, ...change };
   if (!isP1(after)) return { ok: true };
