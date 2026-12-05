@@ -183,6 +183,35 @@ function DraftCard({ post }: { post: TwinDraft }) {
           ) : post.doctrine ? (
             <p className="mt-3 text-[12px] text-dim">Doctrine tension: none recorded on this draft.</p>
           ) : null}
+          {post.media ? (
+            <div className="mt-3 rounded-[10px] border border-line p-3 text-[12px]">
+              <p className="font-medium">Clip and still{post.media.card_id ? ` · ${post.media.card_id}` : ''}</p>
+              <p className="mt-1 whitespace-pre-line text-dim">{post.media.narrative}</p>
+              <ul className="mt-2 space-y-2">
+                {post.media.assets.map((a) => (
+                  <li key={a.label}>
+                    <div>
+                      <span className="font-medium">{a.label}</span> · {a.kind}
+                      {a.size ? ` · ${a.size}` : ''}
+                      {a.length_s ? ` · ${a.length_s}s` : ''} ·{' '}
+                      {a.held ? `held: ${a.held_why}` : post.media!.chosen === a.label ? `ships, labelled “${a.ai_label}”` : `labelled “${a.ai_label}”`}
+                    </div>
+                    <div className="text-dim">
+                      {a.tool} · {a.model} · run {a.run_id} ·{' '}
+                      <a className="underline" href={a.ref.startsWith('drive:') ? `https://drive.google.com/file/d/${a.ref.slice(6)}/view` : a.ref} target="_blank" rel="noreferrer">
+                        open
+                      </a>
+                    </div>
+                    <details className="text-dim">
+                      <summary className="cursor-pointer">Prompt</summary>
+                      <p className="mt-1 whitespace-pre-line">{a.prompt}</p>
+                    </details>
+                  </li>
+                ))}
+              </ul>
+              {post.media.chosen ? <p className="mt-2">Ships: {post.media.chosen}. {post.media.chosen_why}</p> : <p className="mt-2 text-dim">No asset chosen to ship yet.</p>}
+            </div>
+          ) : null}
           {post.decisions.length ? (
             <details className="mt-3 text-[12px] text-dim">
               <summary className="cursor-pointer">Every decision ({post.decisions.length})</summary>

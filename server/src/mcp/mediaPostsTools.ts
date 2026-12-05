@@ -332,5 +332,43 @@ export const noteMediaPost: ToolDefinition = {
   },
 };
 
+export const setMediaPostMedia: ToolDefinition = {
+  name: 'set_media_post_media',
+  description:
+    "Set a Media Twin draft's clip and still (5 Dec 2026, Jason: SOPs b147f728 and 8a46ab08): each asset with where it lives (https link or drive:<file id>), its prompt, run_id, tool and model, size and length, the label it carries in public (ai_label, e.g. AI-generated concept), or held with why; the narrative (where on the rack, what is shown, what was wrong, what we did, what changed and why it matters, 80 characters or more); and which asset ships (chosen, chosen_why), never a held one. A rewrite keeps this block, so V2 carries the same clip and still. HELD HERE: requester_user_id is Jason or Destiny; refused on a superseded draft. It changes no text, decision or post. dry_run writes nothing. One media_post_media_set event; audited on engine_mcp_writes.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      post_id: { type: 'string' },
+      media: {
+        type: 'object',
+        description: '{ assets: [{kind: clip|still, label, ref, prompt, run_id, tool, model, size, length_s, ai_label, held, held_why}], narrative, chosen, chosen_why, card_id }',
+      },
+      requester_user_id: { type: 'string' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['post_id', 'media', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: "Set a Media Twin draft's clip and still" },
+  handler: async (args, deps) => {
+    const dry = args.dry_run === true;
+    const requester = str(args, 'requester_user_id');
+    const audit = await auditOpen({ tool: 'set_media_post_media', args, access: deps.access, kind: 'media_posts', requester, dry_run: dry });
+    try {
+      const out = await posts.setMedia(str(args, 'post_id'), { media: args.media, by: requester, dry_run: dry });
+      await auditClose(audit, { outcome: dry ? 'dry_run' : 'written', natural_id: str(args, 'post_id') });
+      return { ...out, audit_id: audit };
+    } catch (e) {
+      if (e instanceof posts.MediaPostError) {
+        await auditClose(audit, { outcome: 'refused', detail: e.reason, natural_id: str(args, 'post_id') });
+        return { ok: false, reason: e.reason, message: e.message, audit_id: audit };
+      }
+      await auditClose(audit, { outcome: 'failed', detail: String(e), natural_id: str(args, 'post_id') });
+      throw e;
+    }
+  },
+};
+
 export const MEDIA_POSTS_READ_TOOLS: ToolDefinition[] = [readMediaPosts];
-export const MEDIA_POSTS_WRITE_TOOLS: ToolDefinition[] = [editMediaPost, approveMediaPost, recordMediaPostLink, markMediaPattern, setMediaPostPattern, noteMediaPost];
+export const MEDIA_POSTS_WRITE_TOOLS: ToolDefinition[] = [editMediaPost, approveMediaPost, recordMediaPostLink, markMediaPattern, setMediaPostPattern, noteMediaPost, setMediaPostMedia];

@@ -840,6 +840,14 @@ export interface TwinDraft {
     occasion_exempt: string | null;
     tensions: { line_wanted: string; product_today: string; wording_used: string }[];
   } | null;
+  /** The clip and still with their generation record, the narrative and the asset that ships (5 Dec 2026). */
+  media?: {
+    assets: { kind: 'clip' | 'still'; label: string; ref: string; prompt: string; run_id: string; tool: string; model: string; size: string | null; length_s: number | null; ai_label: string | null; held: boolean; held_why: string | null }[];
+    narrative: string;
+    chosen: string | null;
+    chosen_why: string | null;
+    card_id: string | null;
+  } | null;
   drafted_by: string;
   slack_channel: string | null;
   slack_ts: string | null;

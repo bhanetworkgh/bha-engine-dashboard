@@ -495,6 +495,8 @@ export interface MediaPost {
   doctrine?: DoctrineRecord | null;
   /** Why a draft was allowed to stand or held, in Jason's or Destiny's words (1 Dec 2026). Append-only. */
   governance_notes?: GovernanceNote[];
+  /** The clip and still with their generation record, the narrative and the asset chosen to ship (5 Dec 2026). */
+  media?: MediaBlock | null;
   drafted_by: string;
   slack_channel: string | null;
   slack_ts: string | null;
@@ -546,7 +548,7 @@ export function tagPlatform(p: PlatformDraft, platform: string, postId: string, 
 }
 
 const COLS = `post_id, run_date, occasion, occasion_label, angle, revision, parent_post_id, pattern_ref, status, card, images, platforms,
-  claim_check_status, sources, doctrine, governance_notes, drafted_by, slack_channel, slack_ts, test, created_at, updated_at`;
+  claim_check_status, sources, doctrine, governance_notes, media, drafted_by, slack_channel, slack_ts, test, created_at, updated_at`;
 
 function show(r: Record<string, unknown>): MediaPost {
   const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
@@ -603,6 +605,8 @@ export interface CreateInput {
   format?: string | null;
   /** A v1 asset this draft makes (engine_media_assets), so the measurement page puts it on that asset's row. */
   asset_key?: string | null;
+  /** The clip and still with their generation record and the narrative (parseMedia). A rewrite keeps the parent's. */
+  media?: unknown;
   drafted_by?: string | null;
   test?: boolean;
   dry_run?: boolean;
@@ -619,6 +623,7 @@ export async function create(input: CreateInput) {
   if (unknown.length) refuse('bad_value', `Unknown platform: ${unknown.join(', ')}. The platforms are ${PLATFORMS.join(', ')}.`);
   const card = (input.card && typeof input.card === 'object' ? input.card : {}) as Record<string, unknown>;
   const cardCheck = cardClaimCheck(card);
+  const ownMedia = input.media != null ? parseMedia(input.media, s(input.drafted_by, 80) ?? 'media_twin') : null;
 
   // A rewrite carries the parent's records, so its failure story is checked against them too.
   const parentForSources = s(input.parent_post_id, 40);
@@ -722,6 +727,7 @@ export async function create(input: CreateInput) {
       claim_check_status: overall,
       sources: (() => { const x = { ...((input.sources && typeof input.sources === 'object' ? input.sources : {}) as Record<string, unknown>) }; delete x.doctrine_check; if (assetKey) x.asset_key = assetKey; return x; })(),
       doctrine: doc.record,
+      media: ownMedia ?? parent?.media ?? null,
       drafted_by: s(input.drafted_by, 80) ?? 'media_twin',
       slack_channel: null,
       slack_ts: null,
@@ -732,15 +738,15 @@ export async function create(input: CreateInput) {
     if (input.dry_run) return { ok: true, written: false, dry_run: true, post, message: `Dry run: ${overall} draft, nothing written.` };
     await db.query(
       `INSERT INTO engine_media_posts (post_id, run_date, occasion, occasion_label, angle, revision, parent_post_id, status, card, images, platforms,
-         claim_check_status, sources, drafted_by, test, doctrine)
-       VALUES ($1,$2::date,$3,$4,$5,$6,$7,$8,$9::jsonb,'[]'::jsonb,$10::jsonb,$11,$12::jsonb,$13,$14,$15::jsonb)`,
-      [id, post.run_date, post.occasion, post.occasion_label, post.angle, post.revision, post.parent_post_id, post.status, JSON.stringify(card), JSON.stringify(platforms), overall, JSON.stringify(post.sources), post.drafted_by, post.test, JSON.stringify(doc.record)],
+         claim_check_status, sources, drafted_by, test, doctrine, media)
+       VALUES ($1,$2::date,$3,$4,$5,$6,$7,$8,$9::jsonb,'[]'::jsonb,$10::jsonb,$11,$12::jsonb,$13,$14,$15::jsonb,$16::jsonb)`,
+      [id, post.run_date, post.occasion, post.occasion_label, post.angle, post.revision, post.parent_post_id, post.status, JSON.stringify(card), JSON.stringify(platforms), overall, JSON.stringify(post.sources), post.drafted_by, post.test, JSON.stringify(doc.record), post.media ? JSON.stringify(post.media) : null],
     );
     if (parent) await db.query(`UPDATE engine_media_posts SET status = 'superseded', updated_at = now() WHERE post_id = $1`, [parent.post_id]);
     // A rewrite stays on its pattern, so Jason's gate reads the same on revision 2.
     if (parent?.pattern_ref) await db.query(`UPDATE engine_media_posts SET pattern_ref = $2 WHERE post_id = $1`, [id, parent.pattern_ref]);
     await record(
-      { event_type: 'media_post_drafted', subject_id: id, lane: 'MEDIA', actor: post.drafted_by, source_ref: parent?.post_id ?? null, detail: { schema: SCHEMA, revision: post.revision, parent_post_id: post.parent_post_id, occasion: post.occasion, platforms: Object.keys(platforms), claim_check_status: overall, test: post.test, doctrine_tensions: doc.record.tensions.length, doctrine_exempt: Boolean(doc.record.occasion_exempt) } },
+      { event_type: 'media_post_drafted', subject_id: id, lane: 'MEDIA', actor: post.drafted_by, source_ref: parent?.post_id ?? null, detail: { schema: SCHEMA, revision: post.revision, parent_post_id: post.parent_post_id, occasion: post.occasion, platforms: Object.keys(platforms), claim_check_status: overall, test: post.test, doctrine_tensions: doc.record.tensions.length, doctrine_exempt: Boolean(doc.record.occasion_exempt), media: post.media ? { assets: post.media.assets.map((a) => a.label), chosen: post.media.chosen, inherited: !ownMedia } : null } },
       db,
     );
     events.changed('media_posts', id, db);
@@ -975,6 +981,104 @@ export async function setPattern(postId: string, input: { pattern_ref?: unknown;
     await record({ event_type: 'media_post_pattern_set', subject_id: postId, lane: 'MEDIA', actor: by!, source_ref: row!.slack_ts, detail: { schema: SCHEMA, pattern_ref: ref, was: row!.pattern_ref ?? null } }, db);
     events.changed('media_posts', postId, db);
     return { ok: true, written: true, post_id: postId, pattern_ref: ref };
+  });
+}
+
+/* ----------------------------------------------------------------- media (clip and still) */
+
+/**
+ * A draft's clip and still (5 Dec 2026, Destiny — Jason in C0AFR4BH9UH 1796325738.522079 and 1796415930.613339).
+ * Each asset carries where it lives and its generation record (prompt, run id, tool, model), so a reader can trace
+ * it; the narrative is the asset Jason and Genie read first (SOP 8a46ab08); an asset not held carries its public
+ * label (SOP b147f728, "AI-generated concept"). The asset chosen to ship is one not held, with why. A rewrite keeps
+ * the block, so V2 of a draft carries the same clip and still. Pure.
+ */
+export const MEDIA_SOPS = ['b147f728-865c-4c75-b57b-ff16e5afe309', '8a46ab08-073f-41f9-a237-d2bb711e24fc'];
+export interface MediaAsset {
+  kind: 'clip' | 'still';
+  label: string;
+  ref: string;
+  prompt: string;
+  run_id: string;
+  tool: string;
+  model: string;
+  size: string | null;
+  length_s: number | null;
+  ai_label: string | null;
+  held: boolean;
+  held_why: string | null;
+}
+export interface MediaBlock {
+  assets: MediaAsset[];
+  narrative: string;
+  chosen: string | null;
+  chosen_why: string | null;
+  card_id: string | null;
+  sops: string[];
+  set_by: string;
+  set_at: string;
+}
+
+export function parseMedia(input: unknown, by: string, now = new Date().toISOString()): MediaBlock {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) refuse('bad_value', 'media must be an object: {assets, narrative, chosen, chosen_why, card_id}.');
+  const m = input as Record<string, unknown>;
+  const raw = Array.isArray(m.assets) ? (m.assets as Record<string, unknown>[]) : refuse('missing_field', 'media.assets must be a list of the clip and the still.');
+  if (!raw.length || raw.length > 4) refuse('bad_value', 'media.assets holds one to four assets.');
+  const labels = new Set<string>();
+  const assets: MediaAsset[] = raw.map((a, i) => {
+    const at = `media.assets[${i}]`;
+    const kind = String(a?.kind ?? '');
+    if (kind !== 'clip' && kind !== 'still') refuse('bad_value', `${at}.kind must be clip or still.`);
+    const label = s(a.label, 40) ?? refuse('missing_field', `${at} needs a label (e.g. V1, IMG1).`);
+    if (labels.has(label!)) refuse('bad_value', `Two assets are labelled ${label}.`);
+    labels.add(label!);
+    const ref = s(a.ref, 500) ?? refuse('missing_field', `${at} needs ref: an https link or drive:<file id>.`);
+    if (!/^https:\/\//.test(ref!) && !/^drive:[A-Za-z0-9_-]{10,}$/.test(ref!)) refuse('bad_value', `${at}.ref must be an https link or drive:<file id>.`);
+    const need = (k: string, max = 4000) => s(a[k], max) ?? refuse('missing_field', `${label} has no ${k}: every asset carries its prompt, run_id, tool and model.`);
+    const held = a.held === true;
+    const held_why = s(a.held_why, 600);
+    if (held && (!held_why || held_why.length < 10)) refuse('missing_field', `${label} is held, so it needs held_why (10 characters or more).`);
+    const ai_label = s(a.ai_label, 200);
+    if (!held && !ai_label) refuse('missing_field', `${label} is not held, so it needs ai_label: the label it carries in public (SOP b147f728, "AI-generated concept").`);
+    const len = a.length_s == null ? null : Number(a.length_s);
+    return {
+      kind: kind as 'clip' | 'still', label: label!, ref: ref!, prompt: need('prompt')!, run_id: need('run_id', 200)!, tool: need('tool', 200)!, model: need('model', 200)!,
+      size: s(a.size, 60), length_s: len != null && Number.isFinite(len) && len > 0 ? len : null, ai_label, held, held_why: held ? held_why : null,
+    };
+  });
+  const narrative = s(m.narrative, 6000);
+  if (!narrative || narrative.length < 80) refuse('narrative_required', 'media.narrative is required (80 characters or more): where on the rack, what is shown, what was wrong, what we did, what changed and why it matters (SOP 8a46ab08).');
+  const chosen = s(m.chosen, 40);
+  const chosen_why = s(m.chosen_why, 1000);
+  if (chosen) {
+    const a = assets.find((x) => x.label === chosen);
+    if (!a) refuse('bad_value', `media.chosen names ${chosen}, which is not one of the assets (${[...labels].join(', ')}).`);
+    if (a!.held) refuse('bad_value', `${chosen} is held, so it cannot be the asset that ships.`);
+    if (!chosen_why || chosen_why.length < 10) refuse('missing_field', 'media.chosen_why says why that asset ships (10 characters or more).');
+  }
+  const card = s(m.card_id, 60);
+  if (card && !/^CARD-\d+-[A-Z0-9]{4}$/.test(card)) refuse('bad_value', 'media.card_id must be a CARD- id.');
+  return { assets, narrative: narrative!, chosen, chosen_why: chosen ? chosen_why : null, card_id: card, sops: [...MEDIA_SOPS], set_by: by, set_at: now };
+}
+
+/**
+ * Sets a draft's media block (Jason or Destiny), for a draft written before it carried one or to record the asset
+ * chosen. Refused on a superseded draft, which a rewrite replaced. One media_post_media_set event with the block it
+ * replaced.
+ */
+export async function setMedia(postId: string, input: { media?: unknown; by?: unknown; dry_run?: unknown }) {
+  const by = bare(s(input.by, 40));
+  if (!by || !OWNERS[by]) refuse('not_permitted', `Only Jason or Destiny set a draft's clip and still${by ? `; ${by} is not one of them` : ''}.`, 403);
+  const media = parseMedia(input.media, by!);
+  return withTransaction(async (db) => {
+    const row = await one(db, postId, true);
+    if (!row) refuse('not_found', `No Media Twin post ${postId}.`, 404);
+    if (row!.status === 'superseded') refuse('superseded', `${postId} was replaced by a rewrite; set the media on the newest revision.`, 409);
+    if (input.dry_run === true) return { ok: true, dry_run: true, written: false, post_id: postId, media };
+    await db.query(`UPDATE engine_media_posts SET media = $2::jsonb, updated_at = now() WHERE post_id = $1`, [postId, JSON.stringify(media)]);
+    await record({ event_type: 'media_post_media_set', subject_id: postId, lane: 'MEDIA', actor: by!, source_ref: media.card_id, detail: { schema: SCHEMA, assets: media.assets.map((a) => ({ label: a.label, kind: a.kind, held: a.held })), chosen: media.chosen, had_before: Boolean(row!.media) } }, db);
+    events.changed('media_posts', postId, db);
+    return { ok: true, written: true, post_id: postId, media };
   });
 }
 

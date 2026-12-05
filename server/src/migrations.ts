@@ -5830,6 +5830,13 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
           AND (kind = 'feed_silent' OR (kind = 'offline' AND (lower(device_id) = ANY(ARRAY['pi_gateway_01','uno_board_01','rack1_mq7','rack1_soil','rack1_tank','rack1_wtemp','rack2_dht']) OR lower(device_id) LIKE 'relay%')))`,
     ],
   },
+  {
+    // A Media Twin draft carries its clip and still with their generation record and the narrative (5 Dec 2026,
+    // Destiny — Jason in C0AFR4BH9UH 1796415930.613339, SOPs b147f728 and 8a46ab08). A rewrite keeps it.
+    id: 188,
+    name: 'engine_media_posts.media (5 Dec 2026, Destiny)',
+    statements: [`ALTER TABLE engine_media_posts ADD COLUMN IF NOT EXISTS media jsonb`],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
