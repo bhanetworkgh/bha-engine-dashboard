@@ -1,7 +1,8 @@
 /* A Media Twin draft's clip and still (5 Dec 2026, Jason: SOPs b147f728 and 8a46ab08). No database. */
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const dist = process.env.DIST || path.join(__dirname, '..', '..', 'server-dist');
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'x';
+const dist = path.join(process.env.SERVER_DIST || path.join(__dirname, '../../server-dist'), 'server/src');
 const posts = require(path.join(dist, 'mediaPosts.js'));
 
 let n = 0;
