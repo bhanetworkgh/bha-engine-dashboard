@@ -17304,3 +17304,10 @@ Files:      server/src/repairs.ts. Bridge: src/codeRepair.js, src/server.js, tes
 Problem:    The bridge only edited n8n workflows. Genie's coding helper was removed on 17 Nov in the rebuild, and its retry scanner only re-runs a tool with a stored strategy, so a code_fix incident sat open.
 Fix:        Genie sends a new code_fix incident to the bridge's POST /fix-code (the inbound key). The bridge has Claude Code write a failing test and the fix in a clone (src/ and test/ only), pushes to self-heal/<id>, waits for Genie's CI, pushes the green commit to master, waits for Genie's /health to report it (reverts it if it never goes live), then reports to /api/engine/repair and to Genie's /api/genie/repair-result, which posts in #bha-self-healing and closes the incident open → retrying → self_healed. A fault repaired in the last 7 days is not tried again. Here: a code repair row (workflow id github:…) links to its commit and is refused for the n8n revert, which names git revert instead.
 Decision:   CI on GitHub, not on the bridge: the bridge is a 512 MB starter instance and Genie's build and suite would not fit beside Claude Code. Needs GENIE_REPO_PUSH_TOKEN on the bridge (Contents write, Actions read on bhanetworkgh/genie); until it is set every request reports skipped, naming it.
+
+## 2026-12-05 16:40 — read_sop returns an SOP's tags
+Intent:     Jason's tag thread (C0AFR4BH9UH 1792517879.363799): Genie could not confirm the four tags edit_sop set on SOP ad894374, because read_sop never returned tags.
+Files:      server/src/mcp/sopTools.ts
+Problem:    read_sop answered title, dates, source link and text only; a tag set by edit_sop (audits 10311, 10312) was invisible to every reader, so Genie told Jason it could not verify them.
+Fix:        read_sop now returns `tags` (metadata.tags, an empty list when none). Description names tags.
+Decision:   No new tool: the read that agents already use carries the field.

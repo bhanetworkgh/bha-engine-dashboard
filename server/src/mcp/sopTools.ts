@@ -371,7 +371,7 @@ const normTitle = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').tri
 export const readSopTool: ToolDefinition = {
   name: 'read_sop',
   description:
-    'Read one SOP in full: its whole text, title, id, dates and source link. Use it after a search finds an SOP, because a search returns pieces of a document and the piece you need may not be among them. Before telling a blocked person how to clear something from a builder\'s Operator Playbook ("SOP -- Operator Playbook: <name>"), read that playbook whole with this tool and answer from the section that matches. Name the SOP by id (the BHARAG document id a search returns) or by its exact title. A title that matches nothing returns the closest SOP titles and their ids; nothing is guessed. Read only.',
+    'Read one SOP in full: its whole text, title, id, dates, tags and source link. Use it after a search finds an SOP, because a search returns pieces of a document and the piece you need may not be among them. Before telling a blocked person how to clear something from a builder\'s Operator Playbook ("SOP -- Operator Playbook: <name>"), read that playbook whole with this tool and answer from the section that matches. Name the SOP by id (the BHARAG document id a search returns) or by its exact title. A title that matches nothing returns the closest SOP titles and their ids; nothing is guessed. Read only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -424,6 +424,7 @@ export const readSopTool: ToolDefinition = {
       created_at: d.sop.created_at,
       updated_at: d.sop.updated_at,
       source_link: d.sop.source_link,
+      tags: Array.isArray((d.sop.metadata as Record<string, unknown> | null)?.tags) ? ((d.sop.metadata as Record<string, unknown>).tags as unknown[]).map((t) => String(t)) : [],
       same_title: d.sop.same_title,
       content: truncated ? content.slice(0, MAX_SOP_CHARS) : content,
       content_chars: content.length,
