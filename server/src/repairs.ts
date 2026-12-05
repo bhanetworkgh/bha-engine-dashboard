@@ -537,6 +537,8 @@ function revertBlock(r: Row): string | null {
     return `Only a repair is revertible, and this one is recorded as ${r.outcome.replace(/_/g, ' ')} — nothing was changed, so there is nothing to put back.`;
   }
   if (r.reverted_at) return `Already reverted${r.reverted_by ? ` by ${r.reverted_by}` : ''} at ${iso(r.reverted_at)}.`;
+  // A repair of Genie's own code (5 Dec 2026) is a git commit, not an n8n version: it is undone with a git revert.
+  if (isCodeRepair(r)) return `This repair is a commit to ${codeRepo(r)}, not an n8n workflow. Undo it with a git revert of ${r.version_after ?? 'its commit'} on master.`;
   if (!r.version_before) return 'No restore point was recorded for this repair, so there is no version to go back to.';
   if (!r.workflow_id) return 'This row does not name a workflow id, so there is nothing to restore.';
   if (!snapshotOf(r.payload)) {
@@ -544,6 +546,15 @@ function revertBlock(r: Row): string | null {
   }
   if (!n8nConfigured()) return `${N8N_API_VAR} is not set on this server, so n8n cannot be asked to take the older version back.`;
   return null;
+}
+
+/** A repair of a repository's code rather than an n8n workflow (bha-repair-bridge POST /fix-code, 5 Dec 2026). */
+export function isCodeRepair(r: { workflow_id: string | null }): boolean {
+  return Boolean(r.workflow_id?.startsWith('github:'));
+}
+
+function codeRepo(r: { workflow_id: string | null }): string {
+  return (r.workflow_id ?? '').replace(/^github:/, '').split('#')[0];
 }
 
 function toRepair(r: Row): Repair {
@@ -570,7 +581,9 @@ function toRepair(r: Row): Repair {
     reverted_at: iso(r.reverted_at),
     reverted_by: r.reverted_by,
     created_at: r.created_at.toISOString(),
-    execution_url: r.workflow_id && r.execution_id ? `${n8nHost()}/workflow/${r.workflow_id}/executions/${r.execution_id}` : null,
+    execution_url: isCodeRepair(r)
+      ? (r.version_after ? `https://github.com/${codeRepo(r)}/commit/${r.version_after}` : null)
+      : r.workflow_id && r.execution_id ? `${n8nHost()}/workflow/${r.workflow_id}/executions/${r.execution_id}` : null,
     can_revert: blocked === null,
     revert_blocked_reason: blocked,
     ...preparedOf(r.payload),
