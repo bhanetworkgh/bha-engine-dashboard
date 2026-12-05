@@ -168,8 +168,10 @@ export async function request(b: Row): Promise<Row> {
   const args = b.args && typeof b.args === 'object' ? b.args : {};
   // In the app the same call asked by two people is two requests: each decides their own.
   const digest = surface === 'chat' ? createHash('sha256').update(JSON.stringify([server, tool, args ?? {}, 'chat', requester])).digest('hex') : digestOf(server, tool, args);
-  const held = await query<Row>(`SELECT id, card_ts FROM engine_genie_approvals WHERE digest = $1 AND status = 'pending' AND expires_at > now()`, [digest]);
-  if (held.rows[0]) return { ok: true, id: held.rows[0].id, repeat: true, card_ts: held.rows[0].card_ts };
+  const held = await query<Row>(`SELECT id, card_ts, plan FROM engine_genie_approvals WHERE digest = $1 AND status = 'pending' AND expires_at > now()`, [digest]);
+  // 5 Dec 2026: the plan rides on a repeat too, so a card that was never posted (the first ask timed out after the
+  // row was stored, GAP-1796498320584-KKBX) can still be posted whole on the repeat.
+  if (held.rows[0]) return { ok: true, id: held.rows[0].id, repeat: true, card_ts: held.rows[0].card_ts, plan: held.rows[0].plan ?? null };
   // A dry run writes nothing, so it is never held for a card (30 Nov 2026: one was approved and reported "saved").
   if (server === 'dashboard' && (b.args as Row | undefined)?.dry_run === true) throw new ApprovalError(422, 'A dry run writes nothing and is not held for approval: run it directly.');
   // Genie's approval id never makes a different request: it is added to the call only after the click.

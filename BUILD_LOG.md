@@ -17348,3 +17348,9 @@ Intent:     Build what Destiny promised Jason in DM D0AF0DG8ZPY 1796405808.60367
 Files:      server/src/proofRule.ts (new, landed earlier inside 6ad2e23 by a parallel commit, unused until now), server/src/proofWatch.ts (new), server/src/writeGuards.ts, server/src/mcp/writeTools.ts, server/src/mcp/decisionWatchTools.ts, server/src/index.ts, server/test/proof-watch.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md
 Fix:        planUpdate takes opts.agent and the archive reason; a watched builder's loop close is refused proof_required on an agent token and noted for a person. close_decision_watch refuses proof_type_required on an agent token. proofWatch sweeps every 5 minutes: marks or clears the card (after the review's own buttons, so reviewCard.rebuild still finds its actions block first), reads replies to nudges, and sends the Monday DM once (claim event, deleted when the DM is refused). The PTN- dispatch sits first in /api/engine/approvals/decide.
 Decision:   The nudge asks in the builder's log channel, not only by DM: Bays cannot read DMs back (missing_scope), so the thread is where the answer is read. Cards are marked only for logs from 1 Dec 2026, the week the rule was set. Weeks before 5 Dec are shown as the baseline; nothing here touches pay.
+
+## 2026-12-05 20:45 — A Genie approval whose card never posted gets it on the repeat
+Intent:     Re-open the 7J09 black-box test for Jason. GAP-1796498320584-KKBX was stored but no card appeared.
+Files:      server/src/genieApprovals.ts (and the genie repo's slack.ts and genieControl.ts)
+Problem:    Genie's approval_request timed out at 30 s after the dashboard had stored the row; Genie's retry came back repeat: true, and Genie returned "awaiting approval" without posting a card, so nobody could decide it.
+Fix:        The repeat answer carries the plan as well as card_ts; Genie posts the card when a repeat has none, and waits 60 s for approval_request.
