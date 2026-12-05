@@ -61,7 +61,15 @@ export const isNudgeId = (id: string) => /^PTN-\d+$/.test(id);
 
 /** The card with our blocks taken off and, where the log still has no proof type, put back on. Pure. */
 export function markCard(blocks: Block[], rowId: string, proofType: string | null, nudged: { by: string; at: string } | null = null): Block[] {
-  const base = blocks.filter((b) => b.block_id !== MISSING_ID && b.block_id !== NUDGE_ID);
+  // Slack reads a card back with ">" as "&gt;", so a section that fit when posted can come back past 3,000 characters
+  // and the update is refused invalid_blocks (reviewCard.rebuild holds every section to the limit for the same reason).
+  const base = blocks
+    .filter((b) => b.block_id !== MISSING_ID && b.block_id !== NUDGE_ID)
+    .map((b) => {
+      const t = (b as { text?: { text?: unknown } }).text;
+      if (b.type === 'section' && t && typeof t.text === 'string' && t.text.length > 3000) return { ...b, text: { ...t, text: `${t.text.slice(0, 2990)}…` } };
+      return b;
+    });
   if (proofType) {
     return [...base, { type: 'context', block_id: MISSING_ID, elements: [{ type: 'mrkdwn', text: `Proof type on record: ${proofType.slice(0, 200)}` }] }];
   }
@@ -139,7 +147,7 @@ export async function cardSweep(opts: { dry?: boolean } = {}): Promise<CardPass>
     if (blocks.length > 50) { out.failed.push({ id, error: 'the card would pass Slack\'s 50 blocks' }); continue; }
     if (opts.dry) { (pt ? out.cleared : out.marked).push(id); continue; }
     const u = await slack.botCall('chat.update', { channel, ts, text: card.text.slice(0, 300) || 'Builder log review', blocks });
-    if (!u.ok) { out.failed.push({ id, error: `Slack refused the update: ${String(u.error)}` }); continue; }
+    if (!u.ok) { out.failed.push({ id, error: `Slack refused the update: ${String(u.error)}${(u.response_metadata as { messages?: string[] } | undefined)?.messages?.length ? ` (${(u.response_metadata as { messages: string[] }).messages.slice(0, 3).join('; ')})` : ''}` }); continue; }
     await record({ event_type: 'proof_type_card_marked', subject_id: `codex-row-${row.id}`, lane: 'BAYS', actor: 'proof-watch', source_ref: permalink(channel, ts), detail: { codex: id, state: want, proof_type: pt }, dedupe_key: `ptcard:${row.id}:${want}` });
     (pt ? out.cleared : out.marked).push(id);
   }
