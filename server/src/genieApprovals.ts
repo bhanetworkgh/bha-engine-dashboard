@@ -29,6 +29,7 @@ import * as timers from './timers';
 import { isFormerBuilder } from './sources';
 import * as builder from './genieBuilder';
 import * as buildGate from './buildGate';
+import * as sim from './simulateRun';
 
 export const APPROVERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
 export const APPROVAL_EVENTS = ['genie_approval_requested', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
@@ -294,11 +295,23 @@ export async function decide(b: Row): Promise<Row> {
     }
   }
   const patternsUsed = choice === 'extend' ? matched : [];
+  // Parameters set on the card (5 Dec 2026, LOOP-1796320122196-7J09): only for simulate_conversation, only on an
+  // approve. Checked here and stored with the decision, so the calls Genie makes are exactly the ones approved.
+  let simPlan: sim.SimPlan | null = null;
+  if (b.params != null && status === 'approved') {
+    if (!sim.isSimulate(row)) return { ok: false, reason: 'params_not_allowed', message: 'Only a simulate_conversation request takes parameters on its card.', row };
+    try {
+      simPlan = sim.planFor((row.args as Row | null) ?? {}, (b.params as Row) ?? {});
+    } catch (e) {
+      if (e instanceof sim.SimParamsError) return { ok: false, reason: e.reason, message: `${e.message} Nothing was approved.`, row };
+      throw e;
+    }
+  }
   const claimed = await query<Row>(
     `UPDATE engine_genie_approvals SET status = $2, decided_by = $3, decided_at = now(), choice = $4,
-            plan = jsonb_set(COALESCE(plan, '{}'::jsonb), '{patterns_used}', $5::jsonb), decision_why = $6
+            plan = jsonb_set(COALESCE(plan, '{}'::jsonb), '{patterns_used}', $5::jsonb), decision_why = $6, run_params = $7::jsonb
       WHERE id = $1 AND status = 'pending' RETURNING *`,
-    [id, status, who, choice, JSON.stringify(patternsUsed), why || null],
+    [id, status, who, choice, JSON.stringify(patternsUsed), why || null, simPlan ? JSON.stringify(simPlan) : null],
   );
   if (!claimed.rows[0]) return { ok: false, reason: 'already_decided', message: 'Someone decided this a moment ago.' };
   let gateAnswer: Row | null = null;
@@ -309,7 +322,7 @@ export async function decide(b: Row): Promise<Row> {
       console.error(`[genie-approvals] ${id} gate ${gateId}: choice not logged: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  await log('genie_approval_decided', id, who, { decision: status, choice, server: row.server, tool: row.tool, summary: row.summary, surface: row.surface ?? 'slack', self_approved: row.surface === 'chat' && who === row.requester, ...(row.requires_why ? { protected: true, held_because: row.held_because, why: why || null } : {}) });
+  await log('genie_approval_decided', id, who, { decision: status, choice, server: row.server, tool: row.tool, summary: row.summary, surface: row.surface ?? 'slack', self_approved: row.surface === 'chat' && who === row.requester, ...(simPlan ? { sim_params: simPlan.params, sim_runs: simPlan.runs.length } : {}), ...(row.requires_why ? { protected: true, held_because: row.held_because, why: why || null } : {}) });
   const thread = row.thread_ts ? `${String(row.channel_id)}:${String(row.thread_ts)}` : null;
   // With a gate, the gate's choice is the trust vote; without one (a request from before 2 Dec 2026), the old votes.
   if (!gateAnswer) for (const p of matched) {

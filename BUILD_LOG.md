@@ -17318,3 +17318,9 @@ Files:      server/src/watchSupervisor.ts
 Problem:    run_watch_supervisor (dry run, audit 10758): "operator does not exist: text >= timestamp with time zone". codexFor compared engine_codex_submissions.created_time (text, sometimes null) with a timestamptz, so every pass threw on the first watch without a review card or CODEX id, and the timer only logged it.
 Fix:        Compare coalesce(created_time, Timestamp) cast to timestamptz only when it is an ISO date. A failed pass now records one watch_supervisor_failed event an hour.
 Decision:   Still shadow mode; nothing closes a watch.
+
+## 2026-12-05 20:30 — Parameters on Genie's simulate_conversation approval card (7J09)
+Intent:     Jason denied GAP-1796319662472-NT1A because the card could only approve one fixed call: he wants to pick channels, persona and run limits, then approve in one step (LOOP-1796320122196-7J09).
+Files:      server/src/simulateRun.ts (new), server/src/genieApprovals.ts, server/src/migrations.ts (192), server/test/simulate-params.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md
+Fix:        approval_decide takes params for an ElevenLabs simulate_conversation request; simulateRun.planFor checks them and builds the exact calls, stored as run_params with the decision. Genie's card and pop-up are in the genie repo.
+Decision:   Limits are capped (5 runs a channel, 20 turns, 30 minutes) so one click cannot run up the ElevenLabs bill; only the two live vFarm Assist agents can be reached.

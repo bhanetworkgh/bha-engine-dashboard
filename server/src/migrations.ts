@@ -5837,6 +5837,13 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     name: 'engine_media_posts.media (5 Dec 2026, Destiny)',
     statements: [`ALTER TABLE engine_media_posts ADD COLUMN IF NOT EXISTS media jsonb`],
   },
+  {
+    // The simulate_conversation card's parameters (5 Dec 2026, Destiny — LOOP-1796320122196-7J09): the channels,
+    // persona and limits the approver set, and the exact calls they make (simulateRun.ts), kept with the decision.
+    id: 192,
+    name: 'engine_genie_approvals.run_params (5 Dec 2026, Destiny)',
+    statements: [`ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS run_params jsonb`],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
