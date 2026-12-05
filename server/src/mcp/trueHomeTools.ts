@@ -101,7 +101,7 @@ function tableFor(kind: string): string | null {
 export const readRecordHistory: ToolDefinition = {
   name: 'read_record_history',
   description:
-    'The earlier versions of one engine record, newest first: each version is the record as it stood before a change, with the fields that change touched and when. Kept on every write to the record tables by the database itself, so no door can skip it. kind is a record kind (loops, codex, layer0, patterns, commercial, rt-jobs, pay_sessions, channel_tracking, incidents and the others find_records names); give the row `id` or its `natural_id` (a loop_id, a Submission ID, a pattern_id). History starts on 11 Nov 2026: a record changed only before then has none. Read only.',
+    'The earlier versions of one engine record, newest first: each version is the record as it stood before a change, with the fields that change touched and when. Kept on every write to the record tables by the database itself, so no door can skip it. kind is a record kind (loops, codex, layer0, patterns, commercial, rt-jobs, pay_sessions, channel_tracking, incidents and the others find_records names) or decision_watches, which answers from the watch's own dated history; give the row `id` or its `natural_id` (a loop_id, a Submission ID, a pattern_id). History starts on 11 Nov 2026: a record changed only before then has none. Read only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -117,6 +117,17 @@ export const readRecordHistory: ToolDefinition = {
   handler: async (args, deps) => {
     const t0 = Date.now();
     const kind = str(args, 'kind');
+    // A Decision Watch keeps its own dated history on its row (5 Dec 2026: Genie asked for 7YMB's history here and
+    // was told "decision_watches" is not a record kind). Answered from that history, newest first.
+    if (/^(decision_?watch(es)?|watch(es)?|dw)$/i.test(kind)) {
+      const wid = str(args, 'natural_id') || str(args, 'id');
+      if (!wid) return { ok: false, reason: 'id_required', message: 'Give the watch id (DW-...) as natural_id.' };
+      const w = await query<{ status: string; history: Array<Record<string, unknown>> }>(`SELECT status, history FROM engine_decision_watches WHERE watch_id = $1`, [wid]);
+      if (!w.rows[0]) return { ok: false, reason: 'not_found', message: `No watch has the id "${wid}".` };
+      const lim = Math.min(50, Math.max(1, Number(args.limit) || 10));
+      const hist = [...(w.rows[0].history ?? [])].reverse().slice(0, lim);
+      return { ok: true, kind: 'decision_watches', record: wid, status: w.rows[0].status, versions: hist, note: `${hist.length} history line(s) from the watch itself, newest first. list_decision_watches with watch_id reads the watch whole.` };
+    }
     const table = tableFor(kind);
     if (!table) return { ok: false, reason: 'unknown_kind', message: `"${kind}" is not a record kind. One of: ${mirror.KIND_LIST.join(', ')}.` };
     const id = str(args, 'id');

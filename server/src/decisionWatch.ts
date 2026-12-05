@@ -627,7 +627,11 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
   const found = await query<WatchRow>(`SELECT * FROM engine_decision_watches WHERE watch_id = $1`, [watchId]);
   const w = found.rows[0];
   if (!w) return { ok: false, reason: 'not_found', message: `No watch has the id "${watchId}". Use list_decision_watches to find it.` };
-  if (w.status !== 'watching') return { ok: false, reason: 'already_closed', message: `${watchId} is ${w.status}, so its reminders are over and there is nothing to attach a reference to.` };
+  // An escalated watch's record can be brought up to date by Destiny or Jason (5 Dec 2026, Jason in C0ASMPYQLG3
+  // 1796436047.423069: 7YMB still showed the 3DBC call as open after he ruled GO). Only the decision, next step and
+  // references, as a dated history line; it stays escalated and no reminder restarts.
+  const escalatedFix = w.status === 'escalated' && (APPROVERS as readonly string[]).includes(by) && !opts.unlinkRecord && opts.proofGate === undefined && opts.closeOnReply === undefined;
+  if (w.status !== 'watching' && !escalatedFix) return { ok: false, reason: 'already_closed', message: `${watchId} is ${w.status}, so its reminders are over and there is nothing to attach a reference to.${w.status === 'escalated' ? ' Destiny or Jason can still correct its decision, next step and references.' : ''}` };
   const may = by === w.created_by || by === w.owner_user_id || (APPROVERS as readonly string[]).includes(by);
   if (!may) return { ok: false, reason: 'not_permitted', message: `${watchId} can be changed by the person who asked for it, by its owner <@${w.owner_user_id}>, or by Destiny or Jason.` };
   if (opts.unlinkRecord && !(APPROVERS as readonly string[]).includes(by)) return { ok: false, reason: 'not_permitted', message: `Only Destiny or Jason can take the linked record off ${watchId}, because that removes a way it closes.` };
@@ -696,9 +700,9 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
             proof_gate_at = CASE WHEN $12::boolean THEN (CASE WHEN $13::text IS NULL THEN NULL ELSE $15::timestamptz END) ELSE proof_gate_at END,
             decision = COALESCE($16::text, decision),
             history = history || $8::jsonb
-      WHERE watch_id = $1 AND status = 'watching'
+      WHERE watch_id = $1 AND status = $17
       RETURNING *`,
-    [watchId, 'sop_refs' in next, next.sop_refs ?? null, 'ns_refs' in next, next.ns_refs ?? null, 'next_step' in next, next.next_step ?? null, JSON.stringify([{ at: now.toISOString(), what: `updated by ${by}: ${line}` }]), flip, opts.closeOnReply === true, Boolean(unlinked), Boolean(gate), gate?.to ?? null, by, now.toISOString(), decisionTo],
+    [watchId, 'sop_refs' in next, next.sop_refs ?? null, 'ns_refs' in next, next.ns_refs ?? null, 'next_step' in next, next.next_step ?? null, JSON.stringify([{ at: now.toISOString(), what: `updated by ${by}${w.status === 'escalated' ? ' (record corrected after escalation; no reminder restarts)' : ''}: ${line}` }]), flip, opts.closeOnReply === true, Boolean(unlinked), Boolean(gate), gate?.to ?? null, by, now.toISOString(), decisionTo, w.status],
   );
   if (!r.rows[0]) return { ok: false, reason: 'already_closed', message: `${watchId} closed while it was being changed. Nothing was changed.` };
   // Not deduped: every change is its own event.

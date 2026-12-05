@@ -17290,3 +17290,10 @@ Decision:   A held asset cannot be the one that ships, and a narrative under 80 
 Intent:     Set a draft's clip and still from n8n when the connector has not listed set_media_post_media (refresh brought no new tool at 204).
 Files:      server/src/index.ts
 Fix:        The route calls mediaPosts.setMedia, the tool's own function, behind x-dashboard-key, logged on engine_writes; `by` must be Jason or Destiny.
+
+## 2026-12-05 13:45 — Escalated watches can be corrected; watch history is readable
+Intent:     Jason in C0ASMPYQLG3 (1796436047.423069): update 7YMB so the 3DBC call reads GO, and note the record-history tool failing on Decision Watches.
+Files:      server/src/decisionWatch.ts, server/src/mcp/trueHomeTools.ts
+Problem:    update_decision_watch refused 7YMB: "is escalated, so its reminders are over and there is nothing to attach a reference to" (audit 10689). read_record_history answered '"decision_watches" is not a record kind'.
+Fix:        Destiny or Jason may correct an escalated watch's decision, next step and references; it stays escalated, no reminder restarts, the history line says so. read_record_history with kind decision_watches answers from the watch's own dated history.
+Decision:   Unlink, proof gate and close-on-reply stay open-watch only: those change how a watch closes, and an escalated watch no longer closes on anything.
