@@ -38,6 +38,9 @@ assert.equal(ga.applyEdits(call, [{ path: ['fields', 'What'], value: 'x'.repeat(
 assert.equal(ga.applyEdits(call, []).ok, false);
 ok('emptying a field, text past the limit and no edits are refused');
 
+assert.deepEqual(ga.editableFields({ serviceId: 'srv-1', workflowId: 'w', threadTs: '1.2', name: 'Digest' }).map((f) => f.path.join('.')), ['name']);
+ok('camelCase ids are never offered');
+
 assert.ok(ga.APPROVAL_EVENTS.includes('genie_approval_edited'));
 ok('every edit is an engine event');
 

@@ -222,6 +222,8 @@ export async function request(b: Row): Promise<Row> {
  */
 export const EDIT_MAX = 20_000;
 const NOT_EDITABLE = /(^|_)(id|ids|ts|key|uuid|kind|confirm|requester_user_id|natural_id|channel|thread|url|link|token|secret|dry_run)$/i;
+/** camelCase names too: serviceId, workflowId, threadTs, apiKey. */
+const NOT_EDITABLE_CAMEL = /[a-z0-9](Id|Ids|Ts|Key|Uuid|Url|Link|Token|Secret|Channel|Thread)$/;
 type Path = Array<string | number>;
 
 /** The editable text fields of a call's arguments, depth 3, in order. Pure. */
@@ -232,7 +234,7 @@ export function editableFields(args: unknown, limit = 12): Array<{ path: Path; v
     if (typeof v === 'string') {
       const last = path[path.length - 1];
       const key = typeof last === 'number' ? String(path[path.length - 2] ?? '') : String(last ?? '');
-      if (!v.trim() || NOT_EDITABLE.test(key) || path.includes('ask') || path.includes('genie_approval_id')) return;
+      if (!v.trim() || NOT_EDITABLE.test(key) || NOT_EDITABLE_CAMEL.test(key) || path.includes('ask') || path.includes('genie_approval_id')) return;
       out.push({ path, value: v });
       return;
     }
