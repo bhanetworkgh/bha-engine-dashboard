@@ -198,7 +198,10 @@ async function github(path: string, q: Record<string, string> = {}): Promise<boo
 /** Look up one artefact where this dashboard can. null = it cannot be checked from here. */
 export async function resolveArtefact(id: string): Promise<Artefact> {
   try {
-    if (id.startsWith('sha:')) return { id, resolved: await github('/search/commits', { q: `hash:${id.slice(4)} org:${serviceReads.GITHUB_ORG}` }), how: 'a commit in bhanetworkgh' };
+    // GitHub's commit search is incomplete and flaps from pass to pass (5 Dec 2026: the same seven shas on
+    // DW-1794506052139-1E74 came back found and not found on two passes minutes apart), so a bare sha it does not
+    // find is "could not check", never "missing". A full commit URL is still read exactly (gh: below).
+    if (id.startsWith('sha:')) { const found = await github('/search/commits', { q: `hash:${id.slice(4)} org:${serviceReads.GITHUB_ORG}` }); return { id, resolved: found === true ? true : null, how: 'a commit in bhanetworkgh (bare sha, searched)' }; }
     if (id.startsWith('gh:')) {
       const [, repo, kind, ref] = id.split(':');
       const p = kind === 'pull' ? `/repos/${serviceReads.GITHUB_ORG}/${repo}/pulls/${ref}` : `/repos/${serviceReads.GITHUB_ORG}/${repo}/commits/${ref}`;

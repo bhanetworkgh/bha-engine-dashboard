@@ -17364,3 +17364,7 @@ Intent:     The first live pass after d95c0b2 (25 shadow verdicts, 13 still-miss
 Files:      server/src/watchSupervisor.ts, server/test/watch-supervisor.test.cjs
 Fix:        artefactsIn strips commit URLs (read once as gh:), UUIDs and SOP ids before reading bare shas. paySuggest.artefactIds is unchanged, so pay scoring does not move.
 Decision:   The still-missing posts already sent stand; a later pass with a smaller set of gaps posts a new reply under a new key.
+
+## 2026-12-05 20:00 — A bare sha GitHub search does not find is "could not check" (G89F)
+Problem:    Live passes at 19:37 and 19:44 UTC gave DW-1794506052139-1E74 two different sets of "missing" shas: GitHub commit search flaps, so each pass made a new gap set and could post again.
+Fix:        resolveArtefact: a bare sha search that is not a hit is resolved null (could not check). Full commit URLs are still read exactly.
