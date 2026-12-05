@@ -64,7 +64,7 @@ const ID_RE = /\b(LOOP-\d{10,}-[A-Z0-9]{4}|BP-[A-Z0-9]+(?:-[A-Z0-9]+)*|CAND-\d{1
 /** The text EDVU judges: the loop's What, or a card's name and problem. */
 export function workText(kind: string, f: Record<string, unknown>): string {
   if (kind === 'loops') return str(f.What);
-  return [f.card_name, f.name, f.title, f.problem, f.opportunity, f.description].map(str).filter(Boolean).join(' ');
+  return [f.opportunity_title, f.problem, f.description].map(str).filter(Boolean).join(' ');
 }
 
 /**

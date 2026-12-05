@@ -33,6 +33,7 @@ import * as guards from '../writeGuards';
 import * as approvals from '../approvals';
 import * as protectedRecords from '../protectedRecords';
 import * as genieApprovals from '../genieApprovals';
+import * as buildGates from '../buildRecordGates';
 import { McpError } from './source';
 import { currentAgent } from './caller';
 import type { ToolDefinition, ToolDeps } from './tools';
@@ -671,6 +672,16 @@ const createRecord: ToolDefinition = {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, guard_result: plan });
       return refused(plan, { audit_id: audit });
     }
+    if (deps.internal !== 'register_path' && (spec.kind === 'loops' || spec.kind === 'commercial')) {
+      const planFields = (plan.input.fields ?? {}) as Record<string, unknown>;
+      const gate = await buildGates.onCreate(spec.kind, planFields, requester ?? '', { dry_run: dry });
+      if (!gate.ok) {
+        await auditClose(audit, { outcome: 'refused', detail: `${gate.reason}: ${gate.message}`, guard_result: gate });
+        return { ok: false, written: false, reason: gate.reason, message: gate.message, gate: gate.gate, ...(gate.missing ? { missing: gate.missing } : {}), checks: plan.checks, audit_id: audit };
+      }
+      plan.input.fields = gate.fields;
+      plan.checks.push(...gate.checks);
+    }
     const drafter = s(args, 'drafted_by') ?? 'Bays';
     if (dry) {
       await auditClose(audit, { outcome: 'dry_run', natural_id: plan.natural_id, after: plan.input, guard_result: plan.checks });
@@ -871,6 +882,14 @@ const updateRecord: ToolDefinition = {
     if (!plan.ok) {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan });
       return refused(plan, { id: row.id, natural_id: row.natural_id, audit_id: audit });
+    }
+    if (deps.internal !== 'register_path') {
+      const gate = await buildGates.onUpdate(spec.kind, (row.fields ?? {}) as Record<string, unknown>, plan.fields as Record<string, unknown>, String(row.natural_id ?? ''), requester ?? '', { dry_run: dry });
+      if (!gate.ok) {
+        await auditClose(audit, { outcome: 'refused', detail: `${gate.reason}: ${gate.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: gate });
+        return { ok: false, written: false, reason: gate.reason, message: gate.message, gate: gate.gate, id: row.id, natural_id: row.natural_id, audit_id: audit };
+      }
+      if (gate.check) plan.checks.push(gate.check);
     }
     if (dry) {
       const preview = { ...row.fields };

@@ -115,6 +115,7 @@
     "test:builder-trail": "npm run build:server --silent && node server/test/builder-trail.test.cjs",
     "test:build-gate": "npm run build:server --silent && node server/test/build-gate.test.cjs",
     "test:closure-bar": "npm run build:server --silent && node server/test/closure-bar.test.cjs",
+    "test:build-record-gates": "npm run build:server --silent && node server/test/build-record-gates.test.cjs",
     "test:decision-watch-proof": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-proof.test.cjs",
     "test:decision-watch": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch.test.cjs",
     "test:decision-watch-unlink": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-unlink.test.cjs",
