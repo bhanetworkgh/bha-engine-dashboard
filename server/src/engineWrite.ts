@@ -15,6 +15,7 @@
  */
 import * as reuseCheck from './reuseCheck';
 import * as buildGate from './buildGate';
+import * as buildRecordGates from './buildRecordGates';
 import * as layer0Notice from './layer0Notice';
 import * as codeReview from './codeReview';
 import * as paySuggest from './paySuggest';
@@ -145,7 +146,17 @@ export async function postRecord(kind: mirror.MirrorKind, body: mirror.MirrorInp
       const f = body.fields as Record<string, unknown>;
       body = { ...body, fields: await withConfidence(f, await currentCard({ cardId: typeof f.card_id === 'string' ? f.card_id : undefined })) };
     }
+    // EDVU on the log door (5 Dec 2026): a new log loop that reads as build work is tagged, never refused.
+    let edvuFlagged = '';
+    if (kind === 'loops' && !ctx.endpoint.startsWith('mcp:') && body.fields && typeof body.fields === 'object') {
+      const f = body.fields as Record<string, unknown>;
+      const loopId = typeof f.loop_id === 'string' ? f.loop_id : '';
+      const held = loopId ? (await query(`SELECT 1 FROM engine_loops WHERE natural_id = $1 LIMIT 1`, [loopId])).rows.length > 0 : false;
+      const flagged = held ? null : buildRecordGates.flagFromLog(f);
+      if (flagged) { body = { ...body, fields: flagged }; edvuFlagged = loopId; }
+    }
     const result = await mirror.upsert(kind, body, 'engine');
+    if (edvuFlagged && result.inserted) void buildRecordGates.flaggedEvent(edvuFlagged, body.fields as Record<string, unknown>);
     if (kind === 'layer0' && layer0Notice.becameComplete(body.fields as Record<string, unknown>, result.changed)) void layer0Notice.deleteOnComplete(String(result.id)).catch(() => undefined);
     // A log that went through retires any parked copy of the same recording (2026-10-25).
     // Not awaited and never able to fail this write: its outcome is on engine_writes.

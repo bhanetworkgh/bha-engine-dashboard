@@ -17368,3 +17368,10 @@ Decision:   The still-missing posts already sent stand; a later pass with a smal
 ## 2026-12-05 20:00 — A bare sha GitHub search does not find is "could not check" (G89F)
 Problem:    Live passes at 19:37 and 19:44 UTC gave DW-1794506052139-1E74 two different sets of "missing" shas: GitHub commit search flaps, so each pass made a new gap set and could post again.
 Fix:        resolveArtefact: a bare sha search that is not a hit is resolved null (could not check). Full commit URLs are still read exactly.
+
+## 2026-12-05 20:15 — Check-before-build on the log door
+Intent:     Close the second door on EDVU: loops created by n8n through POST /api/engine/loops skipped the gate.
+Files:      server/src/buildRecordGates.ts, server/src/engineWrite.ts, server/test/build-record-gates.test.cjs, CLAUDE.md
+Problem:    209 loops in 30 days came in through that door, all from builders' session logs; refusing them would drop every log's loops.
+Fix:        A new log loop that reads as build work with no EDVU fields is tagged check_before_build: missing and writes one edvu_build_flagged event.
+Decision:   Tag, never refuse, on the log door (Destiny: "do what's best").

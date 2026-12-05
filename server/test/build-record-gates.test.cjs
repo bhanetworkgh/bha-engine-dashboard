@@ -130,3 +130,13 @@ const AHAD = 'U0AG9AHAD00';
 
   console.log(`${passed} build-record-gates checks passed.`);
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// 5 Dec 2026: the log door tags, never refuses.
+{
+  const g2 = g;
+  const f = g2.flagFromLog({ What: 'Build the relay board firmware for rack 2', 'Raised By': 'Kavin G N (session log)' });
+  if (!f || f.check_before_build !== 'missing') throw new Error('a log build loop with no fields is tagged missing');
+  if (g2.flagFromLog({ What: 'Ask Jason about the price' }) !== null) throw new Error('a non-build log loop is not tagged');
+  if (g2.flagFromLog({ What: 'Build the relay board', build_choice: 'new' }) !== null) throw new Error('a declared loop is not tagged');
+  console.log('  ok  the log door tags build loops with no check-before-build, and nothing else');
+}

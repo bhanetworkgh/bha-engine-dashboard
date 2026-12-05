@@ -225,3 +225,23 @@ export async function onUpdate(kind: string, before: Record<string, unknown>, ch
   const slips = 'this_slips' in change ? change.this_slips : undefined;
   return p1Check({ ...after, this_slips: slips }, selfId, requester, opts, becameP1 ? 'made P1' : 'reassigned');
 }
+
+
+/**
+ * The log door (5 Dec 2026, Destiny). Loops made from builders' session logs come in through
+ * POST /api/engine/loops, not the MCP rail, and never carry the check-before-build fields, so refusing them would
+ * drop every log's loops. Instead a new log loop that reads as build work and declares nothing is tagged
+ * `check_before_build: missing` (a new field name) and one `edvu_build_flagged` event is written, so it is visible
+ * and owed, never silent. Pure: decides only; the caller writes.
+ */
+export function flagFromLog(f: Record<string, unknown>): Record<string, unknown> | null {
+  if (str(f.build_choice) || str(f.not_a_build) || str(f.check_before_build)) return null;
+  if (!readsAsBuild(workText('loops', f))) return null;
+  return { ...f, check_before_build: 'missing', check_before_build_note: 'Opened from a session log with no check-before-build fields (build_choice, extends_pattern or net_new_reason, commercial_job, scope). The owner adds them on the loop.' };
+}
+
+export async function flaggedEvent(loopId: string, f: Record<string, unknown>): Promise<void> {
+  await engineEvents
+    .record({ event_type: 'edvu_build_flagged', subject_id: loopId || 'new-loop', lane: 'GENIE', actor: str(f['Raised By']) || 'session log', source_ref: '/api/engine/loops', detail: { text: workText('loops', f).slice(0, 300), assignee: str(f['Assignee Slack User ID']) } })
+    .catch((e) => console.error(`[buildRecordGates] could not record edvu_build_flagged: ${e instanceof Error ? e.message : e}`));
+}
