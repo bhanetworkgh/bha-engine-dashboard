@@ -101,7 +101,7 @@ function tableFor(kind: string): string | null {
 export const readRecordHistory: ToolDefinition = {
   name: 'read_record_history',
   description:
-    'The earlier versions of one engine record, newest first: each version is the record as it stood before a change, with the fields that change touched and when. Kept on every write to the record tables by the database itself, so no door can skip it. kind is a record kind (loops, codex, layer0, patterns, commercial, rt-jobs, pay_sessions, channel_tracking, incidents and the others find_records names) or decision_watches, which answers from the watch's own dated history; give the row `id` or its `natural_id` (a loop_id, a Submission ID, a pattern_id). History starts on 11 Nov 2026: a record changed only before then has none. Read only.',
+    'The earlier versions of one engine record, newest first: each version is the record as it stood before a change, with the fields that change touched and when. Kept on every write to the record tables by the database itself, so no door can skip it. kind is a record kind (loops, codex, layer0, patterns, commercial, rt-jobs, pay_sessions, channel_tracking, incidents and the others find_records names) or decision_watches, which answers from each watch\'s own dated history; give the row `id` or its `natural_id` (a loop_id, a Submission ID, a pattern_id). History starts on 11 Nov 2026: a record changed only before then has none. Read only.',
   inputSchema: {
     type: 'object',
     properties: {
