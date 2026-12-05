@@ -17358,3 +17358,9 @@ Fix:        The repeat answer carries the plan as well as card_ts; Genie posts t
 ## 2026-12-05 21:45 — Proof watch: the first live pass never finished (D6)
 Problem:    On the first deploy (7ffa6be) the proof watch ticked once at 19:22:53 and never again: the weekly report was worked out on every pass before the Monday check, and its closed-loops query joined the status ledger to engine_loops on a built string ('row-' || id), a full scan that query_postgres cut off at 5 s. The running tick held the lock, so the card sweep never ran a second time and row 585's card was not marked.
 Fix:        The weekly report is worked out only on Monday morning and only when not already sent; the closed loops are picked from the ledger first and read by their own keys (row-<id> or the Airtable record id: the ledger holds both), 880 ms for three weeks. The card sweep, the replies and the weekly run apart, each failure logged. One dry run of the Monday DM goes to the log two minutes after boot.
+
+## 2026-12-05 19:45 — The Supervisor stops reading SOP ids and UUIDs as commit shas (G89F)
+Intent:     The first live pass after d95c0b2 (25 shadow verdicts, 13 still-missing posts at 19:13 to 19:30 UTC) asked for "sha:578b08c", "sha:9369a5a" and "sha:2573ad6" to resolve: an SOP id in a dashboard link, an SOP id, and an n8n version id.
+Files:      server/src/watchSupervisor.ts, server/test/watch-supervisor.test.cjs
+Fix:        artefactsIn strips commit URLs (read once as gh:), UUIDs and SOP ids before reading bare shas. paySuggest.artefactIds is unchanged, so pay scoring does not move.
+Decision:   The still-missing posts already sent stand; a later pass with a smaller set of gaps posts a new reply under a new key.

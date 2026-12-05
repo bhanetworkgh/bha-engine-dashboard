@@ -117,4 +117,12 @@ assert.ok(arts.includes('EV-1796000000000-ABCD'));
 assert.ok(arts.includes('execution:99724'));
 ok('artefacts are read from the work parts\' evidence, GitHub links included');
 
+{
+  const a = s.artefactsIn('SOP 9369a5a3 and https://dashboard.bhanetwork.org/codex?view=sops&sop=578b08c6-362b-4340-b0b9-aa97b6965efe, version 2573ad6b-7a5c-4d87-b454-0c59146f6ca0, https://github.com/bhanetworkgh/bha-engine-dashboard/commit/05588bef4274823627ee61bdcc4aabe35e06e2ea, commit d95c0b2');
+  assert.ok(!a.includes('sha:9369a5a') && !a.includes('sha:578b08c') && !a.includes('sha:2573ad6') && !a.includes('sha:aa97b69'), JSON.stringify(a));
+  assert.ok(!a.includes('sha:05588be'), 'a commit URL is read once, as gh:');
+  assert.ok(a.includes('gh:bha-engine-dashboard:commit:05588bef4274823627ee61bdcc4aabe35e06e2ea') && a.includes('sha:d95c0b2'));
+  ok('SOP ids, UUIDs and commit URLs are not read as bare commit shas (G89F, 5 Dec 2026)');
+}
+
 console.log(`watch-supervisor: ${n} passed`);

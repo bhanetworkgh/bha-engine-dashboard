@@ -226,7 +226,14 @@ export function namedArtefacts(f: Obj): string[] {
 export function artefactsIn(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(/github\.com\/bhanetworkgh\/([\w.-]+)\/(commit|pull)\/([0-9a-f]{7,40}|\d+)/gi)) out.add(`gh:${m[1]}:${m[2].toLowerCase()}:${m[3]}`);
-  for (const a of artefactIds(text)) if (!a.startsWith('pr:') && !a.startsWith('run:') && !a.startsWith('dep-')) out.add(a);
+  // A UUID, an SOP id ("SOP 9369a5a3", a dashboard ?sop= link) or a commit URL already read above is not a bare
+  // commit sha (5 Dec 2026: the first live pass asked for "sha:578b08c" and "sha:2573ad6", which were an SOP id and
+  // an n8n version id, and posted them as missing).
+  const bare = text
+    .replace(/https?:\/\/github\.com\/bhanetworkgh\/[\w.-]+\/(?:commit|pull)\/[0-9a-f]{7,40}/gi, ' ')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, ' ')
+    .replace(/\b(?:SOP|sop=)\s*[0-9a-f]{7,8}\b/gi, ' ');
+  for (const a of artefactIds(bare)) if (!a.startsWith('pr:') && !a.startsWith('run:') && !a.startsWith('dep-')) out.add(a);
   return [...out].slice(0, 12);
 }
 
