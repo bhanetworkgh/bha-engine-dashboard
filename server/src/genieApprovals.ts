@@ -223,7 +223,7 @@ export async function request(b: Row): Promise<Row> {
  * keys, times and switches are never offered: they say what the call acts on, and changing those is a new ask.
  */
 export const EDIT_MAX = 20_000;
-const NOT_EDITABLE = /(^|_)(id|ids|ts|key|uuid|kind|confirm|requester_user_id|natural_id|channel|thread|url|link|token|secret|dry_run)$/i;
+const NOT_EDITABLE = /(^|_)(id|ids|ts|key|uuid|kind|confirm|requester_user_id|natural_id|channel|thread|url|link|token|secret|dry_run|method|operation|action|mode|type|state|status|owner|repo|branch|ref|sha|path|base|head|email|to|cc|recipients|recipient|server|tool|agent)$/i;
 /** camelCase names too: serviceId, workflowId, threadTs, apiKey. */
 const NOT_EDITABLE_CAMEL = /[a-z0-9](Id|Ids|Ts|Key|Uuid|Url|Link|Token|Secret|Channel|Thread)$/;
 type Path = Array<string | number>;
