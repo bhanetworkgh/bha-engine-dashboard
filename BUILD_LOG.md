@@ -17335,3 +17335,10 @@ Intent:     Make Jason's two gates live on the dashboard rail, promised for Sun 
 Files:      server/src/buildRecordGates.ts (new), server/src/mcp/writeTools.ts, server/test/build-record-gates.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md
 Fix:        buildRecordGates.onCreate runs after the Tools Router guards for loops and commercial cards: build_choice, extends_pattern, net_new_reason, commercial_job and scope, reuse_check filled by reuseCheck.check, "new" refused at 70%+ without Destiny's or Jason's edvu_exemption, not_a_build as the stated way out. onUpdate gates a P1 loop only when reassigned or made P1. Each refusal writes edvu_build_blocked or p1_this_slips_blocked.
 Decision:   No VFARM_P1 lane exists, so P1 is read from the loop's words (P1, P1.0, Pilot 1) or p1: true. Only the MCP rail (every agent and the connector) is gated; n8n's POST /api/engine/loops is not, and the report says so. No backfill.
+
+## 2026-12-05 21:10 — Edit and approve, Genie's side (D5)
+Intent:     Put the Edit and approve button on Genie's approval card and wire its pop-up to approval_edit, then approve.
+Files:      server/src/genieApprovals.ts (approval_get returns requires_why), CLAUDE.md; in the Genie repo src/integrations/approvalEdit.ts, genieApprovalCards.ts, slack.ts, test/approvalEdit.test.ts.
+Problem:    A view_submission carries no response_url, so a refusal after the pop-up would have reached nobody.
+Fix:        decideApproval's private notes fall back to chat.postEphemeral beside the card; editThenApprove posts in the card's thread when the edit is refused and approves nothing.
+Decision:   The pop-up carries the field paths in private_metadata so its submission never re-reads the request; the dashboard drops unchanged fields and checks every path again.
