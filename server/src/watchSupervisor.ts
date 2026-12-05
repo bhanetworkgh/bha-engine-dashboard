@@ -246,7 +246,10 @@ async function codexFor(w: WatchLike): Promise<{ row: Row | null; how: string | 
   const refs = [w.watch_id, w.record_id].filter(Boolean) as string[];
   const r = await query<Row>(
     `SELECT id::text, fields FROM engine_codex_submissions
-      WHERE fields->>'Builder User ID' = $1 AND created_time >= $2::timestamptz
+      WHERE fields->>'Builder User ID' = $1
+        -- created_time is text, sometimes null (G89F, 5 Dec 2026: comparing it with a timestamptz threw on every pass,
+        -- so the Supervisor judged no watch at all). Read it, else the log's Timestamp, only when it is an ISO date.
+        AND (CASE WHEN coalesce(created_time, fields->>'Timestamp') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' THEN coalesce(created_time, fields->>'Timestamp')::timestamptz END) >= $2::timestamptz
         AND coalesce(fields->>'Jason Status','') <> 'Rejected'
         AND EXISTS (SELECT 1 FROM unnest($3::text[]) ref WHERE fields::text LIKE '%' || ref || '%')
       ORDER BY id DESC LIMIT 1`,
@@ -416,7 +419,14 @@ export function startSweeping(): void {
     busy = true;
     run()
       .then((r) => { const p = r.checked.filter((c) => c.posted).length; if (p) console.log(`[watch-supervisor] checked ${r.checked.length}, posted ${p} still-missing`); })
-      .catch((e) => console.error(`[watch-supervisor] pass failed: ${e instanceof Error ? e.message : String(e)}`))
+      .catch((e) => {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.error(`[watch-supervisor] pass failed: ${msg}`);
+        // Never silent (G89F, 5 Dec 2026: every pass had failed on a type error for days with only a log line):
+        // one event an hour, which read_engine_events and the agents see.
+        const hour = new Date().toISOString().slice(0, 13);
+        engineEvents.record({ event_type: 'watch_supervisor_failed', subject_id: 'watch-supervisor', lane: 'BAYS', actor: 'watch-supervisor', source_ref: null, detail: { error: msg.slice(0, 500) }, dedupe_key: `watch_sup_failed:${hour}` }).catch(() => undefined);
+      })
       .finally(() => (busy = false));
   };
   setTimeout(tick, 90_000).unref();

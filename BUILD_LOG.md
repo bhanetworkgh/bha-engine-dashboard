@@ -17311,3 +17311,10 @@ Files:      server/src/mcp/sopTools.ts
 Problem:    read_sop answered title, dates, source link and text only; a tag set by edit_sop (audits 10311, 10312) was invisible to every reader, so Genie told Jason it could not verify them.
 Fix:        read_sop now returns `tags` (metadata.tags, an empty list when none). Description names tags.
 Decision:   No new tool: the read that agents already use carries the field.
+
+## 2026-12-05 19:20 — The watch Supervisor judges watches again (G89F)
+Intent:     LOOP-1796376732744-G89F: read_watch_supervisor showed supervised 0 since it was built on 2 Dec.
+Files:      server/src/watchSupervisor.ts
+Problem:    run_watch_supervisor (dry run, audit 10758): "operator does not exist: text >= timestamp with time zone". codexFor compared engine_codex_submissions.created_time (text, sometimes null) with a timestamptz, so every pass threw on the first watch without a review card or CODEX id, and the timer only logged it.
+Fix:        Compare coalesce(created_time, Timestamp) cast to timestamptz only when it is an ISO date. A failed pass now records one watch_supervisor_failed event an hour.
+Decision:   Still shadow mode; nothing closes a watch.
