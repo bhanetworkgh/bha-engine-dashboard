@@ -17354,3 +17354,7 @@ Intent:     Re-open the 7J09 black-box test for Jason. GAP-1796498320584-KKBX wa
 Files:      server/src/genieApprovals.ts (and the genie repo's slack.ts and genieControl.ts)
 Problem:    Genie's approval_request timed out at 30 s after the dashboard had stored the row; Genie's retry came back repeat: true, and Genie returned "awaiting approval" without posting a card, so nobody could decide it.
 Fix:        The repeat answer carries the plan as well as card_ts; Genie posts the card when a repeat has none, and waits 60 s for approval_request.
+
+## 2026-12-05 21:45 — Proof watch: the first live pass never finished (D6)
+Problem:    On the first deploy (7ffa6be) the proof watch ticked once at 19:22:53 and never again: the weekly report was worked out on every pass before the Monday check, and its closed-loops query joined the status ledger to engine_loops on a built string ('row-' || id), a full scan that query_postgres cut off at 5 s. The running tick held the lock, so the card sweep never ran a second time and row 585's card was not marked.
+Fix:        The weekly report is worked out only on Monday morning and only when not already sent; the closed loops are picked from the ledger first and read by their own keys (row-<id> or the Airtable record id: the ledger holds both), 880 ms for three weeks. The card sweep, the replies and the weekly run apart, each failure logged. One dry run of the Monday DM goes to the log two minutes after boot.

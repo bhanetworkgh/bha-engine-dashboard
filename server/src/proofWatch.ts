@@ -297,9 +297,14 @@ async function weekFor(builder: string, from: Date, to: Date, current: boolean):
        AND coalesce(nullif(fields->>'Timestamp',''), created_time::text) >= $2 AND coalesce(nullif(fields->>'Timestamp',''), created_time::text) < $3`,
     [builder, from.toISOString(), to.toISOString()],
   );
+  // The status ledger keys a loop by "row-<id>" (engine writes) or its Airtable record id (older writes). Closes are
+  // picked from the ledger first and the loops read by their own keys: a join on a built string was a full scan
+  // (5 Dec 2026, the first live pass never finished).
   const loops = await query<{ fields: Obj }>(
-    `SELECT DISTINCT ON (l.natural_id) l.fields FROM events e JOIN engine_loops l ON 'row-' || l.id = e.record_id
-      WHERE e.kind = 'loops' AND lower(e.to_status) = 'closed' AND e.at::timestamptz >= $2 AND e.at::timestamptz < $3
+    `WITH c AS (SELECT DISTINCT record_id FROM events WHERE kind = 'loops' AND lower(to_status) = 'closed' AND at >= $2 AND at < $3)
+     SELECT DISTINCT ON (l.natural_id) l.fields FROM engine_loops l
+      WHERE (l.id IN (SELECT substring(record_id from 5)::bigint FROM c WHERE record_id ~ '^row-[0-9]+$')
+             OR l.airtable_record_id IN (SELECT record_id FROM c WHERE record_id LIKE 'rec%'))
         AND coalesce(nullif(l.fields->>'working_builder',''), l.fields->>'Assignee Slack User ID') = $1
       ORDER BY l.natural_id, l.id DESC`,
     [builder, from.toISOString(), to.toISOString()],
@@ -365,10 +370,14 @@ export function weeklyText(r: { week_of: string; builders: BuilderWeeks[] }): st
 }
 
 export async function sendWeekly(now = new Date(), opts: { dry?: boolean } = {}): Promise<Obj> {
+  if (!opts.dry) {
+    if (now.getUTCDay() !== 1 || now.getUTCHours() < RULE.weekly_hour_utc) return { ok: true, sent: false, reason: 'not_monday_morning' };
+    const done = await query(`SELECT 1 FROM engine_events WHERE event_type = 'proof_watch_weekly_sent' AND dedupe_key = $1`, [`ptweek:${new Date(mondayOf(now).getTime() - 7 * 86_400_000).toISOString().slice(0, 10)}`]);
+    if (done.rows.length) return { ok: true, sent: false, reason: 'already_sent' };
+  }
   const r = await weekly(now);
   const text = weeklyText(r);
   if (opts.dry) return { ok: true, dry_run: true, ...r, text };
-  if (now.getUTCDay() !== 1 || now.getUTCHours() < RULE.weekly_hour_utc) return { ok: true, sent: false, reason: 'not_monday_morning' };
   const claim = await record({ event_type: 'proof_watch_weekly_sent', subject_id: `week-${r.week_of}`, lane: 'BAYS', actor: 'proof-watch', detail: { builders: r.builders.map((b) => ({ name: b.name, clean: isClean(b.weeks[0]), streak: b.clean_streak, lane_health: b.lane_health })) }, dedupe_key: `ptweek:${r.week_of}` });
   if (!claim.recorded || claim.id == null) return { ok: true, sent: false, reason: 'already_sent' };
   const d = await slack.dm(DESTINY, text);
@@ -392,9 +401,12 @@ export function startSweeping(): void {
     running = true;
     timers.beat('proof watch');
     try {
-      const c = await cardSweep();
-      const a = await readReplies();
-      const w = await sendWeekly();
+      const safe = async <T>(name: string, fn: () => Promise<T>, empty: T): Promise<T> => {
+        try { return await fn(); } catch (e) { console.error(`[proof-watch] ${name} failed: ${e instanceof Error ? e.message : String(e)}`); return empty; }
+      };
+      const c = await safe('card sweep', () => cardSweep(), { checked: 0, marked: [], cleared: [], failed: [] } as CardPass);
+      const a = await safe('replies', () => readReplies(), { answered: [] as string[] });
+      const w = await safe('weekly', () => sendWeekly(), { sent: false } as Obj);
       if (c.marked.length || c.cleared.length || c.failed.length || a.answered.length || w.sent) {
         console.log(`[proof-watch] cards marked ${c.marked.length}, cleared ${c.cleared.length}, failed ${c.failed.length}${c.failed[0] ? ` (${c.failed[0].id}: ${c.failed[0].error})` : ''}; answers ${a.answered.length}; weekly ${w.sent ? 'sent' : String(w.reason ?? '')}`);
       }
@@ -405,5 +417,11 @@ export function startSweeping(): void {
     }
   };
   setTimeout(() => void tick(), 60_000).unref?.();
+  // One dry run of the Monday DM per boot, to the log only, so the report can be read on production any day.
+  setTimeout(() => {
+    weekly()
+      .then((r) => console.log(`[proof-watch] weekly dry run, week of ${r.week_of}: ${r.builders.map((b) => `${b.name} ${b.weeks.map((w) => `${w.week} logs ${w.logs_missing.length}/${w.logs} loops ${w.loops_without_proof.length}/${w.loops_closed} esc ${w.watches_escalated.length} stale ${w.watches_stale.length}`).join('; ')} streak ${b.clean_streak} lane_health ${b.lane_health}`).join(' | ')}`))
+      .catch((e) => console.error(`[proof-watch] weekly dry run failed: ${e instanceof Error ? e.message : String(e)}`));
+  }, 120_000).unref?.();
   setInterval(() => void tick(), RULE.every_minutes * 60_000).unref?.();
 }
