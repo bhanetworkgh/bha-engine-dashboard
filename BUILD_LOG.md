@@ -17324,3 +17324,8 @@ Intent:     Jason denied GAP-1796319662472-NT1A because the card could only appr
 Files:      server/src/simulateRun.ts (new), server/src/genieApprovals.ts, server/src/migrations.ts (192), server/test/simulate-params.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md
 Fix:        approval_decide takes params for an ElevenLabs simulate_conversation request; simulateRun.planFor checks them and builds the exact calls, stored as run_params with the decision. Genie's card and pop-up are in the genie repo.
 Decision:   Limits are capped (5 runs a channel, 20 turns, 30 minutes) so one click cannot run up the ElevenLabs bill; only the two live vFarm Assist agents can be reached.
+## 2026-12-05 20:40 — Edit a Genie proposal before approving it (D5)
+Intent:     Jason (C0ASMPYQLG3 1796385562.991359) wanted to fix a Genie proposal's words and approve in one step, instead of denying and asking again.
+Files:      server/src/genieApprovals.ts, server/src/genieControl.ts, server/src/mcp/index.ts, server/src/migrations.ts (194), server/test/genie-approval-edit.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Fix:        editableFields and applyEdits (pure) decide what may change: text values only, never ids, channel, thread, the ask or switches. edit() (op approval_edit) is Destiny or Jason only, keeps args_original and an edits list, refreshes a protected preview, and logs genie_approval_edited. An edited call approved by Destiny or Jason skips the intent check for that exact call within the hour, because the thread never saw the edit.
+Decision:   Slack card only; the chat app's self-approval is not given an edit. The digest is not recomputed: an edit is the same request.

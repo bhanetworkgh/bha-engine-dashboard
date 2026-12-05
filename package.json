@@ -178,6 +178,7 @@
     "test:codex-doc-delete": "node server/test/codex-doc-delete.test.cjs",
     "test:acceptance-check": "node server/test/acceptance-check.test.cjs",
     "test:outside-sources": "npm run build:server --silent && node server/test/outside-sources.test.cjs",
+    "test:genie-approval-edit": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-approval-edit.test.cjs",
     "test:build-trail": "npm run build:server --silent && node server/test/build-trail.test.cjs",
     "test:monitoring-notify": "npm run build:server --silent && node server/test/monitoring-notify.test.cjs",
     "test:blocker-alerts": "npm run build:server --silent && node server/test/blocker-alerts.test.cjs",

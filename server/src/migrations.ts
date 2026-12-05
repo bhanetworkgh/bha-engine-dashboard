@@ -5842,7 +5842,18 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     // persona and limits the approver set, and the exact calls they make (simulateRun.ts), kept with the decision.
     id: 192,
     name: 'engine_genie_approvals.run_params (5 Dec 2026, Destiny)',
-    statements: [`ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS run_params jsonb`],
+    statements: [`ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS run_params jsonb`]
+  },
+  {
+    // D5 (5 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1796385562.991359): Destiny or Jason edit a Genie proposal's
+    // text before approving it. The call as Genie proposed it is kept once in args_original; every edit, who and
+    // when, in edits. args is what runs.
+    id: 194,
+    name: 'engine_genie_approvals.args_original and edits (5 Dec 2026, Destiny)',
+    statements: [
+      `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS args_original jsonb`,
+      `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS edits jsonb NOT NULL DEFAULT '[]'::jsonb`,
+    ],
   },
 ];
 

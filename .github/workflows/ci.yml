@@ -78,6 +78,8 @@ jobs:
       - run: npm run test:monitoring-windows
       # 5 Dec 2026 (7J09): the simulate_conversation card's parameters become exactly the calls approved. Pure.
       - run: npm run test:simulate-params
+      # 5 Dec 2026 (D5): a Genie proposal's words, and only its words, are edited before approving. Pure.
+      - run: npm run test:genie-approval-edit
       # 3 Dec 2026 (D5, 9YQU): vFarm Assist farm status, who is mapped and what is said. Pure.
       - run: npm run test:cst-farm-status
       # 4 Dec 2026 (219J): every agent's model key declared, and a key that is not BHA's said.

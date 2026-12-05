@@ -32,7 +32,7 @@ import * as buildGate from './buildGate';
 import * as sim from './simulateRun';
 
 export const APPROVERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
-export const APPROVAL_EVENTS = ['genie_approval_requested', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
+export const APPROVAL_EVENTS = ['genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
 
 /**
  * The build trail (19 Nov 2026, Genie rebuild 10.9): every Genie build is plan, decision, built, rating.
@@ -215,6 +215,120 @@ export async function request(b: Row): Promise<Row> {
   return { ok: true, id, repeat: false, plan, surface, requires_why: !!guarded, ...(guarded ? { protected: guarded } : {}) };
 }
 
+/**
+ * Edit before approve (D5, 5 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1796385562.991359). A proposal's words are
+ * the string values in its arguments; Destiny or Jason may change them, and only them, before approving. Ids,
+ * keys, times and switches are never offered: they say what the call acts on, and changing those is a new ask.
+ */
+export const EDIT_MAX = 20_000;
+const NOT_EDITABLE = /(^|_)(id|ids|ts|key|uuid|kind|confirm|requester_user_id|natural_id|channel|thread|url|link|token|secret|dry_run)$/i;
+type Path = Array<string | number>;
+
+/** The editable text fields of a call's arguments, depth 3, in order. Pure. */
+export function editableFields(args: unknown, limit = 12): Array<{ path: Path; value: string }> {
+  const out: Array<{ path: Path; value: string }> = [];
+  const walk = (v: unknown, path: Path, depth: number) => {
+    if (out.length >= limit) return;
+    if (typeof v === 'string') {
+      const last = path[path.length - 1];
+      const key = typeof last === 'number' ? String(path[path.length - 2] ?? '') : String(last ?? '');
+      if (!v.trim() || NOT_EDITABLE.test(key) || path.includes('ask') || path.includes('genie_approval_id')) return;
+      out.push({ path, value: v });
+      return;
+    }
+    if (depth >= 3 || !v || typeof v !== 'object') return;
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, i], depth + 1));
+    else for (const k of Object.keys(v as Row)) walk((v as Row)[k], [...path, k], depth + 1);
+  };
+  walk(args, [], 0);
+  return out;
+}
+
+/**
+ * Apply edits to a call's arguments. Pure. Each edit names an existing editable text field (its path) and its
+ * new text; anything else refuses the whole set. Unchanged values are skipped. Returns the new arguments and what
+ * changed.
+ */
+export function applyEdits(args: unknown, edits: unknown): { ok: true; args: Row; changed: Array<{ path: Path; before: string; after: string }> } | { ok: false; message: string } {
+  if (!Array.isArray(edits) || !edits.length) return { ok: false, message: 'edits is a list of {path, value}.' };
+  const allowed = new Map(editableFields(args, 1000).map((f) => [JSON.stringify(f.path), f.value]));
+  const next = JSON.parse(JSON.stringify(args ?? {})) as Row;
+  const changed: Array<{ path: Path; before: string; after: string }> = [];
+  for (const e of edits as Row[]) {
+    const path = e && Array.isArray(e.path) ? (e.path as Path) : null;
+    if (!path || !path.length) return { ok: false, message: 'Each edit names its field as a path, e.g. ["fields","What"].' };
+    const key = JSON.stringify(path);
+    if (!allowed.has(key)) return { ok: false, message: `${path.join('.')} is not a text field this proposal can have edited.` };
+    if (typeof e.value !== 'string') return { ok: false, message: `${path.join('.')}: the new text must be text.` };
+    const value = e.value.replace(/\r\n/g, '\n');
+    if (!value.trim()) return { ok: false, message: `${path.join('.')} cannot be emptied; deny the proposal instead.` };
+    if (value.length > EDIT_MAX) return { ok: false, message: `${path.join('.')} is over ${EDIT_MAX} characters.` };
+    const before = allowed.get(key) as string;
+    if (value === before) continue;
+    let o: Row = next;
+    for (const k of path.slice(0, -1)) o = o[k as string] as Row;
+    o[path[path.length - 1] as string] = value;
+    changed.push({ path, before, after: value });
+  }
+  return { ok: true, args: next, changed };
+}
+
+/** Destiny or Jason edit a pending proposal's text. Nothing runs here; Approve runs what is stored. */
+export async function edit(b: Row): Promise<Row> {
+  const id = str(b.id, 60);
+  const who = str(b.editor, 40);
+  const r = await query<Row>(`SELECT * FROM engine_genie_approvals WHERE id = $1`, [id]);
+  const row = r.rows[0];
+  if (!row) return { ok: false, reason: 'not_found', message: `No approval ${id}.` };
+  if (!APPROVERS.has(who)) return { ok: false, reason: 'not_permitted', message: 'Only Destiny or Jason can edit a Genie proposal.' };
+  if (row.status !== 'pending') return { ok: false, reason: 'already_decided', message: `This was already ${String(row.status)}, so it can no longer be edited.` };
+  if (new Date(String(row.expires_at)).getTime() <= Date.now()) return { ok: false, reason: 'expired', message: 'This request has expired. Ask Genie again.' };
+  const a = applyEdits(row.args, b.edits);
+  if (!a.ok) return { ok: false, reason: 'bad_edit', message: a.message };
+  if (!a.changed.length) return { ok: true, unchanged: true, edited: [], row };
+  const at = new Date().toISOString();
+  let plan = (row.plan as Row | null) ?? {};
+  if (row.server === 'dashboard' && row.requires_why && previewHook) {
+    try {
+      const p = await previewHook(String(row.tool), a.args);
+      if (p) plan = { ...plan, protected: p };
+    } catch (e) {
+      console.error(`[genie-approvals] ${id} protected preview after edit failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const entries = a.changed.map((c) => ({ ...c, by: who, at }));
+  const u = await query<Row>(
+    `UPDATE engine_genie_approvals SET args_original = COALESCE(args_original, args), args = $2::jsonb, edits = edits || $3::jsonb, plan = $4::jsonb
+      WHERE id = $1 AND status = 'pending' RETURNING *`,
+    [id, JSON.stringify(a.args), JSON.stringify(entries), JSON.stringify(plan)],
+  );
+  if (!u.rows[0]) return { ok: false, reason: 'already_decided', message: 'Someone decided this a moment ago, so the edit was not kept.' };
+  await log('genie_approval_edited', id, who, { server: row.server, tool: row.tool, fields: a.changed.map((c) => c.path.join('.')), changes: a.changed.map((c) => ({ field: c.path.join('.'), before: c.before.slice(0, 2000), after: c.after.slice(0, 2000) })) });
+  return { ok: true, edited: a.changed.map((c) => c.path.join('.')), row: u.rows[0] };
+}
+
+/**
+ * An edited call Destiny or Jason approved is the intent (the intent check reads the thread, and an approver's
+ * edit is not in it). Returns the request id only for Genie's own approved request for this tool with these exact
+ * arguments, edited and approved by Destiny or Jason within the hour. Read only.
+ */
+export async function approvedEditedCall(tool: string, args: Row): Promise<string | null> {
+  const r = await query<Row>(
+    `SELECT id, args FROM engine_genie_approvals WHERE server = 'dashboard' AND tool = $1 AND status = 'approved'
+        AND decided_by = ANY($2) AND decided_at > now() - interval '1 hour' AND jsonb_array_length(edits) > 0`,
+    [tool, [...APPROVERS]],
+  );
+  const rest = { ...args };
+  delete rest.ask;
+  delete rest.genie_approval_id;
+  for (const row of r.rows) {
+    const approved = { ...((row.args as Row) ?? {}) };
+    delete approved.ask;
+    if (canon(rest) === canon(approved)) return String(row.id);
+  }
+  return null;
+}
+
 export async function setCard(b: Row): Promise<Row> {
   await query(`UPDATE engine_genie_approvals SET card_ts = $2 WHERE id = $1`, [str(b.id, 60), str(b.card_ts, 40) || null]);
   return { ok: true };
@@ -322,7 +436,7 @@ export async function decide(b: Row): Promise<Row> {
       console.error(`[genie-approvals] ${id} gate ${gateId}: choice not logged: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  await log('genie_approval_decided', id, who, { decision: status, choice, server: row.server, tool: row.tool, summary: row.summary, surface: row.surface ?? 'slack', self_approved: row.surface === 'chat' && who === row.requester, ...(simPlan ? { sim_params: simPlan.params, sim_runs: simPlan.runs.length } : {}), ...(row.requires_why ? { protected: true, held_because: row.held_because, why: why || null } : {}) });
+  await log('genie_approval_decided', id, who, { decision: status, choice, server: row.server, tool: row.tool, summary: row.summary, edited: Array.isArray(row.edits) && (row.edits as unknown[]).length > 0, surface: row.surface ?? 'slack', self_approved: row.surface === 'chat' && who === row.requester, ...(simPlan ? { sim_params: simPlan.params, sim_runs: simPlan.runs.length } : {}), ...(row.requires_why ? { protected: true, held_because: row.held_because, why: why || null } : {}) });
   const thread = row.thread_ts ? `${String(row.channel_id)}:${String(row.thread_ts)}` : null;
   // With a gate, the gate's choice is the trust vote; without one (a request from before 2 Dec 2026), the old votes.
   if (!gateAnswer) for (const p of matched) {

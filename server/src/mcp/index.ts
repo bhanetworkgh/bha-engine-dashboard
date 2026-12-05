@@ -81,6 +81,7 @@ import { callerStore, currentAgent } from './caller';
 import { auditOpen, auditClose } from './writeTools';
 import { COPY_TOOLS, copyNote } from './trueHomeTools';
 import * as intentCheck from '../intentCheck';
+import * as genieApprovals from '../genieApprovals';
 
 /** The protocol revisions this server knows how to speak. Newest first. */
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -629,8 +630,19 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
       try {
         // 13 Nov 2026 (SOPs 4c413e97, 05ccd8ab): Bays' writes are checked against the ask before they run.
         // A miss answers here and the tool is never called; `ask` is taken out before the tool sees it.
+        // D5 (5 Dec 2026): a call Destiny or Jason edited and approved on Genie's card is the intent itself, so it is
+        // not checked against the thread, which never saw the edit. Only that exact call, within the hour.
+        const editedApproval = deps.agent && intentCheck.CHECKED_AGENTS.has(deps.agent) && intentCheck.CHECKED.includes(name)
+          ? await genieApprovals.approvedEditedCall(name, args).catch(() => null)
+          : null;
         let callArgs = args;
-        if (deps.agent && intentCheck.CHECKED_AGENTS.has(deps.agent) && intentCheck.CHECKED.includes(name)) {
+        if (editedApproval) {
+          const { ask: _a, ...rest } = args;
+          void _a;
+          callArgs = rest;
+          console.log(`[mcp] ${name} runs as approved and edited on ${editedApproval}; intent check not run`);
+        }
+        if (!editedApproval && deps.agent && intentCheck.CHECKED_AGENTS.has(deps.agent) && intentCheck.CHECKED.includes(name)) {
           const g = await intentCheck.gate(deps.agent, name, args);
           if (g.refusal) {
             try {
