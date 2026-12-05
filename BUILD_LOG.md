@@ -17285,3 +17285,8 @@ Files:      server/src/migrations.ts (188), server/src/mediaPosts.ts, server/src
 Problem:    A draft had no place for a video, its generation record or the narrative, so the demo lived on a commercial card (CARD-1796416671645-23XV) where nothing can be rejected.
 Fix:        engine_media_posts.media: assets (each with ref, prompt, run_id, tool, model, size, length, public label or held with why), the narrative, the asset that ships and why, the CARD- id. parseMedia validates it; create takes it and a rewrite keeps the parent's, so V2 carries the same clip and still. set_media_post_media (write connection, Jason or Destiny, in Bays' and Genie's scope) sets it on a draft. The Drafts tab shows it. npm run test:media-assets, in CI.
 Decision:   A held asset cannot be the one that ships, and a narrative under 80 characters is refused: Jason's narrative bar marks a vague one non-compliant.
+
+## 2026-12-05 13:30 — POST /api/engine/media-posts/:id/media
+Intent:     Set a draft's clip and still from n8n when the connector has not listed set_media_post_media (refresh brought no new tool at 204).
+Files:      server/src/index.ts
+Fix:        The route calls mediaPosts.setMedia, the tool's own function, behind x-dashboard-key, logged on engine_writes; `by` must be Jason or Destiny.

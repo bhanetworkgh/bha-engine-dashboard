@@ -1543,7 +1543,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
      */
     // 26 Nov 2026 (Destiny): the second review and the autopost pause are gone; Approve posts.
     {
-      const mp = p.match(/^\/api\/engine\/media-posts(?:\/([A-Za-z0-9-]+))?(?:\/(decision|metrics|edit|posted|review))?$/);
+      const mp = p.match(/^\/api\/engine\/media-posts(?:\/([A-Za-z0-9-]+))?(?:\/(decision|metrics|edit|posted|review|media))?$/);
       if (mp) {
         const [, postId, sub] = mp;
         const log = (outcome: string, detail: string, id: string | null = postId ?? null) =>
@@ -1592,6 +1592,13 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
             const body = await readJson(req, 64 * 1024);
             const r = await mediaPosts.editText(postId, { platform: str(body?.platform, 20), text: typeof body?.text === 'string' ? body.text : null, thread: Array.isArray(body?.thread) ? (body.thread as string[]) : null, by: str(body?.by, 40), reason: str(body?.reason, 500), dry_run: body?.dry_run === true });
             await log(r.written ? 'updated' : 'read', `edit ${str(body?.platform, 20)}, claim check ${r.claim_check_status}`);
+            return send(res, 200, r);
+          }
+          if (postId && sub === 'media' && method === 'POST') {
+            // The same function as set_media_post_media (5 Dec 2026), for when the connector has not picked that tool up.
+            const body = await readJson(req, 128 * 1024);
+            const r = await mediaPosts.setMedia(postId, { media: body?.media, by: str(body?.by, 40), dry_run: body?.dry_run === true });
+            await log(r.written ? 'updated' : 'read', `media ${r.media.assets.map((a) => a.label).join(', ')}, ships ${r.media.chosen ?? 'none'}`);
             return send(res, 200, r);
           }
           if (postId && sub === 'posted' && method === 'POST') {
