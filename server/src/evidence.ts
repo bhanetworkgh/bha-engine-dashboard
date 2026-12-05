@@ -40,7 +40,71 @@ export const RULE = {
   notes_max: 2000,
   text_max: 2_000_000,
   file_max_bytes: 15 * 1024 * 1024,
+  /** A video may be larger; Slack's download cap (25 MB) is the real limit. */
+  video_max_bytes: 25 * 1024 * 1024,
+  caption_min: 20,
+  caption_max: 4000,
+  moments_max: 40,
 };
+
+/**
+ * The text is the proof; a picture, a video or a scanned PDF is beside it (5 Dec 2026, Jason in
+ * C0ASMPYQLG3 1795156446.221919: "PDFs, screenshots and videos are supplementary, not the canonical
+ * proof"). So a file that has no text of its own is saved only with a caption written by a person,
+ * saying what it shows, and for a video the moments that matter. The caption is the record's text:
+ * it is what every agent reads, searches and quotes, and the file is kept beside it, opened by link.
+ */
+export type MediaKind = 'image' | 'video';
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?)$/i;
+const VIDEO_EXT = /\.(mp4|mov|m4v|webm|mkv|avi)$/i;
+export function mediaKind(content_type: string, file_name: string): MediaKind | null {
+  const ct = (content_type || '').toLowerCase();
+  if (ct.startsWith('image/') || IMAGE_EXT.test(file_name || '')) return 'image';
+  if (ct.startsWith('video/') || VIDEO_EXT.test(file_name || '')) return 'video';
+  return null;
+}
+
+export interface Moment {
+  at: string;
+  what: string;
+}
+
+/** Moments in a video: "mm:ss" or "h:mm:ss" and what happens there. Pure. */
+export function parseMoments(raw: unknown): Moment[] {
+  if (raw == null || raw === '') return [];
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/\n+/) : null;
+  if (!list) throw new EvidenceError('bad_moments', 'moments is a list of {at, what}, or lines like "01:20 the relay clicks on".');
+  const out: Moment[] = [];
+  for (const m of list) {
+    let at = '';
+    let what = '';
+    if (typeof m === 'string') {
+      const x = m.trim().match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s*[-–:]?\s*(.+)$/);
+      if (!x) {
+        if (!m.trim()) continue;
+        throw new EvidenceError('bad_moments', `"${m.trim().slice(0, 60)}" is not a moment: start each line with a time, e.g. "01:20 the relay clicks on".`);
+      }
+      [, at, what] = x;
+    } else if (m && typeof m === 'object') {
+      at = String((m as Record<string, unknown>).at ?? '').trim();
+      what = String((m as Record<string, unknown>).what ?? '').trim();
+    }
+    if (!/^\d{1,2}:\d{2}(?::\d{2})?$/.test(at)) throw new EvidenceError('bad_moments', `A moment's time is mm:ss or h:mm:ss; "${at}" is not.`);
+    if (what.length < 3) throw new EvidenceError('bad_moments', `Say what happens at ${at}.`);
+    out.push({ at, what: clean(what, 500) });
+  }
+  if (out.length > RULE.moments_max) throw new EvidenceError('bad_moments', `At most ${RULE.moments_max} moments.`);
+  return out;
+}
+
+/** The text a captioned file is saved with: what every agent reads. Pure. */
+export function captionText(a: { kind: MediaKind | 'document'; title: string; file_name: string; caption: string; moments?: Moment[]; body?: string }): string {
+  const what = a.kind === 'image' ? 'Image' : a.kind === 'video' ? 'Video' : 'Document';
+  const lines = [`${what}: ${a.title}`, `File: ${a.file_name}`, '', 'Caption (what it shows, written by the person who saved it):', a.caption.trim()];
+  if (a.moments?.length) lines.push('', 'Moments:', ...a.moments.map((m) => `- ${m.at} ${m.what}`));
+  if (a.body?.trim()) lines.push('', '--- Text of the file ---', a.body.trim());
+  return lines.join('\n');
+}
 
 export const RULES = [
   'A record is never edited or deleted. A correction is a new version under the same name that names the version it supersedes; the old one stays readable.',
@@ -190,6 +254,10 @@ export interface SaveInput {
   text?: string | null;
   file_name?: string | null;
   test?: boolean;
+  /** What the file shows, in the saver's words. Required for an image, a video or a PDF with no text layer. */
+  caption?: string | null;
+  /** For a video: the moments that matter, {at: "mm:ss", what}. */
+  moments?: unknown;
   /** test_forced or live_natural (8 Nov 2026, Jason). Left out, the record says it is not stated. */
   proof_type?: string | null;
 }
@@ -281,10 +349,38 @@ export async function save(input: SaveInput, opts: { via: string; dry_run?: bool
   } else {
     f = await (opts.fetch ?? fetchSlackFile)({ url: slackUrl, file_id: fileId });
   }
-  if (f.bytes.length > RULE.file_max_bytes) throw new EvidenceError('file_too_large', `The file is ${f.bytes.length} bytes; ${RULE.file_max_bytes} at most.`);
-  const ft = extractFileText(f.bytes, f.content_type);
-  if (!ft.ok) throw new EvidenceError(String(ft.reason ?? 'unreadable'), String(ft.message ?? 'The file could not be read as text.'), { type: ft.type ?? null });
-  const text = ft.text.replace(/\r\n/g, '\n');
+  const kind = mediaKind(f.content_type, f.file_name);
+  const cap = kind === 'video' ? RULE.video_max_bytes : RULE.file_max_bytes;
+  if (f.bytes.length > cap) throw new EvidenceError('file_too_large', `The file is ${f.bytes.length} bytes; ${cap} at most${kind === 'video' ? ' for a video (trim it, or save the clip that matters)' : ''}.`);
+  const caption = clean(input.caption, RULE.caption_max + 1);
+  if (caption.length > RULE.caption_max) throw new EvidenceError('caption_too_long', `A caption is ${RULE.caption_max} characters at most.`);
+  const moments = parseMoments(input.moments);
+  if (moments.length && kind !== 'video') throw new EvidenceError('moments_only_for_video', 'moments are for a video; say it in the caption instead.');
+  const captionTitle = clean(input.title, RULE.title_max) || f.file_name;
+  let text: string;
+  let extra: Record<string, unknown>;
+  if (kind) {
+    if (caption.length < RULE.caption_min) throw new EvidenceError('caption_required', `A ${kind} is saved only with a caption of at least ${RULE.caption_min} characters saying what it shows${kind === 'video' ? ', and the moments that matter' : ''}. The caption is the proof agents read; the ${kind} sits beside it.`, { kind });
+    text = captionText({ kind, title: captionTitle, file_name: f.file_name, caption, moments });
+    extra = { type: kind, captioned: true, ...(moments.length ? { moments } : {}) };
+  } else {
+    const ft = extractFileText(f.bytes, f.content_type);
+    if (!ft.ok) {
+      // A scanned PDF has no text of its own; a caption makes it a record like a picture.
+      if (ft.reason === 'no_text_layer' && caption.length >= RULE.caption_min) {
+        text = captionText({ kind: 'document', title: captionTitle, file_name: f.file_name, caption });
+        extra = { type: String(ft.type ?? 'pdf'), captioned: true, no_text_layer: true };
+      } else {
+        const hint = ft.reason === 'no_text_layer' ? ` Save it with a caption (at least ${RULE.caption_min} characters) saying what it shows.` : '';
+        throw new EvidenceError(String(ft.reason ?? 'unreadable'), `${String(ft.message ?? 'The file could not be read as text.')}${hint}`, { type: ft.type ?? null });
+      }
+    } else {
+      const body = ft.text.replace(/\r\n/g, '\n');
+      text = caption ? captionText({ kind: 'document', title: captionTitle, file_name: f.file_name, caption, body }) : body;
+      extra = { ...ft.extra, ...(caption ? { captioned: true } : {}) };
+    }
+  }
+  text = text.replace(/\r\n/g, '\n');
   if (!text.trim()) throw new EvidenceError('no_text', 'The document has no text.');
   if (text.length > RULE.text_max) throw new EvidenceError('text_too_long', `The document's text is ${text.length} characters; ${RULE.text_max} at most.`);
   // A Markdown or text file read as text keeps its own type, not whatever Slack guessed.
@@ -343,7 +439,7 @@ export async function save(input: SaveInput, opts: { via: string; dry_run?: bool
     file_sha256,
     text_chars: text.length,
     text_sha256: sha(text),
-    extract: ft.extra,
+    extract: extra,
     supersedes,
     notes,
     test,

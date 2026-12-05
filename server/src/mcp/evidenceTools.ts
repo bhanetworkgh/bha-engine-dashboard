@@ -113,7 +113,7 @@ export const readEvidence: ToolDefinition = {
 
 export const saveEvidence: ToolDefinition = {
   name: 'save_evidence',
-  description: `Save ONE document into the evidence store, where Bays, Genie and the twins can read it by name: use it when someone says "save this into the evidence store" on a file posted in Slack. The source is a Slack file (slack_file_id F… or slack_file_url, a PDF, Word .docx, Markdown or plain text file) or the text itself (text, with file_name). HELD HERE: requester_user_id must be Destiny, Jason or someone with a Builder Profile (not_permitted); author_id is the Slack id of the person who WROTE the document, which may differ from who asks; proves says in the saver's own words what the document proves, at least ${ev.RULE.proves_min} characters (proves_required): ask the person, never infer it. gate and loop_id say what it belongs to, when they say so. The same file twice is refused (already_saved, naming the record). A name is one document: saving under a name already held is refused (name_taken) unless supersedes names its newest version, which makes this the next version; the old one stays readable. Nothing is ever edited or deleted. It is not Codex and feeds no review or pay. dry_run reads the file and checks everything, and writes nothing. Returns {ok, written, record, url, file_url, message}. Audited on engine_mcp_writes.`,
+  description: `Save ONE document into the evidence store, where Bays, Genie and the twins can read it by name: use it when someone says "save this into the evidence store" on a file posted in Slack. The source is a Slack file (slack_file_id F… or slack_file_url: a PDF, Word .docx, Markdown or plain text file, an image or a video) or the text itself (text, with file_name). THE TEXT IS THE PROOF (Jason, 5 Dec 2026): an image, a video or a scanned PDF has no text of its own, so it is saved only with caption, at least ${ev.RULE.caption_min} characters in the person's words saying what it shows (caption_required), and for a video the moments that matter (moments: lines like "01:20 the relay clicks on"). The caption becomes the record's text, which agents read and quote; the file sits beside it at file_url. Ask the person for the caption, never write one from the file name. A caption on a readable document is kept above its text. HELD HERE: requester_user_id must be Destiny, Jason or someone with a Builder Profile (not_permitted); author_id is the Slack id of the person who WROTE the document, which may differ from who asks; proves says in the saver's own words what the document proves, at least ${ev.RULE.proves_min} characters (proves_required): ask the person, never infer it. gate and loop_id say what it belongs to, when they say so. The same file twice is refused (already_saved, naming the record). A name is one document: saving under a name already held is refused (name_taken) unless supersedes names its newest version, which makes this the next version; the old one stays readable. Nothing is ever edited or deleted. It is not Codex and feeds no review or pay. dry_run reads the file and checks everything, and writes nothing. Returns {ok, written, record, url, file_url, message}. Audited on engine_mcp_writes.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -129,6 +129,8 @@ export const saveEvidence: ToolDefinition = {
       text: { type: 'string', description: 'Or the text itself.' },
       text_b64: { type: 'string', description: 'Or the text as base64 of its UTF-8, for a document that quotes a shell command: Render\'s firewall refuses such a call before it reaches this server. Not with text.' },
       file_name: { type: 'string', description: 'With text: the file name to store it under, e.g. E01.md.' },
+      caption: { type: 'string', description: `What the file shows, in the saver's words, at least ${ev.RULE.caption_min} characters. Required for an image, a video or a scanned PDF; optional on a readable document.` },
+      moments: { description: 'For a video: the moments that matter, a list of {at: "mm:ss", what} or lines like "01:20 the relay clicks on".', anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'object', properties: { at: { type: 'string' }, what: { type: 'string' } }, required: ['at', 'what'] } }] },
       supersedes: { type: 'string', description: 'The EV- id of the newest version this one replaces.' },
       notes: { type: 'string' },
       proof_type: { type: 'string', enum: ['test_forced', 'live_natural'], description: 'How what it proves was proven: test_forced (we made it happen on purpose) or live_natural (it happened on its own in real use). Ask; left out, the record says it is not stated and is never read as live.' },
@@ -171,6 +173,8 @@ export const saveEvidence: ToolDefinition = {
           slack_file_url: str(args, 'slack_file_url') || null,
           text: typeof args.text === 'string' ? (args.text as string) : null,
           file_name: str(args, 'file_name') || null,
+          caption: str(args, 'caption') || null,
+          moments: args.moments ?? null,
           test: args.test === true,
         },
         { via: deps.agent ? `mcp:${deps.agent}` : `mcp:${deps.access}`, dry_run: dry },

@@ -17271,3 +17271,10 @@ Files:      server/src/decisionWatch.ts, server/src/mcp/decisionWatchTools.ts, s
 Problem:    close_decision_watch refused every close, Destiny's included: "DW-1795199802687-ISHV is already escalated. Nothing was changed." (audit 10568). close() only acted on status watching, and settle() updated only WHERE status = 'watching'.
 Fix:        closableFrom(status, by): watching closes as before; escalated closes only for Destiny or Jason (escalated_needs_ruling for anyone else); answered, moved and cancelled stay settled. settle() takes the status it moves from, and the history line says "after escalation".
 Decision:   Only the two people an escalation goes to can close it, on the same proof rule. The escalation event and any watch penalty stand.
+
+## 2026-12-05 06:20 — The evidence store takes pictures and videos, captioned
+Intent:     Jason (C0ASMPYQLG3 1795156446.221919) made text the canonical proof and pictures, videos and scanned PDFs supplementary. The store refused every non-text file, so the rack photos and run videos had no home beside the text.
+Files:      server/src/evidence.ts, server/src/mcp/evidenceTools.ts, server/src/mcp/agentDescriptions.ts, server/test/evidence.test.cjs, CLAUDE.md
+Problem:    save() ran every file through extractFileText and threw unsupported_type for an image or a video, and no_text_layer for a scanned PDF.
+Fix:        mediaKind() tells a picture or video by type or name; it is saved only with a caption of 20+ characters (caption_required), a video optionally with moments (parseMoments). captionText() writes the caption and moments as the record's text, so read_evidence and search see them; the file is kept whole. A scanned PDF with a caption is saved the same way. Video limit 25 MB, Slack's own download cap; no new dependency.
+Decision:   The caption is written by a person, never generated from the file: it is the proof agents quote, so a guessed caption would be a guessed proof.

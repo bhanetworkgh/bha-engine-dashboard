@@ -32,6 +32,16 @@ const reason = async (p, r) => assert.rejects(p, (x) => { assert.equal(x.reason,
   assert.equal(bad.ok, false);
   assert.equal(bad.reason, 'bundle_not_evidence');
   ok('a gate refuses a link that is not an evidence id, before any database read');
+  assert.equal(ev.mediaKind('image/png', 'x.png'), 'image');
+  assert.equal(ev.mediaKind('application/octet-stream', 'rack.JPG'), 'image');
+  assert.equal(ev.mediaKind('video/mp4', 'run.mp4'), 'video');
+  assert.equal(ev.mediaKind('application/pdf', 'a.pdf'), null);
+  ok('a picture or a video is told apart by its type or its file name');
+  assert.deepEqual(ev.parseMoments('01:20 the relay clicks on\n1:02:05 - pump stops'), [{ at: '01:20', what: 'the relay clicks on' }, { at: '1:02:05', what: 'pump stops' }]);
+  assert.throws(() => ev.parseMoments('the relay clicks on'), (e) => e.reason === 'bad_moments');
+  assert.throws(() => ev.parseMoments([{ at: '99', what: 'x y z' }]), (e) => e.reason === 'bad_moments');
+  assert.ok(ev.captionText({ kind: 'video', title: 'Rack run', file_name: 'run.mp4', caption: 'The pump runs for ten seconds.', moments: [{ at: '00:05', what: 'pump on' }] }).includes('- 00:05 pump on'));
+  ok('moments read as times and what happens, and are written into the record text');
 
   const url = process.env.DATABASE_URL || '';
   if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url) || !/_test(\?|$)/.test(url)) {
@@ -104,8 +114,24 @@ const reason = async (p, r) => assert.rejects(p, (x) => { assert.equal(x.reason,
     assert.equal(c.record.author_name, 'Hardik Bhatt');
     ok('a Slack file is saved under its own name, with who wrote it from their Builder Profile');
     const binary = async () => ({ bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]), content_type: 'image/png', file_name: 'x.png', source_kind: 'slack_file', source_ref: null });
-    await reason(ev.save({ ...base, slack_file_id: 'F0ABCDEFG2', name: 'a-picture' }, { via: 'test', fetch: binary }), 'unsupported_type');
-    ok('a file that is not text is refused, never stored as bytes read as text');
+    await reason(ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG2', name: 'a-picture' }, { via: 'test', fetch: binary }), 'caption_required');
+    await reason(ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG2', name: 'a-picture', caption: 'too short' }, { via: 'test', fetch: binary }), 'caption_required');
+    await reason(ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG2', name: 'a-picture', caption: 'The finished rack, all four tiers lit.', moments: '00:01 x y z' }, { via: 'test', fetch: binary }), 'moments_only_for_video');
+    const pic = await ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG2', name: 'a-picture', caption: 'The finished rack, all four tiers lit.' }, { via: 'test', fetch: binary });
+    assert.ok(pic.record.text.includes('The finished rack, all four tiers lit.'));
+    assert.ok(pic.record.text.startsWith('Image: '));
+    assert.equal(pic.record.extract.type, 'image');
+    const picFile = await ev.file(pic.record.evidence_id);
+    assert.equal(picFile.bytes.length, 8);
+    ok('a picture is refused without a caption, and saved with one: the caption is its text, the picture kept whole');
+    const vid = async () => ({ bytes: Buffer.from('fake video bytes'), content_type: 'video/mp4', file_name: 'run.mp4', source_kind: 'slack_file', source_ref: null });
+    const v = await ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG3', name: 'a-run', caption: 'One irrigation cycle start to finish.', moments: '00:04 valve opens\n00:31 valve closes' }, { via: 'test', fetch: vid });
+    assert.equal(v.record.extract.moments.length, 2);
+    assert.ok(v.record.text.includes('- 00:31 valve closes'));
+    ok('a video is saved with its caption and its moments');
+    const zip = async () => ({ bytes: Buffer.from([0x50, 0x4b, 3, 4, 0, 0, 0, 0]), content_type: 'application/zip', file_name: 'x.zip', source_kind: 'slack_file', source_ref: null });
+    await reason(ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG4', name: 'a-zip', caption: 'Some files zipped up together.' }, { via: 'test', fetch: zip }), 'unsupported_type');
+    ok('anything else that is not text is still refused, caption or not');
 
     // The read tool.
     const { readEvidence, saveEvidence } = require(path.join(DIST, 'server/src/mcp', 'evidenceTools.js'));
