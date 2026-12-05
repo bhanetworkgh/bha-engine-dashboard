@@ -332,6 +332,14 @@ export async function decide(b: Row): Promise<Row> {
   return { ok: true, decision: status, choice, row: claimed.rows[0], ...(gateAnswer ? { gate: gateAnswer } : {}) };
 }
 
+/** One request's server, tool, arguments and status (7J09: the simulate pop-up opens with what was asked). A read. */
+export async function get(b: Row): Promise<Row> {
+  const id = str(b.id, 60);
+  const r = await query<Row>(`SELECT id, server, tool, args, status, run_params FROM engine_genie_approvals WHERE id = $1`, [id]);
+  if (!r.rows[0]) return { ok: false, reason: 'not_found', message: `No approval ${id}.` };
+  return { ok: true, row: r.rows[0], ...(sim.isSimulate(r.rows[0]) ? { sim_defaults: sim.defaultsFor((r.rows[0].args as Row | null) ?? {}) } : {}) };
+}
+
 /** What happened once an approved call was made. A call never claimed approved is refused. */
 export async function finish(b: Row): Promise<Row> {
   const id = str(b.id, 60);
