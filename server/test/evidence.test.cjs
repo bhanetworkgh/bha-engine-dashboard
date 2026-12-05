@@ -118,8 +118,9 @@ const reason = async (p, r) => assert.rejects(p, (x) => { assert.equal(x.reason,
     await reason(ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG2', name: 'a-picture', caption: 'too short' }, { via: 'test', fetch: binary }), 'caption_required');
     await reason(ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG2', name: 'a-picture', caption: 'The finished rack, all four tiers lit.', moments: '00:01 x y z' }, { via: 'test', fetch: binary }), 'moments_only_for_video');
     const pic = await ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG2', name: 'a-picture', caption: 'The finished rack, all four tiers lit.' }, { via: 'test', fetch: binary });
-    assert.ok(pic.record.text.includes('The finished rack, all four tiers lit.'));
-    assert.ok(pic.record.text.startsWith('Image: '));
+    const picRec = await ev.get(pic.record.evidence_id);
+    assert.ok(picRec.text.includes('The finished rack, all four tiers lit.'));
+    assert.ok(picRec.text.startsWith('Image: '));
     assert.equal(pic.record.extract.type, 'image');
     const picFile = await ev.file(pic.record.evidence_id);
     assert.equal(picFile.bytes.length, 8);
@@ -127,7 +128,7 @@ const reason = async (p, r) => assert.rejects(p, (x) => { assert.equal(x.reason,
     const vid = async () => ({ bytes: Buffer.from('fake video bytes'), content_type: 'video/mp4', file_name: 'run.mp4', source_kind: 'slack_file', source_ref: null });
     const v = await ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG3', name: 'a-run', caption: 'One irrigation cycle start to finish.', moments: '00:04 valve opens\n00:31 valve closes' }, { via: 'test', fetch: vid });
     assert.equal(v.record.extract.moments.length, 2);
-    assert.ok(v.record.text.includes('- 00:31 valve closes'));
+    assert.ok((await ev.get(v.record.evidence_id)).text.includes('- 00:31 valve closes'));
     ok('a video is saved with its caption and its moments');
     const zip = async () => ({ bytes: Buffer.from([0x50, 0x4b, 3, 4, 0, 0, 0, 0]), content_type: 'application/zip', file_name: 'x.zip', source_kind: 'slack_file', source_ref: null });
     await reason(ev.save({ ...base, gate: 'rack_media', slack_file_id: 'F0ABCDEFG4', name: 'a-zip', caption: 'Some files zipped up together.' }, { via: 'test', fetch: zip }), 'unsupported_type');
