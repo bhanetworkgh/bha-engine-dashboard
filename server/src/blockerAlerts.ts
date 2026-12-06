@@ -229,6 +229,55 @@ export async function sweepReplies(now = new Date()): Promise<{ written: number;
   return { written, errors };
 }
 
+/**
+ * One-off repair (6 Dec 2026): takes back every thread reply the old rule wrote onto a loop it was not about. Each
+ * post from the last 14 days is re-read, the line each reply wrote is rebuilt exactly as sweepReplies builds it, and
+ * it is removed from every loop in the post that loopsForReply does not give it. Runs once, claimed by one engine
+ * event, and records what it took off where.
+ */
+export async function repairMisfiledReplies(now = new Date()): Promise<{ ran: boolean; removed: number; loops: Record<string, number>; errors: string[] }> {
+  const claim = await record({ event_type: 'blocker_reply_repair', subject_id: 'blocker_replies:2026-12-06', lane: 'ENGINE', actor: 'blocker-alerts', detail: { started: now.toISOString() }, dedupe_key: 'blocker_reply_repair:2026-12-06' });
+  if (!claim.recorded) return { ran: false, removed: 0, loops: {}, errors: [] };
+  const r = await query<{ subject_id: string; detail: { name?: string; loops?: string[]; channel?: string; ts?: string } }>(
+    `SELECT subject_id, detail FROM engine_events WHERE event_type = 'blocker_alert_sent' AND at > $1 AND detail ? 'ts'`,
+    [new Date(now.getTime() - 14 * 86_400_000).toISOString()],
+  );
+  const drop = new Map<string, Set<string>>();
+  const errors: string[] = [];
+  for (const ev of r.rows) {
+    const { ts, channel, loops = [], name = 'someone' } = ev.detail;
+    if (!ts || !channel || loops.length < 2) continue;
+    const read = await readSince(channel, ts, ts);
+    if (!read.ok) { errors.push(read.error); continue; }
+    for (const m of read.messages) {
+      if (!m.ts || m.ts === ts || m.bot_id || m.user !== ev.subject_id || !m.text?.trim()) continue;
+      const about = new Set(loopsForReply(m.text, loops));
+      const date = new Date(parseFloat(m.ts) * 1000).toISOString().slice(0, 10);
+      const line = `${date} (${name}, blocker reply in #bha-coordination): ${cut(m.text, 1200)}`;
+      for (const loopId of loops) if (!about.has(loopId)) (drop.get(loopId) ?? drop.set(loopId, new Set()).get(loopId)!).add(line);
+    }
+  }
+  let removed = 0;
+  const per: Record<string, number> = {};
+  for (const [loopId, lines] of drop) {
+    const row = (await query<{ id: string; fields: Record<string, unknown> }>(`SELECT id, fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1`, [loopId])).rows[0];
+    if (!row || !Array.isArray(row.fields.decision_log)) continue;
+    const log = row.fields.decision_log as unknown[];
+    const kept = log.filter((l) => !(typeof l === 'string' && lines.has(l)));
+    if (kept.length === log.length) continue;
+    try {
+      await patchRecord('loops', row.id, { decision_log: kept }, { endpoint: 'blocker-alerts', method: 'PATCH', key_label: 'blocker alerts repair', t0: Date.now() }, loopId);
+      per[loopId] = log.length - kept.length;
+      removed += log.length - kept.length;
+    } catch (e) {
+      errors.push(`${loopId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  await query(`UPDATE engine_events SET detail = detail || $1::jsonb WHERE dedupe_key = 'blocker_reply_repair:2026-12-06'`, [JSON.stringify({ removed, loops: per, errors: errors.slice(0, 20), finished: new Date().toISOString() })]);
+  console.log(`[blocker-alerts] repair: ${removed} misfiled reply line(s) taken off ${Object.keys(per).length} loop(s)${errors.length ? `, errors: ${errors.slice(0, 3).join('; ')}` : ''}`);
+  return { ran: true, removed, loops: per, errors };
+}
+
 let timer: NodeJS.Timeout | null = null;
 let busy = false;
 
@@ -245,6 +294,7 @@ export function startSweeping(): void {
       .catch((e) => console.error(`[blocker-alerts] pass failed: ${e instanceof Error ? e.message : String(e)}`))
       .finally(() => (busy = false));
   };
+  setTimeout(() => { repairMisfiledReplies().catch((e) => console.error(`[blocker-alerts] repair failed: ${e instanceof Error ? e.message : String(e)}`)); }, 90_000).unref();
   setTimeout(tick, 60_000).unref();
   timer = setInterval(tick, RULE.every_minutes * 60 * 1000);
   timer.unref();
