@@ -354,7 +354,8 @@ const slack = http.createServer((req, res) => {
     assert.ok(read.stage1.some((x) => x.id === S1 && x.fixture === true));
     assert.equal(read.checks.filter((c) => c.recorded_by === 'a person').length, 3);
     const src = require('node:fs').readFileSync(path.join(__dirname, '../src/mcp/index.ts'), 'utf8');
-    const bays = src.slice(src.indexOf("agent: 'bays'"), src.indexOf('] as Array<Omit<AgentKey'));
+    // Bays' scope is the BAYS_TOOLS list (its agent entry names it), not inline under agent: 'bays' any more.
+    const bays = src.slice(src.indexOf('BAYS_TOOLS'), src.indexOf("agent: 'bays'"));
     assert.ok(bays.includes("'write_vfarm_gate'") && bays.includes("'get_vfarm_gates'"));
     assert.ok(!src.includes("'delete_vfarm_gate_fixtures'"), 'no agent may delete fixtures');
     ok('the MCP tool refuses the same way and audits it; Bays has the read and the write, not the delete');
