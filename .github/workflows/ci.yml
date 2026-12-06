@@ -250,6 +250,13 @@ jobs:
           npm run test:credit-out 2>&1 | tee credit-out.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:credit-out failed."; exit 1; }
           grep -q 'never trips the OpenRouter watch' credit-out.log || { echo "::error::test:credit-out did not reach its fallback check."; exit 1; }
+      # vFarm gate records are protected (6 Dec 2026, BZFQ; SOP 69519f83): a reason on every write, history on every
+      # change, a silent edit shown as silent, the history append-only. Its last check is printed only after all pass.
+      - name: test:vfarm-gates (database)
+        run: |
+          npm run test:vfarm-gates 2>&1 | tee vfarm-gates.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:vfarm-gates failed."; exit 1; }
+          grep -q 'a silent edit shows as silent; the history is append-only' vfarm-gates.log || { echo "::error::test:vfarm-gates did not reach its history checks."; exit 1; }
       # A check from outside the tests: the migrations they ran left the two tables behind.
       - name: The database half really wrote to the database
         run: |

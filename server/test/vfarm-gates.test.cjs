@@ -77,7 +77,7 @@ const slack = http.createServer((req, res) => {
     passed++;
     console.log(`  ok  ${name}`);
   };
-  const write = (kind, fields, extra = {}) => gates.writeGate({ kind, fields, fixture: true, by: DESTINY, via: 'test', ...extra });
+  const write = (kind, fields, extra = {}) => gates.writeGate({ kind, fields, fixture: true, by: DESTINY, via: 'test', reason: 'fixture test write', ...extra });
   const refused = async (fn, reason) => {
     const rows = (await query('SELECT count(*)::int AS n FROM engine_vfarm_gates')).rows[0].n;
     const evs = (await query(`SELECT count(*)::int AS n FROM engine_events WHERE event_type LIKE 'VFARM%'`)).rows[0].n;
@@ -187,7 +187,7 @@ const slack = http.createServer((req, res) => {
     await refused(() => write('stage1', { canopy_climate_check: { status: 'ok' } }, { object_id: S1 }), 'bad_check_status');
     await refused(() => write('stage1', { canopy_climate_check: { verdict: 'x' } }, { object_id: S1 }), 'unknown_field');
     await refused(() => write('stage1', { target_date: '20 October' }, { object_id: S1 }), 'bad_value');
-    await refused(() => gates.writeGate({ kind: 'stage1', fields: {}, fixture: true, by: '' }), 'who_is_required');
+    await refused(() => gates.writeGate({ kind: 'stage1', fields: {}, fixture: true, by: '', reason: 'fixture test write' }), 'who_is_required');
     await refused(() => write('stage3', {}), 'unknown_kind');
     await refused(() => write('stage1', {}, { object_id: S2 }), 'kind_mismatch');
     await refused(() => write('stage2', { stage1_ref: 'OTHER' }, { object_id: S2 }), 'ref_is_fixed');
@@ -259,8 +259,8 @@ const slack = http.createServer((req, res) => {
 
   /* 9 */
   {
-    await refused(() => gates.writeGate({ kind: 'stage2', fields: { stage1_ref: S1 }, by: DESTINY }), 'fixture_ref');
-    await refused(() => gates.writeGate({ kind: 'offer', fields: { stage2_ref: S2 }, by: DESTINY }), 'fixture_ref');
+    await refused(() => gates.writeGate({ kind: 'stage2', fields: { stage1_ref: S1 }, by: DESTINY, reason: 'fixture test write' }), 'fixture_ref');
+    await refused(() => gates.writeGate({ kind: 'offer', fields: { stage2_ref: S2 }, by: DESTINY, reason: 'fixture test write' }), 'fixture_ref');
     await refused(() => write('stage1', {}, { object_id: S1, fixture: false }), 'fixture_is_fixed');
     ok('a real record cannot be tied to a fixture, and a fixture cannot be made real');
   }
@@ -279,7 +279,7 @@ const slack = http.createServer((req, res) => {
     const shown = (await earlyAccess.leads()).leads.find((l) => l.id === lead.id);
     assert.deepEqual(shown.pilot_offers, [], 'a fixture offer must not show on a lead');
     // A real offer does show. Written and removed here by hand: there is no delete for a real record.
-    const real = await gates.writeGate({ kind: 'offer', fields: { linked_lead_ids: [lead.id] }, by: DESTINY, via: 'test' });
+    const real = await gates.writeGate({ kind: 'offer', fields: { linked_lead_ids: [lead.id] }, by: DESTINY, via: 'test', reason: 'fixture test write' });
     realStage1 = real.record.id;
     assert.match(realStage1, /^VFOF-/);
     assert.deepEqual((await earlyAccess.leads()).leads.find((l) => l.id === lead.id).pilot_offers, [{ id: realStage1, status: 'draft' }]);
@@ -333,10 +333,10 @@ const slack = http.createServer((req, res) => {
   {
     const deps = { access: 'write', startedAt: new Date().toISOString(), dispatch: async () => ({ status: 404, body: null }) };
     const tool = toolByName('write_vfarm_gate', 'write');
-    const fresh = await tool.handler({ kind: 'stage2', fields: { stage1_ref: S1, status: 'planned' }, fixture: true, requester_user_id: DESTINY }, deps);
+    const fresh = await tool.handler({ kind: 'stage2', fields: { stage1_ref: S1, status: 'planned' }, fixture: true, requester_user_id: DESTINY, reason: 'fixture test write' }, deps);
     assert.equal(fresh.ok, true);
-    const s1b = await tool.handler({ kind: 'stage1', fields: {}, fixture: true, requester_user_id: `<@${DESTINY}>` }, deps);
-    const blocked = await tool.handler({ kind: 'stage2', fields: { stage1_ref: s1b.record.id, status: 'in_progress' }, fixture: true, requester_user_id: DESTINY }, deps);
+    const s1b = await tool.handler({ kind: 'stage1', fields: {}, fixture: true, requester_user_id: `<@${DESTINY}>`, reason: 'fixture test write' }, deps);
+    const blocked = await tool.handler({ kind: 'stage2', fields: { stage1_ref: s1b.record.id, status: 'in_progress' }, fixture: true, requester_user_id: DESTINY, reason: 'fixture test write' }, deps);
     assert.equal(blocked.ok, false);
     assert.equal(blocked.written, false);
     assert.equal(blocked.reason, 'stage1_not_passed');
@@ -354,10 +354,46 @@ const slack = http.createServer((req, res) => {
     assert.ok(read.stage1.some((x) => x.id === S1 && x.fixture === true));
     assert.equal(read.checks.filter((c) => c.recorded_by === 'a person').length, 3);
     const src = require('node:fs').readFileSync(path.join(__dirname, '../src/mcp/index.ts'), 'utf8');
-    const bays = src.slice(src.indexOf("agent: 'bays'"), src.indexOf('] as Array<Omit<AgentKey'));
+    // Bays' scope is the BAYS_TOOLS list (its agent entry names it), not inline under agent: 'bays' any more.
+    const bays = src.slice(src.indexOf('BAYS_TOOLS'), src.indexOf("agent: 'bays'"));
     assert.ok(bays.includes("'write_vfarm_gate'") && bays.includes("'get_vfarm_gates'"));
     assert.ok(!src.includes("'delete_vfarm_gate_fixtures'"), 'no agent may delete fixtures');
     ok('the MCP tool refuses the same way and audits it; Bays has the read and the write, not the delete');
+  }
+
+  /* 13b — BZFQ: a reason on every write, and history on every change */
+  {
+    await refused(() => gates.writeGate({ kind: 'stage1', object_id: S1, fields: { notes_x: 1 }, by: DESTINY, via: 'test' }), 'reason_required');
+    await refused(() => gates.writeGate({ kind: 'stage1', object_id: S1, fields: {}, by: DESTINY, via: 'test', reason: 'short' }), 'reason_required');
+    const noReason = await toolByName('write_vfarm_gate', 'write').handler({ kind: 'stage1', object_id: S1, fields: { status: 'in_progress' }, requester_user_id: DESTINY }, { access: 'write' });
+    assert.equal(noReason.ok, false);
+    assert.equal(noReason.reason, 'reason_required');
+    const lines = await gates.history({ object_id: S1, limit: 500 });
+    assert.ok(lines.length >= 2, 'the creates and updates of S1 each kept a line');
+    const created = lines[lines.length - 1];
+    assert.equal(created.op, 'create');
+    assert.equal(created.reason, 'fixture test write');
+    assert.equal(created.actor, DESTINY);
+    assert.equal(created.via, 'test');
+    assert.equal(created.silent, false);
+    assert.ok(lines.every((l) => !l.silent), 'every write through writeGate carries its reason');
+    const upd = lines.find((l) => l.op === 'update' && l.status_before !== l.status_after);
+    assert.ok(upd && upd.changed_keys.includes('status'), 'a status change names status among the changed fields');
+    // A write that goes round writeGate is still kept, marked silent.
+    await query(`UPDATE engine_vfarm_gates SET fields = fields || '{"cad_revision":"fixture-rev-silent"}'::jsonb WHERE object_id = $1`, [S1]);
+    const after = await gates.history({ object_id: S1, limit: 1 });
+    assert.equal(after[0].silent, true);
+    assert.equal(after[0].reason, null);
+    assert.deepEqual(after[0].changed_keys, ['cad_revision']);
+    // The history is append-only.
+    await assert.rejects(query('UPDATE engine_vfarm_gate_history SET reason = $1 WHERE id = $2', ['rewritten', after[0].id]), /append-only/);
+    await assert.rejects(query('DELETE FROM engine_vfarm_gate_history WHERE id = $1', [after[0].id]), /append-only/);
+    const read = await gates.gates();
+    assert.ok(Array.isArray(read.history) && read.history.some((h) => h.object_id === S1));
+    const prot = require(path.join(DIST, 'server/src', 'protectedRecords.js'));
+    assert.ok(prot.protectedReason('loops', 'LOOP-1792470655993-NJP4', {}, {}));
+    assert.ok(prot.protectedReason('loops', 'LOOP-1793892533234-6KQ1', {}, {}));
+    ok('a gate write needs a reason; every change keeps a line with who, door and why; a silent edit shows as silent; the history is append-only; NJP4 and 6KQ1 are protected');
   }
 
   /* 14 — clean up */
@@ -371,6 +407,9 @@ const slack = http.createServer((req, res) => {
     assert.equal((await query('SELECT count(*)::int AS n FROM engine_vfarm_gates WHERE is_fixture')).rows[0].n, 0);
     assert.ok(await rowOf(realStage1), 'a real record was deleted by the fixture delete');
     assert.ok((await eventsOf(S1, 'VFARM_STAGE1_STATE_CHANGED')).every((e) => e.detail.fixture === true));
+    const gone = await gates.history({ object_id: S1, limit: 1 });
+    assert.equal(gone[0].op, 'delete');
+    assert.equal(gone[0].silent, false, 'the fixture delete says why');
     ok('deleting fixtures removes fixtures only; their events stay, marked fixture');
   }
 

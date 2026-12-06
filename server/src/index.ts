@@ -1876,7 +1876,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
      */
     if (p === '/api/engine/vfarm-gates') {
       if (method === 'GET') return send(res, 200, { ok: true, ...(await vfarmGateAuto.scoreboard()) });
-      if (method !== 'POST') throw new HttpError(405, 'GET, or POST { kind, object_id?, fields, by, fixture?, dry_run? }.');
+      if (method !== 'POST') throw new HttpError(405, 'GET, or POST { kind, object_id?, fields, by, reason, fixture?, dry_run? }.');
       const b = (await readJson(req, 128 * 1024)) as Record<string, unknown>;
       const oid = typeof b.object_id === 'string' && b.object_id.trim() ? b.object_id.trim() : undefined;
       try {
@@ -1886,6 +1886,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
           fields: (b.fields ?? {}) as Record<string, unknown>,
           fixture: typeof b.fixture === 'boolean' ? b.fixture : undefined,
           by: typeof b.by === 'string' ? b.by : '',
+          reason: typeof b.reason === 'string' ? b.reason : '',
           via: 'engine',
           dry_run: b.dry_run === true,
         });

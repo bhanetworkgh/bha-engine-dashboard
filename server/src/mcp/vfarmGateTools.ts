@@ -66,7 +66,7 @@ async function pilot1GoNoGo() {
 export const writeVfarmGate: ToolDefinition = {
   name: 'write_vfarm_gate',
   description:
-    'Create or update ONE vFarm gate record. kind: "stage1" (VFARM_STAGE1_LAB_VALIDATION_v1), "stage2" (VFARM_STAGE2_PILOT_CHECKLIST_v1) or "offer" (VFARM_5RACK_PILOT_OFFER_v1). Leave object_id out to create; send it to update (only the fields you send change; null clears one). fields uses the v1 contract\'s own names, status included; a name the contract does not have is refused (unknown_field). THE ORDER IS ENFORCED HERE AND CANNOT BE OVERRIDDEN: a stage2 needs stage1_ref and stays "planned" until that Stage 1 is "passed" (stage1_not_passed); an offer cannot be "offered" or "signed" without stage2_ref to a Stage 2 record (stage2_required). A check is {status: pending|passed|failed, thresholds, notes, value, source: manual|sensor, checked_by, checked_at, evidence_ref}; source "sensor" is refused for root_zone_moisture_check, airflow_velocity_check and early_disease_detection_check (no_sensor_yet). An offer\'s linked_lead_ids ties Early Access leads to it (lead id or buyer_intake_id); only clear 5-rack or pilot enquiries, never a home sign-up. Every change writes a structured event (VFARM_STAGE1_STATE_CHANGED, VFARM_STAGE2_STATE_CHANGED, VFARM_CHECK_UPDATED, VFARM_OFFER_STATE_CHANGED) and a status change or a failed check posts a Slack alert. Gates, thresholds and prices are Jason\'s: write only what a person gave you, never a value you worked out. A refusal writes nothing: report its message as it is. If the answer carries raise: true an alert did not go out: say so. STAGE 1 IS PASSED ONLY WHEN ALL FOUR CHECKS ARE PASSED: status "passed" while any check is pending or failed is refused (checks_not_passed), on every path. ALERTS: a real write posts them and lists them in alerts; a dry run posts nothing, so alerts is empty and alerts_would_send lists what a real write would post. Returns {ok, written, record, status_change, checks_updated, events, alerts, alerts_would_send, message}. Audited on engine_mcp_writes.',
+    'Create or update ONE vFarm gate record. kind: "stage1" (VFARM_STAGE1_LAB_VALIDATION_v1), "stage2" (VFARM_STAGE2_PILOT_CHECKLIST_v1) or "offer" (VFARM_5RACK_PILOT_OFFER_v1). Leave object_id out to create; send it to update (only the fields you send change; null clears one). fields uses the v1 contract\'s own names, status included; a name the contract does not have is refused (unknown_field). THE ORDER IS ENFORCED HERE AND CANNOT BE OVERRIDDEN: a stage2 needs stage1_ref and stays "planned" until that Stage 1 is "passed" (stage1_not_passed); an offer cannot be "offered" or "signed" without stage2_ref to a Stage 2 record (stage2_required). A check is {status: pending|passed|failed, thresholds, notes, value, source: manual|sensor, checked_by, checked_at, evidence_ref}; source "sensor" is refused for root_zone_moisture_check, airflow_velocity_check and early_disease_detection_check (no_sensor_yet). An offer\'s linked_lead_ids ties Early Access leads to it (lead id or buyer_intake_id); only clear 5-rack or pilot enquiries, never a home sign-up. Every change writes a structured event (VFARM_STAGE1_STATE_CHANGED, VFARM_STAGE2_STATE_CHANGED, VFARM_CHECK_UPDATED, VFARM_OFFER_STATE_CHANGED) and a status change or a failed check posts a Slack alert. EVERY WRITE NEEDS reason (10+ characters), kept on the record\'s history with who and when (reason_required). Gates, thresholds and prices are Jason\'s: write only what a person gave you, never a value you worked out. A refusal writes nothing: report its message as it is. If the answer carries raise: true an alert did not go out: say so. STAGE 1 IS PASSED ONLY WHEN ALL FOUR CHECKS ARE PASSED: status "passed" while any check is pending or failed is refused (checks_not_passed), on every path. ALERTS: a real write posts them and lists them in alerts; a dry run posts nothing, so alerts is empty and alerts_would_send lists what a real write would post. Returns {ok, written, record, status_change, checks_updated, events, alerts, alerts_would_send, message}. Audited on engine_mcp_writes.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -78,9 +78,10 @@ export const writeVfarmGate: ToolDefinition = {
       },
       fixture: { type: 'boolean', description: 'On create only: true marks a TEST record. It is labelled everywhere and can be deleted. Never set it on a real record.' },
       requester_user_id: { type: 'string', description: 'Slack id of the person making the change. Required: every change names its author.' },
+      reason: { type: 'string', description: 'Why this change is made, at least 10 characters, in the asker\'s words. Required: gate records are protected (SOP 69519f83, no silent edits); the reason is kept on the record\'s history with who and when.' },
       dry_run: { type: 'boolean', description: 'Check the call and say what would be written, without writing, sending an event or posting an alert. Every refusal still applies. alerts comes back empty; alerts_would_send lists the alerts a real write would post.' },
     },
-    required: ['kind', 'fields', 'requester_user_id'],
+    required: ['kind', 'fields', 'requester_user_id', 'reason'],
     additionalProperties: false,
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true, title: 'Create or update a vFarm gate record' },
@@ -95,6 +96,7 @@ export const writeVfarmGate: ToolDefinition = {
         fields: (args.fields ?? {}) as Record<string, unknown>,
         fixture: typeof args.fixture === 'boolean' ? args.fixture : undefined,
         by: requester ?? '',
+        reason: str(args, 'reason'),
         via: `mcp${deps.agent ? `:${deps.agent}` : ''}`,
         dry_run: dry,
       });
@@ -143,7 +145,7 @@ export const deleteVfarmGateFixtures: ToolDefinition = {
         await auditClose(audit, { outcome: 'dry_run', detail: `${would.length} fixture(s) would be deleted` });
         return { ok: true, deleted: [], would_delete: would, message: 'Nothing was deleted. Send confirm: true to remove these.', audit_id: audit };
       }
-      const r = await gates.deleteFixtures();
+      const r = await gates.deleteFixtures(requester ?? 'delete_vfarm_gate_fixtures');
       await auditClose(audit, { outcome: 'deleted', detail: `${r.deleted.length} fixture(s): ${r.deleted.join(', ') || 'none'}`, before: r.deleted });
       return { ok: true, ...r, message: `${r.deleted.length} fixture record${r.deleted.length === 1 ? '' : 's'} deleted. Real records were not touched.`, audit_id: audit };
     } catch (e) {
