@@ -270,6 +270,8 @@ function memDb(board = []) {
     const d2 = gate.composeDebrief(d1, ms, {});
     assert.equal(d2.route, d1.route, 'a later step keeps what was said');
     assert.deepEqual(gate.composeDebrief(null, [], { outside_sources: [] }).outside_sources, [], 'an empty list says none was read');
+    assert.deepEqual(gate.outsideSourcesOf('[]'), [], 'a list sent as JSON text is the list');
+    assert.deepEqual(gate.outsideSourcesOf('["web_fetch: https://a.org"]'), ['web_fetch: https://a.org']);
     const after = new Date(Date.parse(gate.RULE.debrief_effective) + 60_000);
     const before = new Date(Date.parse(gate.RULE.debrief_effective) - 60_000);
     assert.equal(gate.debriefBlockers({ in_scope: true, created_at: after, debrief: d0 }).length, 2, 'in scope after item 7: route and outside sources owed');

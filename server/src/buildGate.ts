@@ -319,6 +319,15 @@ export interface Debrief {
 }
 export function outsideSourcesOf(v: unknown): string[] | null {
   if (v === undefined || v === null) return null;
+  // A client that sends the list as JSON text ("[]", "[\"a\"]") means the list, never a source named "[]".
+  if (typeof v === 'string' && /^\s*\[[\s\S]*\]\s*$/.test(v)) {
+    try {
+      const parsed: unknown = JSON.parse(v);
+      if (Array.isArray(parsed)) v = parsed;
+    } catch {
+      /* not JSON: read as text below */
+    }
+  }
   const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n|;/) : [];
   return [...new Set(list.map((x) => str(x, 300)).filter(Boolean))].slice(0, 20);
 }
