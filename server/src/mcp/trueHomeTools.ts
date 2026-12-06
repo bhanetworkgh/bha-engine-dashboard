@@ -101,7 +101,7 @@ function tableFor(kind: string): string | null {
 export const readRecordHistory: ToolDefinition = {
   name: 'read_record_history',
   description:
-    'The earlier versions of one engine record, newest first: each version is the record as it stood before a change, with the fields that change touched and when. Kept on every write to the record tables by the database itself, so no door can skip it. kind is a record kind (loops, codex, layer0, patterns, commercial, rt-jobs, pay_sessions, channel_tracking, incidents and the others find_records names) or decision_watches, which answers from each watch\'s own dated history; give the row `id` or its `natural_id` (a loop_id, a Submission ID, a pattern_id). History starts on 11 Nov 2026: a record changed only before then has none. Read only.',
+    'The earlier versions of one engine record, newest first: each version is the record as it stood before a change, with the fields that change touched and when. Kept on every write to the record tables by the database itself, so no door can skip it. kind is a record kind (loops, codex, layer0, patterns, commercial, rt-jobs, pay_sessions, channel_tracking, incidents and the others find_records names) or decision_watches, which answers from each watch\'s own dated history, or genie_approvals, which answers a GAP- request with Genie\'s original proposal, what ran and every approver edit (who, when, before, after); give the row `id` or its `natural_id` (a loop_id, a Submission ID, a pattern_id). History starts on 11 Nov 2026: a record changed only before then has none. Read only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -128,8 +128,41 @@ export const readRecordHistory: ToolDefinition = {
       const hist = [...(w.rows[0].history ?? [])].reverse().slice(0, lim);
       return { ok: true, kind: 'decision_watches', record: wid, status: w.rows[0].status, versions: hist, note: `${hist.length} history line(s) from the watch itself, newest first. list_decision_watches with watch_id reads the watch whole.` };
     }
+    // A Genie approval request (GAP-...) keeps Genie's proposal (args_original) and every approver edit on its own
+    // row (6 Dec 2026: Genie could not read them to confirm D5's edit-and-approve proof, find_records refused the kind).
+    if (/^(genie_?approvals?|engine_genie_approvals|approvals?|gap)$/i.test(kind)) {
+      const gid = str(args, 'natural_id') || str(args, 'id');
+      if (!gid) return { ok: false, reason: 'id_required', message: 'Give the request id (GAP-...) as natural_id.' };
+      const a = await query<Record<string, unknown>>(
+        `SELECT id, server, tool, status, requester, decided_by, decided_at, finished_at, args_original, args, edits, built, error, card_ts, channel_id
+           FROM engine_genie_approvals WHERE id = $1`,
+        [gid],
+      );
+      const row = a.rows[0];
+      if (!row) return { ok: false, reason: 'not_found', message: `No Genie approval request has the id "${gid}".` };
+      const edits = Array.isArray(row.edits) ? row.edits : [];
+      return {
+        ok: true,
+        kind: 'genie_approvals',
+        record: gid,
+        status: row.status,
+        proposed_by_genie: row.args_original ?? row.args,
+        approved_and_run: row.args,
+        edited: edits.length > 0,
+        edits,
+        decided_by: row.decided_by,
+        decided_at: row.decided_at,
+        finished_at: row.finished_at,
+        built: row.built,
+        error: row.error,
+        card: { channel_id: row.channel_id, card_ts: row.card_ts },
+        note: edits.length
+          ? `${edits.length} edit(s) by the approver before approval; proposed_by_genie is Genie's original, approved_and_run is what ran.`
+          : 'Approved as Genie proposed it: no edits.',
+      };
+    }
     const table = tableFor(kind);
-    if (!table) return { ok: false, reason: 'unknown_kind', message: `"${kind}" is not a record kind. One of: ${mirror.KIND_LIST.join(', ')}.` };
+    if (!table) return { ok: false, reason: 'unknown_kind', message: `"${kind}" is not a record kind. One of: ${mirror.KIND_LIST.join(', ')}, decision_watches or genie_approvals.` };
     const id = str(args, 'id');
     const natural = str(args, 'natural_id');
     if (!id && !natural) return { ok: false, reason: 'id_required', message: 'Give the row id or its natural_id.' };
