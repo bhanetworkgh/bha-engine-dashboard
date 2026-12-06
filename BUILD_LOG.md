@@ -17397,3 +17397,9 @@ DRAFT-202612061021-HTUF MT-BK-04 was flagged stage1_passed on "tightening the ba
 - Every send is stored on the proposal (`proposal.sends`) and recorded as `vfarm_proposal_emailed` or `vfarm_proposal_email_failed`; a failed send posts to the vFarm alerts channel with the reason, and the panel toast says whether it went. The price stays on the page, never in the email; a team test proposal is marked [Test].
 - vFarm Assist (voice and WhatsApp) has a fixed answer for questions about a proposal: ask in the question box or reply to the email, a person answers by email, or it passes the question on as "Proposal question:". It never repeats or changes proposal terms.
 - Not yet proven on a real buyer: no real lead has reached Stage 3 (waits on LOOP-1794856066847-5DX1).
+
+## 2026-12-06 — Decision Watch: the upstream wait (LOOP-1796135243687-XC83)
+Intent:     Jason (D0ADPRRQW5C 1796133129.574059): an owner waiting on someone else's work was reminded as if they could act; the wait lived only in free text.
+Files:      server/src/decisionWatch.ts, server/src/mcp/decisionWatchTools.ts, server/src/migrations.ts (231), server/test/watch-upstream.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Fix:        A watch can wait on one upstream item (DW-, LOOP- or TASK- id), set with the new write tool set_watch_upstream. While it is open the sweep posts nothing for the watch, the post queue never picks it, show() reads "waiting on upstream <id>" and it is never overdue; its thread is still read and a reply still counts. When the upstream closes the sweep releases it (decision_watch_upstream_released) and the full wait starts again from then. Refused: not found, already closed, itself, or a watch that waits on it.
+Decision:   One upstream per watch, no chains of order beyond that; enough for the noise Jason named and simple to read.

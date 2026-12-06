@@ -5862,6 +5862,18 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     name: 'engine_build_gates.debrief: recommendation, outside sources and route (6 Dec 2026, Destiny)',
     statements: [`ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS debrief jsonb`],
   },
+  {
+    // XC83 (6 Dec 2026, Destiny; Jason in D0ADPRRQW5C 1796133129.574059): a watch can wait on one upstream item
+    // (DW-, LOOP- or TASK- id). While it is open no reminder or escalation goes; when it closes the watch is
+    // released and its full wait starts again from then.
+    id: 231,
+    name: 'decision watches: the upstream wait (XC83)',
+    statements: [
+      `ALTER TABLE engine_decision_watches ADD COLUMN IF NOT EXISTS waits_on text`,
+      `ALTER TABLE engine_decision_watches ADD COLUMN IF NOT EXISTS waits_on_by text`,
+      `ALTER TABLE engine_decision_watches ADD COLUMN IF NOT EXISTS waits_on_at timestamptz`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

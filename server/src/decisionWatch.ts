@@ -146,6 +146,15 @@ export interface WatchRow {
   proof_gate_by: string | null;
   proof_gate_at: Date | null;
   /**
+   * The upstream item this watch waits on (6 Dec 2026, Destiny; LOOP-1796135243687-XC83, Jason in D0ADPRRQW5C
+   * 1796133129.574059): a DW-, LOOP- or TASK- id. While it is open no reminder or escalation is posted and the
+   * owner is not counted as able to act; when it closes the watch is released and its full wait starts again
+   * from then. Its thread is still read and a reply still counts (migration 231).
+   */
+  waits_on: string | null;
+  waits_on_by: string | null;
+  waits_on_at: Date | null;
+  /**
    * An owner message at or before this is not an answer. Set when a snooze is asked for: the
    * owner asking Bays "snooze this" in the thread is a message from the owner, and on a
    * single-part watch it would otherwise close the watch it asked to pause (18 Oct 2026).
@@ -771,6 +780,91 @@ export function snoozedAt(w: Pick<WatchRow, 'snoozed_until'>, now: Date): boolea
   return Boolean(w.snoozed_until && new Date(w.snoozed_until).getTime() > now.getTime());
 }
 
+/* --------------------------------------------------------- upstream wait */
+
+/** An upstream id a watch may wait on: another watch, a loop or a backlog task. */
+export const UPSTREAM_RE = /^(DW|LOOP|TASK)-\d{10,}-[A-Z0-9]{4}$/;
+
+/** The upstream item as it is now: found, and still open. */
+export async function upstreamState(id: string): Promise<{ found: boolean; open: boolean; label: string }> {
+  const up = id.trim().toUpperCase();
+  if (up.startsWith('DW-')) {
+    const r = await query<{ status: string }>(`SELECT status FROM engine_decision_watches WHERE watch_id = $1`, [up]);
+    const st = r.rows[0]?.status;
+    return { found: Boolean(st), open: st === 'watching' || st === 'escalating', label: `watch ${up}` };
+  }
+  const st = await recordState(up.startsWith('LOOP-') ? 'loops' : 'lane_backlog', up);
+  return { found: st.found, open: st.found && !st.done, label: st.label };
+}
+
+export type UpstreamResult =
+  | { ok: true; watch: WatchRow; waits_on: string | null; changed: boolean; upstream_label?: string }
+  | { ok: false; reason: string; message: string };
+
+/**
+ * Sets or clears the one upstream item a watch waits on (6 Dec 2026, Destiny; LOOP-1796135243687-XC83).
+ * Before it, an owner waiting on someone else's work was reminded as if they could act, and the wait lived
+ * only in free text. While the upstream is open nothing is posted for this watch; when it closes, the sweep
+ * releases the watch and the full wait starts again from then, so the owner is never reminded the moment
+ * the upstream lands. Clearing it by hand also restarts the wait from now. The owner, whoever asked for the
+ * watch, Destiny or Jason may set it. A watch cannot wait on itself, on an item that is not found or already
+ * closed, or on a watch that waits on it.
+ */
+export async function setUpstream(watchId: string, by: string, upstream: string | null, reason: string | null, now = new Date()): Promise<UpstreamResult> {
+  const found = await query<WatchRow>(`SELECT * FROM engine_decision_watches WHERE watch_id = $1`, [watchId]);
+  const w = found.rows[0];
+  if (!w) return { ok: false, reason: 'not_found', message: `No watch has the id "${watchId}". Use list_decision_watches to find it.` };
+  if (w.status !== 'watching') return { ok: false, reason: 'already_closed', message: `${watchId} is ${w.status}, so it posts nothing and has nothing to wait on.` };
+  const may = by === w.created_by || by === w.owner_user_id || (APPROVERS as readonly string[]).includes(by);
+  if (!may) return { ok: false, reason: 'not_permitted', message: `${watchId}'s upstream can be set by its owner <@${w.owner_user_id}>, by the person who asked for it, or by Destiny or Jason.` };
+  const why = reason?.trim() ? `: ${clip(reason.trim(), 300)}` : '';
+  let line: string;
+  let label: string | undefined;
+  if (upstream) {
+    const up = upstream.trim().toUpperCase();
+    if (!UPSTREAM_RE.test(up)) return { ok: false, reason: 'bad_upstream', message: `"${upstream}" is not a watch, loop or task id (DW-…, LOOP-…, TASK-…).` };
+    if (up === w.watch_id) return { ok: false, reason: 'self', message: `${watchId} cannot wait on itself.` };
+    if (w.waits_on === up) return { ok: true, watch: w, waits_on: up, changed: false };
+    const st = await upstreamState(up);
+    if (!st.found) return { ok: false, reason: 'upstream_not_found', message: `${up} is not held on the dashboard, so the watch would wait on nothing.` };
+    if (!st.open) return { ok: false, reason: 'upstream_closed', message: `${st.label} is already closed: there is nothing upstream to wait on, so the owner can act now.` };
+    if (up.startsWith('DW-')) {
+      const back = await query<{ waits_on: string | null }>(`SELECT waits_on FROM engine_decision_watches WHERE watch_id = $1`, [up]);
+      if (back.rows[0]?.waits_on === w.watch_id) return { ok: false, reason: 'cycle', message: `${up} already waits on ${watchId}; two watches waiting on each other would never remind anyone.` };
+    }
+    label = st.label;
+    line = `set to wait on ${st.label} by ${by}${w.waits_on ? ` (was ${w.waits_on})` : ''}${why}; no reminder goes while it is open`;
+  } else {
+    if (!w.waits_on) return { ok: true, watch: w, waits_on: null, changed: false };
+    line = `upstream wait on ${w.waits_on} cleared by ${by}${why}; the full wait starts again from now`;
+  }
+  const r = await query<WatchRow>(
+    `UPDATE engine_decision_watches
+        SET waits_on = $2, waits_on_by = $3, waits_on_at = $4, history = history || $5::jsonb,
+            quiet_since = CASE WHEN $2::text IS NULL THEN GREATEST(quiet_since, $6::timestamptz) ELSE quiet_since END,
+            last_error = CASE WHEN last_error LIKE 'held:%' THEN NULL ELSE last_error END
+      WHERE watch_id = $1 AND status = 'watching'
+      RETURNING *`,
+    [watchId, upstream ? upstream.trim().toUpperCase() : null, upstream ? by : null, upstream ? now.toISOString() : null, JSON.stringify([{ at: now.toISOString(), what: line }]), now.toISOString()],
+  );
+  if (!r.rows[0]) return { ok: false, reason: 'already_closed', message: `${watchId} closed while it was being changed. Nothing was changed.` };
+  await event(upstream ? 'decision_watch_upstream_set' : 'decision_watch_upstream_cleared', r.rows[0], `dw:${watchId}:upstream:${now.getTime()}`, { by, waits_on: upstream ? upstream.trim().toUpperCase() : null, was: w.waits_on, reason: reason?.trim() || null });
+  return { ok: true, watch: r.rows[0], waits_on: r.rows[0].waits_on, changed: true, upstream_label: label };
+}
+
+/** The sweep's release: the upstream closed (or is gone), so the watch acts again, a full wait from now. */
+async function releaseUpstream(w: WatchRow, label: string, found: boolean, now: Date): Promise<void> {
+  const what = `${label} ${found ? 'closed' : 'is no longer held'}, so this watch is released and the full wait starts again from now`;
+  await query(
+    `UPDATE engine_decision_watches
+        SET waits_on = NULL, waits_on_by = NULL, waits_on_at = NULL, quiet_since = GREATEST(quiet_since, $2::timestamptz),
+            last_checked_at = $2, history = history || $3::jsonb
+      WHERE watch_id = $1 AND status = 'watching' AND waits_on IS NOT NULL`,
+    [w.watch_id, now.toISOString(), JSON.stringify([{ at: now.toISOString(), what }])],
+  );
+  await event('decision_watch_upstream_released', w, `dw:${w.watch_id}:upstream_released:${w.waits_on}`, { waits_on: w.waits_on, found });
+}
+
 /* ------------------------------------------------------------ Slack side */
 
 interface Msg {
@@ -1041,7 +1135,7 @@ export async function postQueue(now: Date): Promise<{ watch_id: string; owner_us
                 WHEN reminders_sent = 1 THEN GREATEST(wait_minutes, $3::int * 60)
                 ELSE GREATEST(wait_minutes, $4::int * 60) END) AS due_at
          FROM engine_decision_watches
-        WHERE status = 'watching' AND NOT fixture AND (snoozed_until IS NULL OR snoozed_until <= $1::timestamptz)),
+        WHERE status = 'watching' AND NOT fixture AND waits_on IS NULL AND (snoozed_until IS NULL OR snoozed_until <= $1::timestamptz)),
      due AS (SELECT * FROM d WHERE due_at <= $1::timestamptz),
      gap AS (SELECT DISTINCT owner_user_id FROM engine_decision_watches
               WHERE NOT fixture AND last_reminder_at > $1::timestamptz - make_interval(hours => $2::int)
@@ -1083,6 +1177,8 @@ export interface DigestItem {
   waiting_minutes: number;
   overdue: boolean;
   snoozed_until: string | null;
+  /** The upstream item it waits on, if any (XC83): shown instead of a waiting age. */
+  waits_on?: string | null;
   /** Under the Decision Watch pay rule (23 Nov 2026): set by the sweep, never by digestItems. */
   pay_penalty?: boolean;
 }
@@ -1105,8 +1201,9 @@ export function digestItems(rows: WatchRow[], now: Date): DigestItem[] {
         record: w.record_id ? `${w.record_kind === 'loops' ? 'loop' : 'task'} ${w.record_id}` : null,
         owed: owedLine(w),
         waiting_minutes: Math.max(0, (now.getTime() - new Date(w.quiet_since).getTime()) / 60_000),
-        overdue: !snoozed && from.getTime() + w.wait_minutes * 60_000 <= now.getTime(),
+        overdue: !snoozed && !w.waits_on && from.getTime() + w.wait_minutes * 60_000 <= now.getTime(),
         snoozed_until: snoozed ? new Date(w.snoozed_until as Date).toISOString().slice(0, 10) : null,
+        waits_on: w.waits_on ?? null,
       };
     })
     .sort((a, b) => Number(b.overdue) - Number(a.overdue) || b.waiting_minutes - a.waiting_minutes || a.watch_id.localeCompare(b.watch_id));
@@ -1119,7 +1216,7 @@ export function digestText(ownerId: string, items: DigestItem[], opts: { test?: 
     const where = i.thread_link ? `<${i.thread_link}|thread>` : i.record ? i.record : 'no thread';
     // Days from two days up, so a reader sees "4 days", not "100 hours".
     const age = i.waiting_minutes >= 48 * 60 ? `${Math.round(i.waiting_minutes / 1440)} days` : hoursWords(i.waiting_minutes);
-    const state = i.snoozed_until ? `snoozed until ${i.snoozed_until}` : `${i.overdue ? 'waiting' : 'quiet'} ${age}`;
+    const state = i.snoozed_until ? `snoozed until ${i.snoozed_until}` : i.waits_on ? `waits on ${i.waits_on}` : `${i.overdue ? 'waiting' : 'quiet'} ${age}`;
     return `${k}. \`${i.watch_id}\` · ${where} · ${state}${i.pay_penalty ? ' · :warning: pay penalty if it escalates' : ''}\n      ${i.owed}`;
   };
   const out = [
@@ -1417,6 +1514,19 @@ export async function sweep(now = new Date(), opts: { dry?: boolean; only?: stri
         continue;
       }
 
+      // 3b. Waiting on upstream work (6 Dec 2026, XC83): nothing is posted while the upstream item is open.
+      // When it closes the watch is released and the full wait starts again from then, never a reminder on the spot.
+      if (w.waits_on) {
+        const up = await upstreamState(w.waits_on);
+        if (up.open) {
+          if (opts.dry) would(w, `nothing: waits on ${up.label}, still open`);
+          continue;
+        }
+        if (opts.dry) would(w, `release: ${up.label} ${up.found ? 'closed' : 'is no longer held'}; the full wait starts again from now`);
+        else await releaseUpstream(w, up.label, up.found, now);
+        continue;
+      }
+
       // 4. Quiet past the wait, counted from the later of the last movement and a snooze's end.
       const dueTime = waitFrom(w, quietSince).getTime() + stepWaitMinutes(w) * 60_000;
       if (dueTime > now.getTime()) {
@@ -1541,6 +1651,10 @@ export function movesText(w: WatchRow, due: Date, now = new Date()): string {
   if (w.record_id) parts.push(w.proof_gate ? `It also restarts when ${w.record_kind === 'loops' ? 'loop' : 'backlog task'} ${w.record_id} changes, but does not close with it.` : `It also restarts when ${w.record_kind === 'loops' ? 'loop' : 'backlog task'} ${w.record_id} changes, and closes when it closes.`);
   if (w.proof_gate) parts.push(`It is gated on proof set by <@${w.proof_gate_by}>: only they close it, on "${clip(w.proof_gate, 300)}". Nobody else's word closes or cancels it, the owner's included.`);
   if (snoozedAt(w, now)) parts.push(`Snoozed until ${dayWords(new Date(w.snoozed_until as Date))}: nothing is posted before then and the full wait starts again from that date, but a reply still counts.`);
+  if (w.waits_on) {
+    parts.push(`It waits on ${w.waits_on}: nothing is posted while that is open, and when it closes the full wait starts again from then. A reply still counts.`);
+    return parts.join(' ');
+  }
   const next = w.reminders_sent >= w.max_reminders ? 'escalation to Jason and Destiny' : `reminder ${w.reminders_sent + 1} of ${w.max_reminders}`;
   parts.push(due.getTime() <= now.getTime() ? `If nothing moves, ${next} goes on the next pass (within five minutes).` : `If nothing moves, ${next} goes at ${lagosTime(due)}.`);
   return parts.join(' ');
@@ -1559,7 +1673,7 @@ export function show(w: WatchRow, now = new Date()) {
   return {
     watch_id: w.watch_id,
     status: w.status,
-    state: !open ? w.status : snoozed ? `snoozed until ${dayWords(new Date(w.snoozed_until as Date))}` : realProblem(w.last_error) ? 'watching, with a problem' : heldNote(w.last_error) ? 'watching, reminder waiting its turn' : w.reminders_sent >= w.max_reminders ? 'last reminder sent, escalates next' : w.reminders_sent ? `reminded ${w.reminders_sent} of ${w.max_reminders}` : 'watching',
+    state: !open ? w.status : snoozed ? `snoozed until ${dayWords(new Date(w.snoozed_until as Date))}` : w.waits_on ? `waiting on upstream ${w.waits_on}` : realProblem(w.last_error) ? 'watching, with a problem' : heldNote(w.last_error) ? 'watching, reminder waiting its turn' : w.reminders_sent >= w.max_reminders ? 'last reminder sent, escalates next' : w.reminders_sent ? `reminded ${w.reminders_sent} of ${w.max_reminders}` : 'watching',
     decision: w.decision,
     owner_user_id: w.owner_user_id,
     owner_name: w.owner_name,
@@ -1574,11 +1688,11 @@ export function show(w: WatchRow, now = new Date()) {
     reminders_sent: w.reminders_sent,
     max_reminders: w.max_reminders,
     quiet_since: iso(w.quiet_since),
-    next_action_at: open ? due.toISOString() : null,
-    next_action: open ? (w.reminders_sent >= w.max_reminders ? 'escalate to Jason and Destiny' : `reminder ${w.reminders_sent + 1} of ${w.max_reminders}`) : null,
-    overdue: open && due.getTime() <= now.getTime(),
+    next_action_at: open && !w.waits_on ? due.toISOString() : null,
+    next_action: !open ? null : w.waits_on ? `none until ${w.waits_on} closes` : w.reminders_sent >= w.max_reminders ? 'escalate to Jason and Destiny' : `reminder ${w.reminders_sent + 1} of ${w.max_reminders}`,
+    overdue: open && !w.waits_on && due.getTime() <= now.getTime(),
     how_it_moves: movesText(w, due, now),
-    next_action_when: !open ? null : due.getTime() <= now.getTime() ? 'due now' : `in ${hoursWords((due.getTime() - now.getTime()) / 60_000)}`,
+    next_action_when: !open ? null : w.waits_on ? `when ${w.waits_on} closes` : due.getTime() <= now.getTime() ? 'due now' : `in ${hoursWords((due.getTime() - now.getTime()) / 60_000)}`,
     last_reminder_at: iso(w.last_reminder_at),
     last_checked_at: iso(w.last_checked_at),
     // 26 Nov 2026: a "held:" line is the daily pacing (one reminder per person per 12 hours, 12 posts a day), not a fault.
@@ -1596,6 +1710,8 @@ export function show(w: WatchRow, now = new Date()) {
     snoozed_by: snoozed ? w.snoozed_by : null,
     proof_gate: w.proof_gate ?? null,
     proof_gate_by: w.proof_gate_by ?? null,
+    waits_on: open ? w.waits_on ?? null : null,
+    waits_on_by: open && w.waits_on ? w.waits_on_by : null,
     closes_only_by: w.proof_gate ? w.proof_gate_by : null,
     history: w.history ?? [],
   };

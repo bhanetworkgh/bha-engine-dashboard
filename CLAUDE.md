@@ -1178,6 +1178,7 @@ archive records directly, with the checks the Bays Tools Router enforces.
   every one rode along on each later step of Bays' run. `list_decision_watches` likewise returns
   each watch short (no history or how_it_moves), 15 by default and 40 at most, and `watch_id`
   returns one watch whole.
+- **A watch can wait on upstream work** (6 Dec 2026, Destiny — LOOP-1796135243687-XC83; Jason in D0ADPRRQW5C 1796133129.574059). `waits_on` (migration 231) holds one DW-, LOOP- or TASK- id, set or cleared with `set_watch_upstream` (write connection, the owner, whoever asked, Destiny or Jason). While it is open nothing is posted, the post queue skips it and it is never overdue; the thread is still read. When it closes the sweep releases the watch and the full wait starts again from then. Refused: not found, already closed, itself, a watch waiting on it. `npm run test:watch-upstream`.
 - **Every watch is read, paged, and checked against the closure SOP** (26 Nov 2026, Destiny — Jason in
   C0ASMPYQLG3 1795642017.292079; SOP 81cd9c04, "Decision Watch closure standard"). `decisionWatch.read` read
   the newest 300 rows, so with 588 held the older open watches were never read (Genie saw 126 of 153); it reads

@@ -63,6 +63,7 @@ jobs:
       - run: npm run test:watch-lessons
       # 29 Nov 2026: a leaver's open watch is never handed to someone who already holds one in that slot.
       - run: npm run test:watch-proof-gate
+      - run: npm run test:watch-upstream
       - run: npm run test:watch-supervisor
       # 29 Nov 2026 (S0AD): which of a leaver's loops move and to whom, and one announcement for the lot.
       - run: npm run test:reassign-loops

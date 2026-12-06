@@ -232,6 +232,7 @@ function compactWatch(w: ReturnType<typeof dw.show>) {
     next_action_when: w.next_action_when,
     overdue: w.overdue,
     snoozed_until: w.snoozed_until,
+    waits_on: w.waits_on,
     problem: clipHead(w.problem, 200),
     closed_at: w.closed_at,
     close_reason: clipHead(w.close_reason, 160),
@@ -744,4 +745,62 @@ export const runWatchSupervisor: ToolDefinition = {
   },
 };
 
-export const DECISION_WATCH_WRITE_TOOLS: ToolDefinition[] = [readWatchSupervisor, runWatchSupervisor, reassignDecisionWatches, openDecisionWatch, listDecisionWatches, classifyDecisionWatches, closeDecisionWatch, updateDecisionWatch, snoozeDecisionWatch, runDecisionWatch, reopenDecisionWatch];
+/**
+ * `set_watch_upstream` (6 Dec 2026, Destiny; LOOP-1796135243687-XC83): the one upstream item a watch waits on,
+ * so an owner waiting on someone else's work is not reminded as if they could act.
+ */
+export const setWatchUpstream: ToolDefinition = {
+  name: 'set_watch_upstream',
+  description:
+    'Say that an open watch waits on upstream work, by its watch_id (DW-…) and the upstream id: another watch (DW-…), a loop (LOOP-…) or a backlog task (TASK-…). Use it when the owner cannot act until that item is done (for example Destiny can only post the rover pack after Jegan\'s pass watch closes). While the upstream is open no reminder or escalation is posted for this watch and it is not overdue; its thread is still read and a reply still counts. When the upstream closes, the sweep releases the watch and the full wait starts again from then, so nobody is reminded the moment it lands. clear: true takes the upstream off by hand and also restarts the wait from now. Refused: an id that is not found (upstream_not_found), already closed (upstream_closed: the owner can act now), the watch itself (self), or a watch that already waits on this one (cycle). Only the watch\'s owner, the person who asked for it, Destiny or Jason may set it. Returns {ok, waits_on, watch}. Audited on engine_mcp_writes.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      watch_id: { type: 'string', description: 'DW-…' },
+      upstream_id: { type: 'string', description: 'The item it waits on: DW-…, LOOP-… or TASK-….' },
+      clear: { type: 'boolean', description: 'true takes the upstream off now; the full wait starts again from now.' },
+      reason: { type: 'string', description: 'Why, in a line. Kept in the watch history.' },
+      requester_user_id: { type: 'string', description: 'Slack id of the person asking. Required.' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['watch_id', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { ...WRITE, title: 'Make a watch wait on upstream work' },
+  handler: (args, deps) =>
+    audited('set_watch_upstream', args, deps, async () => {
+      const id = str(args, 'watch_id');
+      const refuse = (reason: string, message: string) => ({ outcome: 'refused', detail: reason, target: id || null, answer: { ok: false, reason, message: `${message} Nothing was changed.` } });
+      const requester = bare(str(args, 'requester_user_id'));
+      if (!USER_RE.test(requester)) return refuse('requester_required', '"requester_user_id" must be the Slack id (U…) of the person asking.');
+      const up = typeof args.upstream_id === 'string' ? (args.upstream_id as string).trim() : '';
+      const clear = args.clear === true;
+      if (clear && up) return refuse('upstream_and_clear', 'Send upstream_id to set it, or clear: true to take it off, not both.');
+      if (!clear && !up) return refuse('nothing_to_change', 'Send upstream_id (DW-…, LOOP-… or TASK-…), or clear: true.');
+      const reason = typeof args.reason === 'string' ? (args.reason as string) : null;
+      if (args.dry_run === true) {
+        const st = up ? await dw.upstreamState(up.toUpperCase()) : null;
+        return { outcome: 'dry_run', detail: null, target: id, answer: { ok: true, dry_run: true, would_set: { watch_id: id, waits_on: clear ? null : up.toUpperCase() }, ...(st ? { upstream: st } : {}) } };
+      }
+      const r = await dw.setUpstream(id, requester, clear ? null : up, reason);
+      if (!r.ok) return refuse(r.reason, r.message);
+      return {
+        outcome: r.changed ? 'applied' : 'unchanged',
+        detail: r.changed ? `${id} ${r.waits_on ? `waits on ${r.waits_on}` : 'upstream cleared'} by ${requester}${deps.agent ? ` through ${deps.agent}` : ''}` : `${id}: already so`,
+        target: id,
+        answer: {
+          ok: true,
+          watch_id: id,
+          waits_on: r.waits_on,
+          watch: dw.show(r.watch),
+          message: !r.changed
+            ? `${id} already ${r.waits_on ? `waits on ${r.waits_on}` : 'waits on nothing upstream'}; nothing was changed.`
+            : r.waits_on
+              ? `${id} now waits on ${r.upstream_label ?? r.waits_on}. No reminder goes while that is open; when it closes the full wait starts again from then.`
+              : `${id} no longer waits on anything upstream. It is watching again, and the full wait starts again from now.`,
+        },
+      };
+    }),
+};
+
+export const DECISION_WATCH_WRITE_TOOLS: ToolDefinition[] = [readWatchSupervisor, runWatchSupervisor, reassignDecisionWatches, openDecisionWatch, listDecisionWatches, classifyDecisionWatches, closeDecisionWatch, updateDecisionWatch, snoozeDecisionWatch, runDecisionWatch, reopenDecisionWatch, setWatchUpstream];
