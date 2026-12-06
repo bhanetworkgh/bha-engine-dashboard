@@ -190,7 +190,7 @@ export async function currentOfferFull(): Promise<{ offer: { verdict: string; of
 }
 
 /** Make (or replace) the proposal for a lead in Stage 3. */
-export async function create(leadId: string, input: ProposalInput, by: string): Promise<{ proposal: ReturnType<typeof forPage>; replaced: string | null }> {
+export async function create(leadId: string, input: ProposalInput, by: string): Promise<{ proposal: ReturnType<typeof forPage>; replaced: string | null; send: Intake2Send }> {
   const who = clean(by, 120) || 'the dashboard login';
   const fields = validate(input);
   secret();
