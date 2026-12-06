@@ -17419,3 +17419,13 @@ NNNO:       test:stripe-ledger now runs in CI's database job. The production dri
 - `server/src/befgRowGuard.ts` and `check_befg_rows` (both connections, in Bays' and so Genie's scope): every real charge-gate row checked for loop_id, runtime_verification_status runtime_proof and contract_version on a green pass, and a BHARAG id and Drive link (engine_charge_gate_archive) on every row; NNNO can pass only with at least one logged Stripe repeat answered 200 duplicate (engine_writes) and one real refused decision_conflict gate write (engine_mcp_writes).
 - Never writes and never changes CHARGE_GATE_OPEN or STAGE1_PASSED. Columns and the archive table from migration 199 (375E) are read only where they exist, so the guard runs before and after it; absent counts as missing.
 - Live on 6 Dec: 1 real row, CG-1793247501592-59M7, misses all five; 0 repeats and 0 conflicts logged, so NNNO cannot pass. `npm run test:befg-row-guard` (in CI's unit job).
+
+
+## 2026-12-06 — BZFQ: vFarm gate records are protected (no silent edits)
+
+Jason, 1 Dec (C0AFPJ5S1C1 1796071520.847539; SOP 69519f83 "Protected vFarm Gate Records: No Silent Edits"). Four parts:
+1. **A reason on every gate write.** `writeGate` refuses `reason_required` without a reason of 10 characters or more. `write_vfarm_gate` takes `reason` (required), `POST /api/engine/vfarm-gates` takes `reason`; the Monitoring Twin sensor sync and the Bays gate card write their own. Each gate event carries `reason`.
+2. **Row history.** Migration 211, `engine_vfarm_gate_history`, append-only (a trigger refuses update and delete). A trigger on `engine_vfarm_gates` keeps one line per create, update and delete: the row before and after, the fields that changed, who, the door and why, read from `bha.gate_reason`, `bha.gate_actor` and `bha.gate_via`, which `writeGate` sets in its own transaction. A write that reaches the table any other way still leaves a line, with no reason: shown as a silent edit. A write that changes only `updated_at` or `updated_by` keeps no line.
+3. **NJP4 and 6KQ1 join `PROTECTED_LOOPS`**, so an agent's change to either waits on the approval card with a why.
+4. **History on the vFarm Gates tab**: a History card, newest first, a silent edit marked in amber. `get_vfarm_gates` and the Gates read carry `history`.
+`test:vfarm-gates` covers it and now runs in CI's database job. Proof on the real path: the first Monitoring Twin sensor sync on VFS1-1796112601844-WC6T after the deploy keeps a history line with its reason.

@@ -31,6 +31,9 @@ export const PROTECTED_LOOPS: Readonly<Record<string, Protection>> = {
   'LOOP-1794513932124-1YA9': { why: 'CST gate: proof of the voice support path' },
   'LOOP-1792827895094-JD68': { why: 'Honest Gate: charge gate and Stage 5 wiring' },
   'LOOP-1794326998164-O7CU': { why: 'Honest Gate: the trusted acceptance writer' },
+  // 6 Dec 2026, BZFQ (Jason, 1 Dec, C0AFPJ5S1C1 1796071520.847539; SOP 69519f83): the vFarm gate loops join the set.
+  'LOOP-1792470655993-NJP4': { why: 'vFarm gate: Monitoring Twin doubts to Research Twin (tomato gate)' },
+  'LOOP-1793892533234-6KQ1': { why: 'vFarm gate: the V0 dev rack gate' },
 };
 
 /** Commercial cards, by card_id. */

@@ -118,7 +118,7 @@ const slack = http.createServer((req, res) => {
   await twin.evaluate('snapshot');
 
   /* 1 */
-  const write = (kind, fields, extra = {}) => gates.writeGate({ kind, fields, fixture: true, by: DESTINY, via: 'test', ...extra });
+  const write = (kind, fields, extra = {}) => gates.writeGate({ kind, fields, fixture: true, by: DESTINY, via: 'test', reason: 'fixture test write', ...extra });
   const refused = async (fn, reason) => {
     let err = null;
     try {
@@ -130,7 +130,7 @@ const slack = http.createServer((req, res) => {
     assert.equal(err.reason, reason);
   };
   await refused(() => write('stage1', { monitoring_farm_id: 'NO-SUCH-FARM' }), 'unknown_farm');
-  await refused(() => gates.writeGate({ kind: 'stage1', fields: { monitoring_farm_id: FARM }, by: DESTINY }), 'simulated_farm');
+  await refused(() => gates.writeGate({ kind: 'stage1', fields: { monitoring_farm_id: FARM }, by: DESTINY, reason: 'fixture test write' }), 'simulated_farm');
   await refused(() => write('stage1', { root_zone_moisture_check: { status: 'passed', source: 'sensor' } }), 'no_sensor_yet');
   const target = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
   const s1 = await write('stage1', { monitoring_farm_id: FARM, owner_slack_id: JEGAN, target_date: target, crop_profile: 'tomatoes' });

@@ -5906,6 +5906,75 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_decision_watches ADD COLUMN IF NOT EXISTS waits_on_at timestamptz`,
     ],
   },
+  {
+    // BZFQ (6 Dec 2026, Destiny; Jason 1 Dec, C0AFPJ5S1C1 1796071520.847539, SOP 69519f83 "Protected vFarm Gate
+    // Records: No Silent Edits"). Every create, update or delete of a gate row keeps a history line: the row as it
+    // was and as it became, who, through which door and why. writeGate sets bha.gate_reason, bha.gate_actor and
+    // bha.gate_via in its own transaction; a write that reaches the table any other way still leaves a line, with
+    // reason empty, so a silent edit shows as silent rather than not at all. The history itself is append-only.
+    id: 211,
+    name: 'engine_vfarm_gate_history: every gate change with its reason, append-only (6 Dec 2026, Destiny)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_vfarm_gate_history (
+         id            bigserial PRIMARY KEY,
+         object_id     text NOT NULL,
+         op            text NOT NULL CHECK (op IN ('create', 'update', 'delete')),
+         status_before text,
+         status_after  text,
+         changed_keys  text[] NOT NULL DEFAULT '{}',
+         before_row    jsonb,
+         after_row     jsonb,
+         reason        text,
+         actor         text,
+         via           text,
+         is_fixture    boolean NOT NULL DEFAULT false,
+         changed_at    timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_vfarm_gate_history_object ON engine_vfarm_gate_history (object_id, changed_at DESC)`,
+      `CREATE OR REPLACE FUNCTION engine_vfarm_gate_keep_history() RETURNS trigger LANGUAGE plpgsql AS $f$
+       DECLARE
+         r text := nullif(current_setting('bha.gate_reason', true), '');
+         a text := coalesce(nullif(current_setting('bha.gate_actor', true), ''), nullif(current_setting('bha.actor', true), ''));
+         v text := coalesce(nullif(current_setting('bha.gate_via', true), ''), nullif(current_setting('bha.via', true), ''));
+         ck text[] := '{}';
+       BEGIN
+         IF TG_OP = 'INSERT' THEN
+           INSERT INTO engine_vfarm_gate_history (object_id, op, status_after, after_row, reason, actor, via, is_fixture)
+           VALUES (NEW.object_id, 'create', NEW.status, to_jsonb(NEW), r, a, v, coalesce(NEW.is_fixture, false));
+           RETURN NEW;
+         ELSIF TG_OP = 'UPDATE' THEN
+           IF to_jsonb(OLD) - 'updated_at' - 'updated_by' IS NOT DISTINCT FROM to_jsonb(NEW) - 'updated_at' - 'updated_by' THEN
+             RETURN NEW;
+           END IF;
+           SELECT coalesce(array_agg(k ORDER BY k), '{}'::text[]) INTO ck FROM (
+             SELECT o.key AS k FROM jsonb_each(coalesce(OLD.fields, '{}'::jsonb)) o
+              WHERE NOT (coalesce(NEW.fields, '{}'::jsonb) ? o.key) OR NEW.fields -> o.key IS DISTINCT FROM o.value
+             UNION
+             SELECT n.key FROM jsonb_each(coalesce(NEW.fields, '{}'::jsonb)) n WHERE NOT (coalesce(OLD.fields, '{}'::jsonb) ? n.key)
+             UNION
+             SELECT 'status' WHERE OLD.status IS DISTINCT FROM NEW.status
+             UNION
+             SELECT 'stage1_ref' WHERE OLD.stage1_ref IS DISTINCT FROM NEW.stage1_ref
+             UNION
+             SELECT 'stage2_ref' WHERE OLD.stage2_ref IS DISTINCT FROM NEW.stage2_ref) x;
+           INSERT INTO engine_vfarm_gate_history (object_id, op, status_before, status_after, changed_keys, before_row, after_row, reason, actor, via, is_fixture)
+           VALUES (NEW.object_id, 'update', OLD.status, NEW.status, ck, to_jsonb(OLD), to_jsonb(NEW), r, a, v, coalesce(NEW.is_fixture, false));
+           RETURN NEW;
+         END IF;
+         INSERT INTO engine_vfarm_gate_history (object_id, op, status_before, before_row, reason, actor, via, is_fixture)
+         VALUES (OLD.object_id, 'delete', OLD.status, to_jsonb(OLD), r, a, v, coalesce(OLD.is_fixture, false));
+         RETURN OLD;
+       END $f$`,
+      `DROP TRIGGER IF EXISTS engine_vfarm_gate_keep_history ON engine_vfarm_gates`,
+      `CREATE TRIGGER engine_vfarm_gate_keep_history AFTER INSERT OR UPDATE OR DELETE ON engine_vfarm_gates FOR EACH ROW EXECUTE FUNCTION engine_vfarm_gate_keep_history()`,
+      `CREATE OR REPLACE FUNCTION engine_vfarm_gate_history_frozen() RETURNS trigger LANGUAGE plpgsql AS $f$
+       BEGIN
+         RAISE EXCEPTION 'engine_vfarm_gate_history is append-only: a gate history line is never changed or removed';
+       END $f$`,
+      `DROP TRIGGER IF EXISTS engine_vfarm_gate_history_frozen ON engine_vfarm_gate_history`,
+      `CREATE TRIGGER engine_vfarm_gate_history_frozen BEFORE UPDATE OR DELETE ON engine_vfarm_gate_history FOR EACH ROW EXECUTE FUNCTION engine_vfarm_gate_history_frozen()`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

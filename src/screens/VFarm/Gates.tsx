@@ -323,6 +323,41 @@ export function Gates({ data }: { data: VfarmGatesData }) {
           </TableFrame>
         )}
       </Card>
+
+      <Card className="pb-3">
+        <CardHeader title="History" right={<span className="tabular text-[11.5px] text-faint">newest first · every change keeps who, when and why</span>} />
+        {!data.history || data.history.length === 0 ? (
+          <Waiting>No change to a gate record has been kept yet. From 6 Dec 2026 every create, update and delete keeps a line here with who made it, through which door, and why.</Waiting>
+        ) : (
+          <TableFrame flat grow={false} label="vFarm gate history">
+            <thead>
+              <tr>
+                <Th>when (UTC)</Th>
+                <Th>record</Th>
+                <Th>change</Th>
+                <Th>fields</Th>
+                <Th>why</Th>
+                <Th>by</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.history.map((h) => (
+                <tr key={h.id}>
+                  <td className="td tabular whitespace-nowrap text-dim">{h.at.slice(0, 16).replace('T', ' ')}</td>
+                  <td className="td whitespace-nowrap">
+                    <RecordId>{h.object_id}</RecordId>
+                    <FixtureTag fixture={h.fixture} />
+                  </td>
+                  <td className="td text-dim">{h.op === 'create' ? `created as ${txt(h.status_after)}` : h.op === 'delete' ? 'deleted' : h.status_before !== h.status_after ? `${txt(h.status_before)} → ${txt(h.status_after)}` : 'updated'}</td>
+                  <td className="td text-dim">{h.changed_keys.length ? h.changed_keys.join(', ') : '—'}</td>
+                  <td className={`td ${h.silent ? 'text-degraded' : 'text-dim'}`}>{h.silent ? 'no reason given: a silent edit' : txt(h.reason)}</td>
+                  <td className="td text-dim">{txt(h.actor)}{h.via ? ` (${h.via})` : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableFrame>
+        )}
+      </Card>
     </div>
   );
 }

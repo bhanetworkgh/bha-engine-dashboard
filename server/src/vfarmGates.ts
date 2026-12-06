@@ -314,6 +314,11 @@ export interface WriteInput {
   by: string;
   /** What carried the write: "mcp", "engine", "test". */
   via?: string;
+  /**
+   * Why this change is made, in the writer's words. Required on every write (BZFQ, 6 Dec 2026; SOP
+   * 69519f83, Protected vFarm Gate Records: No Silent Edits). Kept on the gate history line with who and when.
+   */
+  reason?: string;
   dry_run?: boolean;
   /**
    * Internal only, never taken from a caller: the checks a real sensor verdict
@@ -365,6 +370,9 @@ interface Planned {
 }
 
 const PAGE = 'https://dashboard.bhanetwork.org/vfarm?tab=gates';
+/** The shortest reason a gate write takes (BZFQ). */
+export const REASON_MIN = 10;
+const cleanReason = (r: unknown) => (typeof r === 'string' ? r.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 1000) : '');
 
 function checkSummary(fields: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -380,6 +388,10 @@ async function plan(db: Queryable, input: WriteInput, now: string): Promise<Plan
   if (!KINDS.includes(kind)) throw new GateRefused('unknown_kind', `kind is one of: stage1 (${CONTRACT.stage1}), stage2 (${CONTRACT.stage2}), offer (${CONTRACT.offer}).`);
   const by = typeof input.by === 'string' ? input.by.trim().slice(0, 200) : '';
   if (!by) throw new GateRefused('who_is_required', 'Say who is making this change (a Slack user id or a name). Every change to a gate record names its author.');
+  const reason = typeof input.reason === 'string' ? input.reason.replace(/[\u0000-\u001f]/g, ' ').trim() : '';
+  if (reason.length < REASON_MIN) {
+    throw new GateRefused('reason_required', `Say why this change is made (at least ${REASON_MIN} characters) in reason. A vFarm gate record is in the protected set (SOP 69519f83): no change without a reason, kept on its history with who and when.`);
+  }
   if (!isObj(input.fields)) throw new GateRefused('bad_fields', 'fields must be an object of the contract\'s own field names.');
 
   const id = typeof input.object_id === 'string' && input.object_id.trim() ? input.object_id.trim() : null;
@@ -524,7 +536,7 @@ async function plan(db: Queryable, input: WriteInput, now: string): Promise<Plan
     at: now,
     source_ref: PAGE,
   };
-  const common = { contract: CONTRACT[kind], object_id: objectId, loop_ref: fields.loop_ref ?? null, fixture, changed_by: by, changed_at: now, via: input.via ?? null };
+  const common = { contract: CONTRACT[kind], object_id: objectId, loop_ref: fields.loop_ref ?? null, fixture, changed_by: by, changed_at: now, via: input.via ?? null, reason };
   const out: engineEvents.EngineEvent[] = [];
   if (statusChange) {
     const detail: Record<string, unknown> = { ...common, old_status: statusChange.from, new_status: statusChange.to };
@@ -661,6 +673,12 @@ export async function writeGate(input: WriteInput): Promise<WriteResult> {
     const planned = await plan(db, input, now);
     if (dry || !planned.changed) return planned;
     const r = planned.row;
+    // The history trigger (migration 211) reads these three for this transaction only.
+    await db.query(`SELECT set_config('bha.gate_reason', $1, true), set_config('bha.gate_actor', $2, true), set_config('bha.gate_via', $3, true)`, [
+      cleanReason(input.reason),
+      r.updated_by ?? '',
+      input.via ?? '',
+    ]);
     if (planned.created) {
       await db.query(
         `INSERT INTO engine_vfarm_gates (object_id, kind, status, stage1_ref, stage2_ref, fields, is_fixture, created_at, updated_at, created_by, updated_by)
@@ -720,7 +738,37 @@ export interface GatesData {
   gates: string[];
   alert_channel_configured: boolean;
   events: { id: number; event_type: string; at: string; subject_id: string; actor: string | null; detail: Record<string, unknown> }[];
+  /** Every change to a gate row, newest first, from engine_vfarm_gate_history (BZFQ). A line with no reason is a silent edit. */
+  history: GateHistoryLine[];
   note: string;
+}
+
+export interface GateHistoryLine {
+  id: number;
+  object_id: string;
+  op: 'create' | 'update' | 'delete';
+  status_before: string | null;
+  status_after: string | null;
+  changed_keys: string[];
+  reason: string | null;
+  actor: string | null;
+  via: string | null;
+  fixture: boolean;
+  silent: boolean;
+  at: string;
+}
+
+/** The gate history, newest first: every line, or one record's. Read only. */
+export async function history(opts: { object_id?: string | null; limit?: number } = {}): Promise<GateHistoryLine[]> {
+  const lim = Math.min(Math.max(Math.trunc(opts.limit ?? 50), 1), 500);
+  const id = typeof opts.object_id === 'string' && opts.object_id.trim() ? opts.object_id.trim() : null;
+  const r = await query<Omit<GateHistoryLine, 'id' | 'silent'> & { id: string; fixture: boolean }>(
+    `SELECT id, object_id, op, status_before, status_after, changed_keys, reason, actor, via, is_fixture AS fixture,
+            to_char(changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at
+       FROM engine_vfarm_gate_history WHERE ($1::text IS NULL OR object_id = $1) ORDER BY id DESC LIMIT $2`,
+    [id, lim],
+  );
+  return r.rows.map((x) => ({ ...x, id: Number(x.id), changed_keys: x.changed_keys ?? [], silent: !x.reason }));
 }
 
 /** Every record as stored, oldest first: for the sweep and the scoreboard. */
@@ -755,6 +803,7 @@ export async function gates(opts: { events?: number } = {}): Promise<GatesData> 
     gates: ['Stage 2 stays planned until its Stage 1 record is passed.', 'An offer cannot be offered or signed without a Stage 2 record tied by stage2_ref.'],
     alert_channel_configured: !!alertChannel(),
     events: ev.rows.map((e) => ({ ...e, id: Number(e.id) })),
+    history: await history({ limit: Math.min(Math.max(opts.events ?? 50, 1), 500) }),
     note: 'Root-zone moisture, airflow velocity and early disease detection have no sensor behind them yet: they are recorded by a person, with who and when. Nothing here is automated detection for those three.',
   };
 }
@@ -773,8 +822,14 @@ export async function offersByLead(): Promise<Map<string, { id: string; status: 
 }
 
 /** Removes every fixture row and nothing else. The events they produced stay, marked fixture. */
-export async function deleteFixtures(): Promise<{ deleted: string[] }> {
-  const r = await query<{ object_id: string }>(`DELETE FROM engine_vfarm_gates WHERE is_fixture IS TRUE RETURNING object_id`);
+export async function deleteFixtures(by = 'delete_vfarm_gate_fixtures'): Promise<{ deleted: string[] }> {
+  const r = await withTransaction(async (db) => {
+    await db.query(`SELECT set_config('bha.gate_reason', $1, true), set_config('bha.gate_actor', $2, true), set_config('bha.gate_via', 'fixture cleanup', true)`, [
+      'Test fixtures removed; real records are never touched by this path.',
+      by,
+    ]);
+    return db.query<{ object_id: string }>(`DELETE FROM engine_vfarm_gates WHERE is_fixture IS TRUE RETURNING object_id`);
+  });
   if (r.rows.length) events.changed('vfarm_gates', null);
   return { deleted: r.rows.map((x) => x.object_id) };
 }

@@ -146,7 +146,15 @@ async function syncSensors(rows: gates.Row[], twin: Twin, out: SweepResult): Pro
     }
     if (!Object.keys(fields).length) continue;
     try {
-      const w = await gates.writeGate({ kind: r.kind, object_id: r.object_id, fields, by: BY_TWIN, via: 'monitoring-twin', sensor_proof: proof });
+      const w = await gates.writeGate({
+        kind: r.kind,
+        object_id: r.object_id,
+        fields,
+        by: BY_TWIN,
+        via: 'monitoring-twin',
+        sensor_proof: proof,
+        reason: `Monitoring Twin sensor sync: ${Object.keys(fields).join(', ')} from the farm's latest readings.`,
+      });
       if (w.written) out.sensor_writes.push({ object_id: r.object_id, fields: Object.keys(fields) });
     } catch (e) {
       out.errors.push(`${r.object_id}: sensor sync refused: ${(e as Error).message}`);
@@ -370,7 +378,14 @@ export async function decide(input: { prompt_id: string; decision: 'approve' | '
   let ok = false;
   try {
     const fields: Record<string, unknown> = c.kind === 'check' ? { [c.check_name as string]: { status: answer, source: 'manual', checked_by: input.user_id, notes: `Answered on a Bays card (${c.prompt_id}).` } } : { status: 'passed' };
-    const w = await gates.writeGate({ kind: 'stage1', object_id: c.object_id, fields, by: input.user_id, via: 'gate-card' });
+    const w = await gates.writeGate({
+      kind: 'stage1',
+      object_id: c.object_id,
+      fields,
+      by: input.user_id,
+      via: 'gate-card',
+      reason: c.kind === 'check' ? `Answered ${answer} on Bays card ${c.prompt_id} for ${String(c.check_name)}.` : `Stage 1 marked passed on Bays card ${c.prompt_id}.`,
+    });
     result = { ok: true, written: w.written, message: w.message, alerts: w.alerts, raise: w.raise === true };
     ok = true;
   } catch (e) {

@@ -3401,6 +3401,21 @@ export interface VfarmGatesData {
   gates: string[];
   alert_channel_configured: boolean;
   events: { id: number; event_type: string; at: string; subject_id: string; actor: string | null; detail: Record<string, unknown> }[];
+  /** Every change to a gate row, newest first (BZFQ). A line with no reason is a silent edit. Absent on a server older than 6 Dec 2026. */
+  history?: {
+    id: number;
+    object_id: string;
+    op: 'create' | 'update' | 'delete';
+    status_before: string | null;
+    status_after: string | null;
+    changed_keys: string[];
+    reason: string | null;
+    actor: string | null;
+    via: string | null;
+    fixture: boolean;
+    silent: boolean;
+    at: string;
+  }[];
   note: string;
   /** The three steps, from the newest real record of each kind. A fixture never stands here. */
   pipeline: { key: string; label: string; record_id: string | null; status: string | null; locked: boolean; locked_reason: string | null }[];
