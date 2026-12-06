@@ -1122,8 +1122,9 @@ archive records directly, with the checks the Bays Tools Router enforces.
   `LOL - Score Candidates`, `UOL - Merge Updates`,
   `LBP - Normalise Pattern Fields`) and the Conversational Agent's
   `Flag_Pattern_Candidate`. Loops: the locked lanes
-  (`RT, NS, VFARM_HARDWARE, KIOSK, CAD_API, MEDIA, GENIE, CST, BAYS,
-  UNASSIGNED`, anything else UNASSIGNED on create and refused on update); the
+  (`RT, NS, VFARM_HARDWARE, KIOSK, CAD_API, MEDIA, GENIE, CST, BAYS, CAPITAL,
+  SELF_IMPROVEMENT, UNASSIGNED`; SELF_IMPROVEMENT from 6 Dec 2026, Jason owner, Destiny executor,
+  C0ASMPYQLG3 1796490271.605749; anything else UNASSIGNED on create and refused on update); the
   lane-owner map, a blank or Bays assignee falling to the lane owner and only an
   ownerless lane to Destiny; the **lane-owner rule** (from 2 Dec 2026, Jason, C0ASMPYQLG3
   1796232841.990779: a loop is assigned to its lane owner, and an assignee who is not the owner is recorded as

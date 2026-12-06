@@ -17382,3 +17382,6 @@ Fix:        sentences() splits after a closing quote; DECLINES takes "won't call
 Kept:       "We could say pesticide-free. And it is.", "We won't lie: it is healthier.", "can't prove it yet, but it is pesticide-free" and "Stage 1 rack yields 3 kg" are still flagged (media-claims test).
 
 - 2026-12-06 (Destiny): read_record_history answers kind genie_approvals for a GAP- request: Genie's original proposal (args_original), what ran (args), every approver edit, decided_by and the build result. Genie could not read args_original to confirm D5's edit-and-approve proof (C0ASMPYQLG3 1796385562.991359).
+
+## 2026-12-06 — SELF_IMPROVEMENT lane added to the loop lane set
+Jason (C0ASMPYQLG3 1796490271.605749) asked for a first-class P1 lane for the Self-Improvement Twin. SELF_IMPROVEMENT joins LANES, LANE_OWNERS (Jason owns, Destiny executes as working_builder), LOOP_LANE_TAGS and the two frontend lane files. Contract: SOP cfa87020.

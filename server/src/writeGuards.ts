@@ -40,8 +40,12 @@ import { CODEX_JASON_STATUS, JOB_STATUSES, SLACK_TO_BUILDER } from './sources';
  * #bha-media-twin, "I want CAPITAL wired as a first-class lane now". It has no
  * owner in LANE_OWNERS, so a CAPITAL loop with no assignee falls to Destiny and
  * no assignee is refused; Jason has not named one.
+ *
+ * SELF_IMPROVEMENT was added on 6 Dec 2026 (Jason, C0ASMPYQLG3 1796490271.605749):
+ * the Self-Improvement Twin's own P1 lane. It only proposes and tests; it never
+ * executes, flips a gate or changes pay.
  */
-export const LANES = ['RT', 'NS', 'VFARM_HARDWARE', 'KIOSK', 'CAD_API', 'MEDIA', 'GENIE', 'CST', 'BAYS', 'CAPITAL', 'UNASSIGNED'] as const;
+export const LANES = ['RT', 'NS', 'VFARM_HARDWARE', 'KIOSK', 'CAD_API', 'MEDIA', 'GENIE', 'CST', 'BAYS', 'CAPITAL', 'SELF_IMPROVEMENT', 'UNASSIGNED'] as const;
 
 /**
  * Sept 3 -- the other half of the lane map. A lane with a known owner and an
@@ -59,6 +63,10 @@ export const LANE_OWNERS: Record<string, string> = {
   GENIE: 'U0AEW3TBYH1', // Destiny, from 12 Nov 2026 (was Kaiqi, who has left BHA)
   CST: 'U0AEW3TBYH1', // Destiny, from 2 Dec 2026 (was Ahad; Jason, C0AD3PM603T 1796081815.078069: Ahad is no longer an active executor)
   BAYS: 'U0AEW3TBYH1', // Destiny
+  // SELF_IMPROVEMENT added 6 Dec 2026 (Jason, C0ASMPYQLG3 1796490271.605749): a first-class P1 lane for the
+  // Self-Improvement Twin. Lane owner Jason, default executor Destiny, so by the lane-owner rule a loop here is
+  // assigned to Jason with Destiny as working_builder.
+  SELF_IMPROVEMENT: 'U0A9V97949F', // Jason (lane owner); Destiny is the default executor
 };
 
 /** Bays's own Slack id. Bays can never own a loop: it has no table and no way to act on its own backlog. */
