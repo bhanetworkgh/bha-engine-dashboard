@@ -5855,6 +5855,13 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS edits jsonb NOT NULL DEFAULT '[]'::jsonb`,
     ],
   },
+  {
+    // Genie Builder Phase 1 item 7 (6 Dec 2026, Destiny; LOOP-1796149098891-M7V3): every gate keeps its debrief: the
+    // recommendation and the records it matched, the outside sources read for the build, and the n8n or tool route.
+    id: 221,
+    name: 'engine_build_gates.debrief: recommendation, outside sources and route (6 Dec 2026, Destiny)',
+    statements: [`ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS debrief jsonb`],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

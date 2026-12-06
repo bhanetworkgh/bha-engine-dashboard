@@ -127,7 +127,7 @@ async function gateCall(tool: string, args: Record<string, unknown>, deps: { acc
 export const startBuild: ToolDefinition = {
   name: 'start_build',
   description:
-    'The start-a-build gate (Genie Builder Phase 1): every build starts here, from any surface (claude_code for a build done through this connector; Genie\'s Slack and chat builds and Codex submit go through it on their own). Runs the sovereign reuse check FIRST (ids named, build patterns, open candidates, open loops, the lane backlog, then approved Codex logs of 90 days), stores every match with its score, says whether the build is in Jason\'s mandatory scope (P1 / an Income Board item, BHARAG, CST, Genie, dashboard or RAG production code, vFarm Twin PCB or hardware, reusable media) and returns a gate_id. Nothing is accepted until choose_build_path logs the choice. dry_run checks and writes nothing.',
+    'The start-a-build gate (Genie Builder Phase 1): every build starts here, from any surface (claude_code for a build done through this connector; Genie\'s Slack and chat builds and Codex submit go through it on their own). Runs the sovereign reuse check FIRST (ids named, build patterns, open candidates, open loops, the lane backlog, the SOPs in BHARAG, the n8n workflows and past Genie builds, then approved Codex logs of 90 days), stores every match with its score, says whether the build is in Jason\'s mandatory scope (P1 / an Income Board item, BHARAG, CST, Genie, dashboard or RAG production code, vFarm Twin PCB or hardware, reusable media) and returns a gate_id. Nothing is accepted until choose_build_path logs the choice. dry_run checks and writes nothing.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -135,6 +135,8 @@ export const startBuild: ToolDefinition = {
       requester_user_id: { type: 'string', description: 'Slack id of the person starting the build.' },
       surface: { type: 'string', enum: ['claude_code', 'genie_slack', 'genie_chat', 'other'], description: 'Default claude_code.' },
       build_ref: { type: 'string', description: 'The loop, PR, workflow or Codex id the build is for.' },
+      route: { type: 'string', description: 'The debrief route: the n8n workflow, tool or code path this build uses or proposes (e.g. "n8n workflow lON0a0xdXze2GaxK", "dashboard tool update_record", "bha_cst PR on engine/src/...").' },
+      outside_sources: { type: 'array', items: { type: 'string' }, description: 'The debrief\'s outside sources: each outside or public source read for this build (an outside digest item, a web page, a vendor doc, an RSS feed). An empty list says none was read.' },
       dry_run: { type: 'boolean' },
     },
     required: ['text', 'requester_user_id'],
@@ -144,7 +146,7 @@ export const startBuild: ToolDefinition = {
   handler: async (args, deps) => {
     const requester = sv(args.requester_user_id, 40) || null;
     const dry = args.dry_run === true;
-    return gateCall('start_build', args, deps, requester, dry, () => buildGate.start({ surface: sv(args.surface, 20) || 'claude_code', requester: requester ?? '', text: sv(args.text, 6000), build_ref: sv(args.build_ref, 200) || null, dry_run: dry }));
+    return gateCall('start_build', args, deps, requester, dry, () => buildGate.start({ surface: sv(args.surface, 20) || 'claude_code', requester: requester ?? '', text: sv(args.text, 6000), build_ref: sv(args.build_ref, 200) || null, route: sv(args.route, 600) || null, outside_sources: args.outside_sources, dry_run: dry }));
   },
 };
 
@@ -177,6 +179,8 @@ export const chooseBuildPath: ToolDefinition = {
         description: 'SOP 5e8ecd30: the reusable-asset plan, required off the top-3 lanes and for exploration.',
         properties: { pieces: { type: 'integer', description: 'How many reusable pieces.' }, lanes: { type: 'array', items: { type: 'string' }, description: 'The lanes they serve.' }, used_in: { type: 'string', description: 'Where each piece will be used (10 characters or more).' } },
       },
+      route: { type: 'string', description: 'The debrief route: the n8n workflow, tool or code path this build uses or proposes (e.g. "n8n workflow lON0a0xdXze2GaxK", "dashboard tool update_record", "bha_cst PR on engine/src/...").' },
+      outside_sources: { type: 'array', items: { type: 'string' }, description: 'The debrief\'s outside sources: each outside or public source read for this build (an outside digest item, a web page, a vendor doc, an RSS feed). An empty list says none was read.' },
       requester_user_id: { type: 'string', description: 'Slack id of who chose.' },
       dry_run: { type: 'boolean' },
     },
@@ -187,14 +191,14 @@ export const chooseBuildPath: ToolDefinition = {
   handler: async (args, deps) => {
     const requester = sv(args.requester_user_id, 40) || null;
     const dry = args.dry_run === true;
-    return gateCall('choose_build_path', args, deps, requester, dry, () => buildGate.choose({ gate_id: sv(args.gate_id, 40), choice: sv(args.choice, 20), target: sv(args.target, 80) || null, reason: sv(args.reason, 2000) || null, why: args.why, exploration: args.exploration === true, upside: sv(args.upside, 1000) || null, asset_plan: args.asset_plan, by: requester ?? '', dry_run: dry }));
+    return gateCall('choose_build_path', args, deps, requester, dry, () => buildGate.choose({ gate_id: sv(args.gate_id, 40), choice: sv(args.choice, 20), target: sv(args.target, 80) || null, reason: sv(args.reason, 2000) || null, why: args.why, exploration: args.exploration === true, upside: sv(args.upside, 1000) || null, asset_plan: args.asset_plan, route: sv(args.route, 600) || null, outside_sources: args.outside_sources, by: requester ?? '', dry_run: dry }));
   },
 };
 
 export const recordBuildOutcome: ToolDefinition = {
   name: 'record_build_outcome',
   description:
-    'The used / not used answer on a gate\'s recommendation, after the build: used true ("I used this recommendation") or false with its reason ("I did not use it, because ..."). Required for a build in Jason\'s mandatory scope before it is done or marked production. Each answer is a trust vote on what was recommended. interaction_id links the gate to its Genie Builder record. dry_run checks and writes nothing.',
+    'The used / not used answer on a gate\'s recommendation, after the build: used true ("I used this recommendation") or false with its reason ("I did not use it, because ..."). Required for a build in Jason\'s mandatory scope before it is done or marked production. From 6 Dec 2026 an in-scope gate also needs its debrief first: route (the n8n workflow, tool or code path) and outside_sources (a list, [] when none was read), passed here or on start_build / choose_build_path; refused as debrief_required otherwise. Each answer is a trust vote on what was recommended. interaction_id links the gate to its Genie Builder record. dry_run checks and writes nothing.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -202,6 +206,8 @@ export const recordBuildOutcome: ToolDefinition = {
       used: { type: 'boolean' },
       reason: { type: 'string' },
       interaction_id: { type: 'string' },
+      route: { type: 'string', description: 'The debrief route: the n8n workflow, tool or code path this build uses or proposes (e.g. "n8n workflow lON0a0xdXze2GaxK", "dashboard tool update_record", "bha_cst PR on engine/src/...").' },
+      outside_sources: { type: 'array', items: { type: 'string' }, description: 'The debrief\'s outside sources: each outside or public source read for this build (an outside digest item, a web page, a vendor doc, an RSS feed). An empty list says none was read.' },
       requester_user_id: { type: 'string' },
       dry_run: { type: 'boolean' },
     },
@@ -212,7 +218,7 @@ export const recordBuildOutcome: ToolDefinition = {
   handler: async (args, deps) => {
     const requester = sv(args.requester_user_id, 40) || null;
     const dry = args.dry_run === true;
-    return gateCall('record_build_outcome', args, deps, requester, dry, () => buildGate.outcome({ gate_id: sv(args.gate_id, 40), used: args.used, reason: sv(args.reason, 2000) || null, by: requester ?? '', interaction_id: sv(args.interaction_id, 80) || null, dry_run: dry }));
+    return gateCall('record_build_outcome', args, deps, requester, dry, () => buildGate.outcome({ gate_id: sv(args.gate_id, 40), used: args.used, reason: sv(args.reason, 2000) || null, route: sv(args.route, 600) || null, outside_sources: args.outside_sources, by: requester ?? '', interaction_id: sv(args.interaction_id, 80) || null, dry_run: dry }));
   },
 };
 

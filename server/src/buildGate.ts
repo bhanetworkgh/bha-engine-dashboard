@@ -52,6 +52,8 @@ export const RULE = {
   min_exemption: 10,
   /** From when an in-scope Genie build with no gate cannot be marked production. */
   effective: '2026-12-02T00:00:00.000Z',
+  /** From when an in-scope gate needs its debrief route before its used / not used answer (item 7, 6 Dec 2026). */
+  debrief_effective: '2026-12-06T16:00:00.000Z',
   /** North Star's top lanes a build has to serve to count as aligned with the twin. */
   ns_top: 3,
   /** Each part of the WHY is at least this long. */
@@ -281,6 +283,7 @@ export function doneBlockers(g: { in_scope: boolean; status: string; outcome: st
   const out: string[] = [];
   if (g.status === 'awaiting_choice') out.push('the builder has not recorded a choice on the start-a-build gate (new, extend, fork or use_existing)');
   if (g.in_scope && !g.outcome) out.push('the used / not used answer on the recommendation is missing (required for a build in Jason\'s mandatory scope)');
+  if (g.in_scope && !g.outcome) out.push(...debriefBlockers(g as unknown as Row));
   return out;
 }
 
@@ -298,7 +301,52 @@ async function event(type: string, gate: string, actor: string, detail: Row): Pr
   }
 }
 
-export interface StartInput { surface?: string; requester?: string; text?: string; build_ref?: string | null; source_ref?: string | null; thread?: string | null; exclude_submission_id?: string | null; ask_key?: string | null; dry_run?: boolean }
+export interface StartInput { surface?: string; requester?: string; text?: string; build_ref?: string | null; source_ref?: string | null; thread?: string | null; exclude_submission_id?: string | null; ask_key?: string | null; route?: string | null; outside_sources?: unknown; dry_run?: boolean }
+
+/**
+ * The debrief (Genie Builder Phase 1 item 7, 6 Dec 2026; Jason 1 Dec: "here is the pattern I recommend and why, which
+ * existing pattern I matched, the n8n / tool route I'm suggesting", and what data was used, sovereign and public).
+ * Sovereign: the recommendation and the matches, from the gate itself. Public: the outside sources read for the build,
+ * as the builder or Genie names them; an empty list given on purpose means none was read. Route: the n8n workflow,
+ * tool or code path proposed. Pure.
+ */
+export interface Debrief {
+  recommended: { id: string; kind: string; score: number } | null;
+  matched: Array<{ id: string; kind: string; score: number }>;
+  outside_sources: string[] | null;
+  route: string | null;
+  updated_at: string;
+}
+export function outsideSourcesOf(v: unknown): string[] | null {
+  if (v === undefined || v === null) return null;
+  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n|;/) : [];
+  return [...new Set(list.map((x) => str(x, 300)).filter(Boolean))].slice(0, 20);
+}
+export function composeDebrief(prev: Partial<Debrief> | null | undefined, matches: Array<{ id: string; kind: string; score: number }>, add: { target?: string | null; route?: string | null; outside_sources?: unknown }): Debrief {
+  const sorted = [...matches].sort((a, b) => Number(b.score) - Number(a.score));
+  const target = str(add.target, 80);
+  const chosen = target ? sorted.find((m) => m.id === target) : null;
+  const top = chosen ?? sorted[0] ?? null;
+  const given = outsideSourcesOf(add.outside_sources);
+  return {
+    recommended: top ? { id: top.id, kind: top.kind, score: Number(top.score) } : prev?.recommended ?? null,
+    matched: sorted.slice(0, 5).map((m) => ({ id: m.id, kind: m.kind, score: Number(m.score) })),
+    outside_sources: given ?? prev?.outside_sources ?? null,
+    route: str(add.route, 600) || prev?.route || null,
+    updated_at: new Date().toISOString(),
+  };
+}
+/** What the debrief still lacks before an in-scope gate made after item 7 can be answered. Pure. */
+export function debriefBlockers(g: { in_scope?: unknown; created_at?: unknown; debrief?: unknown }): string[] {
+  if (g.in_scope !== true) return [];
+  const made = g.created_at instanceof Date ? g.created_at.toISOString() : str(g.created_at, 40);
+  if (!made || made < RULE.debrief_effective) return [];
+  const d = (g.debrief ?? null) as Partial<Debrief> | null;
+  const out: string[] = [];
+  if (!d?.route) out.push('the debrief has no route: name the n8n workflow, tool or code path the build uses (route)');
+  if (!d || !Array.isArray(d.outside_sources)) out.push('the debrief does not say which outside sources were read (outside_sources: a list, or [] when none was read)');
+  return out;
+}
 
 /**
  * The score a gate is judged on. A Codex log names the loops it worked on, so a loop matched by its id in a log is the
@@ -349,15 +397,16 @@ export async function start(b: StartInput, db: Queryable = { query } as Queryabl
   const status = surface === 'codex' ? 'logged' : 'awaiting_choice';
   const north_star = await northStarFor(`${text}\n${build_ref ?? ''}`, db);
   if (!('ran' in north_star)) throw new GateError(500, 'north_star_empty', 'The North Star read came back empty; a gate is never saved without it.');
+  const debrief = composeDebrief(null, matches, { route: b.route, outside_sources: b.outside_sources });
   const gate = {
     gate_id, surface, requester, build_ref, source_ref: str(b.source_ref, 120) || null, in_scope: scope.in_scope, scope_why: scope.why,
-    reuse: { ran: check.ran, reason: check.reason ?? null, summary: check.summary, steps: check.steps }, matches, top_score: top, strong, status, north_star,
+    reuse: { ran: check.ran, reason: check.reason ?? null, summary: check.summary, steps: check.steps }, matches, top_score: top, strong, status, north_star, debrief,
   };
   if (b.dry_run) return { ok: true, dry_run: true, ...gate, gate_id: null, would_be: gate_id };
   await db.query(
-    `INSERT INTO engine_build_gates (gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuse, matches, top_score, strong, status, north_star, ask_key)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13,$14::jsonb,$15)`,
-    [gate_id, surface, requester, text, build_ref, gate.source_ref, scope.in_scope, JSON.stringify(scope.why), JSON.stringify(gate.reuse), JSON.stringify(matches), top, strong, status, JSON.stringify(north_star), ask_key],
+    `INSERT INTO engine_build_gates (gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuse, matches, top_score, strong, status, north_star, ask_key, debrief)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13,$14::jsonb,$15,$16::jsonb)`,
+    [gate_id, surface, requester, text, build_ref, gate.source_ref, scope.in_scope, JSON.stringify(scope.why), JSON.stringify(gate.reuse), JSON.stringify(matches), top, strong, status, JSON.stringify(north_star), ask_key, JSON.stringify(debrief)],
   );
   // Every match shown is a trust line, whatever its kind (a loop or a Codex log as much as a build pattern).
   await trust.recordShown(matches.filter((m) => m.kind !== 'pattern').map((m) => m.id), gate_id, str(b.thread, 80) || null);
@@ -400,7 +449,7 @@ export async function get(gate_id: string, db: Queryable = { query } as Queryabl
 const scoreOf = (v: unknown) => Number(v ?? 0);
 const matchesOf = (row: Row) => (Array.isArray(row.matches) ? (row.matches as Array<{ id: string; kind: string; score: number }>) : []);
 
-export async function choose(b: { gate_id?: string; choice?: string; target?: string | null; reason?: string | null; why?: unknown; exploration?: boolean; upside?: string | null; asset_plan?: unknown; by?: string; interaction_id?: string | null; dry_run?: boolean }, db: Queryable = { query } as Queryable): Promise<Row> {
+export async function choose(b: { gate_id?: string; choice?: string; target?: string | null; reason?: string | null; why?: unknown; exploration?: boolean; upside?: string | null; asset_plan?: unknown; route?: string | null; outside_sources?: unknown; by?: string; interaction_id?: string | null; dry_run?: boolean }, db: Queryable = { query } as Queryable): Promise<Row> {
   const gate_id = str(b.gate_id, 40);
   const row = await get(gate_id, db);
   if (!row) throw new GateError(404, 'not_found', `No gate ${gate_id}.`);
@@ -434,13 +483,14 @@ export async function choose(b: { gate_id?: string; choice?: string; target?: st
   const whyMissing = whyAsked && !parsed.why;
   const track = explorationOf(exploration, ns.aligned, parsed.why);
   const reasonText = str(b.reason, 2000) || (parsed.why ? whyText(parsed.why) : '') || null;
-  if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { choice, target, status, exempt: v.exempt, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, revenue_path: revenue, asset_plan: assetPlan }, ...(v.warning ? { warning: v.warning } : {}) };
+  const debrief = composeDebrief(row.debrief as Partial<Debrief> | null, matchesOf(row), { target, route: b.route, outside_sources: b.outside_sources });
+  if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { choice, target, status, exempt: v.exempt, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, revenue_path: revenue, asset_plan: assetPlan, debrief }, ...(v.warning ? { warning: v.warning } : {}) };
   const done = await db.query<Row>(
     `UPDATE engine_build_gates SET choice = $2, choice_target = $3, choice_reason = $4, choice_by = $5, exempt = $6, status = $7, chosen_at = now(),
             interaction_id = coalesce($8, interaction_id), why = $9::jsonb, why_missing = $10, exploration = $11, upside = $12, exploration_kind = $13,
-            revenue_path = $14, asset_plan = $15::jsonb, updated_at = now()
+            revenue_path = $14, asset_plan = $15::jsonb, debrief = $16::jsonb, updated_at = now()
       WHERE gate_id = $1 AND status = 'awaiting_choice' RETURNING *`,
-    [gate_id, choice, target, reasonText, by, v.exempt, status, str(b.interaction_id, 80) || null, parsed.why ? JSON.stringify(parsed.why) : null, whyMissing, track.exploration, exploration ? upside : null, track.kind, revenue, assetPlan ? JSON.stringify(assetPlan) : null],
+    [gate_id, choice, target, reasonText, by, v.exempt, status, str(b.interaction_id, 80) || null, parsed.why ? JSON.stringify(parsed.why) : null, whyMissing, track.exploration, exploration ? upside : null, track.kind, revenue, assetPlan ? JSON.stringify(assetPlan) : null, JSON.stringify(debrief)],
   );
   if (!done.rows[0]) throw new GateError(409, 'already_chosen', `${gate_id} was chosen on a moment ago.`);
   const thread = null;
@@ -449,10 +499,11 @@ export async function choose(b: { gate_id?: string; choice?: string; target?: st
   if (choice === 'new' && !exploration) for (const m of g.matches.filter((x) => x.score >= RULE.strong)) await trust.vote({ pattern_id: m.id, kind: 'down', reason: 'overridden', voter: by, thread, source_ref: `${gate_id}:choice` });
   await event('build_gate_chosen', gate_id, by, { choice, target, exempt: v.exempt, in_scope: row.in_scope, aligned: ns.aligned ?? null, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, upside: exploration ? upside : null, revenue_path: revenue, asset_plan: assetPlan });
   const notes = [v.warning, whyMissing ? 'The WHY was asked for and not given (Genie\'s chat app has no box for it yet): recorded as missing.' : null].filter(Boolean).join(' ');
-  return { ok: true, gate_id, accepted: true, choice, target, exempt: v.exempt, status, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, revenue_path: revenue, asset_plan: assetPlan, ...(notes ? { warning: notes } : {}), next: row.in_scope ? 'In scope: record used or not used (record_build_outcome) before this build is marked done.' : 'Record used or not used when the build is finished.' };
+  const owed = debriefBlockers({ ...row, debrief });
+  return { ok: true, gate_id, accepted: true, choice, target, exempt: v.exempt, status, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, revenue_path: revenue, asset_plan: assetPlan, debrief, ...(notes ? { warning: notes } : {}), next: row.in_scope ? `In scope: record used or not used (record_build_outcome) before this build is marked done.${owed.length ? ` The debrief still needs: ${owed.join('; ')}. Pass route and outside_sources on record_build_outcome.` : ''}` : 'Record used or not used when the build is finished.' };
 }
 
-export async function outcome(b: { gate_id?: string; used?: unknown; reason?: string | null; by?: string; interaction_id?: string | null; dry_run?: boolean }, db: Queryable = { query } as Queryable): Promise<Row> {
+export async function outcome(b: { gate_id?: string; used?: unknown; reason?: string | null; route?: string | null; outside_sources?: unknown; by?: string; interaction_id?: string | null; dry_run?: boolean }, db: Queryable = { query } as Queryable): Promise<Row> {
   const gate_id = str(b.gate_id, 40);
   const row = await get(gate_id, db);
   if (!row) throw new GateError(404, 'not_found', `No gate ${gate_id}.`);
@@ -464,17 +515,20 @@ export async function outcome(b: { gate_id?: string; used?: unknown; reason?: st
   const by = str(b.by, 40);
   if (!by) throw new GateError(422, 'by_required', 'by is required: the Slack id of who answers.');
   const out = b.used ? 'used' : 'not_used';
-  if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { outcome: out, reason: reason || null } };
+  const debrief = composeDebrief(row.debrief as Partial<Debrief> | null, matchesOf(row), { target: str(row.choice_target, 80) || null, route: b.route, outside_sources: b.outside_sources });
+  const owed = debriefBlockers({ ...row, debrief });
+  if (owed.length) throw new GateError(422, 'debrief_required', `${gate_id} is in Jason's mandatory scope, so its debrief comes before the answer: ${owed.join('; ')}.`);
+  if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { outcome: out, reason: reason || null, debrief } };
   await db.query(
     `UPDATE engine_build_gates SET outcome = $2, outcome_reason = $3, outcome_by = $4, outcome_at = now(), status = 'done',
-            interaction_id = coalesce($5, interaction_id), updated_at = now() WHERE gate_id = $1 AND outcome IS NULL`,
-    [gate_id, out, reason || null, by, str(b.interaction_id, 80) || null],
+            interaction_id = coalesce($5, interaction_id), debrief = $6::jsonb, updated_at = now() WHERE gate_id = $1 AND outcome IS NULL`,
+    [gate_id, out, reason || null, by, str(b.interaction_id, 80) || null, JSON.stringify(debrief)],
   );
   // What was recommended: the record the build chose to build on, else the strongest match shown.
   const recommended = str(row.choice_target, 80) || matchesOf(row).sort((a, c) => c.score - a.score)[0]?.id || null;
   if (recommended) await trust.vote({ pattern_id: recommended, kind: b.used ? 'up' : 'down', reason: b.used ? 'used' : 'not_useful', voter: by, thread: null, source_ref: `${gate_id}:outcome` });
   await event('build_gate_outcome', gate_id, by, { outcome: out, reason: reason || null, recommended });
-  return { ok: true, gate_id, outcome: out, status: 'done', trust_vote_on: recommended };
+  return { ok: true, gate_id, outcome: out, status: 'done', trust_vote_on: recommended, debrief };
 }
 
 /** The gate for a Genie Builder interaction, by its interaction_id or a gate id named as its build_ref. */
@@ -492,7 +546,7 @@ export async function forInteraction(interaction_id: string | null, build_ref: s
  */
 export async function productionBlockers(h: { interaction_id?: string | null; build_ref?: string | null; plan_summary?: string | null; queued_at?: string | null; received_at?: string | null }, db: Queryable = { query } as Queryable): Promise<string[]> {
   const g = await forInteraction(h.interaction_id ?? null, h.build_ref ?? null, db);
-  if (g) return doneBlockers({ in_scope: g.in_scope === true, status: String(g.status), outcome: (g.outcome as string | null) ?? null });
+  if (g) return doneBlockers({ in_scope: g.in_scope === true, status: String(g.status), outcome: (g.outcome as string | null) ?? null, created_at: g.created_at, debrief: g.debrief } as { in_scope: boolean; status: string; outcome: string | null });
   const at = Date.parse(String(h.queued_at ?? h.received_at ?? ''));
   if (Number.isNaN(at) || at < Date.parse(RULE.effective)) return [];
   const scope = inGenieBuilderScope({ text: h.plan_summary, build_ref: h.build_ref, income_board_ids: await incomeBoardIds(db) });

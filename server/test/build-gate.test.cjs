@@ -256,6 +256,30 @@ function memDb(board = []) {
   assert.equal(bt.judge(plainCode, none).state, 'missing', 'out of scope it stays a flag');
   ok('5. PCB / hardware and P1 infra loops are serious; a gate counts as a trail; in scope a missing trail is a violation');
 
+  // 8. The debrief (item 7, 6 Dec 2026): recommendation and matches from the gate, outside sources and route given.
+  {
+    const ms = [{ id: 'LOOP-1-AAAA', kind: 'loop', score: 0.6 }, { id: 'BP-X', kind: 'pattern', score: 0.9 }];
+    const d0 = gate.composeDebrief(null, ms, {});
+    assert.equal(d0.recommended.id, 'BP-X', 'with no target the strongest match is the recommendation');
+    assert.equal(d0.outside_sources, null, 'nothing said about outside sources is recorded as not said');
+    assert.equal(d0.route, null);
+    const d1 = gate.composeDebrief(d0, ms, { target: 'LOOP-1-AAAA', route: 'n8n workflow lON0a0xdXze2GaxK', outside_sources: ['web_fetch: https://example.org', 'web_fetch: https://example.org', ''] });
+    assert.equal(d1.recommended.id, 'LOOP-1-AAAA', 'the chosen target is the recommendation');
+    assert.deepEqual(d1.outside_sources, ['web_fetch: https://example.org'], 'repeats and blanks dropped');
+    assert.equal(d1.route, 'n8n workflow lON0a0xdXze2GaxK');
+    const d2 = gate.composeDebrief(d1, ms, {});
+    assert.equal(d2.route, d1.route, 'a later step keeps what was said');
+    assert.deepEqual(gate.composeDebrief(null, [], { outside_sources: [] }).outside_sources, [], 'an empty list says none was read');
+    const after = new Date(Date.parse(gate.RULE.debrief_effective) + 60_000);
+    const before = new Date(Date.parse(gate.RULE.debrief_effective) - 60_000);
+    assert.equal(gate.debriefBlockers({ in_scope: true, created_at: after, debrief: d0 }).length, 2, 'in scope after item 7: route and outside sources owed');
+    assert.equal(gate.debriefBlockers({ in_scope: true, created_at: after, debrief: d1 }).length, 0);
+    assert.equal(gate.debriefBlockers({ in_scope: true, created_at: before, debrief: null }).length, 0, 'a gate made before item 7 is not held to it');
+    assert.equal(gate.debriefBlockers({ in_scope: false, created_at: after, debrief: null }).length, 0, 'out of scope it is never required');
+    assert.equal(gate.debriefBlockers({ in_scope: true, debrief: null }).length, 0, 'no creation time, no judgement');
+    ok('8. the debrief: recommendation, matches, outside sources and route; in scope after 6 Dec the route and sources come first');
+  }
+
   console.log(`\n${passed} passed`);
 })().catch((e) => {
   console.error(e);
