@@ -17415,3 +17415,7 @@ NNNO:       test:stripe-ledger now runs in CI's database job. The production dri
 - The Mercury card's last four (6670) is read as a BHA rail, from the Render row "Mercury card ending 6670".
 - Not yet: the AWS cost export as data. That needs read-only billing access on the AWS account (Jegan's); until then AWS is judged from its registry row.
 - `npm run test:billing-rails` (pure, in CI's unit job).
+## 2026-12-06 (Destiny): BEFG Honest Gate row guard, read only (LOOP-1796491309878-70X6)
+- `server/src/befgRowGuard.ts` and `check_befg_rows` (both connections, in Bays' and so Genie's scope): every real charge-gate row checked for loop_id, runtime_verification_status runtime_proof and contract_version on a green pass, and a BHARAG id and Drive link (engine_charge_gate_archive) on every row; NNNO can pass only with at least one logged Stripe repeat answered 200 duplicate (engine_writes) and one real refused decision_conflict gate write (engine_mcp_writes).
+- Never writes and never changes CHARGE_GATE_OPEN or STAGE1_PASSED. Columns and the archive table from migration 199 (375E) are read only where they exist, so the guard runs before and after it; absent counts as missing.
+- Live on 6 Dec: 1 real row, CG-1793247501592-59M7, misses all five; 0 repeats and 0 conflicts logged, so NNNO cannot pass. `npm run test:befg-row-guard` (in CI's unit job).

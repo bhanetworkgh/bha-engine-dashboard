@@ -165,6 +165,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'send_agreement',
         // 2026-11-04: the Media Twin's drafts whole, so a reliability claim is read in full, never from its hook.
         'read_media_posts',
+        // 2026-12-06 (70X6): the read-only BEFG Honest Gate row guard.
+        'check_befg_rows',
         // 2026-12-01 (Jason, C0AFR4BH9UH 1796058163.688259): a governance note on a draft, Jason or Destiny as requester.
         'note_media_post',
         // 2026-12-05 (Jason, C0AFR4BH9UH 1796415930.613339): a draft's clip and still, Jason or Destiny as requester.

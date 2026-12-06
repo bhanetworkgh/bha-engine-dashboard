@@ -76,6 +76,7 @@ import { MEDIA_POST_LOG_READ_TOOLS, MEDIA_POST_LOG_WRITE_TOOLS } from './mediaPo
 import { MEDIA_POSTS_READ_TOOLS, MEDIA_POSTS_WRITE_TOOLS } from './mediaPostsTools';
 import { AGREEMENT_WRITE_TOOLS } from './agreementTools';
 import { CHARGE_GATE_READ_TOOLS, CHARGE_GATE_WRITE_TOOLS } from './chargeGateTools';
+import { BEFG_GUARD_READ_TOOLS } from './befgGuardTools';
 import { ESSENCE_READ_TOOLS, ESSENCE_WRITE_TOOLS } from './essenceTools';
 import { HELP_READ_TOOLS, HELP_WRITE_TOOLS } from './helpPageTools';
 import { OUTSIDE_READ_TOOLS, OUTSIDE_SOURCE_READ_TOOLS, OUTSIDE_SOURCE_WRITE_TOOLS } from './outsideDigestTools';
@@ -1158,6 +1159,8 @@ export const TOOLS: ToolDefinition[] = [
   ...MEDIA_POST_LOG_READ_TOOLS,
   ...MEDIA_POSTS_READ_TOOLS,
   ...CHARGE_GATE_READ_TOOLS,
+  // 2026-12-06: BEFG Honest Gate row guard, read only (70X6).
+  ...BEFG_GUARD_READ_TOOLS,
   ...ESSENCE_READ_TOOLS,
   // 2026-10-27: engine strain and what each audience is told (7RZT).
   ...STRAIN_READ_TOOLS,

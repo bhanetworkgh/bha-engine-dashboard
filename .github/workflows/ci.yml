@@ -54,6 +54,7 @@ jobs:
       - run: npm run test:acceptance-evidence
       - run: npm run test:acceptance-check
       - run: npm run test:event-ingress
+      - run: npm run test:befg-row-guard
       - run: npm run test:single-flight
       - run: npm run test:knowledge-capture
       - run: npm run test:income-board-v2
