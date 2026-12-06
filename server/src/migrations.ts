@@ -5854,6 +5854,38 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS args_original jsonb`,
       `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS edits jsonb NOT NULL DEFAULT '[]'::jsonb`,
     ],
+  },  {
+    // 6 Dec 2026, Destiny (BEFG, Jason's Honest Gate rulings IE1O, M6OF and KJYC; DW-1796484756083-375E): a green
+    // acceptance pass carries its runtime status and contract version beside loop_id, and every real gate event
+    // gets a Drive doc and a BHARAG document, held in engine_charge_gate_archive. Earlier rows stay as recorded;
+    // chargeGate.decide() does not count a pass without them. The archive row only ever gains values.
+    id: 199,
+    name: 'engine_charge_gate: runtime_verification_status, contract_version; engine_charge_gate_archive (BEFG)',
+    statements: [
+      `ALTER TABLE engine_charge_gate ADD COLUMN IF NOT EXISTS runtime_verification_status text`,
+      `ALTER TABLE engine_charge_gate ADD COLUMN IF NOT EXISTS contract_version text`,
+      `CREATE TABLE IF NOT EXISTS engine_charge_gate_archive (
+         gate_id          text PRIMARY KEY,
+         drive_doc_id     text,
+         drive_link       text,
+         bharag_workspace text,
+         bharag_id        text,
+         attempts         integer NOT NULL DEFAULT 0,
+         last_error       text,
+         archived_at      timestamptz,
+         created_at       timestamptz NOT NULL DEFAULT now(),
+         updated_at       timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE OR REPLACE FUNCTION engine_charge_gate_archive_keep() RETURNS trigger LANGUAGE plpgsql AS $f$
+       BEGIN
+         IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'engine_charge_gate_archive rows are never deleted'; END IF;
+         IF OLD.drive_link IS NOT NULL AND NEW.drive_link IS DISTINCT FROM OLD.drive_link THEN RAISE EXCEPTION 'an archived Drive link is never changed'; END IF;
+         IF OLD.bharag_id IS NOT NULL AND NEW.bharag_id IS DISTINCT FROM OLD.bharag_id THEN RAISE EXCEPTION 'an archived BHARAG id is never changed'; END IF;
+         RETURN NEW;
+       END $f$`,
+      `DROP TRIGGER IF EXISTS engine_charge_gate_archive_keep ON engine_charge_gate_archive`,
+      `CREATE TRIGGER engine_charge_gate_archive_keep BEFORE UPDATE OR DELETE ON engine_charge_gate_archive FOR EACH ROW EXECUTE FUNCTION engine_charge_gate_archive_keep()`,
+    ],
   },
   {
     // Genie Builder Phase 1 item 7 (6 Dec 2026, Destiny; LOOP-1796149098891-M7V3): every gate keeps its debrief: the

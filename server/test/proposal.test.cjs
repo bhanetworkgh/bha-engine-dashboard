@@ -110,8 +110,11 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
   // A live payment is not enough on its own: the charge gate must say yes (Jason, 23 Oct).
   await query(`DELETE FROM engine_charge_gate WHERE gate_id LIKE 'CG-PROPTEST-%'`);
   await assert.rejects(ea.moveStage({ id }, 5, 'Destiny', null, 'page'), /not approved for live charging/);
-  await query(`INSERT INTO engine_charge_gate (gate_id, kind, rail, verdict, decided_by, evidence_link, evidence_channel, evidence_ts, recorded_by, via, bundle_ref, created_at)
-               VALUES ('CG-PROPTEST-1','acceptance_pass','vfarm_stripe_live','green','U0BKT6MAW2Y','x','C','1','t','test','TEST bundle', now() + interval '1 day')`);
+  // BEFG (6 Dec 2026): a pass counts only with its loop, runtime proof and contract version, and both rows only once
+  // their Drive and BHARAG copies are held (engine_charge_gate_archive).
+  await query(`INSERT INTO engine_charge_gate (gate_id, kind, rail, verdict, decided_by, evidence_link, evidence_channel, evidence_ts, recorded_by, via, bundle_ref, loop_id, runtime_verification_status, contract_version, created_at)
+               VALUES ('CG-PROPTEST-1','acceptance_pass','vfarm_stripe_live','green','U0BKT6MAW2Y','x','C','1','t','test','TEST bundle','LOOP-1796491309878-70X6','runtime_proof','TEST-CONTRACT-v1', now() + interval '1 day')`);
+  await query(`INSERT INTO engine_charge_gate_archive (gate_id, drive_link, bharag_id, archived_at) VALUES ('CG-PROPTEST-1','https://docs.google.com/document/d/T/edit','BHARAG-TEST-1',now()), ('CG-PROPTEST-2','https://docs.google.com/document/d/T/edit','BHARAG-TEST-2',now()) ON CONFLICT (gate_id) DO NOTHING`);
   await query(`INSERT INTO engine_charge_gate (gate_id, kind, rail, verdict, decided_by, evidence_link, evidence_channel, evidence_ts, recorded_by, via, scope, offer_id, loop_id, conditions, created_at)
                VALUES ('CG-PROPTEST-2','offer_approval','vfarm_stripe_live','approved','U0A9V97949F','x','C','1','t','test','TEST','OFFER-TEST','LOOP-1792528168754-FVA9','{"price":"TEST"}', now() + interval '1 day')`);
   let moved5 = await ea.moveStage({ id }, 5, 'Destiny', 'agreement and payment in', 'page');

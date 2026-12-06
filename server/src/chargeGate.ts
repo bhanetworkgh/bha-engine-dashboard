@@ -51,6 +51,9 @@ export const VERDICTS: Record<Kind, readonly string[]> = {
   offer_approval: ['approved', 'withdrawn'],
 };
 const OPEN_VERDICT: Record<Kind, string> = { acceptance_pass: 'green', offer_approval: 'approved' };
+const LOOP_RE = /^LOOP-\d{10,}-[A-Z0-9]{4}$/;
+/** The only runtime status a green pass may carry (SOP 2b794599 §4, Acceptance-State Contract v0). */
+export const PASS_RUNTIME_STATUS = 'runtime_proof';
 
 export class ChargeGateError extends Error {
   constructor(public reason: string, message: string, public extra: Record<string, unknown> = {}) {
@@ -76,6 +79,10 @@ export interface GateInput {
   conditions?: unknown;
   /** acceptance_pass, green: the acceptance bundle the pass rests on (Hardik's Honest Gate record: a link or an id). */
   bundle_ref?: string | null;
+  /** acceptance_pass, green: exactly runtime_proof (IE1O, SOP 2b794599 §4: a pass is only valid on runtime proof). */
+  runtime_verification_status?: string | null;
+  /** acceptance_pass, green: the contract version the payment path was accepted against (M6OF). */
+  contract_version?: string | null;
 }
 
 export interface GateRow {
@@ -96,6 +103,8 @@ export interface GateRow {
   loop_id: string | null;
   conditions: unknown;
   bundle_ref: string | null;
+  runtime_verification_status: string | null;
+  contract_version: string | null;
   created_at: string;
 }
 
@@ -117,7 +126,7 @@ export function parseLink(link: string): { channel: string; ts: string; thread_t
 }
 
 /** The rules, pure. Returns the cleaned input or throws ChargeGateError naming the rule. */
-export function check(i: GateInput): { kind: Kind; rail: Rail; verdict: string; decided_by: string; evidence_link: string; link: NonNullable<ReturnType<typeof parseLink>>; scope: string | null; notes: string | null; recorded_by: string; test: boolean; offer_id: string | null; loop_id: string | null; conditions: unknown; bundle_ref: string | null } {
+export function check(i: GateInput): { kind: Kind; rail: Rail; verdict: string; decided_by: string; evidence_link: string; link: NonNullable<ReturnType<typeof parseLink>>; scope: string | null; notes: string | null; recorded_by: string; test: boolean; offer_id: string | null; loop_id: string | null; conditions: unknown; bundle_ref: string | null; runtime_verification_status: string | null; contract_version: string | null } {
   const kind = clean(i.kind, 40) as Kind;
   if (!KINDS.includes(kind)) throw new ChargeGateError('unknown_kind', `kind must be one of: ${KINDS.join(', ')}.`);
   const rail = (clean(i.rail, 60) || 'vfarm_stripe_live') as Rail;
@@ -148,12 +157,14 @@ export function check(i: GateInput): { kind: Kind; rail: Rail; verdict: string; 
   let loop_id: string | null = null;
   let conditions: unknown = null;
   let bundle_ref: string | null = null;
+  let runtime_verification_status: string | null = null;
+  let contract_version: string | null = null;
   if (kind === 'offer_approval') {
     offer_id = clean(i.offer_id, 120) || null;
     if (!offer_id || offer_id.length < 3) throw new ChargeGateError('offer_id_required', 'An offer approval names the offer it approves or withdraws (offer_id).');
     if (verdict === 'approved') {
       loop_id = clean(i.loop_id, 60) || null;
-      if (!loop_id || !/^LOOP-\d{10,}-[A-Z0-9]{4}$/.test(loop_id)) throw new ChargeGateError('loop_id_required', 'An approved offer names the loop it belongs to (loop_id, LOOP-<ms>-<4>).');
+      if (!loop_id || !LOOP_RE.test(loop_id)) throw new ChargeGateError('loop_id_required', 'An approved offer names the loop it belongs to (loop_id, LOOP-<ms>-<4>).');
       const cRaw = i.conditions;
       if (typeof cRaw === 'string') conditions = clean(cRaw, 4000) || null;
       else if (cRaw && typeof cRaw === 'object' && !Array.isArray(cRaw) && Object.keys(cRaw as object).length) conditions = cRaw;
@@ -163,8 +174,25 @@ export function check(i: GateInput): { kind: Kind; rail: Rail; verdict: string; 
   } else if (verdict === 'green') {
     bundle_ref = clean(i.bundle_ref, 500) || null;
     if (!bundle_ref) throw new ChargeGateError('bundle_required', "A green pass names the acceptance bundle it rests on (bundle_ref: the bundle's evidence store id, EV-…).");
+    // BEFG (Jason's Honest Gate rulings IE1O and M6OF, DW-1796484756083-375E, 6 Dec 2026): a green pass is a
+    // verification event, so it names its loop and its runtime status, and it names the contract version the
+    // payment path was accepted against. Without them it is refused, nothing written.
+    loop_id = clean(i.loop_id, 60) || null;
+    if (!loop_id || !LOOP_RE.test(loop_id)) throw new ChargeGateError('loop_id_required', 'A green pass names the loop it verifies (loop_id, LOOP-<ms>-<4>) (IE1O).');
+    runtime_verification_status = clean(i.runtime_verification_status, 40) || null;
+    if (runtime_verification_status !== PASS_RUNTIME_STATUS) {
+      throw new ChargeGateError('runtime_proof_required', `A green pass carries runtime_verification_status exactly "${PASS_RUNTIME_STATUS}" (IE1O; SOP 2b794599 §4: a pass is only valid on runtime proof); it was ${runtime_verification_status ? `"${runtime_verification_status}"` : 'empty'}.`);
+    }
+    contract_version = clean(i.contract_version, 80) || null;
+    if (!contract_version) throw new ChargeGateError('contract_version_required', 'A green pass names the contract version the payment path was accepted against (contract_version) (M6OF).');
+  } else {
+    // A red pass is never refused for missing fields: it only ever closes the gate. What it states is kept.
+    loop_id = clean(i.loop_id, 60) || null;
+    if (loop_id && !LOOP_RE.test(loop_id)) throw new ChargeGateError('loop_id_invalid', 'loop_id is LOOP-<ms>-<4>.');
+    runtime_verification_status = clean(i.runtime_verification_status, 40) || null;
+    contract_version = clean(i.contract_version, 80) || null;
   }
-  return { kind, rail, verdict, decided_by, evidence_link, link, scope, notes, recorded_by, test: i.test === true, offer_id, loop_id, conditions, bundle_ref };
+  return { kind, rail, verdict, decided_by, evidence_link, link, scope, notes, recorded_by, test: i.test === true, offer_id, loop_id, conditions, bundle_ref, runtime_verification_status, contract_version };
 }
 
 export type BundleCheck = (id: string) => Promise<{ ok: true; record: { evidence_id: string; name: string; version: number; superseded_by: string | null } } | { ok: false; reason: string; message: string }>;
@@ -214,6 +242,8 @@ const toRow = (r: Record<string, unknown>): GateRow => ({
   loop_id: (r.loop_id as string) ?? null,
   conditions: r.conditions ?? null,
   bundle_ref: (r.bundle_ref as string) ?? null,
+  runtime_verification_status: (r.runtime_verification_status as string) ?? null,
+  contract_version: (r.contract_version as string) ?? null,
   created_at: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
 });
 
@@ -234,17 +264,19 @@ function newId(): string {
 const IDENTITY = 'evidence_channel, evidence_ts, kind, rail, verdict, test';
 
 /** What a retry must repeat exactly to be the same decision. notes, via, recorded_by and the link's query are not the decision. */
-const DECISION_FIELDS = ['bundle_ref', 'offer_id', 'loop_id', 'conditions', 'scope'] as const;
+const DECISION_FIELDS = ['bundle_ref', 'offer_id', 'loop_id', 'conditions', 'scope', 'runtime_verification_status', 'contract_version'] as const;
 
 /** The row already holding this identity, and which decision fields the new request states differently. */
 async function heldDecision(db: Queryable, row: GateRow): Promise<{ row: GateRow; differs: string[] } | null> {
   const r = await db.query<Record<string, unknown>>(
     `SELECT *, bundle_ref IS NOT DISTINCT FROM $7 AS same_bundle_ref, offer_id IS NOT DISTINCT FROM $8 AS same_offer_id,
             loop_id IS NOT DISTINCT FROM $9 AS same_loop_id, conditions IS NOT DISTINCT FROM $10::jsonb AS same_conditions,
-            scope IS NOT DISTINCT FROM $11 AS same_scope
+            scope IS NOT DISTINCT FROM $11 AS same_scope,
+            runtime_verification_status IS NOT DISTINCT FROM $12 AS same_runtime_verification_status,
+            contract_version IS NOT DISTINCT FROM $13 AS same_contract_version
        FROM engine_charge_gate
       WHERE evidence_channel = $1 AND evidence_ts = $2 AND kind = $3 AND rail = $4 AND verdict = $5 AND test = $6`,
-    [row.evidence_channel, row.evidence_ts, row.kind, row.rail, row.verdict, row.test, row.bundle_ref, row.offer_id, row.loop_id, row.conditions === null ? null : JSON.stringify(row.conditions), row.scope],
+    [row.evidence_channel, row.evidence_ts, row.kind, row.rail, row.verdict, row.test, row.bundle_ref, row.offer_id, row.loop_id, row.conditions === null ? null : JSON.stringify(row.conditions), row.scope, row.runtime_verification_status, row.contract_version],
   );
   const held = r.rows[0];
   if (!held) return null;
@@ -268,8 +300,8 @@ function conflict(c: { kind: Kind; verdict: string }, held: { row: GateRow; diff
  */
 export async function recordGate(
   input: GateInput,
-  opts: { via: string; dry_run?: boolean; checkMessage?: MessageCheck; checkBundle?: BundleCheck } = { via: 'unknown' },
-): Promise<{ ok: true; written: boolean; duplicate: boolean; row: GateRow; event_id: number | null; status: RailStatus; message: string; bundle: { evidence_id: string; name: string; version: number; superseded_by: string | null } | null }> {
+  opts: { via: string; dry_run?: boolean; checkMessage?: MessageCheck; checkBundle?: BundleCheck; skipArchive?: boolean } = { via: 'unknown' },
+): Promise<{ ok: true; written: boolean; duplicate: boolean; row: GateRow; event_id: number | null; status: RailStatus; message: string; bundle: { evidence_id: string; name: string; version: number; superseded_by: string | null } | null; archive?: ArchiveOutcome | null }> {
   const c = check(input);
   // 28 Oct 2026 (D3): a real green pass rests on a record in the evidence store, held and readable by every
   // system, never on a link that can move. A test pass may name anything.
@@ -305,6 +337,8 @@ export async function recordGate(
     loop_id: c.loop_id,
     conditions: c.conditions,
     bundle_ref: c.bundle_ref,
+    runtime_verification_status: c.runtime_verification_status,
+    contract_version: c.contract_version,
     created_at: new Date().toISOString(),
   };
   if (opts.dry_run) {
@@ -318,10 +352,10 @@ export async function recordGate(
     // ON CONFLICT on the identity: a concurrent writer of the same decision waits here for the first to
     // commit, then inserts nothing and reads the row that won (READ COMMITTED: a fresh snapshot per statement).
     const ins = await db.query(
-      `INSERT INTO engine_charge_gate (gate_id, kind, rail, verdict, decided_by, evidence_link, evidence_channel, evidence_ts, scope, notes, recorded_by, via, test, offer_id, loop_id, conditions, bundle_ref)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17)
+      `INSERT INTO engine_charge_gate (gate_id, kind, rail, verdict, decided_by, evidence_link, evidence_channel, evidence_ts, scope, notes, recorded_by, via, test, offer_id, loop_id, conditions, bundle_ref, runtime_verification_status, contract_version)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19)
        ON CONFLICT (${IDENTITY}) DO NOTHING RETURNING created_at`,
-      [row.gate_id, row.kind, row.rail, row.verdict, row.decided_by, row.evidence_link, row.evidence_channel, row.evidence_ts, row.scope, row.notes, row.recorded_by, row.via, row.test, row.offer_id, row.loop_id, row.conditions === null ? null : JSON.stringify(row.conditions), row.bundle_ref],
+      [row.gate_id, row.kind, row.rail, row.verdict, row.decided_by, row.evidence_link, row.evidence_channel, row.evidence_ts, row.scope, row.notes, row.recorded_by, row.via, row.test, row.offer_id, row.loop_id, row.conditions === null ? null : JSON.stringify(row.conditions), row.bundle_ref, row.runtime_verification_status, row.contract_version],
     );
     if (!ins.rows.length) {
       const held = await heldDecision(db, row);
@@ -337,7 +371,7 @@ export async function recordGate(
         lane: 'VFARM',
         actor: row.recorded_by,
         source_ref: row.evidence_link,
-        detail: { gate_id: row.gate_id, kind: row.kind, verdict: row.verdict, decided_by: row.decided_by, offer_id: row.offer_id, bundle_ref: row.bundle_ref, test: row.test },
+        detail: { gate_id: row.gate_id, kind: row.kind, verdict: row.verdict, decided_by: row.decided_by, offer_id: row.offer_id, bundle_ref: row.bundle_ref, loop_id: row.loop_id, runtime_verification_status: row.runtime_verification_status, contract_version: row.contract_version, test: row.test },
         dedupe_key: `charge_gate:${row.gate_id}`,
       },
       db,
@@ -360,6 +394,19 @@ export async function recordGate(
     }
     return { event_id: e.id, held: null };
   });
+  // BEFG point 4 (KJYC): every real gate event also goes to a Drive doc and to BHARAG, after the row is
+  // committed (the row is the record; its archive never undoes it). A failed archive is said, never hidden,
+  // and decide() does not count a row whose archive is not complete. A duplicate retries a missing archive.
+  let archive: ArchiveOutcome | null = null;
+  if (!row.test && !opts.skipArchive) {
+    const target = out.held ?? row;
+    try {
+      archive = await (archiver ?? defaultArchiver)(target);
+    } catch (e) {
+      archive = { complete: false, did: [], error: e instanceof Error ? e.message : String(e), drive_link: null, bharag_id: null };
+    }
+  }
+  const archiveLine = archive ? (archive.complete ? ` Archived to Drive (${archive.drive_link}) and BHARAG (${archive.bharag_id}).` : ` NOT archived to Drive and BHARAG yet (${archive.error ?? 'unknown'}); it does not count until it is: run archive_charge_gate.`) : '';
   const after = await status(c.rail);
   if (out.held) {
     return {
@@ -370,7 +417,8 @@ export async function recordGate(
       event_id: null,
       status: after,
       bundle,
-      message: `Already recorded: ${OWNER_NAME[c.kind]}'s ${c.kind} (${c.verdict}) on this message is ${out.held.gate_id} (${out.held.created_at.slice(0, 10)}). Nothing new was written. Real buyers can be charged on ${c.rail}: ${after.can_charge_live ? 'yes' : 'no'}.`,
+      archive,
+      message: `Already recorded: ${OWNER_NAME[c.kind]}'s ${c.kind} (${c.verdict}) on this message is ${out.held.gate_id} (${out.held.created_at.slice(0, 10)}). Nothing new was written.${archiveLine} Real buyers can be charged on ${c.rail}: ${after.can_charge_live ? 'yes' : 'no'}.`,
     };
   }
   const event_id = out.event_id;
@@ -382,8 +430,37 @@ export async function recordGate(
     event_id,
     status: after,
     bundle,
-    message: `Recorded ${OWNER_NAME[c.kind]}'s ${c.kind}: ${c.verdict}${row.test ? ' (TEST, never counts)' : ''}${bundle ? `, resting on ${bundle.evidence_id} (${bundle.name} v${bundle.version}${bundle.superseded_by ? `; a newer version, ${bundle.superseded_by}, exists` : ''})` : ''}. Real buyers can be charged on ${c.rail}: ${after.can_charge_live ? 'yes' : 'no'}.`,
+    archive,
+    message: `Recorded ${OWNER_NAME[c.kind]}'s ${c.kind}: ${c.verdict}${row.test ? ' (TEST, never counts)' : ''}${bundle ? `, resting on ${bundle.evidence_id} (${bundle.name} v${bundle.version}${bundle.superseded_by ? `; a newer version, ${bundle.superseded_by}, exists` : ''})` : ''}.${archiveLine} Real buyers can be charged on ${c.rail}: ${after.can_charge_live ? 'yes' : 'no'}.`,
   };
+}
+
+/** What happened to a gate row's outside copy (Drive doc and BHARAG document). */
+export interface ArchiveOutcome {
+  complete: boolean;
+  did: string[];
+  error: string | null;
+  drive_link: string | null;
+  bharag_id: string | null;
+}
+
+export type Archiver = (row: GateRow) => Promise<ArchiveOutcome>;
+
+const defaultArchiver: Archiver = async (row) => {
+  const a = await (await import('./chargeGateArchive')).archive(row);
+  return { complete: a.ok, did: a.did, error: a.error, drive_link: a.state?.drive_link ?? null, bharag_id: a.state?.bharag_id ?? null };
+};
+
+let archiver: Archiver | null = null;
+/** Tests only: stand in for Drive and BHARAG. null puts the real archiver back. */
+export function setArchiverForTests(fn: Archiver | null): void {
+  archiver = fn;
+}
+
+/** Whether each counted row's Drive and BHARAG copies are both held. Absent means not archived. */
+export interface ArchivedFlags {
+  acceptance_pass?: boolean;
+  offer_approval?: boolean;
 }
 
 export interface RailStatus {
@@ -396,14 +473,26 @@ export interface RailStatus {
 }
 
 /** The pure decision from the newest real row of each kind. */
-export function decide(rail: Rail, pass: GateRow | null, offer: GateRow | null): RailStatus {
+export function decide(rail: Rail, pass: GateRow | null, offer: GateRow | null, archived: ArchivedFlags = {}): RailStatus {
   const missing: string[] = [];
   if (!pass) missing.push(`${OWNER_NAME.acceptance_pass}'s acceptance pass (on an acceptance bundle) has not been recorded`);
   else if (pass.verdict !== OPEN_VERDICT.acceptance_pass) missing.push(`The newest acceptance pass, ${nameOf(pass.decided_by)}'s, is ${pass.verdict} (${pass.created_at.slice(0, 10)})`);
   else if (!pass.bundle_ref) missing.push(`The newest green pass, ${nameOf(pass.decided_by)}'s, names no acceptance bundle`);
+  else {
+    // BEFG (IE1O, M6OF, KJYC): a green pass counts only with its loop, runtime proof and contract version,
+    // and once its Drive and BHARAG copies are held. A pass recorded before those rulings does not.
+    const lacks = [
+      pass.loop_id ? null : 'loop_id',
+      pass.runtime_verification_status === PASS_RUNTIME_STATUS ? null : `runtime_verification_status ${PASS_RUNTIME_STATUS}`,
+      pass.contract_version ? null : 'contract_version',
+      archived.acceptance_pass ? null : 'its Drive and BHARAG copies',
+    ].filter(Boolean);
+    if (lacks.length) missing.push(`The newest green pass, ${nameOf(pass.decided_by)}'s ${pass.gate_id} (${pass.created_at.slice(0, 10)}), lacks ${lacks.join(', ')}, which Jason's Honest Gate rulings require (BEFG), so a fresh pass is needed`);
+  }
   if (!offer) missing.push("Jason's offer_approved event has not been recorded");
   else if (offer.verdict !== OPEN_VERDICT.offer_approval) missing.push(`Jason's newest offer approval is ${offer.verdict} (${offer.created_at.slice(0, 10)})`);
   else if (!offer.offer_id || !offer.loop_id || offer.conditions === null) missing.push("Jason's newest offer approval is not a complete offer_approved event (offer_id, loop_id and a conditions snapshot)");
+  else if (!archived.offer_approval) missing.push(`Jason's newest offer approval ${offer.gate_id} is not archived to Drive and BHARAG yet (BEFG, KJYC): run archive_charge_gate`);
   const can = missing.length === 0;
   return {
     rail,
@@ -424,7 +513,13 @@ export async function status(rail: Rail = 'vfarm_stripe_live'): Promise<RailStat
     [rail],
   );
   const rows = r.rows.map(toRow);
-  return decide(rail, rows.find((x) => x.kind === 'acceptance_pass') ?? null, rows.find((x) => x.kind === 'offer_approval') ?? null);
+  const pass = rows.find((x) => x.kind === 'acceptance_pass') ?? null;
+  const offer = rows.find((x) => x.kind === 'offer_approval') ?? null;
+  const states = await (await import('./chargeGateArchive')).statesFor(rows.map((x) => x.gate_id));
+  return decide(rail, pass, offer, {
+    acceptance_pass: pass ? Boolean(states.get(pass.gate_id)?.complete) : false,
+    offer_approval: offer ? Boolean(states.get(offer.gate_id)?.complete) : false,
+  });
 }
 
 /** Every row, newest first, for a person checking the history. */
@@ -446,4 +541,5 @@ export const RULES = [
   "A green pass names the acceptance bundle it rests on (bundle_ref), a record in the evidence store (EV-…) that every system can read. An approved offer is Jason's offer_approved event: offer_id, loop_id, approver_id, timestamp and a conditions snapshot. A withdrawal names the offer_id.",
   'Stage 5 for a real buyer also needs can_charge_live true and a live (not test-mode) payment. Test-mode payments never satisfy real Stage 5: they are test-only and never grant entitlements.',
   'This record charges nobody, moves no stage and opens no checkout. Anything said in public still needs read_publication_decision.',
+  'BEFG (Jason\'s Honest Gate rulings, DW-1796484756083-375E, 6 Dec 2026): a green pass names loop_id, runtime_verification_status runtime_proof and contract_version (IE1O, M6OF), or it is refused; a pass without them, recorded before, does not count. Every real gate event is copied to a Drive doc and to BHARAG\'s codex workspace carrying that doc\'s link (KJYC); a row whose copies are not both held does not count. A red pass is never refused for missing fields.',
 ];

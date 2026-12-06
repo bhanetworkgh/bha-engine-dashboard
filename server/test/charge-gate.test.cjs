@@ -14,7 +14,7 @@ let n = 0;
 const ok = (m) => { n += 1; console.log('  ok  ' + m); };
 
 const LINK = 'https://bayshorizonnetwork.slack.com/archives/C0AFPJ5S1C1/p1792686055908889?thread_ts=1792680780.486439&cid=C0AFPJ5S1C1';
-const PASS = { kind: 'acceptance_pass', verdict: 'green', decided_by: g.OWNER.acceptance_pass, evidence_link: LINK, recorded_by: g.DESTINY, bundle_ref: 'TEST honest gate bundle' };
+const PASS = { kind: 'acceptance_pass', verdict: 'green', decided_by: g.OWNER.acceptance_pass, evidence_link: LINK, recorded_by: g.DESTINY, bundle_ref: 'TEST honest gate bundle', loop_id: 'LOOP-1796491309878-70X6', runtime_verification_status: 'runtime_proof', contract_version: 'TEST-CONTRACT-v1' };
 // The bundle is held in the evidence store (28 Oct 2026); its own checks are in evidence.test.cjs.
 const okBundle = async (id) => ({ ok: true, record: { evidence_id: id, name: 'test-bundle', version: 1, superseded_by: null } });
 const OFFER = { kind: 'offer_approval', verdict: 'approved', decided_by: g.JASON, evidence_link: LINK, recorded_by: g.DESTINY, scope: 'TEST scope', offer_id: 'OFFER-TEST-1', loop_id: 'LOOP-1792528168754-FVA9', conditions: { price: 'TEST', for: 'Client 2 pilot' } };
@@ -68,20 +68,44 @@ const refused = (input, reason) => assert.throws(() => g.check(input), (e) => { 
   assert.equal(g.check({ ...OFFER, verdict: 'withdrawn', scope: '', loop_id: '', conditions: null }).loop_id, null);
   ok("Jason's offer_approved fields: offer_id always, loop_id and a conditions snapshot on approval; a green pass names its bundle");
 
-  const row = (kind, verdict, at = '2026-10-22T10:00:00.000Z') => ({ gate_id: 'X', kind, rail: 'vfarm_stripe_live', verdict, decided_by: g.OWNER[kind], evidence_link: LINK, evidence_channel: 'C', evidence_ts: '1', scope: kind === 'offer_approval' ? 'TEST scope' : null, notes: null, recorded_by: g.DESTINY, via: 't', test: false, offer_id: kind === 'offer_approval' ? 'OFFER-TEST-1' : null, loop_id: kind === 'offer_approval' ? 'LOOP-1792528168754-FVA9' : null, conditions: kind === 'offer_approval' ? { price: 'TEST' } : null, bundle_ref: kind === 'acceptance_pass' ? 'TEST bundle' : null, created_at: at });
+  // BEFG (6 Dec 2026, DW-1796484756083-375E): IE1O and M6OF on a green pass.
+  refused({ ...PASS, loop_id: '' }, 'loop_id_required');
+  refused({ ...PASS, loop_id: '70X6' }, 'loop_id_required');
+  refused({ ...PASS, runtime_verification_status: '' }, 'runtime_proof_required');
+  refused({ ...PASS, runtime_verification_status: 'contract_pass' }, 'runtime_proof_required');
+  refused({ ...PASS, runtime_verification_status: 'Satisfied' }, 'runtime_proof_required');
+  refused({ ...PASS, contract_version: '' }, 'contract_version_required');
+  const redPure = g.check({ ...PASS, verdict: 'red', bundle_ref: '', loop_id: '', runtime_verification_status: '', contract_version: '' });
+  assert.equal(redPure.verdict, 'red'); assert.equal(redPure.loop_id, null);
+  assert.equal(g.check(PASS).contract_version, 'TEST-CONTRACT-v1');
+  ok('BEFG: a green pass names loop_id, runtime_verification_status runtime_proof and contract_version, or is refused; a red pass never is');
+
+  const row = (kind, verdict, at = '2026-10-22T10:00:00.000Z') => ({ gate_id: 'X', kind, rail: 'vfarm_stripe_live', verdict, decided_by: g.OWNER[kind], evidence_link: LINK, evidence_channel: 'C', evidence_ts: '1', scope: kind === 'offer_approval' ? 'TEST scope' : null, notes: null, recorded_by: g.DESTINY, via: 't', test: false, offer_id: kind === 'offer_approval' ? 'OFFER-TEST-1' : null, loop_id: kind === 'offer_approval' ? 'LOOP-1792528168754-FVA9' : null, conditions: kind === 'offer_approval' ? { price: 'TEST' } : null, bundle_ref: kind === 'acceptance_pass' ? 'TEST bundle' : null, ...(kind === 'acceptance_pass' ? { loop_id: 'LOOP-1796491309878-70X6', runtime_verification_status: 'runtime_proof', contract_version: 'TEST-CONTRACT-v1' } : { runtime_verification_status: null, contract_version: null }), created_at: at });
+  const BOTH = { acceptance_pass: true, offer_approval: true };
   assert.equal(g.decide('vfarm_stripe_live', null, null).can_charge_live, false);
   assert.match(g.decide('vfarm_stripe_live', null, null).answer, /Destiny's acceptance pass \(on an acceptance bundle\) has not been recorded; Jason's offer_approved event has not been recorded/);
   assert.equal(g.decide('vfarm_stripe_live', row('acceptance_pass', 'green'), null).can_charge_live, false);
   assert.equal(g.decide('vfarm_stripe_live', null, row('offer_approval', 'approved')).can_charge_live, false);
   assert.equal(g.decide('vfarm_stripe_live', row('acceptance_pass', 'red'), row('offer_approval', 'approved')).can_charge_live, false);
   assert.equal(g.decide('vfarm_stripe_live', row('acceptance_pass', 'green'), row('offer_approval', 'withdrawn')).can_charge_live, false);
-  const yes = g.decide('vfarm_stripe_live', row('acceptance_pass', 'green'), row('offer_approval', 'approved'));
+  const yes = g.decide('vfarm_stripe_live', row('acceptance_pass', 'green'), row('offer_approval', 'approved'), BOTH);
   assert.equal(yes.can_charge_live, true);
   assert.match(yes.answer, /^Yes, within what Jason approved: offer OFFER-TEST-1, "TEST scope"/);
   assert.equal(g.decide('vfarm_stripe_live', { ...row('acceptance_pass', 'green'), bundle_ref: null }, row('offer_approval', 'approved')).can_charge_live, false);
   assert.equal(g.decide('vfarm_stripe_live', row('acceptance_pass', 'green'), { ...row('offer_approval', 'approved'), conditions: null }).can_charge_live, false);
   assert.match(g.decide('vfarm_stripe_live', null, null).answer, /^No\. The offer is not approved for live charging yet\./);
   ok('yes only with a green pass AND an approved offer; every other combination is no, with the reason');
+
+  const unarchived = g.decide('vfarm_stripe_live', row('acceptance_pass', 'green'), row('offer_approval', 'approved'));
+  assert.equal(unarchived.can_charge_live, false);
+  assert.match(unarchived.answer, /lacks its Drive and BHARAG copies/);
+  assert.match(unarchived.answer, /not archived to Drive and BHARAG yet/);
+  const oldPass = { ...row('acceptance_pass', 'green'), gate_id: 'CG-OLD', loop_id: null, runtime_verification_status: null, contract_version: null };
+  const before = g.decide('vfarm_stripe_live', oldPass, row('offer_approval', 'approved'), BOTH);
+  assert.equal(before.can_charge_live, false);
+  assert.match(before.answer, /CG-OLD .*lacks loop_id, runtime_verification_status runtime_proof, contract_version/);
+  assert.equal(g.decide('vfarm_stripe_live', { ...row('acceptance_pass', 'green'), runtime_verification_status: 'implementation_pass' }, row('offer_approval', 'approved'), BOTH).can_charge_live, false);
+  ok('BEFG: a pass without its loop, runtime proof, contract version or archive, or an unarchived approval, never opens the gate');
 
   // ---------------------------------------------------------------- part 2, local database
   const url = process.env.DATABASE_URL || '';
@@ -93,10 +117,18 @@ const refused = (input, reason) => assert.throws(() => g.check(input), (e) => { 
   const { query, closePool } = require(path.join(DIST, 'server/src', 'pg.js'));
   await migrate();
   const wipe = async () => {
-    await query(`DELETE FROM engine_events WHERE event_type IN ('charge_gate_recorded', 'offer_approved', 'offer_withdrawn')`);
+    await query(`DELETE FROM engine_events WHERE event_type IN ('charge_gate_recorded', 'offer_approved', 'offer_withdrawn', 'charge_gate_archived', 'charge_gate_archive_failed')`);
     await query(`DELETE FROM engine_charge_gate`);
+    await query(`TRUNCATE engine_charge_gate_archive`); // its trigger refuses DELETE; a test database is emptied with TRUNCATE
   };
   await wipe();
+
+  // KJYC: the real archive goes to Drive and BHARAG. With neither configured here it must say so and hold nothing as complete.
+  const arch = require(path.join(DIST, 'server/src', 'chargeGateArchive.js'));
+  g.setArchiverForTests(async (r) => {
+    await query(`INSERT INTO engine_charge_gate_archive (gate_id, drive_doc_id, drive_link, bharag_workspace, bharag_id, attempts, archived_at) VALUES ($1, 'DOC-TEST', 'https://docs.google.com/document/d/DOC-TEST/edit', 'TEST', 'BHARAG-TEST-' || $1, 1, now()) ON CONFLICT (gate_id) DO NOTHING`, [r.gate_id]);
+    return { complete: true, did: ['drive_doc', 'bharag'], error: null, drive_link: 'https://docs.google.com/document/d/DOC-TEST/edit', bharag_id: `BHARAG-TEST-${r.gate_id}` };
+  });
 
   const hardikSays = async () => ({ ok: true, user: g.OWNER.acceptance_pass }); // the acceptance owner (Destiny from 28 Nov 2026)
   const jasonSays = async () => ({ ok: true, user: g.JASON });
@@ -131,6 +163,20 @@ const refused = (input, reason) => assert.throws(() => g.check(input), (e) => { 
   const ev = await query(`SELECT detail FROM engine_events WHERE event_type = 'charge_gate_recorded' AND dedupe_key = $1`, [`charge_gate:${p.row.gate_id}`]);
   assert.equal(ev.rows.length, 1);
   ok('a green pass alone is recorded, with its one event, and still answers no');
+
+  // The real archiver with neither Drive nor BHARAG configured: it says so, keeps the attempt, and is not complete.
+  const real = await arch.archive({ ...p.row, gate_id: 'CG-ARCHTEST-1' });
+  assert.equal(real.ok, false);
+  assert.match(real.error, /^drive: /);
+  const held = (await arch.statesFor(['CG-ARCHTEST-1'])).get('CG-ARCHTEST-1');
+  assert.equal(held.complete, false); assert.equal(held.attempts, 1); assert.match(held.last_error, /^drive: /);
+  assert.equal((await arch.archive({ ...p.row, test: true })).ok, false, 'a test row is never archived');
+  const kept = (await arch.statesFor([p.row.gate_id])).get(p.row.gate_id);
+  assert.equal(kept.complete, true);
+  await assert.rejects(query(`UPDATE engine_charge_gate_archive SET drive_link = 'https://elsewhere' WHERE gate_id = $1`, [p.row.gate_id]), /never changed/);
+  await assert.rejects(query(`DELETE FROM engine_charge_gate_archive WHERE gate_id = $1`, [p.row.gate_id]), /never deleted/);
+  assert.equal(p.archive.complete, true);
+  ok('KJYC: an archive that cannot reach Drive says so and is not complete; a held copy is never changed or deleted; record_charge_gate answers its archive');
 
   const o = await g.recordGate(OFFER, { via: 'test', checkMessage: jasonSays });
   assert.equal(o.status.can_charge_live, true);
@@ -393,6 +439,7 @@ const refused = (input, reason) => assert.throws(() => g.check(input), (e) => { 
   ok('record_charge_gate is audited inserted, existing, then refused for each refusal; Slack was asked only by requests that passed the rules, and only the local stand-in');
 
   await wipe();
+  g.setArchiverForTests(null);
   await closePool();
   console.log(`\n${n} checks passed`);
 })().catch((e) => {

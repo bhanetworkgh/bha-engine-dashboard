@@ -1549,6 +1549,7 @@ as no, and a "no" opens with Jason's sentence "The offer is not approved for liv
 reads the gate**: `stage5Payment` needs `can_charge_live` as well as a live payment; a team test lead on a test
 payment is unchanged. Not built: the Honest Gate event verifying a live payment, which waits on Hardik's record.
 `npm run test:charge-gate`.
+**BEFG: Jason's Honest Gate rulings on the gate** (6 Dec 2026, Destiny — DW-1796484756083-375E, spine EV-1796473956387-9C34). A green pass also names `loop_id`, `runtime_verification_status` exactly `runtime_proof` and `contract_version` (IE1O, M6OF), or is refused; a red pass never is; a green pass recorded without them does not count. Every real gate row is copied to a Google Doc and to BHARAG's codex workspace carrying that Doc's link (KJYC, `server/src/chargeGateArchive.ts`, migration 199, `engine_charge_gate_archive`, append-only by trigger); a row whose two copies are not both held does not count toward `can_charge_live`. `archive_charge_gate` (write connection, Destiny or Jason) completes missing copies. NNNO: `test:stripe-ledger` runs in CI; the production 200/409 drill is owed.
 
 **The evidence store: the documents decisions rest on, held once and read by name** (2026-10-28,
 Destiny — D3; Hardik's Stripe Honest Gate handoff, D0BKMFVU806 1793075715.810679: evidence lives on the
