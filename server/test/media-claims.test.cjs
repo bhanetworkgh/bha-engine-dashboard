@@ -138,4 +138,18 @@ ok('a Pilot 1 claim is settled on the reliability gate, not the farm gate', () =
   assert.equal(held.status, 'target');
   assert.match(held.findings.find((f) => f.rule === 'pilot1_live').why, /TU4O is Open/);
 });
+ok('A9DA MT-BK-07: honest declines of food claims are not flagged, and real claims still are', () => {
+  const flagged = (t) => m.claimCheck(t).findings.filter((f) => f.status === 'flagged').map((f) => f.rule);
+  assert.deepEqual(flagged('No pesticide-free or healthier claims.'), []);
+  assert.deepEqual(flagged('We could say "pesticide-free." We could say "healthier than store-bought." We won\'t, because we can\'t prove either one yet.'), []);
+  assert.deepEqual(flagged('We won\'t call our tomatoes "pesticide-free" or "healthier" than store-bought.'), []);
+  assert.deepEqual(flagged('No harvest has come off our Stage 1 rack.'), []);
+  // still caught
+  assert.ok(flagged('We could say "pesticide-free." And it is.').includes('food_or_ingredient_claim'));
+  assert.ok(flagged('We could say it is healthier. It really is healthier.').includes('food_or_ingredient_claim'));
+  assert.ok(flagged('We won\'t lie: it is healthier.').includes('food_or_ingredient_claim'));
+  assert.ok(flagged('We can\'t prove it yet, but it is pesticide-free.').includes('food_or_ingredient_claim'));
+  assert.ok(flagged('The Stage 1 rack yields 3 kg a week.').includes('performance_or_revenue_number'));
+  assert.ok(flagged('It is healthier and pesticide-free, no claims needed.').includes('food_or_ingredient_claim'));
+});
 Promise.all(pending).then(() => console.log(n, 'checks passed'), (e) => { console.error(e); process.exit(1); });

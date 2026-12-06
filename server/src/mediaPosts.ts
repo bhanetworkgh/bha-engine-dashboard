@@ -133,7 +133,15 @@ const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building
  * so a post can raise the question people ask and answer it honestly; a question left hanging is still flagged. Blocked
  * and target claims are never cleared by this: only flagged ones (food, harvest timing, numbers), which Jason reads anyway.
  */
-const DECLINES = /\b(not|never|n['’]t|no\s+longer)\s+(claim(ing)?|say(ing)?|tell(ing)?(\s+you)?|promis(e|ing)|going\s+to\s+(say|tell|claim|promise))\b|\bwe\s+(don['’]t|do\s+not|won['’]t|will\s+not|can['’]t|cannot)\s+(say|claim|tell|promise)\b|\bwe\s+(aren['’]t|are\s+not)\s+(claiming|saying|promising)\b|^\s*no\s+[a-z-]+(\s+[a-z-]+)?\s+(claims?|stats|statistics|numbers|promises)\b/i;
+// 6 Dec 2026 (219J, A9DA MT-BK-07): "We won't call our tomatoes pesticide-free", a bare "We won't, because we can't
+// prove either one yet." after the hypotheticals it answers, and a card line "No pesticide-free or healthier claims."
+// (a short list before "claims") decline too.
+const DECLINES = /\b(not|never|n['’]t|no\s+longer)\s+(claim(ing)?|say(ing)?|tell(ing)?(\s+you)?|promis(e|ing)|call(ing)?|going\s+to\s+(say|tell|claim|promise|call))\b|\bwe\s+(don['’]t|do\s+not|won['’]t|will\s+not|can['’]t|cannot)\s+(say|claim|tell|promise|call)\b|\bwe\s+(aren['’]t|are\s+not)\s+(claiming|saying|promising|calling)\b|\bwe\s+(won['’]t|will\s+not)(?=\s*[,.!;—]|\s*$)|\b(can['’]t|cannot)\s+(yet\s+)?prove\b|^\s*no\s+[a-z-]+((,|,?\s+(or|and))?\s+[a-z-]+){0,4}\s+(claims?|stats|statistics|numbers|promises)\b/i;
+/**
+ * A hypothetical claim ("We could say \"pesticide-free.\"") is raised to be answered, like a question: it is dropped only
+ * when the first sentence after its run declines it, and still counts otherwise.
+ */
+const HYPOTHETICAL = /\b(we|i|you)\s+(could|might)\s+(say|claim|tell\s+you|call\s+(it|them|our\s+[a-z]+))\b/i;
 /**
  * What a sentence still claims once the parts that decline are taken out (2 Dec 2026, reviewer on 219J). A decline
  * counts only for its own clause: "We're not claiming pesticide-free, but it is pesticide-free" still claims it, so the
@@ -147,9 +155,10 @@ const CLAUSE = /\s*(?:[;\u2014\u2013]|\s-\s|,?\s+\b(?:but|however|though|althoug
 function undeclinedParts(all: string[]): string[] {
   return all.map((s, i) => {
     // A reported question ("we get asked whether it's pesticide-free") is a question too (3 Dec 2026, 219J, BJ70 MT-BK-07).
-    if (/\?\s*$/.test(s) || ASKED.test(s)) {
+    const raised = (x: string) => /\?\s*$/.test(x) || ASKED.test(x) || HYPOTHETICAL.test(x);
+    if (raised(s)) {
       let j = i + 1;
-      while (j < all.length && (/\?\s*$/.test(all[j]) || ASKED.test(all[j]))) j++;
+      while (j < all.length && raised(all[j])) j++;
       if (j < all.length && DECLINES.test(all[j])) return '';
       return s;
     }
@@ -174,10 +183,12 @@ export interface ClaimFinding {
 /** Splits text into sentences and lines, the unit a finding quotes. */
 function sentences(text: string): string[] {
   return String(text || '')
-    .split(/(?<=[.!?])\s+|\n+/)
+    .split(/(?<=[.!?]["”’]?)\s+|\n+/)
     .map((x) => x.trim())
     .filter(Boolean);
 }
+/** A stage, pilot, tray or phase name carries a digit that is a name, not a number (6 Dec 2026, A9DA MT-BK-07: "No harvest has come off our Stage 1 rack."). */
+const NAMED_NUMBER = /\b(stage|pilot|phase|tray|rack|gen|generation|version|v)\s*-?\s*\d+\b/gi;
 
 /** The claim check for one piece of text. Pure. */
 export function claimCheck(text: string): { status: ClaimStatus; findings: ClaimFinding[] } {
@@ -224,8 +235,8 @@ export function claimCheck(text: string): { status: ClaimStatus; findings: Claim
   const all = sentences(text);
   const keptAll = undeclinedParts(all);
   for (const [i, full] of all.entries()) {
-    const s = keptAll[i];
-    if (!s) continue;
+    const s = (keptAll[i] ?? '').replace(NAMED_NUMBER, '$1');
+    if (!s.trim()) continue;
     if (MONEY_OR_PCT.test(s) || (HAS_NUMBER.test(s) && PERFORMANCE.test(s) && !/^\s*(day|part|step|week)\s*\d/i.test(s))) {
       findings.push({ status: 'flagged', rule: 'performance_or_revenue_number', text: full.slice(0, 300), why: 'A number about how the farm performs or what it earns: Jason checks it before it goes out.' });
     }

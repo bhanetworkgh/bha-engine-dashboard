@@ -17375,3 +17375,8 @@ Files:      server/src/buildRecordGates.ts, server/src/engineWrite.ts, server/te
 Problem:    209 loops in 30 days came in through that door, all from builders' session logs; refusing them would drop every log's loops.
 Fix:        A new log loop that reads as build work with no EDVU fields is tagged check_before_build: missing and writes one edvu_build_flagged event.
 Decision:   Tag, never refuse, on the log door (Destiny: "do what's best").
+
+## 2026-12-06 08:30 — Claim check: honest declines of food claims on MT-BK-07 (219J, A9DA)
+Problem:    DRAFT-202612052109-A9DA was 6/7; MT-BK-07 media_claims flagged its own refusal lines: card "No pesticide-free or healthier claims.", LinkedIn 'We could say "pesticide-free." ... We won't, because we can't prove either one yet.', X "We won't call our tomatoes pesticide-free", and "No harvest has come off our Stage 1 rack." as a performance number.
+Fix:        sentences() splits after a closing quote; DECLINES takes "won't call", a bare "We won't." and "can't prove", and a short list before "claims"; a hypothetical ("we could say X") is dropped only when the next sentence declines it, like a question; stage, pilot, tray and rack names are not numbers.
+Kept:       "We could say pesticide-free. And it is.", "We won't lie: it is healthier.", "can't prove it yet, but it is pesticide-free" and "Stage 1 rack yields 3 kg" are still flagged (media-claims test).
