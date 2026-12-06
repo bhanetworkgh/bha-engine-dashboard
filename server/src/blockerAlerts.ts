@@ -9,8 +9,11 @@
  * (a vendor, a part arriving, "none named") tags nobody. Former builders are never tagged. Jason is tagged like
  * anyone else: he asked to be lit up when he is the hold-up.
  *
- * A reply from that person in the post's thread is written onto every loop in the post, as a decision_log line,
- * once per reply. Each post is claimed by one engine event per person per day before it goes to Slack, and the
+ * A reply from that person in the post's thread is written onto the loops it is about, as a decision_log line,
+ * once per reply (6 Dec 2026, Destiny): the loops it names by id or last four, or the post's one loop when it holds
+ * only one. A reply naming no loop and addressed to someone (it opens with a mention, "<@Genie> ...") is a
+ * conversation, not an answer to the post, and goes on no loop. Jason used his 4 Dec thread to direct Genie, and each of those messages had been
+ * written onto all 20 loops in his post. A reply that names no loop is recorded as an engine event, never dropped. Each post is claimed by one engine event per person per day before it goes to Slack, and the
  * claim is given back if Slack refuses, so a round is never posted twice and never silently skipped.
  */
 import { query } from './pg';
@@ -131,6 +134,23 @@ export function postText(person: Person, loops: BlockedLoop[]): string {
   return `<@${person.id}> ${loops.length === 1 ? 'this loop is' : `these ${loops.length} loops are`} waiting on you. Please reply in this thread with why ${loops.length === 1 ? "it's" : "each is"} held and when you can clear it:\n\n${lines.join('\n')}${more}`;
 }
 
+/**
+ * The loops one thread reply is about (6 Dec 2026): the loops it names by full id or last four. With none named, a
+ * reply that opens with a mention is addressed to that person and is about no loop; any other goes on the post's
+ * only loop when it holds one, else on none. Pure.
+ */
+export function loopsForReply(text: string, loops: string[]): string[] {
+  const t = String(text ?? '').trim();
+  if (!t) return [];
+  const named = loops.filter((id) => {
+    const four = id.slice(-4);
+    return new RegExp(`(^|[^A-Za-z0-9])(${esc(id)}|${esc(four)})(?![A-Za-z0-9])`, 'i').test(t);
+  });
+  if (named.length) return named;
+  if (/^<@[A-Z0-9]+(\|[^>]*)?>/.test(t)) return [];
+  return loops.length === 1 ? [...loops] : [];
+}
+
 /** Monday or Friday from 14:00 UTC. Pure. */
 export function isDue(now: Date): boolean {
   return (RULE.days as readonly number[]).includes(now.getUTCDay()) && now.getUTCHours() >= RULE.hour_utc;
@@ -188,11 +208,12 @@ export async function sweepReplies(now = new Date()): Promise<{ written: number;
     if (!read.ok) { errors.push(read.error); continue; }
     for (const m of read.messages) {
       if (!m.ts || m.ts === ts || m.bot_id || m.user !== ev.subject_id || !m.text?.trim()) continue;
-      const claim = await record({ event_type: 'blocker_reply_recorded', subject_id: ev.subject_id, lane: 'ENGINE', actor: 'blocker-alerts', detail: { reply_ts: m.ts, loops }, dedupe_key: `blocker_reply:${ev.subject_id}:${m.ts}` });
-      if (!claim.recorded) continue;
+      const about = loopsForReply(m.text, loops);
+      const claim = await record({ event_type: about.length ? 'blocker_reply_recorded' : 'blocker_reply_unmatched', subject_id: ev.subject_id, lane: 'ENGINE', actor: 'blocker-alerts', detail: { reply_ts: m.ts, thread_ts: ts, loops: about, post_loops: loops.length }, dedupe_key: `blocker_reply:${ev.subject_id}:${m.ts}` });
+      if (!claim.recorded || !about.length) continue;
       const date = new Date(parseFloat(m.ts) * 1000).toISOString().slice(0, 10);
       const line = `${date} (${name}, blocker reply in #bha-coordination): ${cut(m.text, 1200)}`;
-      for (const loopId of loops) {
+      for (const loopId of about) {
         const row = (await query<{ id: string; fields: Record<string, unknown> }>(`SELECT id, fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1`, [loopId])).rows[0];
         if (!row) continue;
         const log = Array.isArray(row.fields.decision_log) ? (row.fields.decision_log as unknown[]) : row.fields.decision_log ? [row.fields.decision_log] : [];
@@ -206,6 +227,55 @@ export async function sweepReplies(now = new Date()): Promise<{ written: number;
     }
   }
   return { written, errors };
+}
+
+/**
+ * One-off repair (6 Dec 2026): takes back every thread reply the old rule wrote onto a loop it was not about. Each
+ * post from the last 14 days is re-read, the line each reply wrote is rebuilt exactly as sweepReplies builds it, and
+ * it is removed from every loop in the post that loopsForReply does not give it. Runs once, claimed by one engine
+ * event, and records what it took off where.
+ */
+export async function repairMisfiledReplies(now = new Date()): Promise<{ ran: boolean; removed: number; loops: Record<string, number>; errors: string[] }> {
+  const claim = await record({ event_type: 'blocker_reply_repair', subject_id: 'blocker_replies:2026-12-06', lane: 'ENGINE', actor: 'blocker-alerts', detail: { started: now.toISOString() }, dedupe_key: 'blocker_reply_repair:2026-12-06' });
+  if (!claim.recorded) return { ran: false, removed: 0, loops: {}, errors: [] };
+  const r = await query<{ subject_id: string; detail: { name?: string; loops?: string[]; channel?: string; ts?: string } }>(
+    `SELECT subject_id, detail FROM engine_events WHERE event_type = 'blocker_alert_sent' AND at > $1 AND detail ? 'ts'`,
+    [new Date(now.getTime() - 14 * 86_400_000).toISOString()],
+  );
+  const drop = new Map<string, Set<string>>();
+  const errors: string[] = [];
+  for (const ev of r.rows) {
+    const { ts, channel, loops = [], name = 'someone' } = ev.detail;
+    if (!ts || !channel || loops.length < 2) continue;
+    const read = await readSince(channel, ts, ts);
+    if (!read.ok) { errors.push(read.error); continue; }
+    for (const m of read.messages) {
+      if (!m.ts || m.ts === ts || m.bot_id || m.user !== ev.subject_id || !m.text?.trim()) continue;
+      const about = new Set(loopsForReply(m.text, loops));
+      const date = new Date(parseFloat(m.ts) * 1000).toISOString().slice(0, 10);
+      const line = `${date} (${name}, blocker reply in #bha-coordination): ${cut(m.text, 1200)}`;
+      for (const loopId of loops) if (!about.has(loopId)) (drop.get(loopId) ?? drop.set(loopId, new Set()).get(loopId)!).add(line);
+    }
+  }
+  let removed = 0;
+  const per: Record<string, number> = {};
+  for (const [loopId, lines] of drop) {
+    const row = (await query<{ id: string; fields: Record<string, unknown> }>(`SELECT id, fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1`, [loopId])).rows[0];
+    if (!row || !Array.isArray(row.fields.decision_log)) continue;
+    const log = row.fields.decision_log as unknown[];
+    const kept = log.filter((l) => !(typeof l === 'string' && lines.has(l)));
+    if (kept.length === log.length) continue;
+    try {
+      await patchRecord('loops', row.id, { decision_log: kept }, { endpoint: 'blocker-alerts', method: 'PATCH', key_label: 'blocker alerts repair', t0: Date.now() }, loopId);
+      per[loopId] = log.length - kept.length;
+      removed += log.length - kept.length;
+    } catch (e) {
+      errors.push(`${loopId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  await query(`UPDATE engine_events SET detail = detail || $1::jsonb WHERE dedupe_key = 'blocker_reply_repair:2026-12-06'`, [JSON.stringify({ removed, loops: per, errors: errors.slice(0, 20), finished: new Date().toISOString() })]);
+  console.log(`[blocker-alerts] repair: ${removed} misfiled reply line(s) taken off ${Object.keys(per).length} loop(s)${errors.length ? `, errors: ${errors.slice(0, 3).join('; ')}` : ''}`);
+  return { ran: true, removed, loops: per, errors };
 }
 
 let timer: NodeJS.Timeout | null = null;
@@ -224,6 +294,7 @@ export function startSweeping(): void {
       .catch((e) => console.error(`[blocker-alerts] pass failed: ${e instanceof Error ? e.message : String(e)}`))
       .finally(() => (busy = false));
   };
+  setTimeout(() => { repairMisfiledReplies().catch((e) => console.error(`[blocker-alerts] repair failed: ${e instanceof Error ? e.message : String(e)}`)); }, 90_000).unref();
   setTimeout(tick, 60_000).unref();
   timer = setInterval(tick, RULE.every_minutes * 60 * 1000);
   timer.unref();
