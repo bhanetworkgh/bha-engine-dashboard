@@ -17388,3 +17388,6 @@ Jason (C0ASMPYQLG3 1796490271.605749) asked for a first-class P1 lane for the Se
 
 ## 2026-12-06 — Draft eval credit floor 15 -> 5
 Destiny: a Media Twin draft eval costs about $3.65 (DRAFT-202612060950-YA6X), so the $15 floor refused a run the account could pay for ($11.73). RULE.credit_floor_usd in draftEval.ts is now 5. Research signals keep their own $15 floor.
+
+## 2026-12-06 — Stage 1 claim check: "before we call Stage 1 done" is the aim, not a claim
+DRAFT-202612061021-HTUF MT-BK-04 was flagged stage1_passed on "tightening the band before we call Stage 1 done", a sentence that says Stage 1 is not done. FARM_FRAMED now also reads "before/until/once/when we call/say/mark/declare/consider" as the aim. Real claims ("Stage 1 has passed", "We passed Stage 1") still flag; test in media-farm-state.

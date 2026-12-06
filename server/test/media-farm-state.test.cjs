@@ -41,7 +41,7 @@ const gate = (cleared, missing = []) => ({ cleared, checks: [], missing, read_at
     }
   });
   await ok('the aim said in the same sentence is not a claim', () => {
-    for (const t of ["We're building toward a live farm you never have to babysit.", 'The rack is not yet live.', 'Once Stage 1 passes, the rack will be monitored 24/7.', "That's the goal: a farm that is live from day one."]) {
+    for (const t of ["We're building toward a live farm you never have to babysit.", 'The rack is not yet live.', 'Once Stage 1 passes, the rack will be monitored 24/7.', "That's the goal: a farm that is live from day one.", 'The fix in progress: smoothing the climate check over a window, and tightening the band before we call Stage 1 done.', "We won't say it until we can call Stage 1 complete."]) {
       assert.equal(m.claimCheck(t).findings.filter((f) => m.isFarmRule(f.rule)).length, 0, t);
     }
   });

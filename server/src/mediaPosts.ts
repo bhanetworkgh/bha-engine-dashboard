@@ -124,7 +124,7 @@ export const isFarmRule = (rule: string): boolean => FARM_RULES.includes(rule);
 /** The aim, said in the same sentence. Narrower than FRAMED: "in Stage 1" alone does not make "the rack is live" a goal. */
 /** The dust-collector contrast: what other farms and home units become. */
 const DUST_CONTRAST = /\b(end(s|ed)?\s+up|turn(s|ed)?\s+into|become(s)?|collect(s|ing)?\s+dust|dust\s+collector)\b/i;
-const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building|designing|working)\s+(toward|towards|to)\b|\b(that['’]?s|that\s+is|this\s+is|the|our)\s+goal\b|\bnot\s+(yet|there\s+yet)\b|\bwill\s+be\b|\b(once|when|until|before)\s+stage\s*(1|one)\b|\baim(ing)?\s+(to|for)\b|\bbefore\s+it\s+(ever\s+)?(goes|gets|reaches|touches)\b|\b(was|were)\s+(supposed|meant|planned|due)\s+to\b|\bthe\s+(date|day)\s+we\s+(set|picked|planned|aimed)\b|\b(we['’]d|we\s+would|would)\s+(call|say|mark|declare)\b/i;
+const FARM_FRAMED = /\b(we(['’]re| are)|i(['’]m| am))\s+(still\s+)?(building|designing|working)\s+(toward|towards|to)\b|\b(that['’]?s|that\s+is|this\s+is|the|our)\s+goal\b|\bnot\s+(yet|there\s+yet)\b|\bwill\s+be\b|\b(once|when|until|before)\s+stage\s*(1|one)\b|\baim(ing)?\s+(to|for)\b|\bbefore\s+it\s+(ever\s+)?(goes|gets|reaches|touches)\b|\b(was|were)\s+(supposed|meant|planned|due)\s+to\b|\bthe\s+(date|day)\s+we\s+(set|picked|planned|aimed)\b|\b(we['’]d|we\s+would|would)\s+(call|say|mark|declare)\b|\b(before|until|once|when)\s+(we|anyone|it)\s+(can\s+)?(call|calls|say|says|mark|marks|declare|declares|consider|considers)\b/i;
 
 /**
  * A sentence that declines a claim (2 Dec 2026, Destiny — 219J, O6D0 MT-BK-07: "We're not claiming pesticide-free",
