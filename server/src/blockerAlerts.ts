@@ -9,8 +9,11 @@
  * (a vendor, a part arriving, "none named") tags nobody. Former builders are never tagged. Jason is tagged like
  * anyone else: he asked to be lit up when he is the hold-up.
  *
- * A reply from that person in the post's thread is written onto every loop in the post, as a decision_log line,
- * once per reply. Each post is claimed by one engine event per person per day before it goes to Slack, and the
+ * A reply from that person in the post's thread is written onto the loops it is about, as a decision_log line,
+ * once per reply (6 Dec 2026, Destiny): the loops it names by id or last four, or the post's one loop when it holds
+ * only one. A reply addressed to someone (it opens with a mention, "<@Genie> ...") is a conversation, not an answer
+ * to the post, and goes on no loop. Jason used his 4 Dec thread to direct Genie, and each of those messages had been
+ * written onto all 20 loops in his post. A reply that names no loop is recorded as an engine event, never dropped. Each post is claimed by one engine event per person per day before it goes to Slack, and the
  * claim is given back if Slack refuses, so a round is never posted twice and never silently skipped.
  */
 import { query } from './pg';
@@ -131,6 +134,22 @@ export function postText(person: Person, loops: BlockedLoop[]): string {
   return `<@${person.id}> ${loops.length === 1 ? 'this loop is' : `these ${loops.length} loops are`} waiting on you. Please reply in this thread with why ${loops.length === 1 ? "it's" : "each is"} held and when you can clear it:\n\n${lines.join('\n')}${more}`;
 }
 
+/**
+ * The loops one thread reply is about (6 Dec 2026). A reply that opens with a mention is addressed to that person,
+ * so it is about no loop. Otherwise the loops it names by full id or last four; with none named, the post's only
+ * loop when it holds one, else none. Pure.
+ */
+export function loopsForReply(text: string, loops: string[]): string[] {
+  const t = String(text ?? '').trim();
+  if (!t || /^<@[A-Z0-9]+(\|[^>]*)?>/.test(t)) return [];
+  const named = loops.filter((id) => {
+    const four = id.slice(-4);
+    return new RegExp(`(^|[^A-Za-z0-9])(${esc(id)}|${esc(four)})(?![A-Za-z0-9])`, 'i').test(t);
+  });
+  if (named.length) return named;
+  return loops.length === 1 ? [...loops] : [];
+}
+
 /** Monday or Friday from 14:00 UTC. Pure. */
 export function isDue(now: Date): boolean {
   return (RULE.days as readonly number[]).includes(now.getUTCDay()) && now.getUTCHours() >= RULE.hour_utc;
@@ -188,11 +207,12 @@ export async function sweepReplies(now = new Date()): Promise<{ written: number;
     if (!read.ok) { errors.push(read.error); continue; }
     for (const m of read.messages) {
       if (!m.ts || m.ts === ts || m.bot_id || m.user !== ev.subject_id || !m.text?.trim()) continue;
-      const claim = await record({ event_type: 'blocker_reply_recorded', subject_id: ev.subject_id, lane: 'ENGINE', actor: 'blocker-alerts', detail: { reply_ts: m.ts, loops }, dedupe_key: `blocker_reply:${ev.subject_id}:${m.ts}` });
-      if (!claim.recorded) continue;
+      const about = loopsForReply(m.text, loops);
+      const claim = await record({ event_type: about.length ? 'blocker_reply_recorded' : 'blocker_reply_unmatched', subject_id: ev.subject_id, lane: 'ENGINE', actor: 'blocker-alerts', detail: { reply_ts: m.ts, thread_ts: ts, loops: about, post_loops: loops.length }, dedupe_key: `blocker_reply:${ev.subject_id}:${m.ts}` });
+      if (!claim.recorded || !about.length) continue;
       const date = new Date(parseFloat(m.ts) * 1000).toISOString().slice(0, 10);
       const line = `${date} (${name}, blocker reply in #bha-coordination): ${cut(m.text, 1200)}`;
-      for (const loopId of loops) {
+      for (const loopId of about) {
         const row = (await query<{ id: string; fields: Record<string, unknown> }>(`SELECT id, fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1`, [loopId])).rows[0];
         if (!row) continue;
         const log = Array.isArray(row.fields.decision_log) ? (row.fields.decision_log as unknown[]) : row.fields.decision_log ? [row.fields.decision_log] : [];

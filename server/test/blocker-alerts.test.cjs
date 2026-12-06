@@ -89,4 +89,17 @@ assert.deepEqual(miss[0].who, ['Hardik', 'Vendor quote']);
 ok('a loop waiting on a name nobody matches is raised with that name');
 ok('Jegan is tagged by his short name though his profile says Jeganathan');
 
+// Replies (6 Dec 2026): Jason directed Genie in his 4 Dec thread and each message went onto all 20 loops in the post.
+const POST = ['LOOP-1793892689276-WH6L', 'LOOP-1795739699110-1AQR', 'LOOP-1793031575930-X4EI', 'LOOP-1794326998164-O7CU'];
+assert.deepEqual(b.loopsForReply('<@U0ADAEB9JTH> Golden path comes first: TU4O and Client 2 are the only paths', POST), []);
+assert.deepEqual(b.loopsForReply('<@U0AEW3TBYH1> This is exactly the kind of movement we needed on X4EI', POST), []);
+ok('a reply that opens with a mention is a conversation and goes on no loop');
+assert.deepEqual(b.loopsForReply('X4EI waits on my accept, I will read the map tonight. O7CU next week.', POST), ['LOOP-1793031575930-X4EI', 'LOOP-1794326998164-O7CU']);
+assert.deepEqual(b.loopsForReply('LOOP-1795739699110-1AQR is fine as it is', POST), ['LOOP-1795739699110-1AQR']);
+assert.deepEqual(b.loopsForReply('1AQRX is not a loop, nor is X4EIZ', POST), []);
+ok('a reply goes on the loops it names, by full id or last four, and only whole matches count');
+assert.deepEqual(b.loopsForReply('Held on the vendor, cleared Friday', POST), []);
+assert.deepEqual(b.loopsForReply('Held on the vendor, cleared Friday', ['LOOP-1795739699110-1AQR']), ['LOOP-1795739699110-1AQR']);
+ok("a reply naming no loop goes on the post's loop only when the post holds one");
+
 console.log(`blocker alerts: ${passed} passed`);
