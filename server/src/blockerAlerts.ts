@@ -11,8 +11,8 @@
  *
  * A reply from that person in the post's thread is written onto the loops it is about, as a decision_log line,
  * once per reply (6 Dec 2026, Destiny): the loops it names by id or last four, or the post's one loop when it holds
- * only one. A reply addressed to someone (it opens with a mention, "<@Genie> ...") is a conversation, not an answer
- * to the post, and goes on no loop. Jason used his 4 Dec thread to direct Genie, and each of those messages had been
+ * only one. A reply naming no loop and addressed to someone (it opens with a mention, "<@Genie> ...") is a
+ * conversation, not an answer to the post, and goes on no loop. Jason used his 4 Dec thread to direct Genie, and each of those messages had been
  * written onto all 20 loops in his post. A reply that names no loop is recorded as an engine event, never dropped. Each post is claimed by one engine event per person per day before it goes to Slack, and the
  * claim is given back if Slack refuses, so a round is never posted twice and never silently skipped.
  */
@@ -135,18 +135,19 @@ export function postText(person: Person, loops: BlockedLoop[]): string {
 }
 
 /**
- * The loops one thread reply is about (6 Dec 2026). A reply that opens with a mention is addressed to that person,
- * so it is about no loop. Otherwise the loops it names by full id or last four; with none named, the post's only
- * loop when it holds one, else none. Pure.
+ * The loops one thread reply is about (6 Dec 2026): the loops it names by full id or last four. With none named, a
+ * reply that opens with a mention is addressed to that person and is about no loop; any other goes on the post's
+ * only loop when it holds one, else on none. Pure.
  */
 export function loopsForReply(text: string, loops: string[]): string[] {
   const t = String(text ?? '').trim();
-  if (!t || /^<@[A-Z0-9]+(\|[^>]*)?>/.test(t)) return [];
+  if (!t) return [];
   const named = loops.filter((id) => {
     const four = id.slice(-4);
     return new RegExp(`(^|[^A-Za-z0-9])(${esc(id)}|${esc(four)})(?![A-Za-z0-9])`, 'i').test(t);
   });
   if (named.length) return named;
+  if (/^<@[A-Z0-9]+(\|[^>]*)?>/.test(t)) return [];
   return loops.length === 1 ? [...loops] : [];
 }
 
