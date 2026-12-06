@@ -17429,3 +17429,9 @@ Jason, 1 Dec (C0AFPJ5S1C1 1796071520.847539; SOP 69519f83 "Protected vFarm Gate 
 3. **NJP4 and 6KQ1 join `PROTECTED_LOOPS`**, so an agent's change to either waits on the approval card with a why.
 4. **History on the vFarm Gates tab**: a History card, newest first, a silent edit marked in amber. `get_vfarm_gates` and the Gates read carry `history`.
 `test:vfarm-gates` covers it and now runs in CI's database job. Proof on the real path: the first Monitoring Twin sensor sync on VFS1-1796112601844-WC6T after the deploy keeps a history line with its reason.
+
+## 2026-12-06 — X6W2: rover and Monitoring Twin evidence must carry its ids
+
+Jason in C0ASMPYQLG3 1794986400.960859 (16:14 and 16:19 UTC): the Media Twin summary of EV-1796565930289-X6W2 dropped the evidence id, the edge label, the pass ids and the incident ids. The store now refuses a record that would let that happen again.
+
+`server/src/monitoringEvidence.ts`, pure. A record whose gate is `monitoring` or `rover`, or whose name has `rover` or `monitoring-twin` in it, must carry an `Evidence:` line (an EV id, or "this record" for a new pack), an `Edge/firmware:` line and at least one INC- or pass id. `evidence.save` checks it after the name is settled and before the duplicate check, so a dry run is refused the same way; the refusal is `monitoring_fields_missing` with `missing` naming each field, audited as refused on `engine_mcp_writes`. Every other record is untouched. `npm run test:monitoring-evidence` (unit job).

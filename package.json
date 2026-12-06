@@ -56,6 +56,7 @@
     "test:agreement": "node --no-warnings=ExperimentalWarning server/test/agreement.test.cjs",
     "test:confidence-score": "node --no-warnings=ExperimentalWarning server/test/confidence-score.test.cjs",
     "test:vfarm-evidence": "node --no-warnings=ExperimentalWarning server/test/vfarm-evidence.test.cjs",
+    "test:monitoring-evidence": "node --no-warnings=ExperimentalWarning server/test/monitoring-evidence.test.cjs",
     "test:hero-bay": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/hero-bay.test.cjs",
     "test:range-doubt": "node --no-warnings=ExperimentalWarning server/test/range-doubt.test.cjs",
     "test:logstream-farm-event": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/logstream-farm-event.test.cjs",

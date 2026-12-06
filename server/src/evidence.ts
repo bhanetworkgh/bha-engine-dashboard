@@ -27,6 +27,7 @@ import { changed } from './events';
 import * as slack from './slack';
 import { extractFileText } from './mcp/docTools';
 import { fileIdFromUrl } from './mcp/audioTools';
+import { checkMonitoringEvidence } from './monitoringEvidence';
 
 export const DESTINY = 'U0AEW3TBYH1';
 export const JASON = 'U0A9V97949F';
@@ -391,6 +392,10 @@ export async function save(input: SaveInput, opts: { via: string; dry_run?: bool
   const title = clean(input.title, RULE.title_max) || f.file_name;
   const file_sha256 = sha(f.bytes);
   const test = input.test === true;
+
+  // A rover or Monitoring Twin record follows the X6W2 template (Jason, 6 Dec 2026, SOP X6W2).
+  const mon = checkMonitoringEvidence({ name, gate, text });
+  if (!mon.ok) throw new EvidenceError('monitoring_fields_missing', mon.why, { missing: mon.missing });
 
   // The same file twice is one record.
   const dup = await query<{ evidence_id: string; name: string; version: number }>(`SELECT evidence_id, name, version FROM engine_evidence WHERE file_sha256 = $1 AND test = $2 LIMIT 1`, [file_sha256, test]);
