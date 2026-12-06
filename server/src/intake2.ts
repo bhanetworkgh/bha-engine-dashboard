@@ -225,9 +225,10 @@ export async function issueInvite(leadId: string, opts: { by: string; resend?: b
   return { ok: false, reason: 'send_failed', message: `The invite was made but the email did not go: ${send.error}`, invite_id: inviteId, link, send };
 }
 
-export type MailKind = 'invite' | 'followup_1' | 'followup_2' | 'received';
+export type MailKind = 'invite' | 'followup_1' | 'followup_2' | 'received' | 'proposal';
 
-async function sendEmail(a: { kind?: MailKind; send_id: string; invite_id: string; to: string; name: string; organisation: string | null; link: string; by: string }): Promise<Intake2Send> {
+/** Also used by the Stage 3 proposal email (6 Dec 2026, NJJU): same workflow, kind 'proposal'. */
+export async function sendEmail(a: { kind?: MailKind; send_id: string; invite_id: string; to: string; name: string; organisation: string | null; link: string; by: string; test?: boolean }): Promise<Intake2Send> {
   const at = new Date().toISOString();
   const out = (outcome: 'sent' | 'failed', gmail: string | null, error: string | null): Intake2Send => ({ send_id: a.send_id, at, by: a.by, to: a.to, outcome, gmail_message_id: gmail, error });
   const key = process.env.DASHBOARD_INBOUND_KEY?.trim();
@@ -238,7 +239,7 @@ async function sendEmail(a: { kind?: MailKind; send_id: string; invite_id: strin
     const res = await fetch(`${n8n.n8nHost()}${INVITE_PATH}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-dashboard-key': key },
-      body: JSON.stringify({ kind: a.kind ?? 'invite', send_id: a.send_id, invite_id: a.invite_id, to: a.to, name: a.name, organisation: a.organisation, link: a.link }),
+      body: JSON.stringify({ kind: a.kind ?? 'invite', send_id: a.send_id, invite_id: a.invite_id, to: a.to, name: a.name, organisation: a.organisation, link: a.link, ...(a.test ? { test: true } : {}) }),
       signal: ctl.signal,
     });
     const text = await res.text();

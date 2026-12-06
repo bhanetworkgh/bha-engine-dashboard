@@ -8,6 +8,7 @@
  *   - a wrong link and a replaced link open nothing;
  *   - Accept moves the lead to Stage 4 once; a second Accept changes nothing;
  *   - a question needs text and is recorded;
+ *   - making a proposal emails its link; a failed send is stored with its reason (6 Dec 2026);
  *   - the stage gates: 3 needs Form 2, 4 needs an accepted proposal, 5 a signed agreement and a paid payment, which writes one pending subscriber event.
  *
  * Run with:  npm run test:proposal   (needs a LOCAL DATABASE_URL)
@@ -22,6 +23,7 @@ if (!/@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL || '')) {
 }
 process.env.INTAKE2_LINK_SECRET = process.env.INTAKE2_LINK_SECRET || 'test-secret-proposal';
 process.env.SLACK_API_URL = process.env.SLACK_API_URL || 'http://127.0.0.1:9/';
+delete process.env.DASHBOARD_INBOUND_KEY; // the proposal email must fail loudly here, never reach n8n
 let passed = 0;
 const ok = (name) => (passed++, console.log(`  ok  ${name}`));
 
@@ -59,6 +61,14 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
   const row = (await query(`SELECT proposal FROM engine_vfarm_leads WHERE id::text = $1`, [id])).rows[0].proposal;
   assert.ok(!JSON.stringify(row).includes(token), 'the token itself is never stored');
   ok('a team test lead\'s proposal is a test, and only the hash of its link is stored');
+
+  // 6 Dec 2026 (NJJU): making a proposal emails its link. With no inbound key set here the send fails
+  // loudly: stored on the proposal with the reason, never silent, and the proposal itself still stands.
+  assert.equal(made.send.outcome, 'failed');
+  assert.match(made.send.error, /DASHBOARD_INBOUND_KEY/);
+  assert.equal(row.sends.length, 1);
+  assert.equal(row.sends[0].send_id, `VFPROP-PRTEST-${T}-1-1`);
+  ok('making a proposal emails its link, and a failed send is stored with its reason');
 
   const html = await prop.page(token);
   assert.ok(html.includes('Test proposal'));
