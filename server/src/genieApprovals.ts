@@ -187,7 +187,11 @@ export async function request(b: Row): Promise<Row> {
   try {
     // One ask is one gate (3 Dec 2026): every card for the same ask in the same thread shares the first card's gate.
     const ask_key = goal && thread ? `${surface}:${channel}:${thread}:${createHash('sha256').update(goal).digest('hex').slice(0, 24)}` : null;
-    gate = await buildGate.start({ surface: surface === 'chat' ? 'genie_chat' : 'genie_slack', requester: requester || 'genie', text: `${goal}\n${summary}`, source_ref: id, thread: thread ? `${channel}:${thread}` : null, ask_key });
+    // The debrief's route is the change the card holds (item 7, 6 Dec 2026); the outside sources are what Genie read
+    // for this ask, as Genie sends them (none sent is recorded as not said, never as none read).
+    const target = str((args as Row).workflowId ?? (args as Row).workflow_id ?? (args as Row).id, 80);
+    const route = `${server}.${tool}${target ? ` on ${target}` : ''}`;
+    gate = await buildGate.start({ surface: surface === 'chat' ? 'genie_chat' : 'genie_slack', requester: requester || 'genie', text: `${goal}\n${summary}`, source_ref: id, thread: thread ? `${channel}:${thread}` : null, ask_key, route, outside_sources: b.outside_sources });
     const g = gate as { reuse: { ran: boolean; reason: string | null; summary: string; steps: string[] }; matches: reuse.Match[] };
     check = { ok: true, ran: g.reuse.ran, reason: g.reuse.reason ?? undefined, matches: g.matches, steps: g.reuse.steps, choices: ['reuse', 'extend', 'go_ahead'], summary: g.reuse.summary };
   } catch (e) {

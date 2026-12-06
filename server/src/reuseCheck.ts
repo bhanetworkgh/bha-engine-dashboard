@@ -5,6 +5,9 @@
  *   2. word overlap (writeGuards.compare, the loop duplicate check's own scoring) against build patterns, open
  *      pattern candidates, open loops and the lane backlog;
  *   3. only when 1 and 2 find nothing: word overlap against approved Codex logs of the last 90 days.
+ * From 6 Dec 2026 (Genie Builder Phase 1 item 5, LOOP-1796149098891-M7V3) step 2 also covers the SOPs in BHARAG
+ * (by title), the n8n workflows (by name) and past Genie builds (finished builds' plans and closed gates). Each of
+ * those three is read with its own time limit; one that cannot be read is named in the steps, never taken as "no match".
  * It answers matches and three choices (reuse, extend, go ahead with a reason); it never blocks, never holds pay
  * and never decides for anyone. A check that could not run says so (`ran: false` with the reason), never "no match".
  * Every pattern it shows is one `shown` line in the pattern trust record (patternTrust.ts), so a pattern's
@@ -13,9 +16,11 @@
 import { query } from './pg';
 import { compare, tokens } from './writeGuards';
 import * as trust from './patternTrust';
+import * as sops from './sops';
+import * as n8n from './n8n';
 
 type Row = Record<string, unknown>;
-export type MatchKind = 'pattern' | 'candidate' | 'loop' | 'backlog' | 'codex';
+export type MatchKind = 'pattern' | 'candidate' | 'loop' | 'backlog' | 'codex' | 'sop' | 'workflow' | 'build';
 export interface Match { kind: MatchKind; id: string; title: string; score: number; shared: number; how: 'id' | 'words'; status?: string; trust?: number }
 export interface Verdict {
   ok: true;
@@ -81,6 +86,65 @@ async function byWords(work: string): Promise<Match[]> {
   return out;
 }
 
+/** A read that gives up after `ms`, so one slow source never holds the gate. */
+async function within<T>(ms: number, p: Promise<T>): Promise<T> {
+  let t: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([p, new Promise<T>((_, no) => { t = setTimeout(() => no(new Error(`no answer within ${ms / 1000} s`)), ms); })]);
+  } finally {
+    if (t) clearTimeout(t);
+  }
+}
+
+const SOURCE_MS = 8_000;
+let heldWorkflows: { at: number; rows: Array<{ id: string; name: string; active: boolean | null }> } | null = null;
+
+/** The SOPs, the n8n workflows and past Genie builds (item 5). Each source answers or names why it could not. */
+async function bySources(work: string): Promise<{ matches: Match[]; notes: string[] }> {
+  const out: Match[] = [];
+  const notes: string[] = [];
+  const add = (kind: MatchKind, id: unknown, title: unknown, text: string, status?: unknown) => {
+    const j = judge(work, text);
+    if (j.hit && id) out.push({ kind, id: String(id), title: s(title, 200), score: j.score, shared: j.shared, how: 'words', status: s(status, 40) || undefined });
+  };
+  try {
+    const r = await within(SOURCE_MS, sops.read());
+    if (!r.ok) notes.push(`sops: not read (${s(r.error, 120) || 'no reason given'})`);
+    else {
+      for (const d of r.sops) add('sop', d.id, d.title, s(d.title, 300).replace(/^SOP\s*[-:\u2013\u2014]+\s*/i, ''));
+      notes.push(`sops: ${r.sops.length} read${r.complete ? '' : ' (partial)'}`);
+    }
+  } catch (e) {
+    notes.push(`sops: not read (${e instanceof Error ? e.message : String(e)})`);
+  }
+  try {
+    if (!n8n.n8nConfigured()) notes.push('workflows: not read (N8N_API_KEY is not set)');
+    else {
+      if (!heldWorkflows || Date.now() - heldWorkflows.at > 10 * 60_000) {
+        const w = await within(SOURCE_MS, n8n.workflows());
+        heldWorkflows = { at: Date.now(), rows: w.workflows.map((x) => ({ id: String(x.id), name: String(x.name), active: x.active ?? null })) };
+      }
+      for (const w of heldWorkflows.rows) add('workflow', w.id, w.name, w.name, w.active === true ? 'active' : w.active === false ? 'inactive' : undefined);
+      notes.push(`workflows: ${heldWorkflows.rows.length} read`);
+    }
+  } catch (e) {
+    notes.push(`workflows: not read (${e instanceof Error ? e.message : String(e)})`);
+  }
+  try {
+    const b = await query<Row>(
+      `SELECT interaction_id AS id, plan_summary AS t, status AS st FROM engine_genie_builder_interactions
+        WHERE coalesce(plan_summary, '') <> '' AND finished_at IS NOT NULL AND received_at > now() - interval '180 days'`,
+    );
+    for (const r of b.rows) add('build', r.id, r.t, s(r.t, 800), r.st);
+    const g = await query<Row>(`SELECT gate_id AS id, text AS t, status AS st FROM engine_build_gates WHERE status = 'done' AND created_at > now() - interval '180 days'`);
+    for (const r of g.rows) add('build', r.id, r.t, s(r.t, 800), r.st);
+    notes.push(`builds: ${b.rows.length + g.rows.length} past builds read`);
+  } catch (e) {
+    notes.push(`builds: not read (${e instanceof Error ? e.message : String(e)})`);
+  }
+  return { matches: out, notes };
+}
+
 async function byCodex(work: string, excludeSubmission: string): Promise<Match[]> {
   const r = await query<Row>(
     `SELECT fields->>'Codex Entry ID' id, fields->>'Submission ID' sid, fields->>'Session Description' d, fields->>'Summary' sm
@@ -129,6 +193,10 @@ export async function check(b: Row): Promise<Verdict> {
     const before = seen.size;
     (await byWords(text)).forEach(keep);
     steps.push(`words: ${seen.size - before} matched over patterns, candidates, open loops and the backlog`);
+    const beforeSources = seen.size;
+    const src = await bySources(text);
+    src.matches.forEach(keep);
+    steps.push(`sources: ${seen.size - beforeSources} matched over SOPs, n8n workflows and past Genie builds (${src.notes.join('; ')})`);
     if (!seen.size) {
       (await byCodex(text, s(b.exclude_submission_id, 80))).forEach(keep);
       steps.push(`codex: ${seen.size} matched over approved logs of the last ${RULE.codex_days} days`);
