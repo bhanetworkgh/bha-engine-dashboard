@@ -162,7 +162,7 @@ const reason = async (p, r) => assert.rejects(p, (x) => { assert.equal(x.reason,
     // The charge gate.
     const LINK = 'https://bayshorizonnetwork.slack.com/archives/D0BKMFVU806/p1793205777233559';
     const author = async () => ({ ok: true, user: DESTINY });
-    const pass = { kind: 'acceptance_pass', verdict: 'green', decided_by: DESTINY, evidence_link: LINK, recorded_by: DESTINY };
+    const pass = { kind: 'acceptance_pass', verdict: 'green', decided_by: DESTINY, evidence_link: LINK, recorded_by: DESTINY, loop_id: 'LOOP-1796491309878-70X6', runtime_verification_status: 'runtime_proof', contract_version: 'TEST-CONTRACT-v1' }; // BEFG fields (6 Dec 2026)
     const g1 = await gate.recordGate({ ...pass, bundle_ref: c.record.evidence_id }, { via: 'test', dry_run: true, checkMessage: author });
     assert.equal(g1.bundle.evidence_id, c.record.evidence_id);
     await reason(gate.recordGate({ ...pass, bundle_ref: 'https://drive.google.com/x' }, { via: 'test', dry_run: true, checkMessage: author }), 'bundle_not_evidence');
