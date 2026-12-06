@@ -48,7 +48,8 @@ import * as researchSignals from './researchSignals';
 import * as timers from './timers';
 
 // concurrency 1 from 13 Oct 2026: at 3, n8n's MCP server answered 429 to 32 of 60 calls in the first run.
-export const RULE = { credit_floor_usd: 15, concurrency: 1, call_timeout_ms: 300_000, run_limit_minutes: 120 } as const;
+// 6 Dec 2026, Destiny: floor lowered from 15 to 5 so a ~$4 Media Twin run can start on what the account holds.
+export const RULE = { credit_floor_usd: 5, concurrency: 1, call_timeout_ms: 300_000, run_limit_minutes: 120 } as const;
 
 export const AGENTS: Record<string, { id: string; name: string }> = {
   bays: { id: 'Nw5igXu4WWrjUMWB', name: 'Bays (Agent)' },

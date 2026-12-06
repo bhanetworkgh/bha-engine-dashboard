@@ -17385,3 +17385,6 @@ Kept:       "We could say pesticide-free. And it is.", "We won't lie: it is heal
 
 ## 2026-12-06 — SELF_IMPROVEMENT lane added to the loop lane set
 Jason (C0ASMPYQLG3 1796490271.605749) asked for a first-class P1 lane for the Self-Improvement Twin. SELF_IMPROVEMENT joins LANES, LANE_OWNERS (Jason owns, Destiny executes as working_builder), LOOP_LANE_TAGS and the two frontend lane files. Contract: SOP cfa87020.
+
+## 2026-12-06 — Draft eval credit floor 15 -> 5
+Destiny: a Media Twin draft eval costs about $3.65 (DRAFT-202612060950-YA6X), so the $15 floor refused a run the account could pay for ($11.73). RULE.credit_floor_usd in draftEval.ts is now 5. Research signals keep their own $15 floor.
