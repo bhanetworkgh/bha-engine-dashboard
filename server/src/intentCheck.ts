@@ -247,6 +247,10 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       const w = await watchRow(str(args.watch_id));
       return `${args.clear === true ? 'End the snooze on' : `Snooze until ${str(args.until) || '(no date)'}`} Decision Watch ${str(args.watch_id)}${watchLine(w)}. Reason: "${clip(args.reason, 400)}".`;
     }
+    case 'set_watch_upstream': {
+      const w = await watchRow(str(args.watch_id));
+      return `${args.clear === true ? 'Take the upstream wait off' : `Make wait on ${str(args.upstream_id) || '(nothing named)'}`} Decision Watch ${str(args.watch_id)}${watchLine(w)}: no reminder goes while it is open. Reason: "${clip(args.reason, 400)}".`;
+    }
     case 'send_nudge': {
       const to = ids(args.recipients).map(person).join(', ') || '(nobody)';
       const cc = ids(args.cc).map(person).join(', ');
@@ -273,7 +277,7 @@ export async function describe(tool: string, args: Args): Promise<string | null>
 
 export const CHECKED: ReadonlyArray<string> = [
   'update_record', 'update_records', 'create_record', 'archive_record', 'move_loop',
-  'open_decision_watch', 'update_decision_watch', 'close_decision_watch', 'snooze_decision_watch',
+  'open_decision_watch', 'update_decision_watch', 'close_decision_watch', 'snooze_decision_watch', 'set_watch_upstream',
   'send_nudge', 'post_file', 'edit_sop',
   // 23 Nov 2026: Genie logs SOPs and specs when Destiny or Jason asks.
   'log_sop',
