@@ -72,6 +72,7 @@
     "test:rover-ledger": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/rover-ledger.test.cjs",
     "test:vfarm-history": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/vfarm-history.test.cjs",
     "test:outage-class": "node --no-warnings=ExperimentalWarning server/test/outage-class.test.cjs",
+    "test:billing-rails": "node --no-warnings=ExperimentalWarning server/test/billing-rails.test.cjs",
     "test:fallback-failures": "node --no-warnings=ExperimentalWarning server/test/fallback-failures.test.cjs",
     "test:vfarm-presence": "node --no-warnings=ExperimentalWarning server/test/vfarm-presence.test.cjs",
     "test:vfarm-unlisted": "node --no-warnings=ExperimentalWarning server/test/vfarm-unlisted.test.cjs",

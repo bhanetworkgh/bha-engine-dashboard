@@ -237,6 +237,9 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         // 2026-10-28: "how much OpenRouter / Twilio credit is left?" asked in Slack. Both balances read now
         // through n8n, judged against the SOP floors. A read; it tops nothing up.
         'check_service_balances',
+        // 2026-12-06 (Destiny; LOOP-1796468670117-GG96, Jason 3 Dec): which card each service bills, the SOP Core
+        // Infra Billing Rails verdict, the run rate and one proposed action each. A read; it proposes, a person approves.
+        'read_billing_rails',
         // 2026-11-04 gave Bays the five live service reads (read_github, read_render, read_twilio, read_elevenlabs,
         // read_stripe); removed 2026-11-20 (Destiny, Genie rebuild audit): GitHub, Render, Twilio, ElevenLabs and Stripe
         // are Genie's, read through their own servers, and Bays has not used them since 19 Nov.

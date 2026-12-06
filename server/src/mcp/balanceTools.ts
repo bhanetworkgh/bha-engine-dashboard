@@ -3,6 +3,7 @@
  * Read only, both connections, in Bays' scope. The read and the floors are ../serviceBalances.ts.
  */
 import * as balances from '../serviceBalances';
+import * as rails from '../billingRails';
 import * as mirror from '../mirror';
 import type { ToolDefinition } from './tools';
 
@@ -20,4 +21,23 @@ export const checkServiceBalances: ToolDefinition = {
   },
 };
 
-export const BALANCE_READ_TOOLS: ToolDefinition[] = [checkServiceBalances];
+/**
+ * `read_billing_rails` (6 Dec 2026, Destiny; LOOP-1796468670117-GG96, Jason 3 Dec): which card each
+ * service bills, whether that is a BHA rail under SOP Core Infra Billing Rails, the live OpenRouter and
+ * Twilio balances, the monthly run rate, and one proposed action per service. Read only; it proposes,
+ * a person approves. The rules are ../billingRails.ts.
+ */
+export const readBillingRails: ToolDefinition = {
+  name: 'read_billing_rails',
+  description: `Which card or account each service BHA pays for bills on, read as data from the System Registry with the live OpenRouter and Twilio balances. Each service gets its rail (bha_card, personal, moving, unknown), whether it meets the rule (${rails.RULE}), and at most one proposed action with an urgency: now (a balance under its floor or unreadable, or a personal card renewing within 7 days), before_renewal (a core service still on a personal or temporary card), tidy (a missing card or cost on the row). Also the monthly run rate per currency and what it leaves out. Use it when someone asks which card pays for a tool, whether a bill is at risk, what infra costs a month, or what to top up or move. Read only: it never tops up, moves a card or pays; a person approves each proposal.`,
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true, title: 'Read the billing rails and their proposals' },
+  handler: async (_args, deps) => {
+    const t0 = Date.now();
+    const out = await rails.read();
+    await mirror.logWrite({ endpoint: 'mcp:read_billing_rails', kind: 'billing_rails', method: 'MCP', key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read', detail: out.summary.slice(0, 300), ms: Date.now() - t0 });
+    return out;
+  },
+};
+
+export const BALANCE_READ_TOOLS: ToolDefinition[] = [checkServiceBalances, readBillingRails];
