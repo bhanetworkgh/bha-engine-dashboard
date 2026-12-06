@@ -17391,3 +17391,9 @@ Destiny: a Media Twin draft eval costs about $3.65 (DRAFT-202612060950-YA6X), so
 
 ## 2026-12-06 — Stage 1 claim check: "before we call Stage 1 done" is the aim, not a claim
 DRAFT-202612061021-HTUF MT-BK-04 was flagged stage1_passed on "tightening the band before we call Stage 1 done", a sentence that says Stage 1 is not done. FARM_FRAMED now also reads "before/until/once/when we call/say/mark/declare/consider" as the aim. Real claims ("Stage 1 has passed", "We passed Stage 1") still flag; test in media-farm-state.
+
+## 2026-12-06 (Destiny): proposal email and vFarm Assist proposal questions (LOOP-1792267743608-NJJU)
+- Making a Stage 3 proposal now emails the buyer their link from admin@bhanetwork.org, through `vFarm — Intake-2 Invite` (bVq6EF3sjn0xtOOg), new kind `proposal` (published 151bbe09; restore point 48ee41ba). Before this the link was copied from the lead panel by hand.
+- Every send is stored on the proposal (`proposal.sends`) and recorded as `vfarm_proposal_emailed` or `vfarm_proposal_email_failed`; a failed send posts to the vFarm alerts channel with the reason, and the panel toast says whether it went. The price stays on the page, never in the email; a team test proposal is marked [Test].
+- vFarm Assist (voice and WhatsApp) has a fixed answer for questions about a proposal: ask in the question box or reply to the email, a person answers by email, or it passes the question on as "Proposal question:". It never repeats or changes proposal terms.
+- Not yet proven on a real buyer: no real lead has reached Stage 3 (waits on LOOP-1794856066847-5DX1).

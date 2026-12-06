@@ -31,6 +31,7 @@ import * as slack from './slack';
 import * as intake2 from './intake2';
 import { brandedPage, escapeHtml as esc, notValidPage } from './intake2Page';
 import * as chargeGate from './chargeGate';
+import type { Intake2Send } from '../../src/data/intake2';
 
 /** A team test lead: the same rule as earlyAccess.TEAM_TEST_SQL and leadFlow's team_test. Pure. */
 export const isTeamTest = (email: string | null | undefined): boolean => /@bhanetwork\.org$/i.test(String(email ?? '').trim());
@@ -114,6 +115,8 @@ export interface Proposal {
   opened_at: string | null;
   accepted_at: string | null;
   actions: ProposalAction[];
+  /** Every email of the proposal link to the buyer (6 Dec 2026, NJJU), newest last. */
+  sends?: Intake2Send[];
   token_sha256: string;
 }
 
@@ -187,14 +190,14 @@ export async function currentOfferFull(): Promise<{ offer: { verdict: string; of
 }
 
 /** Make (or replace) the proposal for a lead in Stage 3. */
-export async function create(leadId: string, input: ProposalInput, by: string): Promise<{ proposal: ReturnType<typeof forPage>; replaced: string | null }> {
+export async function create(leadId: string, input: ProposalInput, by: string): Promise<{ proposal: ReturnType<typeof forPage>; replaced: string | null; send: Intake2Send }> {
   const who = clean(by, 120) || 'the dashboard login';
   const fields = validate(input);
   secret();
   const gate = await currentOffer();
   const out = await withTransaction(async (db) => {
-    const r = await db.query<{ id: string; stage: number; closed_at: Date | null; intake_2_completed_at: Date | null; buyer: string | null; proposal: Proposal | null; email: string | null }>(
-      `SELECT id::text AS id, stage, closed_at, intake_2_completed_at, form_a->>'buyer_intake_id' AS buyer, proposal, email FROM engine_vfarm_leads WHERE id::text = $1 FOR UPDATE`,
+    const r = await db.query<{ id: string; stage: number; closed_at: Date | null; intake_2_completed_at: Date | null; buyer: string | null; proposal: Proposal | null; email: string | null; full_name: string; org: string | null }>(
+      `SELECT id::text AS id, stage, closed_at, intake_2_completed_at, form_a->>'buyer_intake_id' AS buyer, proposal, email, full_name, organization_name AS org FROM engine_vfarm_leads WHERE id::text = $1 FOR UPDATE`,
       [leadId],
     );
     const row = r.rows[0];
@@ -214,10 +217,35 @@ export async function create(leadId: string, input: ProposalInput, by: string): 
       { event_type: 'vfarm_proposal_made', subject_id: row.buyer ?? row.id, lane: 'VFARM', actor: who, detail: { lead_id: row.id, proposal_id, replaced: row.proposal?.proposal_id ?? null, test: p.test, offer_id: p.offer_id ?? null, price_amount: p.price_amount, currency: p.currency }, dedupe_key: `proposal:${proposal_id}` },
       db,
     );
-    return { p, replaced: row.proposal?.proposal_id ?? null };
+    return { p, replaced: row.proposal?.proposal_id ?? null, token, email: (row.email ?? '').trim(), name: row.full_name, org: row.org, buyer: row.buyer ?? row.id };
   });
+  const send = await emailLink(leadId, out.p, out.token, { to: out.email, name: out.name, org: out.org, buyer: out.buyer, by: who });
   events.changed('vfarm_leads', leadId);
-  return { proposal: forPage(out.p), replaced: out.replaced };
+  return { proposal: forPage({ ...out.p, sends: [send] }), replaced: out.replaced, send };
+}
+
+/**
+ * Email the buyer their proposal link (6 Dec 2026, LOOP-1792267743608-NJJU). Before this the link was
+ * copied from the lead panel by hand. Same n8n workflow and Admin Gmail as the Intake-2 emails, kind
+ * 'proposal'. The send is stored on the proposal; a failed send is never silent: it is posted to the
+ * vFarm alerts channel with the reason, and the panel still shows the link to send by hand.
+ */
+async function emailLink(leadId: string, p: Proposal, token: string, a: { to: string; name: string; org: string | null; buyer: string; by: string }): Promise<Intake2Send> {
+  const n = (p.sends?.length ?? 0) + 1;
+  const send = a.to
+    ? await intake2.sendEmail({ kind: 'proposal', send_id: `${p.proposal_id}-${n}`, invite_id: p.proposal_id, to: a.to, name: a.name, organisation: a.org, link: linkFor(token), by: a.by, test: p.test !== false })
+    : { send_id: `${p.proposal_id}-${n}`, at: new Date().toISOString(), by: a.by, to: '', outcome: 'failed' as const, gmail_message_id: null, error: 'The lead has no email address.' };
+  await query(
+    `UPDATE engine_vfarm_leads SET proposal = jsonb_set(proposal, '{sends}', COALESCE(proposal->'sends', '[]'::jsonb) || $2::jsonb) WHERE id::text = $1 AND proposal->>'proposal_id' = $3`,
+    [leadId, JSON.stringify([send]), p.proposal_id],
+  ).catch((e) => console.error(`[proposal] could not store the email outcome: ${e instanceof Error ? e.message : String(e)}`));
+  await engineEvents
+    .record({ event_type: send.outcome === 'sent' ? 'vfarm_proposal_emailed' : 'vfarm_proposal_email_failed', subject_id: a.buyer, lane: 'VFARM', actor: a.by, detail: { lead_id: leadId, proposal_id: p.proposal_id, send_id: send.send_id, test: p.test !== false, gmail_message_id: send.gmail_message_id, error: send.error }, dedupe_key: `proposal-email:${send.send_id}` })
+    .catch((e) => console.error(`[proposal] could not record the email event: ${e instanceof Error ? e.message : String(e)}`));
+  if (send.outcome !== 'sent') {
+    await post(`${p.test === false ? '' : '*[Test proposal]* '}*Proposal email not sent*\n*Proposal:* ${p.proposal_id}\n*To:* ${a.to || 'no address'}\n*Why:* ${send.error ?? 'unknown'}\nSend the link by hand from the lead panel: ${base()}/vfarm?tab=early-access&lead=${leadId}`);
+  }
+  return send;
 }
 
 type Found = { id: string; full_name: string; organization_name: string | null; buyer: string | null; stage: number; closed_at: Date | null; proposal: Proposal };
@@ -331,7 +359,7 @@ export async function act(token: string, actionRaw: unknown, textRaw: unknown): 
       ? 'Next is Stage 4: make their agreement from the lead panel and send them its link. No payment has been taken.'
       : kind === 'question'
         ? `*Owner:* <@${QUESTION_OWNER.slack_id}> answers by email, <@${QUESTION_OWNER.backstop_slack_id}> as backstop. The buyer was told this is manual and not instant.`
-        : 'Answer them by email. vFarm Assist is not wired to proposals yet.',
+        : 'Answer them by email. vFarm Assist (phone and WhatsApp) sends proposal questions to a person and never quotes proposal terms.',
     `Record: ${base()}/vfarm?tab=early-access&lead=${f.id}`,
   ].join('\n');
   const notified = await post(text2);

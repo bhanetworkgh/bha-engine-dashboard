@@ -661,7 +661,8 @@ function ProposalPanel({ lead, onUpdated, onToast }: { lead: VfarmLead; onUpdate
       const r = await createVfarmProposal(lead.id, { setup_name: name, summary, inclusions: inc.split('\n').map((s) => s.trim()).filter(Boolean), price_amount: cents, currency: cur, timeline: timeline.trim() || null });
       onUpdated({ ...lead, proposal: r.proposal });
       setEditing(false);
-      onToast(r.replaced ? `Proposal replaced. ${r.replaced}'s link no longer works.` : 'Proposal made. Copy their link and send it to them.', 'ok');
+      const mailed = r.send?.outcome === 'sent' ? ` Their link was emailed to ${r.send.to}.` : ` The email did not go (${r.send?.error ?? 'no reason given'}): copy their link and send it by hand.`;
+      onToast((r.replaced ? `Proposal replaced. ${r.replaced}'s link no longer works.` : 'Proposal made.') + mailed, r.send?.outcome === 'sent' ? 'ok' : 'failing');
     } catch (e) {
       onToast(e instanceof Error ? e.message : 'That did not save.', 'failing');
     } finally {
