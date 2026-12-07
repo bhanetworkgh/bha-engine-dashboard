@@ -17517,3 +17517,10 @@ Intent:     Close out the timeout above.
 Problem:    None new.
 Fix:        The Self Healer retried 138684 as run 138692 (22:26:27 to 22:29:10 UTC, success). Ahad's log is saved as Codex U0AC6RFNP3P_1796682403231, Pending, flagged by the completeness check. No re-run from Slack needed.
 Decision:   The n8n timeout and retry change on Check For Earlier Work · POST waits on Destiny's yes; the dashboard speed-up (5f0f485) is the first half.
+
+## 2026-12-07 23:40 — Submit Actions hardened against a slow dashboard
+Intent:     Destiny: "you have permission, fix everything".
+Files:      n8n Bays — Submit Actions (YTpezWSOIN6TNYcX)
+Problem:    Check For Earlier Work · POST gave up at 15 s with no retry (run 138684). Sixteen other reads from the dashboard in the same workflow had no retry either, so one dropped read stops a submission.
+Fix:        Version 131ad85b: the earlier-work check gets a 60 s timeout and 3 tries 3 s apart. Version f673d4d8: the 16 dashboard GETs (read backs, lookups, counts, freeze reads) retry 3 times, 3 s apart. Writes were left as they are. Both published; the node settings were read back from the live version. Restore point 7e6c83fc.
+Decision:   Retries only on calls that write nothing, so a retry can never double a write. Live proof is the next real submission.
