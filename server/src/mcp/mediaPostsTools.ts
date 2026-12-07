@@ -58,7 +58,7 @@ export const readMediaPosts: ToolDefinition = {
 export const editMediaPost: ToolDefinition = {
   name: 'edit_media_post',
   description:
-    "Change one platform's words on a Media Twin draft directly, for a person's exact lines. HELD HERE: requester_user_id is Jason or Destiny (not_permitted); refused on any agent token; a reason is required; a platform already approved, rejected or posted cannot change (already_decided, already_posted); an X tweet over 280 characters is refused (too_long). text replaces the post, thread replaces the X thread whole. The claim rules run on the new words and the old words stay on the platform's edits. It approves nothing. The Slack card is not redrawn. dry_run checks everything and writes nothing. Audited on engine_mcp_writes.",
+    "Change one platform's words on a Media Twin draft directly, for a person's exact lines. HELD HERE: requester_user_id is Jason or Destiny (not_permitted); refused on any agent token; a reason is required; a rejected or posted platform cannot change (already_decided, already_posted); an approved platform that never posted can, and the edit takes its approval away so it needs Approve again (reopened: true); an X post over 5 tweets (too_many_tweets) or with a tweet over 280 characters (too_long) is refused. text replaces the post, thread replaces the X thread whole. The claim rules run on the new words and the old words stay on the platform's edits. It approves nothing. The Slack card is not redrawn. dry_run checks everything and writes nothing. Audited on engine_mcp_writes.",
   inputSchema: {
     type: 'object',
     properties: {

@@ -658,6 +658,7 @@ export async function create(input: CreateInput) {
     const text = s(v?.text, 6000);
     if (!text) refuse('missing_field', `${k} has no text.`);
     const thread = Array.isArray(v?.thread) ? v!.thread!.map((t) => s(t, 400)).filter((t): t is string => Boolean(t)).slice(0, 12) : [];
+    if (k === 'x') xShapeProblem(text!, thread, refuse);
     const check = claimCheck([text, ...thread].join('\n'));
     // The card goes out with every platform, so its findings count against each one.
     const sourced = failureSourceFindings([text, ...thread].join('\n'), ids, found);
@@ -918,6 +919,22 @@ export function decisionPath(post: Pick<MediaPost, 'parent_post_id'>, by: string
   return post.parent_post_id ? 'passed the second review on a rewrite' : 'passed the second review first time';
 }
 
+/**
+ * The most tweets an X post may have, its first tweet and its thread together (7 Dec 2026, Destiny): n8n's
+ * Media Twin — Post Approved Draft posts at most 5, so a 6-tweet draft (MTP-1796661143193-FX9G) was approved and then
+ * refused by the workflow with nothing posted. Held where a draft is saved or edited, so it never reaches Approve.
+ * Keep in step with the workflow's Plan node.
+ */
+export const X_MAX_TWEETS = 5;
+
+/** Pure: refuses an X post the posting workflow would refuse: over X_MAX_TWEETS tweets, or a tweet over 280. */
+export function xShapeProblem(text: string, thread: string[], fail: (code: string, message: string) => never): void {
+  const tweets = [text, ...thread];
+  if (tweets.length > X_MAX_TWEETS) fail('too_many_tweets', `The X post has ${tweets.length} tweets; at most ${X_MAX_TWEETS} can be posted (first tweet plus ${X_MAX_TWEETS - 1} in the thread).`);
+  const long = tweets.findIndex((t) => t.length > 280);
+  if (long >= 0) fail('too_long', `Tweet ${long + 1} is over 280 characters.`);
+}
+
 /** Pure: the thread a platform's news goes in: its own card's thread, else the draft's first card (drafts before 7 Nov). */
 export function threadFor(post: Pick<MediaPost, 'platforms' | 'slack_ts'>, platform: Platform): string | null {
   const p = post.platforms[platform];
@@ -1138,8 +1155,8 @@ export interface EditInput {
 
 /**
  * Changes one platform's words directly (5 Nov 2026, Destiny): a person's exact lines, where a reject would send them
- * through the model. Jason or Destiny only, on a platform still waiting for its decision, so approved text can never
- * change underneath the approval. The claim rules run on the new words, and the old words stay on the platform.
+ * through the model. Jason or Destiny only, on a platform still waiting for its decision, or approved but never
+ * posted, which the edit sends back to waiting (7 Dec 2026), so approved text can never change underneath the approval. The claim rules run on the new words, and the old words stay on the platform.
  * The Slack card is not redrawn, so the dashboard and read_media_posts hold the current text.
  */
 export async function editText(postId: string, input: EditInput) {
@@ -1160,16 +1177,16 @@ export async function editText(postId: string, input: EditInput) {
     if (before!.status === 'superseded') refuse('superseded', `${postId} was replaced by a newer revision; edit that one.`, 409);
     const p = before!.platforms[platform];
     if (!p) refuse('not_found', `${postId} has no ${platform} draft.`, 404);
-    if (p!.decision !== 'pending') refuse('already_decided', `The ${platform} draft is already ${p!.decision}, so its words cannot change.`, 409);
-    if (p!.posted_at) refuse('already_posted', `The ${platform} draft has been posted.`, 409);
+    if (p!.posted_at || p!.posted_id) refuse('already_posted', `The ${platform} draft has been posted.`, 409);
+    // 7 Dec 2026 (Destiny): an approved platform that never went out (the post failed) can be edited, and the edit
+    // takes its approval away: the new words go back to waiting, so approved text never changes under an approval.
+    if (p!.decision === 'rejected') refuse('already_decided', `The ${platform} draft is already rejected, so its words cannot change.`, 409);
+    const reopened = p!.decision === 'approved';
     // An edit keeps the draft's tagged link: a plain vFarm link in the new words is tagged again.
     const tagged = tagPlatform({ ...p!, text: text ?? p!.text }, platform, postId, before!.card, { occasion: before!.occasion, run_date: before!.run_date, asset_key: (before!.sources as Record<string, unknown> | undefined)?.asset_key as string | undefined }).next;
     const nextText = tagged.text;
     const nextThread = input.thread != null ? input.thread.map((t) => String(t).trim()) : p!.thread;
-    if (platform === 'x') {
-      const long = [nextText, ...nextThread].findIndex((t) => t.length > 280);
-      if (long >= 0) refuse('too_long', `Tweet ${long + 1} is over 280 characters.`);
-    }
+    if (platform === 'x') xShapeProblem(nextText, nextThread, refuse);
     const card = before!.card ?? {};
     const checked = postClaimCheck(card, nextText, nextThread);
     let status: ClaimStatus = checked.status;
@@ -1185,17 +1202,22 @@ export async function editText(postId: string, input: EditInput) {
     }
     const now = new Date().toISOString();
     const edits = [...(p!.edits ?? []), { at: now, by: by!, reason: reason!, before_text: p!.text, before_thread: p!.thread }];
-    const next: PlatformDraft = { ...p!, text: nextText, tagged_link: tagged.tagged_link, format: tagged.format, thread: nextThread, claim_check_status: status, claim_findings: findings, edits, ...(target_gate ? { target_gate } : {}), ...(farm_gate ? { farm_gate } : {}) };
+    const next: PlatformDraft = {
+      ...p!, text: nextText, tagged_link: tagged.tagged_link, format: tagged.format, thread: nextThread, claim_check_status: status, claim_findings: findings, edits,
+      ...(target_gate ? { target_gate } : {}), ...(farm_gate ? { farm_gate } : {}),
+      ...(reopened ? { decision: 'pending', decided_by: null, decided_at: null } : {}),
+    };
     const platforms = { ...before!.platforms, [platform]: next };
     const overall = worst(Object.values(platforms).map((x) => x!.claim_check_status));
-    if (input.dry_run) return { ok: true, dry_run: true, written: false, platform: next, claim_check_status: overall };
-    await db.query(`UPDATE engine_media_posts SET platforms = $2::jsonb, claim_check_status = $3, updated_at = now() WHERE post_id = $1`, [postId, JSON.stringify(platforms), overall]);
+    const reopenedNote = reopened ? `The ${platform} draft was approved but never posted; this edit takes the approval away, so it needs Approve again.` : undefined;
+    if (input.dry_run) return { ok: true, dry_run: true, written: false, platform: next, claim_check_status: overall, reopened, ...(reopenedNote ? { note: reopenedNote } : {}) };
+    await db.query(`UPDATE engine_media_posts SET platforms = $2::jsonb, claim_check_status = $3, status = $4, updated_at = now() WHERE post_id = $1`, [postId, JSON.stringify(platforms), overall, statusOf({ platforms })]);
     await record(
-      { event_type: 'media_post_edited', subject_id: postId, lane: 'MEDIA', actor: by, source_ref: before!.slack_ts, detail: { schema: SCHEMA, platform, reason, claim_check_status: status } },
+      { event_type: 'media_post_edited', subject_id: postId, lane: 'MEDIA', actor: by, source_ref: before!.slack_ts, detail: { schema: SCHEMA, platform, reason, claim_check_status: status, reopened } },
       db,
     );
     events.changed('media_posts', postId, db);
-    return { ok: true, written: true, platform: next, claim_check_status: overall };
+    return { ok: true, written: true, platform: next, claim_check_status: overall, reopened, ...(reopenedNote ? { note: reopenedNote } : {}) };
   });
 }
 

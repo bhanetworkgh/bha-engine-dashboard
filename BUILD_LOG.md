@@ -17483,3 +17483,10 @@ Files:      server/src/approvedGaps.ts (new), server/src/index.ts, server/src/ti
 Problem:    Kavin's 7 Dec log (U0BNQGG020Y_1796668740563) was approved 34 minutes after it was parked for proof_type and relog. retireOnApproval voided the parked copy, so Kavin was never asked again and the two answers were lost. 14 approved logs carry Missing At Approval.
 Fix:        approvedGaps: for logs approved from 7 Dec with parts still missing, Bays asks the builder once in their log channel for only those parts, one reminder after 24 h, and writes the first reply onto the approved log (and the proof type fields when it names one). The void on approval stays, so no second review card.
 Decision:   Only from 7 Dec: the 13 earlier logs are not asked unless Destiny says so. Pay and the approval are never touched.
+
+## 2026-12-07 21:45 — X posts held to 5 tweets; an unposted approval can be edited
+Intent:     Jason approved MTP-1796661143193-FX9G on all four platforms; X never went out.
+Files:      server/src/mediaPosts.ts, server/src/mcp/mediaPostsTools.ts, server/test/media-claims.test.cjs, CLAUDE.md
+Problem:    n8n Media Twin — Post Approved Draft run 137728: "X has 6 tweets; this workflow posts at most 5. Nothing was posted." The draft was saved and approved with 6 tweets, and edit_media_post refused to change an approved platform (already_decided), so the post could not be fixed.
+Fix:        xShapeProblem refuses an X post over 5 tweets or with a tweet over 280 at save and at edit. An approved platform with no posted link can be edited; the edit sets it back to pending, so it needs Approve again.
+Decision:   Hold the limit where the draft is saved, so a draft the workflow will refuse never reaches Approve. Editing after approval takes the approval away rather than keeping it, so approved words never change under it.
