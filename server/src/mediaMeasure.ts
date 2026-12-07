@@ -179,12 +179,24 @@ export async function read(now: Date = new Date()) {
 
   const recent = leadsR.rows.filter((l) => new Date(l.created_at).getTime() >= since30);
   t30.signups_tagged = recent.filter((l) => l.campaign && /^MTP-/.test(l.campaign)).length;
-  t30.signups_untagged = recent.filter((l) => !(l.campaign && /^MTP-/.test(l.campaign))).length;
+  // 7 Dec 2026 (Jason's weekend cadence and early-subscriber drip, #bha-media-twin 1796568064.544609): a signup whose
+  // campaign is a named one (early_vfarm_space_drip, any other non-MTP campaign) is counted under its campaign, never as
+  // untagged and never credited to a post.
+  const named = new Map<string, { signups: number; toward_pilot_1: number }>();
+  for (const l of leadsR.rows) {
+    if (!l.campaign || /^MTP-/.test(l.campaign)) continue;
+    const n = named.get(l.campaign) ?? { signups: 0, toward_pilot_1: 0 };
+    n.signups++;
+    if (Number(l.stage) >= 2) n.toward_pilot_1++;
+    named.set(l.campaign, n);
+  }
+  t30.signups_untagged = recent.filter((l) => !l.campaign).length;
+  const signupsNamed30 = recent.filter((l) => l.campaign && !/^MTP-/.test(l.campaign)).length;
   t30.toward_pilot_1 = recent.filter((l) => l.campaign && /^MTP-/.test(l.campaign) && Number(l.stage) >= 2).length;
   // 30 Nov 2026: untagged signups split by where the browser said they arrived from (arrivalSource.ts).
   const bySource = new Map<string, number>();
   for (const l of recent) {
-    if (l.campaign && /^MTP-/.test(l.campaign)) continue;
+    if (l.campaign) continue;
     const label = l.arrival_label || 'not_recorded';
     bySource.set(label, (bySource.get(label) ?? 0) + 1);
   }
@@ -200,13 +212,26 @@ export async function read(now: Date = new Date()) {
     window_days: 30,
     totals_30d: t30,
     untagged_by_source: untaggedBySource,
+    signups_named_campaign_30d: signupsNamed30,
+    weekend_cadence: (() => {
+      const wk = rows.filter((r) => (r.what as Record<string, unknown>).occasion === 'weekend');
+      const bi = (r: Record<string, unknown>) => r.brought_in as { signups: number; toward_pilot_1: number };
+      return {
+        drafts: wk.length,
+        live: wk.filter((r) => ((r.did as { live: unknown[] }).live ?? []).length > 0).length,
+        signups: wk.reduce((n, r) => n + bi(r).signups, 0),
+        toward_pilot_1: wk.reduce((n, r) => n + bi(r).toward_pilot_1, 0),
+        how: 'Weekend posts are drafts with occasion weekend: utm_medium=weekend_social, utm_content=sat|sun_YYYYMMDD_<asset>, campaign the draft id, so each post is still credited on its own row.',
+      };
+    })(),
+    named_campaigns: [...named.entries()].map(([campaign, n]) => ({ campaign, ...n })).sort((a, b) => b.signups - a.signups || a.campaign.localeCompare(b.campaign)),
     tagged_links_since: tagStart,
     registered_assets: assetsR.rows.map((a) => ({ asset_key: a.asset_key, set: a.set_label, title: a.title, format: a.format, made: usedAssets.has(a.asset_key), needs: a.needs })),
     rows,
     rules: [
       'Tagged link per platform: utm_source = platform, utm_campaign = the draft\'s MTP id, utm_content = text, image or video. Instagram keeps the link out of the caption (it is not clickable there) and stores it for the bio.',
       'An asset is working only when it brings tagged clicks and tagged signups, and some of those signups move toward Pilot 1 (past Interest).',
-      'Team test leads (@bhanetwork.org) are left out of every figure. A signup with no MTP campaign is counted as untagged, never given to a post.',
+      'Team test leads (@bhanetwork.org) are left out of every figure. A signup with no campaign at all is counted as untagged; one with a named campaign that is not a draft (the early-subscriber email drip, early_vfarm_space_drip) is counted under that campaign. Neither is ever given to a post.',
       'An untagged signup is split by where the browser said the visitor arrived from (search, social on a plain link, another site, direct). That is a fact about the visit and never credits a post; signups from before 30 Nov 2026 read not recorded.',
       'Clicks, impressions and the rest are the newest platform reading per draft and platform. An asset with no reading says not read, never nought.',
     ],

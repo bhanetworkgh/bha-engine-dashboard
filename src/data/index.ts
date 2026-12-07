@@ -885,6 +885,9 @@ export interface MeasureData {
   window_days: number;
   totals_30d: MeasureTotals & { assets_posted: number; signups_tagged: number; signups_untagged: number; toward_pilot_1: number };
   untagged_by_source?: Array<{ label: string; words: string; signups: number }>;
+  signups_named_campaign_30d?: number;
+  weekend_cadence?: { drafts: number; live: number; signups: number; toward_pilot_1: number; how: string };
+  named_campaigns?: Array<{ campaign: string; signups: number; toward_pilot_1: number }>;
   tagged_links_since: string | null;
   registered_assets: { asset_key: string; set: string; title: string; format: string; made: boolean; needs: string | null }[];
   rows: MeasureRow[];

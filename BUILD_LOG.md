@@ -17448,3 +17448,10 @@ Files:      server/src/mcp/findRecords.ts, server/src/mcp/genieBuilderTools.ts, 
 Problem:    Codex rows are keyed on Submission ID (U0BNQGG020Y_1796235810073), so the CODEX- id matched nothing; read_genie_builder had no way to read one gate.
 Fix:        On codex, a natural_id filter also matches fields->>'Codex Entry ID'. read_genie_builder takes gate_id and returns buildGate.get(gate_id) whole, or gate_not_found.
 Decision:   Extend the two existing reads rather than add tools, so every agent that already holds them gets the fix on refresh.
+
+## 2026-12-07 11:30 — Weekend Media Twin tags and named campaigns on Measurement
+Intent:     Jason's weekend cadence and early-subscriber drip (#bha-media-twin 1796568064.544609): every weekend post and every drip email must be measurable on the dashboard.
+Files:      server/src/mediaLinks.ts, server/src/mediaPosts.ts, server/src/mediaMeasure.ts, src/data/index.ts, src/screens/MediaTwin/Measurement.tsx, server/test/media-links.test.cjs, .github/workflows/ci.yml, CLAUDE.md
+Problem:    Genie's proposed scheme set utm_campaign=weekend_vfarm_cadence, but Measurement credits a signup to a post only by its MTP campaign, and Approve refuses a vFarm link that does not name its draft. A drip campaign read as untagged.
+Fix:        New occasion `weekend`; its links keep the MTP campaign and carry utm_medium=weekend_social, utm_content=sat|sun_YYYYMMDD_<asset>. Measurement adds a weekend_cadence line and named_campaigns (non-MTP campaigns such as early_vfarm_space_drip), and untagged now means no campaign at all.
+Decision:   Adjusted Jason's accepted scheme on the campaign field only (he asked to confirm or adjust on the dashboard), so each weekend post is still credited on its own row.

@@ -105,4 +105,15 @@ check('an Instagram caption that names the vFarm page is caught; other platforms
   assert.deepEqual(links.addressesInCaption('Go: bhanetwork.org/vfarm', 'linkedin'), []);
 });
 
+check('a weekend draft keeps its draft id as the campaign and marks medium and content (7 Dec 2026)', () => {
+  const o = links.linkOptsFor({ occasion: 'weekend', run_date: '2026-12-12', asset_key: 'WVF-01' }, 'image');
+  assert.deepEqual(o, { medium: 'weekend_social', content: 'sat_20261212_WVF-01' });
+  assert.deepEqual(links.linkOptsFor({ occasion: 'weekend', run_date: '2026-12-13' }, 'text'), { medium: 'weekend_social', content: 'sun_20261213_text' });
+  assert.deepEqual(links.linkOptsFor({ occasion: 'build_update', run_date: '2026-12-12' }, 'image'), {});
+  const a = posts.tagPlatform({ text: 'See bhanetwork.org/vfarm', decision: 'pending' }, 'linkedin', ID, null, { occasion: 'weekend', run_date: '2026-12-12' });
+  assert.ok(a.next.text.includes('utm_medium=weekend_social'));
+  assert.ok(a.next.text.includes(`utm_campaign=${ID}`));
+  assert.equal(links.untaggedLinks(a.next.text, ID).length, 0);
+});
+
 console.log(`media links: ${n} checks pass`);

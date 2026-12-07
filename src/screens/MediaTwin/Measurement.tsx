@@ -40,6 +40,25 @@ export function Measurement({ data }: { data: MeasureData }) {
           <span className="text-faint">. A fact about the visit, never credited to a post.</span>
         </p>
       )}
+      {data.weekend_cadence && (
+        <p className="text-[12px] text-dim">
+          <span className="text-faint">Weekend cadence: </span>
+          <span className="tabular">{data.weekend_cadence.drafts}</span> drafts · <span className="tabular">{data.weekend_cadence.live}</span> live · <span className="tabular">{data.weekend_cadence.signups}</span> signups ·{' '}
+          <span className="tabular">{data.weekend_cadence.toward_pilot_1}</span> toward Pilot 1
+          {data.named_campaigns && data.named_campaigns.length > 0 && (
+            <>
+              <span className="text-faint">. Named campaigns: </span>
+              {data.named_campaigns.map((c, i) => (
+                <span key={c.campaign}>
+                  {i > 0 ? ' · ' : ''}
+                  {c.campaign} <span className="tabular">{c.signups}</span>
+                </span>
+              ))}
+            </>
+          )}
+          <span className="text-faint">. Weekend posts carry utm_medium=weekend_social; the email drip carries utm_campaign=early_vfarm_space_drip.</span>
+        </p>
+      )}
       {data.rows.length === 0 ? (
         <EmptyState>No asset yet. Each Media Twin draft becomes a row here the moment it is written.</EmptyState>
       ) : (

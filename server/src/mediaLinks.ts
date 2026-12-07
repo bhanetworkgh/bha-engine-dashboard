@@ -25,8 +25,24 @@ export const TAG_IN_TEXT = ['linkedin', 'x', 'facebook'] as const;
 /** Any link to the vFarm page, with or without scheme, www, a trailing slash or an earlier query string. */
 const VFARM_LINK = /(?:https?:\/\/)?(?:www\.)?bhanetwork\.org\/vfarm\/?(?:\?[^\s)\]>"']*)?(?![\w/-])/gi;
 
-export function taggedLink(platform: string, postId: string, format: Format): string {
-  const q = new URLSearchParams({ utm_source: platform, utm_medium: 'social', utm_campaign: postId, utm_content: format });
+/**
+ * How a draft's link is tagged beyond source and campaign (7 Dec 2026, Destiny — Jason's weekend cadence ask, #bha-media-twin
+ * 1796568064.544609). A weekend post keeps its MTP id as the campaign, so the Measurement page still credits the post, and
+ * marks itself in medium and content: utm_medium=weekend_social, utm_content=sat|sun_YYYYMMDD_<asset or format>.
+ */
+export type LinkOpts = { medium?: string; content?: string };
+
+export function linkOptsFor(post: { occasion?: string | null; run_date?: string | Date | null; asset_key?: string | null }, format: Format): LinkOpts {
+  if (post.occasion !== 'weekend') return {};
+  const d = post.run_date ? new Date(post.run_date) : new Date();
+  const iso = isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+  const day = isNaN(d.getTime()) ? 'wknd' : d.getUTCDay() === 6 ? 'sat' : d.getUTCDay() === 0 ? 'sun' : 'wknd';
+  const asset = String(post.asset_key ?? '').trim().replace(/[^A-Za-z0-9-]/g, '') || format;
+  return { medium: 'weekend_social', content: `${day}_${iso.replace(/-/g, '')}_${asset}` };
+}
+
+export function taggedLink(platform: string, postId: string, format: Format, opts: LinkOpts = {}): string {
+  const q = new URLSearchParams({ utm_source: platform, utm_medium: opts.medium ?? 'social', utm_campaign: postId, utm_content: opts.content ?? format });
   return `${LINK_BASE}?${q.toString()}`;
 }
 
@@ -38,8 +54,8 @@ export function formatOf(given: unknown, card: Record<string, unknown> | null | 
 }
 
 /** Replaces every vFarm link in one platform's text with its tagged link. Returns the text and how many it tagged. */
-export function tagText(text: string, platform: string, postId: string, format: Format): { text: string; tagged: number; link: string } {
-  const link = taggedLink(platform, postId, format);
+export function tagText(text: string, platform: string, postId: string, format: Format, opts: LinkOpts = {}): { text: string; tagged: number; link: string } {
+  const link = taggedLink(platform, postId, format, opts);
   if (!(TAG_IN_TEXT as readonly string[]).includes(platform)) return { text, tagged: 0, link };
   let tagged = 0;
   const out = String(text ?? '').replace(VFARM_LINK, () => {

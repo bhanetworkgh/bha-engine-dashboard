@@ -97,6 +97,7 @@ jobs:
       - run: npm run test:billing-rails
       # Website signup arrival labels (30 Nov 2026). Pure, no database.
       - run: npm run test:arrival-source
+      - run: npm run test:media-links
       - run: npm run test:record-check
       - run: npm run test:protected-records
       - run: npm run test:intent-miss

@@ -29,7 +29,7 @@ import { record } from './engineEvents';
 import * as events from './events';
 import * as n8n from './n8n';
 import * as slack from './slack';
-import { formatOf, tagText, untaggedLinks, addressesInCaption, TAG_IN_TEXT, type Format } from './mediaLinks';
+import { formatOf, tagText, untaggedLinks, addressesInCaption, linkOptsFor, TAG_IN_TEXT, type Format } from './mediaLinks';
 
 export const SCHEMA = 'media.post.v1';
 export const JASON = 'U0A9V97949F';
@@ -51,7 +51,7 @@ export const BACKUP_APPROVERS: readonly string[] = [];
 
 export const PLATFORMS = ['linkedin', 'x', 'facebook', 'instagram'] as const;
 export type Platform = (typeof PLATFORMS)[number];
-export const OCCASIONS = ['build_update', 'new_month', 'holiday', 'trend', 'other'] as const;
+export const OCCASIONS = ['build_update', 'new_month', 'holiday', 'trend', 'weekend', 'other'] as const;
 export const DECISIONS = ['approve', 'reject'] as const;
 
 /* ----------------------------------------------------------------- claim check */
@@ -550,10 +550,11 @@ const newId = (now = Date.now()) => `MTP-${now}-${Math.random().toString(36).sli
  * drafts already waiting on Jason (1 to 24 Nov) still carried the plain link, and an Approve would have posted it.
  * Pure: returns the platform with its text tagged, tagged_link and format set, and whether anything changed.
  */
-export function tagPlatform(p: PlatformDraft, platform: string, postId: string, card: Record<string, unknown> | null | undefined): { next: PlatformDraft; changed: boolean } {
+export function tagPlatform(p: PlatformDraft, platform: string, postId: string, card: Record<string, unknown> | null | undefined, post: { occasion?: string | null; run_date?: string | Date | null; asset_key?: string | null } = {}): { next: PlatformDraft; changed: boolean } {
   const format = p.format ?? formatOf(null, card);
-  const t = tagText(p.text, platform, postId, format);
-  const thread = (p.thread ?? []).map((x) => tagText(x, platform, postId, format).text);
+  const opts = linkOptsFor(post, format);
+  const t = tagText(p.text, platform, postId, format, opts);
+  const thread = (p.thread ?? []).map((x) => tagText(x, platform, postId, format, opts).text);
   const next: PlatformDraft = { ...p, text: t.text, ...(p.thread ? { thread } : {}), tagged_link: t.link, format };
   return { next, changed: next.text !== p.text || thread.some((x, i) => x !== p.thread?.[i]) || p.tagged_link !== t.link || p.format !== format };
 }
@@ -716,13 +717,14 @@ export async function create(input: CreateInput) {
     // A platform carried over from the parent is re-tagged too while it has not gone out, so the live link names
     // the draft that is live. Tagging runs after the claim check, and claimCheck ignores links.
     const format = formatOf(input.format, card);
-    for (const [k, v] of Object.entries(platforms)) {
-      if (!v || v.posted_at) continue;
-      const t = tagText(v.text, k, id, format);
-      platforms[k as Platform] = { ...v, text: t.text, tagged_link: t.link, format };
-    }
     // A rewrite stays on its asset's row.
     const assetKey = s(input.asset_key, 60) ?? s((parent?.sources as Record<string, unknown> | undefined)?.asset_key, 60);
+    const opts = linkOptsFor({ occasion: parent?.occasion ?? occasion, run_date: parent?.run_date ?? runDate, asset_key: assetKey }, format);
+    for (const [k, v] of Object.entries(platforms)) {
+      if (!v || v.posted_at) continue;
+      const t = tagText(v.text, k, id, format, opts);
+      platforms[k as Platform] = { ...v, text: t.text, tagged_link: t.link, format };
+    }
     const post: MediaPost = {
       post_id: id,
       run_date: parent?.run_date ?? runDate,
@@ -837,7 +839,7 @@ export async function decide(postId: string, input: DecideInput) {
     // transaction, and one whose text still names another link to the vFarm page after that is refused.
     let draft: PlatformDraft = p!;
     if (decision === 'approve' && !p!.posted_at) {
-      draft = tagPlatform(p!, platform, postId, before!.card).next;
+      draft = tagPlatform(p!, platform, postId, before!.card, { occasion: before!.occasion, run_date: before!.run_date, asset_key: (before!.sources as Record<string, unknown> | undefined)?.asset_key as string | undefined }).next;
       const left = (TAG_IN_TEXT as readonly string[]).includes(platform) ? [draft.text, ...(draft.thread ?? [])].flatMap((t) => untaggedLinks(t, postId)) : [];
       if (left.length) refuse('untagged_link', `The ${platform} draft still links to the vFarm page without its tracked link (${left[0]}), so it cannot be approved. Every Media Twin post carries its own tagged /vfarm link.`);
       const typed = [draft.text, ...(draft.thread ?? [])].flatMap((t) => addressesInCaption(t, platform));
@@ -1161,7 +1163,7 @@ export async function editText(postId: string, input: EditInput) {
     if (p!.decision !== 'pending') refuse('already_decided', `The ${platform} draft is already ${p!.decision}, so its words cannot change.`, 409);
     if (p!.posted_at) refuse('already_posted', `The ${platform} draft has been posted.`, 409);
     // An edit keeps the draft's tagged link: a plain vFarm link in the new words is tagged again.
-    const tagged = tagPlatform({ ...p!, text: text ?? p!.text }, platform, postId, before!.card).next;
+    const tagged = tagPlatform({ ...p!, text: text ?? p!.text }, platform, postId, before!.card, { occasion: before!.occasion, run_date: before!.run_date, asset_key: (before!.sources as Record<string, unknown> | undefined)?.asset_key as string | undefined }).next;
     const nextText = tagged.text;
     const nextThread = input.thread != null ? input.thread.map((t) => String(t).trim()) : p!.thread;
     if (platform === 'x') {
@@ -1215,7 +1217,7 @@ export async function retagWaiting(input: { dry_run?: boolean } = {}) {
       const touched: string[] = [];
       for (const [k, v] of Object.entries(before.platforms)) {
         if (!v || v.posted_at || v.decision === 'rejected') continue;
-        const t = tagPlatform(v, k, id, before.card);
+        const t = tagPlatform(v, k, id, before.card, { occasion: before.occasion, run_date: before.run_date, asset_key: (before.sources as Record<string, unknown> | undefined)?.asset_key as string | undefined });
         if (!t.changed) continue;
         const edits = t.next.text !== v.text ? [...(v.edits ?? []), { at: new Date().toISOString(), by: 'engine', reason: 'Tagged /vfarm link added (Jason, 28 Nov 2026: no plain /vfarm links on Media Twin posts)', before_text: v.text, before_thread: v.thread }] : v.edits;
         platforms[k as Platform] = { ...t.next, ...(edits ? { edits } : {}) };
