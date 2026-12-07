@@ -99,6 +99,8 @@ jobs:
       - run: npm run test:arrival-source
       - run: npm run test:media-links
       - run: npm run test:record-check
+      # 7 Dec 2026: what an early approval left missing is still asked for. Pure.
+      - run: npm run test:approved-gaps
       - run: npm run test:protected-records
       - run: npm run test:intent-miss
       - run: npm run test:builder-trail

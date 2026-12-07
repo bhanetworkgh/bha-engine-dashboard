@@ -353,6 +353,17 @@ explicitly for this. Therefore:
   server**: without `confirmed: true` an agent's call is a dry run answering
   `needs_confirmation` (25 Oct: Bays' first real void skipped the preview).
   `npm run test:layer0-void`.
+- **What an early approval left missing is still asked for** (7 Dec 2026, Destiny — Jason in C0AUKTND199
+  1796668875.416499). Closing the parked copy on approval (above) stopped the builder being asked, so a log approved
+  with `Missing At Approval` lost those parts for good. `server/src/approvedGaps.ts`, a two-minute sweep: for a log
+  approved on or after `RULE.since` with parts still missing (a proof type already answered elsewhere is not asked),
+  Bays asks the builder once in their log channel for only those parts, with one reminder in the thread after
+  `RULE.remind_after_h` (24) and nothing after 7 days. Their first reply is written onto the approved log
+  (`Missing After Approval Answer`, `…Answered At`, `…Answer Link`; the ask is `Missing After Approval Ask`, the
+  reminder `Missing After Approval Reminded At`, new field names); a reply naming one proof type also fills the
+  empty `Proof Type Answer` fields. No second review and no pay change. `POST /api/engine/approved-gaps/ask`
+  (`x-dashboard-key`, `{submission_id, dry_run?}`) asks for one log now. Events `approved_gap_asked`,
+  `approved_gap_ask_failed`, `approved_gap_answered`. `npm run test:approved-gaps`.
 - **The three rules are not printed on the page** (decision 2026-09-14,
   Destiny). The tab label carries the meaning; a paragraph under it restating
   the rule is furniture. They live here, in this section, where they are the

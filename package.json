@@ -201,7 +201,8 @@
     "test:reassign-loops": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/reassign-loops.test.cjs",
     "test:excused-sessions": "npm run build:server --silent && node server/test/excused-sessions.test.cjs",
     "test:decision-watch-decision": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-decision.test.cjs",
-    "test:watch-upstream": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/watch-upstream.test.cjs"
+    "test:watch-upstream": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/watch-upstream.test.cjs",
+    "test:approved-gaps": "npm run build:server --silent && node server/test/approved-gaps.test.cjs"
   },
   "dependencies": {
     "pg": "^8.23.0",

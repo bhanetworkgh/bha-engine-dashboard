@@ -134,6 +134,7 @@ import * as renewalReminder from './renewalReminder';
 import * as skillWatch from './skillWatch';
 import * as codeCheckWatch from './codeCheckWatch';
 import * as sopCheck from './sopCheck';
+import * as approvedGaps from './approvedGaps';
 import * as watchSupervisor from './watchSupervisor';
 import * as codeCheckTools from './mcp/codeCheckTools';
 import * as codeCheckDraft from './codeCheckDraft';
@@ -1242,6 +1243,17 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         },
         describe: (r) => `${r.submission_id}: ${r.dry_run ? 'would rewrite' : 'rewrote'} the pay part of its review card${r.line ? ` (${r.line})` : ''}`.slice(0, 400),
         hint: 'POST { submission_id, why?, dry_run? }. Rewrites only the Suggested pay part and the buttons\' pop-up suggestion on the log\'s review card, from its Codex row; a log not Pending is refused.',
+      },
+      /** What an early approval left missing, asked for once (7 Dec 2026, approvedGaps.ts). */
+      '/api/engine/approved-gaps/ask': {
+        kind: 'codex',
+        store: async (b) => {
+          const r = await approvedGaps.askBySubmission(b);
+          if (r.ok !== true) throw new systemFeeds.FeedError(r.reason === 'not_found' ? 404 : 422, `${r.reason ?? 'refused'}: ${r.message ?? r.error ?? ''}`);
+          return { ...r, inserted: 0, updated: r.dry_run ? 0 : 1, unchanged: r.dry_run ? 1 : 0 };
+        },
+        describe: (r) => `${r.submission_id ?? ''}: ${r.dry_run ? 'would ask' : 'asked'} for ${((r.missing ?? (r.prompt as { missing?: string[] } | undefined)?.missing) as string[] | undefined)?.join(', ') ?? 'nothing'}`.slice(0, 400),
+        hint: 'POST { submission_id, dry_run? }. Asks the builder of an approved log, in their log channel, for the parts missing at approval; the reply is saved on the log.',
       },
       /** SOP-aware LogStream, first pass (11 Nov 2026, sopCheck.ts): check one Codex log against the modularity SOP now. */
       '/api/engine/sop-check': {
@@ -4213,6 +4225,7 @@ async function boot(): Promise<void> {
     codeCheckWatch.startSweeping();
     slackApps.startReading();
     sopCheck.startSweeping();
+    approvedGaps.startSweeping();
     watchSupervisor.startSweeping();
     intake2.startSweeping();
     // The code review record posts of the last two days, redrawn in the current card (codeReview.ts, 14 Nov 2026).

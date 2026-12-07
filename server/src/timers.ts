@@ -53,6 +53,7 @@ const KNOWN: Array<{ name: string; what: string; every: string }> = [
   { name: 'renewal reminder', what: 'Posts a card in #bha-engine-alerts 7, 3 and 1 day before a paid tool renews, and rolls passed renewal dates forward', every: '1 hour' },
   { name: 'code check watch', what: 'DMs Destiny when Jason approves a log that is owed a code check, then reminds every 3 hours until the check is recorded, and records a prepared check when it is sent', every: '2 minutes' },
   { name: 'watch supervisor', what: 'Shadow mode: judges session-log, CST and safety Decision Watches against their Codex record (proof type, evidence, linked artefacts) and posts one "still missing" reply per new set of gaps; closes nothing', every: '15 minutes' },
+  { name: 'approved gaps', what: 'Asks a builder, once and with one reminder, for the parts their log was missing when Jason approved it early, and saves the answer on the approved log', every: '2 minutes' },
   { name: 'sop check', what: 'Checks every new Codex log against the vFarm hardware modularity SOP, asks the author why when a part swap has no service entry, and saves their answer on the log', every: '2 minutes' },
   { name: 'slack apps read', what: 'Once a day reads every Slack app on the workspace, its slash commands and its manifest, for the System registry', every: '1 hour' },
   { name: 'apify usage watch', what: 'Reads Apify\'s usage for the month and posts once at 50%, 80% and 100% of the plan, and once when the month is on pace to run out early', every: '1 hour' },

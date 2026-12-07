@@ -17476,3 +17476,10 @@ Files:      server/src/monitoringTwin.ts
 Problem:    vFarm lists an empty farm "Test 001" (ed95e120, 0 devices) beside the real rack v-farm (21dde23e, 18 devices). monitoringData ordered farms by synthetic, unlisted, then name, so "Test 001" came first and a reader taking the first farm read the empty one.
 Fix:        Farms with devices now sort before farms with none (ORDER BY ..., coalesce(device_count, 0) = 0, name). The empty farm still answers evidence_status absent, never live.
 Decision:   Order only; the farm is not hidden, because vFarm still lists it and a hidden farm would read as gone.
+
+## 2026-12-07 20:50 — An early approval no longer loses what was missing
+Intent:     Jason, C0AUKTND199 1796668875.416499: "ensure we are not going to miss vital information for these early log approval".
+Files:      server/src/approvedGaps.ts (new), server/src/index.ts, server/src/timers.ts, server/test/approved-gaps.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    Kavin's 7 Dec log (U0BNQGG020Y_1796668740563) was approved 34 minutes after it was parked for proof_type and relog. retireOnApproval voided the parked copy, so Kavin was never asked again and the two answers were lost. 14 approved logs carry Missing At Approval.
+Fix:        approvedGaps: for logs approved from 7 Dec with parts still missing, Bays asks the builder once in their log channel for only those parts, one reminder after 24 h, and writes the first reply onto the approved log (and the proof type fields when it names one). The void on approval stays, so no second review card.
+Decision:   Only from 7 Dec: the 13 earlier logs are not asked unless Destiny says so. Pay and the approval are never touched.
