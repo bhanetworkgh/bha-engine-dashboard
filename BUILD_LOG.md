@@ -17511,3 +17511,9 @@ Files:      server/src/paySuggest.ts, server/src/index.ts; n8n Bays — Submit A
 Problem:    Ahad's log (otter 70cAlf0pFst_EpW65fVUWB-yBFE) stopped at Check For Earlier Work · POST: "The connection was aborted, perhaps the server is offline" (ECONNABORTED). The dashboard answered /api/engine/relog-check in 15,661 ms (status 499) while the node's timeout is 15,000 ms and it had no retry. The server was busy at that moment (executions sync, two Genie find_records reads of 1.7 s and 8 s).
 Fix:        relogCheck reads only the fields it uses, with Transcript and Summary cut in Postgres, and the route runs it beside the extra-log check instead of after it. The n8n node: timeout 60 s, retry on fail 3 times, 3 s apart (the check writes nothing, so a retry is safe).
 Decision:   Ahad's log was not saved; it is re-run from his Slack submission once the workflow change is live.
+
+## 2026-12-07 23:31 — run 138684 recovered by the healer
+Intent:     Close out the timeout above.
+Problem:    None new.
+Fix:        The Self Healer retried 138684 as run 138692 (22:26:27 to 22:29:10 UTC, success). Ahad's log is saved as Codex U0AC6RFNP3P_1796682403231, Pending, flagged by the completeness check. No re-run from Slack needed.
+Decision:   The n8n timeout and retry change on Check For Earlier Work · POST waits on Destiny's yes; the dashboard speed-up (5f0f485) is the first half.
