@@ -132,6 +132,20 @@ const srv = http.createServer((req, res) => {
   assert.equal(await eventsFor('serious_buyer_spec_intake_invited', BUYER), 1);
   ok('a repeat sends nothing; resend uses the next send id and the same link');
 
+  /* 3b. 7 Dec 2026: a send to an address the lead no longer holds does not count as already sent */
+  const oldEmail = r.email;
+  await query(`UPDATE engine_vfarm_leads SET email = $2 WHERE id = $1`, [L, `fixed+${T.toLowerCase()}@example.org`]);
+  const moved2 = await i2.issueInvite(L, { by: 'test' });
+  assert.equal(moved2.reason, 'sent', 'a corrected address gets the invite');
+  assert.equal(moved2.send.to, `fixed+${T.toLowerCase()}@example.org`);
+  assert.equal(st.invites.length, 3);
+  const again2 = await i2.issueInvite(L, { by: 'test' });
+  assert.equal(again2.reason, 'already_sent');
+  assert.equal(again2.previous_send.to, `fixed+${T.toLowerCase()}@example.org`);
+  assert.match(again2.message, /No new email went out/);
+  await query(`UPDATE engine_vfarm_leads SET email = $2 WHERE id = $1`, [L, oldEmail]);
+  ok('a send to an old address is not "already sent"; a repeat names the address and the send it already had');
+
   /* 4. fails closed on identity */
   const OLD = await lead({ name: 'Old Route', email: `old+${T.toLowerCase()}@example.org`, org: null, form_a: null });
   await query(`UPDATE engine_vfarm_leads SET stage = 2 WHERE id = $1`, [OLD]);

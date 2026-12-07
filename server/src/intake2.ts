@@ -165,6 +165,8 @@ export interface InviteOutcome {
   invite_id?: string;
   link?: string;
   send?: Intake2Send | null;
+  /** The earlier send to the same address, when nothing new went out. */
+  previous_send?: Intake2Send;
   dry_run?: boolean;
 }
 
@@ -186,9 +188,13 @@ export async function issueInvite(leadId: string, opts: { by: string; resend?: b
   const inviteId = inviteIdFor(buyer);
   const token = tokenFor(inviteId);
   const link = linkFor(token);
-  const sentBefore = (row.intake_2_invite?.sends ?? []).some((s) => s.outcome === 'sent');
-  if (sentBefore && !opts.resend) {
-    return { ok: true, reason: 'already_sent', message: 'The invite was already emailed. Nothing was sent again; use resend to send it again.', invite_id: inviteId, link, send: null };
+  // 7 Dec 2026 (Jason, C0ASMPYQLG3 1796585151.549819): only a send to the address the lead holds now counts.
+  // Shibu's 2 Nov invite went to a misspelt address later corrected; "already sent" on 6 Dec sent nothing to the right one.
+  const same = (s: { to?: string | null }) => String(s.to ?? '').trim().toLowerCase() === String(email ?? '').trim().toLowerCase();
+  const prior = (row.intake_2_invite?.sends ?? []).filter((s) => s.outcome === 'sent' && same(s));
+  if (prior.length && !opts.resend) {
+    const last = prior[prior.length - 1];
+    return { ok: true, reason: 'already_sent', message: `No new email went out: the invite was already sent to ${email} on ${String(last.at).slice(0, 16).replace('T', ' ')} UTC (${last.send_id}). Use resend to send it again.`, invite_id: inviteId, link, send: null, previous_send: last };
   }
   if (opts.dry_run) {
     return { ok: true, reason: 'dry_run', message: `Would ${row.intake_2_invite ? '' : 'make the invite and '}email ${email} the Form 2 link.`, invite_id: inviteId, link, dry_run: true };

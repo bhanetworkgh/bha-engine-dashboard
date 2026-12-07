@@ -116,7 +116,7 @@ export const moveBuyerToForm2Tool: ToolDefinition = {
           tool: 'move_buyer_to_form_2',
           args: { ...args, lead: lead.buyer },
           target: lead.buyer,
-          summary: `move ${who} from Stage 1 (Form A) to Stage 2 (site specification), which emails them their Form 2 link. Reason given: ${reason}`,
+          summary: `move ${who} from Stage 1 (Form A) to Stage 2 (site specification), which attempts to email them their Form 2 link at the address on the lead. Reason given: ${reason}`,
         }),
       );
       await auditClose(audit, { outcome: asked.outcome, detail: asked.detail, record_id: lead.id, natural_id: lead.buyer });
@@ -130,23 +130,38 @@ export const moveBuyerToForm2Tool: ToolDefinition = {
       // The link is the buyer's key to their form: it never goes into an answer an agent may post.
       const raw = moved.intake_2_invite_result ?? null;
       const invite = raw ? { ok: raw.ok, reason: raw.reason, message: raw.message, invite_id: raw.invite_id ?? null } : null;
-      const sent = invite !== null && invite.ok === true;
+      // 7 Dec 2026 (Jason, C0ASMPYQLG3 1796585151.549819): "sent" means an email went out on this call, to the
+      // address shown. "already_sent" is not a send, and a send is attempted, never delivered: nothing here
+      // can see the buyer's inbox, so a real buyer's receipt is confirmed by a person.
+      const sent = raw !== null && raw.ok === true && raw.reason === 'sent';
+      const s = sent ? raw!.send : raw?.previous_send;
+      const delivery = {
+        new_email_sent: sent,
+        status: sent ? 'ATTEMPTED' : raw?.reason === 'already_sent' ? 'NO_NEW_EMAIL' : 'NOT_SENT',
+        to: s?.to ?? null,
+        at: s?.at ?? null,
+        send_id: s?.send_id ?? null,
+        channel: s ? 'email (Gmail)' : null,
+        confirmed_received: false,
+        confirm_receipt: !lead.team_test,
+      };
       await auditClose(audit, {
-        outcome: sent ? 'applied' : 'applied_with_errors',
-        detail: `moved ${who} to Stage 2; Form 2 link ${sent ? 'sent' : `not sent: ${invite ? invite.message : 'no invite outcome'}`}`,
+        outcome: sent || raw?.reason === 'already_sent' ? 'applied' : 'applied_with_errors',
+        detail: `moved ${who} to Stage 2; ${sent ? `Form 2 send attempted to ${delivery.to} (${delivery.send_id})` : raw?.reason === 'already_sent' ? `no new email: already sent to ${delivery.to} on ${delivery.at}` : `Form 2 link not sent: ${invite ? invite.message : 'no invite outcome'}`}`,
         record_id: lead.id,
         natural_id: lead.buyer,
         before: { stage: 1 },
-        after: { stage: 2, invite },
+        after: { stage: 2, invite, delivery },
       });
       return {
-        ok: sent,
+        ok: sent || raw?.reason === 'already_sent',
         moved: true,
         buyer_intake_id: lead.buyer,
         stage: 2,
         form_2_link_sent: sent,
+        delivery,
         invite,
-        ...(sent ? {} : { raise: true, message: 'The lead is in Stage 2, but the Form 2 link did not go out. Send it from the lead panel on the Early Access page (Send invite).' }),
+        ...(sent || raw?.reason === 'already_sent' ? {} : { raise: true, message: 'The lead is in Stage 2, but the Form 2 link did not go out. Send it from the lead panel on the Early Access page (Send invite).' }),
         audit_id: audit,
       };
     } catch (e) {

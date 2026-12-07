@@ -285,3 +285,10 @@ jobs:
           npm run test:intent-check 2>&1 | tee intent-check.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:intent-check failed."; exit 1; }
           grep -q 'intent-check: .* passed' intent-check.log || { echo "::error::test:intent-check did not finish."; exit 1; }
+      # Form 2 invites (7 Dec 2026, Jason, C0ASMPYQLG3 1796585151.549819): a send to an address the lead no
+      # longer holds is not "already sent", and a repeat names the address it went to. In CI from today.
+      - name: test:intake2 (database)
+        run: |
+          npm run test:intake2 2>&1 | tee intake2.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:intake2 failed."; exit 1; }
+          grep -q 'intake-2: .* passed' intake2.log || { echo "::error::test:intake2 did not finish."; exit 1; }

@@ -523,14 +523,30 @@ async function ephemeral(channel: string | null | undefined, user: string, threa
   if (!r.ok) console.error(`approvals: could not tell ${user} "${text.slice(0, 60)}…": ${String(r.error)}`);
 }
 
+/**
+ * 7 Dec 2026 (Jason, C0ASMPYQLG3 1796585151.549819; SOP 10bf879b): never "has been emailed". Name the address,
+ * the time and the send id; say a send was attempted; say plainly when no new email went out; and for a real
+ * buyer ask a person to confirm it arrived, since nothing here can see their inbox.
+ */
+export function form2Line(result: Record<string, unknown>): string {
+  const id = String(result.buyer_intake_id ?? '');
+  const d = (result.delivery ?? {}) as Record<string, unknown>;
+  const when = typeof d.at === 'string' ? `${d.at.slice(0, 16).replace('T', ' ')} UTC` : 'an unrecorded time';
+  const confirm = d.confirm_receipt === true ? ' Not confirmed received: confirm with them that it arrived before telling them to check their email.' : '';
+  if (result.form_2_link_sent === true) {
+    return `\`${id}\` is in Stage 2. A Form 2 email was attempted to ${String(d.to ?? 'an unrecorded address')} at ${when} by email (${String(d.send_id ?? 'no send id')}).${confirm}`;
+  }
+  if (d.status === 'NO_NEW_EMAIL') {
+    return `\`${id}\` is in Stage 2, but no new email went out: the Form 2 link was already sent to ${String(d.to ?? 'an unrecorded address')} at ${when} (${String(d.send_id ?? 'no send id')}). If they have not got it, resend it.${confirm}`;
+  }
+  return `\`${id}\` is in Stage 2, but the Form 2 link did not go out: ${String(result.message ?? 'no reason given')}`;
+}
+
 export function resultLine(result: Record<string, unknown>): string {
   const link = typeof result.link === 'string' ? ` ${result.link}` : '';
   // 2 Nov 2026: a buyer moved to Form 2. The move can land while the email does not.
   if (result.moved === true) {
-    const id = String(result.buyer_intake_id ?? '');
-    return result.form_2_link_sent === true
-      ? `\`${id}\` is in Stage 2 and their Form 2 link has been emailed to them.`
-      : `\`${id}\` is in Stage 2, but the Form 2 link did not go out: ${String(result.message ?? 'no reason given')}`;
+    return form2Line(result);
   }
   if (result.ok === true) {
     if (result.deleted === true) return `Deleted \`${String(result.natural_id ?? result.id)}\` (${String(result.kind)}). The whole row is kept in record_deletions.`;
