@@ -96,6 +96,7 @@ import { PAY_NOTE_WRITE_TOOLS } from './payNoteTools';
 import { CODEX_GAP_WRITE_TOOLS } from './codexGapTools';
 import { ACCEPTANCE_CHECK_WRITE_TOOLS } from './acceptanceCheckTools';
 import { INCOME_BOARD_READ_TOOLS, INCOME_BOARD_WRITE_TOOLS } from './incomeBoardTools';
+import { HARDWARE_PAY_READ_TOOLS } from './hardwarePayTools';
 import { WATCH_PENALTY_READ_TOOLS, WATCH_PENALTY_WRITE_TOOLS } from './watchPenaltyTools';
 import { WATCH_LESSON_READ_TOOLS, WATCH_LESSON_WRITE_TOOLS } from './watchLessonTools';
 import { EXCUSED_READ_TOOLS, EXCUSED_WRITE_TOOLS } from './excusedSessionTools';
@@ -1176,6 +1177,7 @@ export const TOOLS: ToolDefinition[] = [
   // 2026-11-11: the Sovereign Context Layer's reads: where a fact lives, and a record's earlier versions.
   ...TRUE_HOME_READ_TOOLS,
   ...INCOME_BOARD_READ_TOOLS,
+  ...HARDWARE_PAY_READ_TOOLS,
   ...WATCH_PENALTY_READ_TOOLS,
   ...WATCH_LESSON_READ_TOOLS,
   ...EXCUSED_READ_TOOLS,

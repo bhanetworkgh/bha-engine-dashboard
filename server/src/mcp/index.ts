@@ -419,6 +419,9 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         'rank_lanes', 'lane_health', 'get_priority_evidence',
         // 2026-11-20 (Destiny, Jason 1795202126.334919): the Production-Income Board, read and kept on his ask.
         'read_income_board', 'set_income_board_item',
+        // 2026-12-07 (Destiny; Jason in C0ASMPYQLG3 1796660616.077389, BG-1796661501917-FLIO): Destiny's hardware-pay SOP
+        // on a loop, read only, with a suggested HOLD / PARTIAL / FULL note for Destiny to approve.
+        'run_hardware_pay_sop',
         // 2026-11-23 (Destiny, LOOP-1795365194865-CV3L): the Decision Watch pay penalty, read only.
         'read_watch_penalties',
         // 2026-12-03: Decision Watch lessons (why each class matters, why watches were missed). A read.

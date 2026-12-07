@@ -119,6 +119,7 @@
     "test:build-gate": "npm run build:server --silent && node server/test/build-gate.test.cjs",
     "test:proof-watch": "npm run build:server --silent && node server/test/proof-watch.test.cjs",
     "test:closure-bar": "npm run build:server --silent && node server/test/closure-bar.test.cjs",
+    "test:hardware-pay-sop": "npm run build:server --silent && node server/test/hardware-pay-sop.test.cjs",
     "test:build-record-gates": "npm run build:server --silent && node server/test/build-record-gates.test.cjs",
     "test:decision-watch-proof": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-proof.test.cjs",
     "test:decision-watch": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch.test.cjs",
