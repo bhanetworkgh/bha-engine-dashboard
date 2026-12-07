@@ -240,7 +240,7 @@ const srv = http.createServer((req, res) => {
   assert.deepEqual(a['How do you expect the racks to be arranged?'], { choice: 'Single row' }, '"Other" text dropped when Other is not chosen');
   assert.equal(a['Confirm the proposed installation site.'].City, 'Lagos');
   assert.equal(a['Upload a site sketch or marked-up floor plan, if available.'][0].name, 'site plan.pdf');
-  assert.equal(a['What network connectivity is available at the installation area?'], undefined, 'an optional field left empty is not stored');
+  assert.equal(a['What decision criteria will you use when the price is put to you?'], undefined, 'an optional field left empty is not stored');
   assert.equal(r.intake_2.buyer_intake_id, BUYER);
   assert.equal(await eventsFor('serious_buyer_spec_intake_completed', BUYER), 1);
   assert.equal(st.posts.length, 1);
