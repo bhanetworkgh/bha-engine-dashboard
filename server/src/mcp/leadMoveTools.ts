@@ -24,6 +24,7 @@ import { query, withTransaction } from '../pg';
 import * as events from '../events';
 import * as earlyAccess from '../earlyAccess';
 import * as approvals from '../approvals';
+import * as intake2 from '../intake2';
 import { ADMIN_IDS } from '../writeGuards';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
@@ -360,4 +361,75 @@ export const editVfarmLeadTool: ToolDefinition = {
   },
 };
 
-export const LEAD_MOVE_WRITE_TOOLS: ToolDefinition[] = [moveBuyerToForm2Tool, teamTestLeadTool, editVfarmLeadTool];
+/**
+ * resend_form_2_invite (7 Dec 2026, Destiny; Jason in DM D0AF0DG8ZPY 1796584789.709439: Shibu asked for his
+ * Form 2 link again). A lead already in Stage 2 could only be resent its link from the lead panel's Send
+ * invite button or the inbound-key route, so a person on the connector had no way to do it. This is that
+ * button: `intake2.issueInvite` with `resend`, the same function, the same link, the next send id, to the
+ * address on the lead now. Refused once the lead has answered Form 2, when it is closed or not in Stage 2
+ * (issueInvite's own checks). Jason or Destiny, refused on any agent token, a reason, dry_run. The link is
+ * the buyer's key to their form and never goes into the answer. Audited on engine_mcp_writes, kind vfarm_leads.
+ */
+export const resendForm2InviteTool: ToolDefinition = {
+  name: 'resend_form_2_invite',
+  description:
+    'Send a vFarm lead already in Stage 2 its Form 2 (site specification) link again, by email to the address on the lead now: the lead panel\'s Send invite, from the connector. Same link, next send id. Refused once Form 2 is answered, or when the lead is closed or not in Stage 2. To change where it goes, correct the email with edit_vfarm_lead first. lead: the buyer_intake_id (VFBUYER-…). Jason or Destiny only, refused on any agent token, a reason of 3 to 1,000 characters. dry_run says where it would go and sends nothing. The link itself is never returned. Audited on engine_mcp_writes.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      lead: { type: 'string', description: 'The buyer_intake_id (VFBUYER-…).' },
+      requester_user_id: { type: 'string', description: 'Destiny or Jason.' },
+      reason: { type: 'string', description: 'Why, in a sentence (3 to 1,000 characters).' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['lead', 'requester_user_id', 'reason'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true, title: 'Resend a buyer their Form 2 link' },
+  handler: async (args, deps) => {
+    const requester = typeof args.requester_user_id === 'string' ? args.requester_user_id.trim() : null;
+    const dry = args.dry_run === true;
+    const ref = typeof args.lead === 'string' ? args.lead.trim() : '';
+    const reason = typeof args.reason === 'string' ? args.reason.trim() : '';
+    const audit = await auditOpen({ tool: 'resend_form_2_invite', args, access: deps.access, kind: 'vfarm_leads', requester, dry_run: dry });
+    const refuse = async (why: string, message: string) => {
+      await auditClose(audit, { outcome: 'refused', detail: `${why}: ${message}`, guard_result: { reason: why } });
+      return { ok: false, sent: false, reason: why, message: `${message} Nothing was sent.`, audit_id: audit };
+    };
+    if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Jason or Destiny can resend a Form 2 link.');
+    if (deps.agent) return refuse('not_permitted', 'A Form 2 link is resent by a person on the connector, never on an agent token.');
+    if (reason.length < 3 || reason.length > 1000) return refuse('reason_required', 'Give a reason of 3 to 1,000 characters.');
+    if (!/^VFBUYER-/i.test(ref)) return refuse('no_lead_named', 'Name the lead by its buyer_intake_id (VFBUYER-…).');
+    const found = await findLead(ref);
+    if (!found.ok) return refuse(found.reason, found.message);
+    const lead = found.lead;
+    const who = label(lead);
+    const by = `${requester} (resend_form_2_invite)`;
+    try {
+      const r = await intake2.issueInvite(lead.id, { by, resend: true, dry_run: dry });
+      // Never the link: it is the buyer's key to their form.
+      const send = r.send ? { send_id: r.send.send_id, at: r.send.at, to: r.send.to, outcome: r.send.outcome, gmail_message_id: r.send.gmail_message_id, error: r.send.error } : null;
+      if (dry) {
+        await auditClose(audit, { outcome: 'dry_run', detail: `${who}: ${r.message}`, record_id: lead.id, natural_id: lead.buyer });
+        return { ok: r.ok, dry_run: true, buyer_intake_id: lead.buyer, reason: r.reason, message: r.message, invite_id: r.invite_id ?? null, audit_id: audit };
+      }
+      const sent = r.ok && r.reason === 'sent';
+      await auditClose(audit, {
+        outcome: sent ? 'applied' : r.reason === 'already_completed' ? 'refused' : 'failed',
+        detail: `${who}: ${r.message}`,
+        record_id: lead.id,
+        natural_id: lead.buyer,
+        after: { invite_id: r.invite_id ?? null, send },
+      });
+      return { ok: sent, sent, buyer_intake_id: lead.buyer, reason: r.reason, message: r.message, invite_id: r.invite_id ?? null, send, ...(sent || r.reason === 'already_completed' ? {} : { raise: true }), audit_id: audit };
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      const message = e instanceof Error ? e.message : String(e);
+      if (status && status < 500) return refuse('refused_by_the_flow', message);
+      await auditClose(audit, { outcome: 'failed', detail: message, record_id: lead.id, natural_id: lead.buyer });
+      return { ok: false, sent: false, reason: 'error', message, raise: true, audit_id: audit };
+    }
+  },
+};
+
+export const LEAD_MOVE_WRITE_TOOLS: ToolDefinition[] = [moveBuyerToForm2Tool, teamTestLeadTool, editVfarmLeadTool, resendForm2InviteTool];
