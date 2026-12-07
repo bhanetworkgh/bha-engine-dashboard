@@ -2,9 +2,9 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const dist = process.env.DIST || path.join(__dirname, '..', '..', 'server-dist');
-const links = require(path.join(dist, 'mediaLinks.js'));
-const measure = require(path.join(dist, 'mediaMeasure.js'));
-const posts = require(path.join(dist, 'mediaPosts.js'));
+const links = require(path.join(dist, 'server/src', 'mediaLinks.js'));
+const measure = require(path.join(dist, 'server/src', 'mediaMeasure.js'));
+const posts = require(path.join(dist, 'server/src', 'mediaPosts.js'));
 
 let n = 0;
 const check = (name, fn) => { fn(); n++; console.log(`ok ${n} ${name}`); };
