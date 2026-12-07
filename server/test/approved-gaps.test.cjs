@@ -38,4 +38,22 @@ assert.match(text, /RELOG_OLD_WORK/);
 assert.match(text, /approval and your pay stay as they are/);
 ok('the ask tags the builder, asks only the missing parts and says the approval and pay stand');
 
+
+const logs = [{ id: '490', f: { 'Submission ID': 'U1_1', Timestamp: '2026-11-20T10:00:00Z', 'Session Description': 'relay retest' }, missing: ['proof_type'] },
+  { id: '583', f: { 'Submission ID': 'U1_2', 'Codex Entry ID': 'CODEX-20261201-kavin-x', Timestamp: '2026-12-01T10:00:00Z' }, missing: ['proof_type', 'relog'] }];
+const t = g.backlogText('U1', logs);
+assert.match(t, /^<@U1> 2 of your approved logs/);
+assert.match(t, /Log 490 \(2026-11-20\)/);
+assert.match(t, /Log 583 \(2026-12-01\)/);
+assert.match(t, /Repeat work/);
+ok('one ask per builder names every log by number and date, with only its missing parts');
+
+assert.deepEqual(g.logsNamed('490: live_natural, run 1234', logs), ['490']);
+assert.deepEqual(g.logsNamed('583 and 490 were both real use', logs), ['490', '583']);
+assert.deepEqual(g.logsNamed('CODEX-20261201-kavin-x was fresh_build', logs), ['583']);
+assert.deepEqual(g.logsNamed('run 14900 was live', logs), []);
+assert.deepEqual(g.logsNamed('live_natural', logs), []);
+ok('a reply is saved on the logs it names, by number or id, and a number inside a longer one names nothing');
+assert.match(g.GAPS_FILTER, /Missing At Approval/);
+ok('the tracking filter is written down');
 console.log(`approved-gaps: ${n} checks passed`);

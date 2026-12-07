@@ -17524,3 +17524,10 @@ Files:      n8n Bays — Submit Actions (YTpezWSOIN6TNYcX)
 Problem:    Check For Earlier Work · POST gave up at 15 s with no retry (run 138684). Sixteen other reads from the dashboard in the same workflow had no retry either, so one dropped read stops a submission.
 Fix:        Version 131ad85b: the earlier-work check gets a 60 s timeout and 3 tries 3 s apart. Version f673d4d8: the 16 dashboard GETs (read backs, lookups, counts, freeze reads) retry 3 times, 3 s apart. Writes were left as they are. Both published; the node settings were read back from the live version. Restore point 7e6c83fc.
 Decision:   Retries only on calls that write nothing, so a retry can never double a write. Live proof is the next real submission.
+
+## 2026-12-07 23:55 — the approved-with-gaps backlog chase and the tracking read
+Intent:     Jason in C0AUKTND199 1796668875.416499: lock the approved-incomplete chase, chase the 13 backlog logs with one ask per builder (Kavin 8, Jegan 3, Ahad 2), one reminder at most, replies on the original logs, no cards, no pay; and a way to see approved logs still missing fields by builder, with the filter written down.
+Files:      server/src/approvedGaps.ts, server/src/mcp/approvedGapTools.ts (new), server/src/mcp/tools.ts, server/src/mcp/index.ts, server/src/index.ts, server/test/approved-gaps.test.cjs, CLAUDE.md
+Problem:    The chase only asked one log at a time and only logs approved from today; nothing could list what was still open.
+Fix:        chaseBacklog posts one message per builder naming each log by row number and date; the two-minute sweep saves each reply on the logs it names and reminds each builder once. report() and read_approved_gaps give every open gap by builder, with GAPS_FILTER.
+Decision:   Log 540 was already cleared by Genie (audit 11504), so the backlog query excludes it by itself (stillMissing drops an answered proof type).

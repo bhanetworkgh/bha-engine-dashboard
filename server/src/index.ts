@@ -1255,6 +1255,23 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         describe: (r) => `${r.submission_id ?? ''}: ${r.dry_run ? 'would ask' : 'asked'} for ${((r.missing ?? (r.prompt as { missing?: string[] } | undefined)?.missing) as string[] | undefined)?.join(', ') ?? 'nothing'}`.slice(0, 400),
         hint: 'POST { submission_id, dry_run? }. Asks the builder of an approved log, in their log channel, for the parts missing at approval; the reply is saved on the log.',
       },
+      /** The backlog of logs approved with missing parts (7 Dec 2026, Jason in C0AUKTND199): one ask per builder. */
+      '/api/engine/approved-gaps/backlog': {
+        kind: 'codex',
+        store: async (b) => {
+          const r = await approvedGaps.chaseBacklog(b);
+          return { ...r, inserted: 0, updated: r.dry_run ? 0 : Number(r.logs), unchanged: r.dry_run ? 1 : 0 };
+        },
+        describe: (r) => `backlog ${r.dry_run ? 'preview' : 'asked'}: ${r.builders} builder(s), ${r.logs} log(s)`,
+        hint: 'POST { builder_user_id?, dry_run? (default true) }. One message per builder in their log channel listing the parts their approved logs lack; replies are saved on the logs they name.',
+      },
+      /** The tracking read: approved logs still missing parts, by builder. Writes nothing. */
+      '/api/engine/approved-gaps/report': {
+        kind: 'codex',
+        store: async () => ({ ...(await approvedGaps.report()), dry_run: true }),
+        describe: (r) => `${r.total_open} approved log(s) still missing parts`,
+        hint: 'POST {}. Every approved log still missing parts, by builder, with the filter used.',
+      },
       /** SOP-aware LogStream, first pass (11 Nov 2026, sopCheck.ts): check one Codex log against the modularity SOP now. */
       '/api/engine/sop-check': {
         kind: 'codex',

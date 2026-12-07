@@ -424,6 +424,8 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         // 2026-12-07 (Destiny; Jason in C0ASMPYQLG3 1796660616.077389, BG-1796661501917-FLIO): Destiny's hardware-pay SOP
         // on a loop, read only, with a suggested HOLD / PARTIAL / FULL note for Destiny to approve.
         'run_hardware_pay_sop',
+        // 2026-12-07 (Jason in C0AUKTND199 1796668875.416499): approved logs still missing parts, by builder. A read.
+        'read_approved_gaps',
         // 2026-11-23 (Destiny, LOOP-1795365194865-CV3L): the Decision Watch pay penalty, read only.
         'read_watch_penalties',
         // 2026-12-03: Decision Watch lessons (why each class matters, why watches were missed). A read.

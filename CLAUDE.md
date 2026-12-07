@@ -363,7 +363,7 @@ explicitly for this. Therefore:
   reminder `Missing After Approval Reminded At`, new field names); a reply naming one proof type also fills the
   empty `Proof Type Answer` fields. No second review and no pay change. `POST /api/engine/approved-gaps/ask`
   (`x-dashboard-key`, `{submission_id, dry_run?}`) asks for one log now. Events `approved_gap_asked`,
-  `approved_gap_ask_failed`, `approved_gap_answered`. `npm run test:approved-gaps`.
+  `approved_gap_ask_failed`, `approved_gap_answered`. **The backlog and the tracking read** (same day, Jason in the same thread: lock the flow, chase the backlog, one ask per builder): logs approved with gaps before `RULE.since` are chased by `chaseBacklog`, one message per builder in their log channel naming each log by row number and date with only its missing parts; a reply is saved on each log it names (row number, Submission ID or Codex Entry ID), one naming none goes to the only log still open, one reminder per builder after 24 hours, nothing after 7 days, no new cards and no pay change. `chase_approved_gaps` (write connection, no agent's scope, Destiny or Jason, a preview unless `dry_run` is false) and `POST /api/engine/approved-gaps/backlog`. `read_approved_gaps` (both connections, Genie's scope) and `POST /api/engine/approved-gaps/report` answer every approved log still missing parts, by builder, each not_asked, asked, no_answer or resolved, with the filter written as `GAPS_FILTER`. `npm run test:approved-gaps`.
 - **The three rules are not printed on the page** (decision 2026-09-14,
   Destiny). The tab label carries the meaning; a paragraph under it restating
   the rule is furniture. They live here, in this section, where they are the
