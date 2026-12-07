@@ -17,7 +17,7 @@ import { FeedError } from '../systemFeeds';
 export const readGenieBuilder: ToolDefinition = {
   name: 'read_genie_builder',
   description:
-    'How much the Genie Builder has done, in one read: build_trail (every change Genie made behind an Approve card, with plan, decision, what it built and the asker\'s rating; this is the count of Genie builds), reuse_check (live on every Genie build and every submitted Codex log, with how many found a match and whether pattern-trust ranking has data yet), and the Genie Builder interactions as Genie reported them (rail genie-slack-n8n first): one row per interaction_id with what was asked and by whom, whether it touched anything live and why, who approved and the two-builder check, what n8n built and its debrief, live_effect, and the builder\'s decision and 1 to 5 rating; plus the summary the proof is read from (accepted / modified / rejected, average rating, awaiting review, failed feedback loops), split into live_natural and test_forced. Only a reviewed interaction counts toward the proof, and a test_forced one is never real use. Since 22 Nov 2026 every build is a record, with Genie or without: surface (slack, web_chat, claude_code), tools invoked, the reuse check (reused / extended / forked / built_new and what was found), a not_used record with its reason when Genie was not used, and whether it is marked production. Read this before planning a build and cite a past one by its interaction_id. Filter by rail_id, interaction_id, surface, used_genie, requester_id or words (search). Read only.',
+    'How much the Genie Builder has done, in one read: build_trail (every change Genie made behind an Approve card, with plan, decision, what it built and the asker\'s rating; this is the count of Genie builds), reuse_check (live on every Genie build and every submitted Codex log, with how many found a match and whether pattern-trust ranking has data yet), and the Genie Builder interactions as Genie reported them (rail genie-slack-n8n first): one row per interaction_id with what was asked and by whom, whether it touched anything live and why, who approved and the two-builder check, what n8n built and its debrief, live_effect, and the builder\'s decision and 1 to 5 rating; plus the summary the proof is read from (accepted / modified / rejected, average rating, awaiting review, failed feedback loops), split into live_natural and test_forced. Only a reviewed interaction counts toward the proof, and a test_forced one is never real use. Since 22 Nov 2026 every build is a record, with Genie or without: surface (slack, web_chat, claude_code), tools invoked, the reuse check (reused / extended / forked / built_new and what was found), a not_used record with its reason when Genie was not used, and whether it is marked production. Read this before planning a build and cite a past one by its interaction_id. Filter by rail_id, interaction_id, surface, used_genie, requester_id or words (search). gate_id (BG-...) returns that one start-a-build gate whole instead (its choice, outcome, exemption, North Star counter-proposal and debrief), so a gate is checked by its id, never by whether it showed up in a list. Read only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -27,6 +27,7 @@ export const readGenieBuilder: ToolDefinition = {
       used_genie: { type: 'boolean', description: 'false: only builds done without Genie, with their reasons.' },
       requester_id: { type: 'string', description: 'Slack id of who asked for the build.' },
       search: { type: 'string', description: 'Words in the id, plan, build_ref, reason or reuse check.' },
+      gate_id: { type: 'string', description: 'One start-a-build gate, BG-...: returned whole, and nothing else.' },
       limit: { type: 'number', description: 'Rows to return, newest first. Default 50, at most 200. The summary is always over every row.' },
     },
     additionalProperties: false,
@@ -34,6 +35,19 @@ export const readGenieBuilder: ToolDefinition = {
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Genie Builder interactions and their proof figures' },
   handler: async (args, deps) => {
     const t0 = Date.now();
+    // 7 Dec 2026 (Genie on the Genie Builder Phase 1 thread, C0ASMPYQLG3 1796140937.447999): Genie could not
+    // confirm BG-1796244489976-3E8K because a gate could only be seen in a cut list. One gate is read by its id.
+    const gateId = typeof args.gate_id === 'string' ? args.gate_id.trim() : '';
+    if (gateId) {
+      const gate = await buildGate.get(gateId);
+      await mirror.logWrite({
+        endpoint: 'mcp:read_genie_builder', kind: 'genie_builder', method: 'MCP',
+        key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read',
+        detail: `gate ${gateId}: ${gate ? 'held' : 'not held'}`, ms: Date.now() - t0,
+      });
+      if (!gate) return { ok: false, reason: 'gate_not_found', message: `No build gate ${gateId} is held. Gate ids look like BG-1796244489976-3E8K.` };
+      return { ok: true, gate, how_to_answer: 'This is the gate as the table holds it now: quote its choice, outcome, exempt and status from here.' };
+    }
     const limit = typeof args.limit === 'number' ? Math.max(1, Math.min(200, Math.floor(args.limit))) : 50;
     const r = await genieBuilder.read({
       rail_id: typeof args.rail_id === 'string' ? args.rail_id.trim() || null : null,

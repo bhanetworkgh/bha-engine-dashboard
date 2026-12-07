@@ -248,7 +248,11 @@ export async function findRecords(input: Record<string, unknown>): Promise<Recor
     }
     params.push(values);
     const p = `$${params.length}::text[]`;
-    if (isColumn) where.push(cols.has(name) ? `${name}::text = ANY(${p})` : 'false');
+    // 7 Dec 2026 (Genie on the Genie Builder thread): a Codex row is keyed on its Submission ID, so a
+    // natural_id lookup by the CODEX- id everyone quotes found nothing and read as "total 0" for an
+    // approved log. On codex, natural_id also matches the Codex Entry ID.
+    if (isColumn && kind === 'codex' && name === 'natural_id') where.push(`(natural_id::text = ANY(${p}) OR fields->>'Codex Entry ID' = ANY(${p}))`);
+    else if (isColumn) where.push(cols.has(name) ? `${name}::text = ANY(${p})` : 'false');
     else {
       params.push(name);
       where.push(`fields->>$${params.length} = ANY(${p})`);

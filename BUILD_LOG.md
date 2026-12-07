@@ -17441,3 +17441,10 @@ Jason in C0ASMPYQLG3 1794986400.960859 (16:14 and 16:19 UTC): the Media Twin sum
 Jason in DM D0AF0DG8ZPY 1796584789.709439 (6 Dec): Shibu asked for his Form 2 link again, to shibu.kamath@gmail.com. His open lead, VFBUYER-FORMA-19RS5Q3 (Stage 2), had its invite and both follow-ups sent on 2, 5 and 9 Nov to landlord@kamathcommercialproprties.com, a misspelt address; the lead's email had since been corrected to his Gmail, but nothing sent again. A lead already in Stage 2 could be resent only from the lead panel's Send invite or the inbound-key route, so a person on the connector could not do it.
 
 `resend_form_2_invite` in `server/src/mcp/leadMoveTools.ts`, write connection, no agent's scope: `intake2.issueInvite` with `resend`, the page's own function, so the same link goes with the next send id to the address on the lead now. Refused once Form 2 is answered, or when the lead is closed or not in Stage 2 (issueInvite's own checks). Jason or Destiny, refused on any agent token, a reason, dry_run. The link is never returned. Audited on engine_mcp_writes, kind vfarm_leads.
+
+## 2026-12-07 11:05 — Codex lookup by CODEX- id, and one build gate by id
+Intent:     Genie could not confirm Phase 1 of Genie Builder on the record (C0ASMPYQLG3 1796140937.447999): find_records codex with natural_id CODEX-20261202-kavin-g-n-rover-pi-bringup answered total 0 for an approved log, and BG-1796244489976-3E8K never appeared in its cut gate reads.
+Files:      server/src/mcp/findRecords.ts, server/src/mcp/genieBuilderTools.ts, CLAUDE.md
+Problem:    Codex rows are keyed on Submission ID (U0BNQGG020Y_1796235810073), so the CODEX- id matched nothing; read_genie_builder had no way to read one gate.
+Fix:        On codex, a natural_id filter also matches fields->>'Codex Entry ID'. read_genie_builder takes gate_id and returns buildGate.get(gate_id) whole, or gate_not_found.
+Decision:   Extend the two existing reads rather than add tools, so every agent that already holds them gets the fix on refresh.
