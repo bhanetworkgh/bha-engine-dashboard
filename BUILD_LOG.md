@@ -17504,3 +17504,10 @@ Files:      server/src/mcp/approvalTools.ts (new), server/src/mcp/tools.ts, serv
 Problem:    Genie: "No tool here can reject an APR". And bharag_incident_read answered 404 INCIDENT_NOT_FOUND for 881S, because 881S is the Monitoring Twin's own id; the ledger holds the same event as INC-BAYS.MONITORING-1557 with the twin id as its execution_id (cleared 14:36:51 UTC, planned maintenance MW-1796386419080-KZTN).
 Fix:        reject_approval denies an APR- through approvals.decide with the reason as the decision's why; requester must be Destiny or Jason, intent-checked on Genie's token. The record check gains kind twin_incident, answered from engine_incidents by execution_id with the ledger id. Genie's side (its record-check regex and a retry of bharag_incident_read by the ledger id) is in the genie repo.
 Decision:   APR-1796655686960-DJQ4 was already denied by Jason at 15:03 UTC with no reason; nothing to redo. The 26 C water limit is not recorded: no limit is set without Jegan's confirmation.
+
+## 2026-12-07 23:40 — Submit Actions run 138684: the earlier-work check timed out
+Intent:     Destiny: "submit actions error, check".
+Files:      server/src/paySuggest.ts, server/src/index.ts; n8n Bays — Submit Actions (node Check For Earlier Work · POST)
+Problem:    Ahad's log (otter 70cAlf0pFst_EpW65fVUWB-yBFE) stopped at Check For Earlier Work · POST: "The connection was aborted, perhaps the server is offline" (ECONNABORTED). The dashboard answered /api/engine/relog-check in 15,661 ms (status 499) while the node's timeout is 15,000 ms and it had no retry. The server was busy at that moment (executions sync, two Genie find_records reads of 1.7 s and 8 s).
+Fix:        relogCheck reads only the fields it uses, with Transcript and Summary cut in Postgres, and the route runs it beside the extra-log check instead of after it. The n8n node: timeout 60 s, retry on fail 3 times, 3 s apart (the check writes nothing, so a retry is safe).
+Decision:   Ahad's log was not saved; it is re-run from his Slack submission once the workflow change is live.

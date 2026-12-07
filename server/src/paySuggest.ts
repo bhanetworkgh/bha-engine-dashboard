@@ -632,7 +632,15 @@ export async function relogCheck(b: Obj, db: Queryable = { query } as Queryable)
   const beforeMs = Date.parse(str(b.before, 60));
   if (!builder) return { matches: [], looks_like_relog: false, unread: 'no builder_user_id was given' };
   const r = await db.query<{ fields: Obj; updated_at: string }>(
-    `SELECT fields, updated_at FROM engine_codex_submissions
+    // Only the fields read below, with the long ones cut in the database (7 Dec 2026, Submit Actions run 138684: the
+    // whole rows took 15.6 s under load and n8n's 15 s timeout cut the submission off).
+    `SELECT jsonb_build_object(
+              'Timestamp', fields->'Timestamp', 'Submission ID', fields->'Submission ID', 'Codex Entry ID', fields->'Codex Entry ID',
+              'Session Url', fields->'Session Url', 'Session Description', fields->'Session Description', 'Jason Status', fields->'Jason Status',
+              'Jason Reviewed At', fields->'Jason Reviewed At', 'Processed At', fields->'Processed At',
+              'Transcript', left(coalesce(fields->>'Transcript', ''), 200000), 'Summary', left(coalesce(fields->>'Summary', ''), 20000)) AS fields,
+            updated_at
+       FROM engine_codex_submissions
       WHERE fields->>'Builder User ID' = $1 AND fields->>'Jason Status' IN ('Approved', 'Input Added')
         AND coalesce(fields->>'Submission ID', '') <> $2
       ORDER BY updated_at DESC LIMIT 400`,

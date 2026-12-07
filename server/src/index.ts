@@ -1352,7 +1352,10 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       /** LogStream (9 Nov 2026): the builder's approved logs this one may repeat. Layer 0 asks before the completeness check. Reads; writes nothing. */
       '/api/engine/relog-check': {
         kind: 'codex',
-        store: async (b) => ({ ...(await paySuggest.relogCheck(b)), extra_of_day: await sameDay.extraOfDay({ query } as Queryable, { builder_user_id: b.builder_user_id, submission_id: b.submission_id, at: b.at }).catch(() => null), dry_run: true }),
+        store: async (b) => {
+          const [relog, extra] = await Promise.all([paySuggest.relogCheck(b), sameDay.extraOfDay({ query } as Queryable, { builder_user_id: b.builder_user_id, submission_id: b.submission_id, at: b.at }).catch(() => null)]);
+          return { ...relog, extra_of_day: extra, dry_run: true };
+        },
         describe: (r) => `${(r.matches as unknown[]).length} earlier approved log(s) matched${r.extra_of_day ? `; an extra log of ${(r.extra_of_day as { day_date: string }).day_date}` : ''}${r.unread ? ` (${r.unread})` : ''}`,
         hint: 'POST { builder_user_id, session_url?, transcript?, submission_id?, at? }. Reads the builder\'s approved logs, and says (extra_of_day) when this is a second or later log of their UTC day; writes nothing.',
       },
