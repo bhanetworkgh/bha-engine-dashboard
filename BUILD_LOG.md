@@ -17469,3 +17469,10 @@ Files:      server/src/intake2.ts, server/src/mcp/leadMoveTools.ts, server/src/a
 Problem:    APR-1796585212692-HHXZ result (6 Dec 19:31 UTC): moved true, invite reason "already_sent", form_2_link_sent true. issueInvite counted the 2 Nov send to landlord@kamathcommercialproprties.com (misspelt, corrected to shibu.kamath@gmail.com on 28 Nov) as already sent, and the move tool read any ok invite as sent.
 Fix:        issueInvite counts only an earlier send to the address the lead holds now, and its already_sent answer names that address and send. move_buyer_to_form_2 returns a delivery block (ATTEMPTED / NO_NEW_EMAIL / NOT_SENT, to, at, send id, confirm_receipt for a real buyer); the card line says "a Form 2 email was attempted to <address> at <time> (<send id>)", or "no new email went out", and for a real buyer "not confirmed received: confirm with them". test:intake2 joins CI's database job (check 3b); its stale empty-optional check now names an optional v2 question.
 Decision:   Confirm-receipt applies to every non-team-test buyer, not only Pilot 1: no lead carries a Pilot 1 tag and over-asking is the safe side. Commits cd58b27, 3d72f3e; CI run 47809200510 green; deploy dep-dcb9d6s0916s73ei0c2g live. Proven by tests only: no real Stage 1 move has run since.
+
+## 2026-12-07 20:30 — Monitoring Twin lists the real rack before an empty farm
+Intent:     Genie, C0ASMPYQLG3 1795156446.221919: "the monitoring-twin read named the farm 'Test 001' ... while the gate read names the farm v-farm (21dde23e) ... that name mismatch needs checking."
+Files:      server/src/monitoringTwin.ts
+Problem:    vFarm lists an empty farm "Test 001" (ed95e120, 0 devices) beside the real rack v-farm (21dde23e, 18 devices). monitoringData ordered farms by synthetic, unlisted, then name, so "Test 001" came first and a reader taking the first farm read the empty one.
+Fix:        Farms with devices now sort before farms with none (ORDER BY ..., coalesce(device_count, 0) = 0, name). The empty farm still answers evidence_status absent, never live.
+Decision:   Order only; the farm is not hidden, because vFarm still lists it and a hidden farm would read as gone.

@@ -1078,7 +1078,10 @@ export async function monitoringData(db: Queryable = { query }) {
   const [farms, devices, cycles, profiles, incidents, watch] = await Promise.all([
     db.query<{ farm_id: string; name: string | null; code: string | null; snapshot_at: string; synthetic: boolean; fields: unknown; unlisted_at: string | null }>(
       `SELECT farm_id, name, code, ${ISO('snapshot_at')} AS snapshot_at, coalesce((fields->>'synthetic')::boolean, false) AS synthetic, fields, ${ISO('unlisted_at')} AS unlisted_at
-         FROM engine_vfarm_farms ORDER BY synthetic, (unlisted_at IS NOT NULL), name NULLS LAST`,
+         FROM engine_vfarm_farms ORDER BY synthetic, (unlisted_at IS NOT NULL), (coalesce(device_count, 0) = 0), name NULLS LAST`,
+      // 7 Dec 2026 (Destiny, thread 1795156446.221919): vFarm lists an empty "Test 001" farm, which sorted
+      // ahead of the real rack v-farm by name, so a reader taking the first farm read the empty one. Farms
+      // with devices now come before farms with none; the empty farm still answers absent, never live.
     ),
     db.query<{ device_id: string; farm_id: string; place: string | null; device_type: string | null; model: string | null; latest: unknown; fields: unknown; last_reading_at: string | null; last_seen_at: string | null; state: string | null; since: string | null; age_s: number | null; checks: Check[] | null; evaluated_at: string | null; name_shared_with: Array<{ farm_id: string; name: string | null }> | null }>(
       `SELECT d.device_id, d.farm_id, d.place, d.device_type, d.model, d.latest, d.fields, ${ISO('d.last_reading_at')} AS last_reading_at, ${ISO('d.last_seen_at')} AS last_seen_at,
