@@ -4875,6 +4875,41 @@ export interface EvidenceData {
   rules: string[];
 }
 
+/** A file record (7 Dec 2026, Media / Evidence Ingestion v1). A descriptor of a file; the EV- text is the proof. */
+export interface FileAssetRecord {
+  asset_id: string;
+  source_kind: 'slack_file' | 'drive_file' | 'evidence';
+  source_ref: string;
+  file_name: string | null;
+  media_kind: 'image' | 'video' | 'document';
+  url: string | null;
+  loop_ids: string[];
+  rack_id: string | null;
+  plant_ids: string[];
+  captured_on: string | null;
+  captured_local_time: string | null;
+  captured_source: 'stated' | 'camera' | 'filename' | 'unknown';
+  vantage: string | null;
+  uploader_id: string;
+  uploader_name: string | null;
+  note: string | null;
+  caption: string | null;
+  mirror_evidence_id: string | null;
+  label_status: 'unlabelled' | 'labelled_by_uploader' | 'verified_by_witness';
+  witness_id: string | null;
+  counts_as_proof: boolean;
+  proof_note: string;
+  created_at: string;
+}
+
+export interface FileAssetData {
+  total: number;
+  returned: number;
+  assets: FileAssetRecord[];
+  rules: string[];
+  note?: string;
+}
+
 export interface EvidenceDoc extends EvidenceRecord {
   text: string;
   versions: EvidenceRecord[];

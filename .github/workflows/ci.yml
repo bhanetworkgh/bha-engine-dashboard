@@ -209,6 +209,13 @@ jobs:
           npm run test:evidence 2>&1 | tee evidence.log
           if grep -q 'part 2 skipped' evidence.log; then echo "::error::test:evidence skipped its database half."; exit 1; fi
           grep -q 'a dry run reads the document and writes nothing' evidence.log || { echo "::error::test:evidence did not reach its database checks."; exit 1; }
+      # Media / Evidence Ingestion v1 (7 Dec 2026, Jason in C0ASMPYQLG3 1796658701.755099): the deterministic file-record set.
+      - name: test:file-assets (database half must run)
+        run: |
+          npm run test:file-assets 2>&1 | tee file-assets.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:file-assets failed."; exit 1; }
+          if grep -q 'part 2 skipped' file-assets.log; then echo "::error::test:file-assets skipped its database half."; exit 1; fi
+          grep -q '13. registering, linking and labelling an EV- record leaves the evidence record exactly as it was' file-assets.log || { echo "::error::test:file-assets did not reach its database checks."; exit 1; }
       # BEFG point 1 (6 Dec 2026, Jason's NNNO ruling, DW-1796484756083-375E): the Stripe to ledger rail, a repeat
       # answered as a duplicate and a forged or stale signature refused, runs on every push against the job's database.
       - name: test:stripe-ledger (database)

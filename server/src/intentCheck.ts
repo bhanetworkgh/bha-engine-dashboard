@@ -270,6 +270,16 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       return `Edit SOP ${str(args.id) || str(args.title) || '(not named)'}. ${args.content !== undefined ? `Its text becomes: "${shown(args.content, 6000)}"` : `Replacements: ${clip(args.replacements, 1200)}`}. Reason given: "${clip(args.reason, 400)}".`;
     case 'reject_approval':
       return `Reject approval card ${str(args.approval_id)} as ${named(`<@${str(args.requester_user_id)}>`)}, so nothing it held runs. Reason given: "${clip(args.reason, 400)}".`;
+    case 'register_asset':
+      return `Register a file record for ${str(args.slack_file) || str(args.drive_file) || str(args.evidence_id) || '(no file named)'} on ${clip(args.loop_ids, 300)}, uploaded by ${named(`<@${str(args.uploader_id)}>`)}${args.plant_ids ? `, plants ${clip(args.plant_ids, 60)}` : ', plants unknown'}${str(args.vantage) ? `, vantage ${str(args.vantage)}` : ''}${str(args.rack_id) ? `, rack ${str(args.rack_id)}` : ''}.`;
+    case 'register_drive_folder':
+      return `Register every file in Drive folder ${str(args.folder)} as unlabelled records on ${clip(args.loop_ids, 300)}, uploaded by ${named(`<@${str(args.uploader_id)}>`)}, plants unknown.`;
+    case 'label_asset':
+      return `${args.verify === true ? 'Verify, as a witness,' : 'Change the labels on'} file record ${str(args.asset_id)}: ${clip(Object.fromEntries(Object.entries(args).filter(([k]) => ['rack_id', 'plant_ids', 'vantage', 'captured_on', 'captured_at', 'note', 'caption', 'mirror_evidence_id', 'label_message_link'].includes(k))), 800)}. Reason: "${clip(args.reason, 300)}".`;
+    case 'link_asset':
+      return `Add loop ${str(args.loop_id)} to file record ${str(args.asset_id)}, keeping its other loops.`;
+    case 'unlink_asset':
+      return `Take loop ${str(args.loop_id)} off file record ${str(args.asset_id)}. Reason: "${clip(args.reason, 300)}".`;
     case 'draft_excused_session':
       return `Draft an excused session (0% pay, protects against a missed-log penalty) for ${named(`<@${str(args.builder_user_id)}>`)}: ${str(args.block_type)} from ${str(args.block_start)} to ${str(args.block_end)}${Array.isArray(args.days) ? ` for ${args.days.join(', ')}` : ''}. Evidence: ${clip(args.evidence, 600)}. Note: "${clip(args.note, 300)}".`;
     default:
@@ -291,6 +301,8 @@ export const CHECKED: ReadonlyArray<string> = [
   'draft_excused_session',
   // 7 Dec 2026: an engine approval card rejected with a reason, when Destiny or Jason asks.
   'reject_approval',
+  // 7 Dec 2026: file records (Media / Evidence Ingestion v1).
+  'register_asset', 'register_drive_folder', 'label_asset', 'link_asset', 'unlink_asset',
 ];
 
 /* ------------------------------------------------------------------ the ask */

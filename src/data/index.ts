@@ -94,6 +94,7 @@ import type {
   HelpPagesData,
   EvidenceData,
   EvidenceDoc,
+  FileAssetData,
   CodeChecksData,
   GenieBuilderData,
   GenieControlsData,
@@ -726,6 +727,8 @@ export const getCodeChecks = () => api<CodeChecksData>('/api/code-checks');
 /** The evidence store (28 Oct 2026, D3). A read; documents are saved by Bays or on the connector. */
 export const getEvidence = () => api<EvidenceData>('/api/evidence');
 export const getEvidenceDoc = (id: string) => api<EvidenceDoc>(`/api/evidence/${encodeURIComponent(id)}`);
+/** File records (7 Dec 2026): photos, videos and documents by loop, rack, plant, date and vantage. */
+export const getFileAssets = (q: Record<string, string>) => api<FileAssetData>(`/api/file-assets?${new URLSearchParams(Object.entries(q).filter(([, v]) => v)).toString()}`);
 /** Hardik's doctrine and contract changes, for the Media Twin page (2026-09-30). */
 export const getMediaDoctrine = () => api<DoctrineData>('/api/media-doctrine');
 /** The Media Twin post log (2026-10-22, H58Q): which vFarm picture went where. */

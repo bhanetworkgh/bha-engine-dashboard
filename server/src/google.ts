@@ -279,6 +279,29 @@ export async function fileParents(fileId: string): Promise<{ id: string; name: s
   return { id: b.id, name: b.name, parents: b.parents ?? [], trashed: b.trashed === true };
 }
 
+/** A file's name, type, link, camera time and creation time (7 Dec 2026, file records). */
+export async function fileInfo(fileId: string): Promise<{ id: string; name: string; mimeType: string; webViewLink: string | null; cameraTime: string | null; createdTime: string | null }> {
+  const r = await authed('read the file (drive files.get)', `${DRIVE}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=${encodeURIComponent('id,name,mimeType,webViewLink,createdTime,imageMediaMetadata(time)')}`);
+  const b = r.body as { id: string; name: string; mimeType: string; webViewLink?: string; createdTime?: string; imageMediaMetadata?: { time?: string } };
+  return { id: b.id, name: b.name, mimeType: b.mimeType, webViewLink: b.webViewLink ?? null, cameraTime: b.imageMediaMetadata?.time ?? null, createdTime: b.createdTime ?? null };
+}
+
+/** Every file directly inside a folder, not trashed, every page (7 Dec 2026, file records). */
+export async function listFolder(folderId: string): Promise<Array<{ id: string; name: string; mimeType: string; webViewLink: string | null; cameraTime: string | null; createdTime: string | null }>> {
+  const out: Array<{ id: string; name: string; mimeType: string; webViewLink: string | null; cameraTime: string | null; createdTime: string | null }> = [];
+  let pageToken: string | null = null;
+  const q = encodeURIComponent(`'${folderId.replace(/'/g, '')}' in parents and trashed = false`);
+  for (let page = 0; page < 10; page++) {
+    const fields = encodeURIComponent('nextPageToken,files(id,name,mimeType,webViewLink,createdTime,imageMediaMetadata(time))');
+    const r = await authed('list the folder (drive files.list)', `${DRIVE}/files?q=${q}&supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=200&orderBy=name&fields=${fields}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`);
+    const b = (r.body ?? {}) as { nextPageToken?: string; files?: Array<{ id: string; name: string; mimeType: string; webViewLink?: string; createdTime?: string; imageMediaMetadata?: { time?: string } }> };
+    for (const f of b.files ?? []) out.push({ id: f.id, name: f.name, mimeType: f.mimeType, webViewLink: f.webViewLink ?? null, cameraTime: f.imageMediaMetadata?.time ?? null, createdTime: f.createdTime ?? null });
+    pageToken = b.nextPageToken ?? null;
+    if (!pageToken) return out;
+  }
+  throw new GoogleError('Drive kept answering with another page after 10 pages; the folder was not read whole, so nothing was registered from it.', 'list the folder (drive files.list)', 0);
+}
+
 export interface DrivePermission {
   id: string;
   /** user, group, domain or anyone. */

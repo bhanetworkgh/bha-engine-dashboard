@@ -5907,6 +5907,84 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     ],
   },
   {
+    // Media / Evidence Ingestion v1 (7 Dec 2026, Destiny — Jason in C0ASMPYQLG3 1796658701.755099; build gate
+    // BG-1796664542787-SWEM). One record per file (Slack file, Drive file or EV- record), on a list of loops, with
+    // rack, plants, date, vantage and label status. Never deleted; its key never changes. Every change is a line in
+    // the history, which can only be added to. fileAssets.ts holds the rules.
+    id: 232,
+    name: 'engine_file_assets and engine_file_asset_history: file records, append-only history (7 Dec 2026, Destiny)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_file_assets (
+         asset_id            text PRIMARY KEY CHECK (asset_id ~ '^FA-[0-9]{10,}-[A-Z0-9]{4}$'),
+         source_kind         text NOT NULL CHECK (source_kind IN ('slack_file','drive_file','evidence')),
+         source_ref          text NOT NULL,
+         file_name           text,
+         content_type        text,
+         media_kind          text NOT NULL CHECK (media_kind IN ('image','video','document')),
+         url                 text,
+         slack_channel       text,
+         slack_ts            text,
+         drive_folder_id     text,
+         loop_ids            text[] NOT NULL CHECK (cardinality(loop_ids) >= 1),
+         rack_id             text,
+         plant_ids           text[] NOT NULL DEFAULT '{unknown}',
+         captured_on         date,
+         captured_at         timestamptz,
+         captured_local_time text,
+         captured_source     text NOT NULL DEFAULT 'unknown' CHECK (captured_source IN ('stated','camera','filename','unknown')),
+         vantage             text CHECK (vantage IN ('rack_overview','plant_closeup','wiring','sensor_location','fruit_or_disease','other')),
+         uploader_id         text NOT NULL,
+         uploader_name       text,
+         note                text,
+         caption             text,
+         mirror_evidence_id  text,
+         label_status        text NOT NULL DEFAULT 'unlabelled' CHECK (label_status IN ('unlabelled','labelled_by_uploader','verified_by_witness')),
+         labelled_by         text,
+         label_message_link  text,
+         witness_id          text,
+         created_by          text NOT NULL,
+         created_at          timestamptz NOT NULL DEFAULT now(),
+         updated_at          timestamptz NOT NULL DEFAULT now(),
+         test                boolean NOT NULL DEFAULT false,
+         UNIQUE (source_kind, source_ref),
+         CHECK (witness_id IS NULL OR witness_id <> uploader_id),
+         CHECK (label_status <> 'verified_by_witness' OR witness_id IS NOT NULL)
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_file_assets_loops ON engine_file_assets USING gin (loop_ids)`,
+      `CREATE INDEX IF NOT EXISTS engine_file_assets_plants ON engine_file_assets USING gin (plant_ids)`,
+      `CREATE INDEX IF NOT EXISTS engine_file_assets_rack_day ON engine_file_assets (rack_id, captured_on)`,
+      `CREATE TABLE IF NOT EXISTS engine_file_asset_history (
+         id            bigserial PRIMARY KEY,
+         asset_id      text NOT NULL REFERENCES engine_file_assets (asset_id),
+         op            text NOT NULL CHECK (op IN ('create','label','verify','link','unlink')),
+         before        jsonb,
+         after         jsonb,
+         changed_keys  text[] NOT NULL DEFAULT '{}',
+         reason        text,
+         actor         text NOT NULL,
+         via           text NOT NULL,
+         at            timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_file_asset_history_asset ON engine_file_asset_history (asset_id, id)`,
+      `CREATE OR REPLACE FUNCTION engine_file_asset_history_keep() RETURNS trigger LANGUAGE plpgsql AS $f$
+       BEGIN
+         RAISE EXCEPTION 'engine_file_asset_history is append-only: a line is never edited or deleted';
+       END $f$`,
+      `DROP TRIGGER IF EXISTS engine_file_asset_history_keep ON engine_file_asset_history`,
+      `CREATE TRIGGER engine_file_asset_history_keep BEFORE UPDATE OR DELETE ON engine_file_asset_history FOR EACH ROW EXECUTE FUNCTION engine_file_asset_history_keep()`,
+      `CREATE OR REPLACE FUNCTION engine_file_assets_keep() RETURNS trigger LANGUAGE plpgsql AS $f$
+       BEGIN
+         IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'a file record is never deleted'; END IF;
+         IF NEW.asset_id IS DISTINCT FROM OLD.asset_id OR NEW.source_kind IS DISTINCT FROM OLD.source_kind OR NEW.source_ref IS DISTINCT FROM OLD.source_ref OR NEW.uploader_id IS DISTINCT FROM OLD.uploader_id THEN
+           RAISE EXCEPTION 'a file record keeps its file and its uploader';
+         END IF;
+         RETURN NEW;
+       END $f$`,
+      `DROP TRIGGER IF EXISTS engine_file_assets_keep ON engine_file_assets`,
+      `CREATE TRIGGER engine_file_assets_keep BEFORE UPDATE OR DELETE ON engine_file_assets FOR EACH ROW EXECUTE FUNCTION engine_file_assets_keep()`,
+    ],
+  },
+  {
     // BZFQ (6 Dec 2026, Destiny; Jason 1 Dec, C0AFPJ5S1C1 1796071520.847539, SOP 69519f83 "Protected vFarm Gate
     // Records: No Silent Edits"). Every create, update or delete of a gate row keeps a history line: the row as it
     // was and as it became, who, through which door and why. writeGate sets bha.gate_reason, bha.gate_actor and

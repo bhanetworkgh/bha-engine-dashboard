@@ -175,6 +175,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'update_records',
         // 2026-12-07 (Jason, C0CPX8TMR1B 1796655595.458059): reject an engine approval card with a reason, when Destiny or Jason asks.
         'reject_approval',
+        // 2026-12-07 (Jason, C0ASMPYQLG3 1796658701.755099): file records, Media / Evidence Ingestion v1.
+        'find_assets', 'register_asset', 'register_drive_folder', 'label_asset', 'link_asset', 'unlink_asset',
         'list_writable_kinds', 'find_records', 'create_record', 'update_record', 'archive_record', 'delete_record',
         'get_page_data', 'get_health', 'get_recovery_status', 'list_n8n_workflows', 'get_n8n_workflow',
         'read_slack_file', 'share_doc', 'grant_drive_access', 'create_doc', 'send_nudge', 'post_file',
@@ -332,6 +334,8 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         // 2026-11-17 (Genie rebuild 7 and 8): one shared memory, and what every part of the engine is doing.
         'read_shared_memory', 'read_engine_activity',
         'read_media_posts', 'read_slack', 'find_records', 'read_slack_file',
+        // 2026-12-07: file records by loop, rack, plant, date and vantage (Media / Evidence Ingestion v1).
+        'find_assets',
         'read_media_doctrine', 'read_publication_decision', 'read_media_post_log',
         'read_engine_events', 'read_sop', 'read_evidence', 'get_vfarm_gates',
         // 2026-11-11: the Sovereign Context Layer (see North Star's entry).

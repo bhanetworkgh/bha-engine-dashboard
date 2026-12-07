@@ -135,6 +135,7 @@ import * as skillWatch from './skillWatch';
 import * as codeCheckWatch from './codeCheckWatch';
 import * as sopCheck from './sopCheck';
 import * as approvedGaps from './approvedGaps';
+import * as fileAssets from './fileAssets';
 import * as watchSupervisor from './watchSupervisor';
 import * as codeCheckTools from './mcp/codeCheckTools';
 import * as codeCheckDraft from './codeCheckDraft';
@@ -205,6 +206,17 @@ async function freshnessAll(): Promise<Record<RecordKind, Freshness>> {
  * back as `fields`, so everything after this line is the ordinary path. Sending
  * both is refused: two statements of one record would have to disagree somewhere.
  */
+/** A file-record call on an engine route: a refusal is the status its rule names, with nothing written. */
+async function assetCall(run: () => Promise<{ written: boolean; message: string } & Record<string, unknown>>): Promise<Record<string, unknown>> {
+  try {
+    const r = await run();
+    return { ...r, inserted: 0, updated: r.written ? 1 : 0, unchanged: r.written ? 0 : 1 };
+  } catch (e) {
+    if (e instanceof fileAssets.AssetError) throw new systemFeeds.FeedError(e.status, `${e.reason}: ${e.message}`);
+    throw e;
+  }
+}
+
 function decodeFieldsB64(body: Record<string, unknown>): void {
   if (body.fields_b64 === undefined) return;
   if (typeof body.fields_b64 !== 'string' || !body.fields_b64.trim()) {
@@ -1271,6 +1283,43 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         store: async () => ({ ...(await approvedGaps.report()), dry_run: true }),
         describe: (r) => `${r.total_open} approved log(s) still missing parts`,
         hint: 'POST {}. Every approved log still missing parts, by builder, with the filter used.',
+      },
+      /** File records, Media / Evidence Ingestion v1 (7 Dec 2026, fileAssets.ts): one record per file, on a list of loops. */
+      '/api/engine/assets': {
+        kind: 'file_assets',
+        store: async (b) => assetCall(() => fileAssets.register(b as unknown as fileAssets.RegisterInput, { via: 'engine:/api/engine/assets', dry_run: b.dry_run === true })),
+        describe: (r) => String(r.message ?? '').slice(0, 400),
+        hint: 'POST { slack_file | drive_file | evidence_id, loop_ids, uploader_id, requester_user_id, rack_id?, plant_ids?, vantage?, captured_on?, note?, caption?, mirror_evidence_id?, label_message_link?, dry_run? }.',
+      },
+      '/api/engine/assets/drive-folder': {
+        kind: 'file_assets',
+        store: async (b) => assetCall(() => fileAssets.registerDriveFolder(b as never, { via: 'engine:/api/engine/assets/drive-folder', dry_run: b.dry_run === true })),
+        describe: (r) => String(r.message ?? '').slice(0, 400),
+        hint: 'POST { folder, loop_ids, uploader_id, requester_user_id, rack_id?, note?, dry_run? }. One unlabelled record per file, plants unknown.',
+      },
+      '/api/engine/assets/label': {
+        kind: 'file_assets',
+        store: async (b) => assetCall(() => fileAssets.label(b as unknown as fileAssets.LabelInput, { via: 'engine:/api/engine/assets/label', dry_run: b.dry_run === true })),
+        describe: (r) => String(r.message ?? '').slice(0, 400),
+        hint: 'POST { asset_id, requester_user_id, rack_id?, plant_ids?, vantage?, captured_on?, note?, caption?, mirror_evidence_id?, label_message_link?, verify?, reason?, dry_run? }.',
+      },
+      '/api/engine/assets/link': {
+        kind: 'file_assets',
+        store: async (b) => assetCall(() => fileAssets.relink(b as never, 'link', { via: 'engine:/api/engine/assets/link', dry_run: b.dry_run === true })),
+        describe: (r) => String(r.message ?? '').slice(0, 400),
+        hint: 'POST { asset_id, loop_id, requester_user_id, dry_run? }.',
+      },
+      '/api/engine/assets/unlink': {
+        kind: 'file_assets',
+        store: async (b) => assetCall(() => fileAssets.relink(b as never, 'unlink', { via: 'engine:/api/engine/assets/unlink', dry_run: b.dry_run === true })),
+        describe: (r) => String(r.message ?? '').slice(0, 400),
+        hint: 'POST { asset_id, loop_id, reason, requester_user_id, dry_run? }. A file keeps at least one loop.',
+      },
+      '/api/engine/assets/find': {
+        kind: 'file_assets',
+        store: async (b) => assetCall(async () => ({ ...(await fileAssets.find(b)), written: false, message: '' })),
+        describe: (r) => `${r.total} file record(s)`,
+        hint: 'POST { loop_id?, rack_id?, plant_id?, date?, date_from?, date_to?, vantage?, label_status?, media_kind?, proof_only?, limit?, offset? }. Reads only.',
       },
       /** SOP-aware LogStream, first pass (11 Nov 2026, sopCheck.ts): check one Codex log against the modularity SOP now. */
       '/api/engine/sop-check': {
@@ -3012,6 +3061,16 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
      * The evidence store (2026-10-28, D3): the list, one document with its text, and the original file.
      * Reads only; a document is saved by Bays or on the connector (save_evidence), never edited.
      */
+    /** File records (7 Dec 2026, Media / Evidence Ingestion v1). Reads only. */
+    if (p === '/api/file-assets') {
+      const q = url.searchParams;
+      try {
+        return send(res, 200, await fileAssets.find({ loop_id: q.get('loop') ?? undefined, rack_id: q.get('rack') ?? undefined, plant_id: q.get('plant') ?? undefined, date: q.get('date') ?? undefined, vantage: q.get('vantage') ?? undefined, include_test: q.get('test') === '1', limit: 200 }));
+      } catch (e) {
+        if (e instanceof fileAssets.AssetError) throw new HttpError(422, e.message);
+        throw e;
+      }
+    }
     if (p === '/api/evidence') {
       return send(res, 200, await evidence.read({ include_test: url.searchParams.get('test') === '1' }));
     }

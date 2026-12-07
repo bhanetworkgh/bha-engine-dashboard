@@ -15,7 +15,11 @@ import { useSearchParams } from 'react-router-dom';
 import { useData } from '../app/useData';
 import { getEvidence, getEvidenceDoc } from '../data';
 import type { EvidenceDoc, EvidenceRecord } from '../data';
-import { ButtonAnchor, Button, LoadFailed, Loading, PageHeader, Pagination, Pill, RecordTable, SearchBox, usePaged, type RecordColumn } from '../components/ui';
+import { ButtonAnchor, Button, LoadFailed, Loading, PageHeader, Pagination, Pill, RecordTable, SearchBox, Tabs, usePaged, type RecordColumn } from '../components/ui';
+import EvidenceFiles from './EvidenceFiles';
+
+const TABS = ['Documents', 'Files'] as const;
+type Tab = (typeof TABS)[number];
 
 const when = (iso: string | null) => (iso ? iso.slice(0, 16).replace('T', ' ') : '—');
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : '—');
@@ -185,6 +189,13 @@ export default function Evidence() {
     else next.delete('doc');
     setParams(next, { replace: true });
   };
+  const tab: Tab = params.get('view') === 'files' ? 'Files' : 'Documents';
+  const setTab = (t: Tab) => {
+    const next = new URLSearchParams(params);
+    if (t === 'Files') next.set('view', 'files');
+    else next.delete('view');
+    setParams(next, { replace: true });
+  };
   const { status, data, error } = useData(getEvidence, [], { kinds: ['evidence'] });
   const [q, setQ] = useState('');
   const rows = useMemo(() => {
@@ -201,8 +212,11 @@ export default function Evidence() {
       <PageHeader
         title="Evidence store"
         subtitle="The documents the engine's decisions rest on, held once so Bays, Genie and the twins read the same copy by name. Never edited: a correction is a new version."
+        below={<Tabs tabs={TABS} value={tab} onChange={setTab} titles={{ Documents: 'The evidence records: the text that is the proof', Files: 'Photos, videos and documents registered by loop, rack, plant, date and vantage' }} />}
       />
-      {status === 'error' && !data ? (
+      {tab === 'Files' ? (
+        <EvidenceFiles />
+      ) : status === 'error' && !data ? (
         <LoadFailed error={error ?? 'The evidence store could not be read.'} />
       ) : !data ? (
         <Loading />
