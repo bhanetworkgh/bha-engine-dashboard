@@ -16,7 +16,7 @@
 import { query } from './pg';
 
 type Row = Record<string, unknown>;
-export type RecordKind = 'loop' | 'decision_watch' | 'incident' | 'codex' | 'evidence' | 'pattern_candidate' | 'backlog_task' | 'pattern' | 'short';
+export type RecordKind = 'loop' | 'decision_watch' | 'incident' | 'twin_incident' | 'codex' | 'evidence' | 'pattern_candidate' | 'backlog_task' | 'pattern' | 'short';
 
 export interface RecordAnswer {
   id: string;
@@ -27,6 +27,8 @@ export interface RecordAnswer {
   status?: string;
   owner?: string;
   lane?: string;
+  /** A Monitoring Twin incident: the ledger id it is held under. */
+  ledger_id?: string;
   detail?: string;
   /** Held more than once under this id (a loop left behind by a move, a log held twice). */
   copies?: number;
@@ -43,6 +45,9 @@ const SHAPES: [RecordKind, RegExp][] = [
   ['loop', /^LOOP-\d{10,}-[A-Z0-9]{4}$/],
   ['decision_watch', /^DW-\d{10,}-[A-Z0-9]{4}$/],
   ['incident', /^INC-[A-Z0-9_]+\.[A-Z0-9_]+-\d+$/],
+  // The Monitoring Twin's own incident id (7 Dec 2026, INC-VFARM.SENSOR-1796653861188-881S): it is held under the
+  // ledger's id, with the twin's id as the incident's execution_id, so it is looked up there.
+  ['twin_incident', /^INC-[A-Z0-9_]+\.[A-Z0-9_]+-\d{10,}-[A-Z0-9]{4}$/],
   ['codex', /^CODEX-\d{8}-[a-z0-9][a-z0-9-]*$/],
   ['evidence', /^EV-\d{10,}-[A-Z0-9]{4}$/],
   ['pattern_candidate', /^CAND-\d{10,}-[A-Z0-9]{4}$/],
@@ -137,6 +142,24 @@ async function incidents(ids: string[], out: Map<string, RecordAnswer>): Promise
     out.set(id, { id, kind: 'incident', on_record: true, title: s(x.summary), status: closed ? `closed${x.ledger && x.ledger !== 'open' ? ` (${x.ledger})` : ''}` : s(x.ledger, 40) ?? 'open', lane: s(x.subsystem, 40), detail: bits.join('. ') || undefined });
   }
   for (const id of ids) if (!out.has(id)) out.set(id, { id, kind: 'incident', on_record: false, note: "Not in the dashboard's copy of the incident ledger." });
+}
+
+/** A Monitoring Twin incident id: answered with the ledger incident that carries it, and the ledger id named. */
+async function twinIncidents(ids: string[], out: Map<string, RecordAnswer>): Promise<void> {
+  if (!ids.length) return;
+  const r = await query<Row>(
+    `SELECT natural_id, fields->'payload'->>'execution_id' AS twin_id, fields->>'summary' AS summary, fields->>'resolution_status' AS ledger,
+            fields->>'subsystem' AS subsystem, first_seen_at::text AS first_seen, resolved_at::text AS resolved_at, resolved_by
+       FROM engine_incidents WHERE fields->'payload'->>'execution_id' = ANY($1)`,
+    [ids],
+  );
+  for (const x of r.rows) {
+    const id = String(x.twin_id);
+    const closed = Boolean(x.resolved_at) || (x.ledger && x.ledger !== 'open' && x.ledger !== 'retrying');
+    const bits = [`Ledger id ${String(x.natural_id)} (look it up in BHARAG by that id)`, x.first_seen ? `first seen ${String(x.first_seen).slice(0, 16).replace('T', ' ')} UTC` : '', x.resolved_at ? `cleared ${String(x.resolved_at).slice(0, 19).replace('T', ' ')} UTC` : '', x.resolved_by ? `closed by: ${s(x.resolved_by, 200)}` : ''].filter(Boolean);
+    out.set(id, { id, kind: 'twin_incident', on_record: true, ledger_id: String(x.natural_id), title: s(x.summary), status: closed ? 'closed' : s(x.ledger, 40) ?? 'open', lane: s(x.subsystem, 40), detail: bits.join('. ') });
+  }
+  for (const id of ids) if (!out.has(id)) out.set(id, { id, kind: 'twin_incident', on_record: false, note: "No incident in the dashboard's copy of the ledger carries this Monitoring Twin id." });
 }
 
 async function codex(ids: string[], out: Map<string, RecordAnswer>): Promise<void> {
@@ -248,6 +271,7 @@ export async function check(rawIds: unknown): Promise<CheckResult> {
   await loops(of(ids, 'loop'), out);
   await watches(of(ids, 'decision_watch'), out);
   await incidents(of(ids, 'incident'), out);
+  await twinIncidents(of(ids, 'twin_incident'), out);
   await codex(of(ids, 'codex'), out);
   await evidence(of(ids, 'evidence'), out);
   await shorts(of(ids, 'short'), out);

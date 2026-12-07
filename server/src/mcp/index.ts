@@ -173,6 +173,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'set_media_post_media',
         // 2026-11-30: one change to several loops, preflighted, with a report per loop (SOP 29477df9, Jason 1795594306.198129).
         'update_records',
+        // 2026-12-07 (Jason, C0CPX8TMR1B 1796655595.458059): reject an engine approval card with a reason, when Destiny or Jason asks.
+        'reject_approval',
         'list_writable_kinds', 'find_records', 'create_record', 'update_record', 'archive_record', 'delete_record',
         'get_page_data', 'get_health', 'get_recovery_status', 'list_n8n_workflows', 'get_n8n_workflow',
         'read_slack_file', 'share_doc', 'grant_drive_access', 'create_doc', 'send_nudge', 'post_file',

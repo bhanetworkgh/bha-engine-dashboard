@@ -55,6 +55,7 @@ const rc = require(path.join(DIST, 'server/src/recordCheck.js'));
   assert.equal(rc.kindOfId('LOOP-1793917459843-K9VT'), 'loop');
   assert.equal(rc.kindOfId('DW-1789623401234-QJY3'), 'decision_watch');
   assert.equal(rc.kindOfId('INC-BAYS.AGENT-042'), 'incident');
+  assert.equal(rc.kindOfId('INC-VFARM.SENSOR-1796653861188-881S'), 'twin_incident');
   assert.equal(rc.kindOfId('CODEX-20261113-destiny-arupi-genie-cutover-readback-fix'), 'codex');
   assert.equal(rc.kindOfId('EV-1793991062901-4CJK'), 'evidence');
   assert.equal(rc.kindOfId('BP-INFRA-002'), 'pattern');
