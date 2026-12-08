@@ -1335,7 +1335,7 @@ export async function monitoringData(db: Queryable = { query }) {
     // Planned maintenance windows (monitoringWindows): offline cards inside one are not posted, not outages and not downtime.
     planned_windows: await windows.recent(10).catch(() => [] as windows.MonitoringWindow[]),
     // Threshold records (migration 233): devices judged on their own bands; agents cite the id and say `say`.
-    thresholds: await thresholds.list({}, db).catch(() => []),
+    threshold_records: await thresholds.list({}, db).catch(() => []),
     customer_service: await monitoringCst.read(db, now),
     profiles: [...byId.entries()].map(([profile_id, versions]) => ({
       profile_id,

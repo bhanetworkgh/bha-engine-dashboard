@@ -17552,3 +17552,9 @@ Files:      server/src/monitoringThresholds.ts (new), server/src/migrations.ts (
 Problem:    INC-VFARM.ENVIRONMENT-1796654212691-XV18 (INC-BAYS.MONITORING-1558) fired on "temperature 27.4 C is outside 18.5–26 for the fruit_set stage": the water sensor was judged on the tomato profile's air range, on a stage the rack has not reached. No place held a per-device threshold.
 Fix:        engine_monitoring_thresholds, one active record per farm, device and metric, versioned and never edited (trigger). The judging pass uses a device's record for that metric instead of the stage range; warning or critical by band; the incident carries threshold_id. Seeded TH-21dde23e-RACK1_WTEMP-temperature-v1. set_monitoring_threshold, thresholds on read_monitoring_twin with a `say` sentence, TH- ids in the record check.
 Decision:   Bands stored as Jason set them (v1, dev rack); the crop profile stays for every other metric. A new version, not an edit, so an incident's threshold_id always names the bands it was judged on.
+
+## 2026-12-08 08:20 — Threshold build failed on Render, fixed
+Intent:     Deploy 62f297e.
+Files:      server/src/monitoringTwin.ts, CLAUDE.md
+Problem:    Render build: "server/src/monitoringTwin.ts(1338,5): error TS1117: An object literal cannot have multiple properties with the same name." monitoringData already returns `thresholds` (the freshness timings); my local check hid the error under the module-resolution noise.
+Fix:        The records go out as `threshold_records`. The live deploy stayed on 9b3d79b the whole time.
