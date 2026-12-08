@@ -17586,3 +17586,10 @@ Files:      server/src/builderTrail.ts, server/src/genieBuilder.ts, server/test/
 Problem:    The trail had no way to hold a reason filed late: a not_used record naming the log counted as a trail only if made in the window around the log, and Jason ruled these are violations, not exemptions. And every Builder record from 1 Dec owed an SOP check, even one that only carries a reason for a build already logged.
 Fix:        judge() splits not_used records made after the window (with a reason) into `reasons` on the trail: the state stays violation (or missing) and the why and Jason's card flag quote the reason and its record id. find() now reads each record's time and reason. A not_used record whose build_ref is a CODEX- id is a reason-only record (genieBuilder.isTrailReason): sop_state `trail_reason`, no SOP gate check owed. The rerun now also rewrites a row whose reasons changed.
 Decision:   A late reason never becomes a trail or an exemption; it is on record beside the violation, as Jason ruled.
+
+## 2026-12-08 12:45 — run_hardware_pay_sop failed on its first real run
+Intent:     First real run of the hardware-pay SOP on LOOP-1795456936085-97UU.
+Files:      server/src/hardwarePaySop.ts
+Problem:    "could not determine data type of parameter $1": the held-pay query bound two parameters but only used $2, so Postgres could not type $1. The tests stood in for the query.
+Fix:        The query binds one parameter, the loop id wrapped in %, as $1.
+Decision:   none.

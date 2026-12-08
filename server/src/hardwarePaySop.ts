@@ -217,8 +217,8 @@ export async function run(args: { loop_id: string; threads?: string[]; actor?: s
   const pay = await query<any>(
     `SELECT p.submission_id, p.codex_entry_id, p.held_share::float AS held_share FROM engine_pay_notes p
        LEFT JOIN engine_codex_submissions c ON c.natural_id = p.submission_id
-      WHERE p.held_share > 0 AND (p.release_condition ILIKE $2 OR c.fields::text ILIKE $2 OR p.reason_note ILIKE $2)`,
-    [loopId, `%${loopId}%`],
+      WHERE p.held_share > 0 AND (p.release_condition ILIKE $1 OR c.fields::text ILIKE $1 OR p.reason_note ILIKE $1)`,
+    [`%${loopId}%`],
   );
   const out = assess(loop, artifacts, pay.rows as HeldPay[], drive);
   if (!out.in_scope) return { ok: false, reason: 'out_of_scope', message: out.message };
