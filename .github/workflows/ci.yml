@@ -80,6 +80,7 @@ jobs:
       - run: npm run test:monitoring-evidence
       # 4 Dec 2026 (KZTN): a device dark inside a planned maintenance window is never posted, never an outage. Pure.
       - run: npm run test:monitoring-windows
+      - run: npm run test:monitoring-threshold
       # 5 Dec 2026 (7J09): the simulate_conversation card's parameters become exactly the calls approved. Pure.
       - run: npm run test:simulate-params
       # 5 Dec 2026 (D5): a Genie proposal's words, and only its words, are edited before approving. Pure.

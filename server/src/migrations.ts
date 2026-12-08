@@ -5907,6 +5907,60 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     ],
   },
   {
+    // Threshold records (8 Dec 2026, Destiny — Jason in C0ASMPYQLG3 1796657547.133819, DW-1796658247253-80B4).
+    // A device and metric judged on its own bands, not the crop profile's stage range. Never edited: a change is
+    // a new version that supersedes. Seeded with Jason's v1 bands for RACK1_WTEMP on farm 21dde23e. The incident
+    // carries the record it was judged on. monitoringThresholds.ts holds the rules.
+    id: 233,
+    name: 'engine_monitoring_thresholds, incidents carry threshold_id, RACK1_WTEMP v1 seeded (8 Dec 2026, Destiny)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_monitoring_thresholds (
+         threshold_id  text PRIMARY KEY,
+         farm_id       text NOT NULL,
+         device_id     text NOT NULL,
+         metric        text NOT NULL,
+         unit          text,
+         warning_low   numeric,
+         warning_high  numeric,
+         critical_low  numeric,
+         critical_high numeric,
+         owner_id      text NOT NULL,
+         note          text,
+         version       integer NOT NULL,
+         status        text NOT NULL CHECK (status IN ('active','superseded')),
+         superseded_by text,
+         set_by        text NOT NULL CHECK (set_by IN ('U0AEW3TBYH1','U0A9V97949F')),
+         set_at        timestamptz NOT NULL DEFAULT now(),
+         reason        text,
+         source_link   text,
+         CHECK (coalesce(warning_low, warning_high, critical_low, critical_high) IS NOT NULL)
+       )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_monitoring_thresholds_one_active
+         ON engine_monitoring_thresholds (farm_id, device_id, metric) WHERE status = 'active'`,
+      `CREATE OR REPLACE FUNCTION engine_monitoring_thresholds_guard() RETURNS trigger AS $$
+       BEGIN
+         IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'a threshold record is never deleted'; END IF;
+         IF NEW.threshold_id IS DISTINCT FROM OLD.threshold_id OR NEW.warning_low IS DISTINCT FROM OLD.warning_low
+            OR NEW.warning_high IS DISTINCT FROM OLD.warning_high OR NEW.critical_low IS DISTINCT FROM OLD.critical_low
+            OR NEW.critical_high IS DISTINCT FROM OLD.critical_high OR NEW.owner_id IS DISTINCT FROM OLD.owner_id
+            OR NEW.farm_id IS DISTINCT FROM OLD.farm_id OR NEW.device_id IS DISTINCT FROM OLD.device_id OR NEW.metric IS DISTINCT FROM OLD.metric THEN
+           RAISE EXCEPTION 'a threshold record is never edited; set a new version';
+         END IF;
+         RETURN NEW;
+       END $$ LANGUAGE plpgsql`,
+      `DROP TRIGGER IF EXISTS engine_monitoring_thresholds_guard ON engine_monitoring_thresholds`,
+      `CREATE TRIGGER engine_monitoring_thresholds_guard BEFORE UPDATE OR DELETE ON engine_monitoring_thresholds
+         FOR EACH ROW EXECUTE FUNCTION engine_monitoring_thresholds_guard()`,
+      `ALTER TABLE engine_monitoring_incidents ADD COLUMN IF NOT EXISTS threshold_id text`,
+      `INSERT INTO engine_monitoring_thresholds (threshold_id, farm_id, device_id, metric, unit, warning_high, critical_high, owner_id, note, version, status, set_by, reason, source_link)
+       VALUES ('TH-21dde23e-RACK1_WTEMP-temperature-v1', '21dde23e-f7f6-46bc-9b54-e97fabaaafd7', 'RACK1_WTEMP', 'temperature', '°C', 26.0, 28.0,
+               'U0A9V97949F', 'v1 dev-rack water temperature thresholds; subject to revision after crop-specific modeling. 26.0 to 27.9 °C is WARNING (warmer than spec, check soon); 28.0 °C and above is CRITICAL (too hot, must act now).',
+               1, 'active', 'U0AEW3TBYH1', 'Jason set the v1 bands on 7 Dec 2026 (DW-1796658247253-80B4); the water sensor was being judged on the tomato profile air range.',
+               'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796657547133819')
+       ON CONFLICT (threshold_id) DO NOTHING`,
+    ],
+  },
+  {
     // Media / Evidence Ingestion v1 (7 Dec 2026, Destiny — Jason in C0ASMPYQLG3 1796658701.755099; build gate
     // BG-1796664542787-SWEM). One record per file (Slack file, Drive file or EV- record), on a list of loops, with
     // rack, plants, date, vantage and label status. Never deleted; its key never changes. Every change is a line in

@@ -13,10 +13,11 @@
  * other shape is returned as not checked, never as missing. Incidents are the dashboard's copy of BHARAG's
  * ledger, and the answer says so.
  */
+import * as thresholds from './monitoringThresholds';
 import { query } from './pg';
 
 type Row = Record<string, unknown>;
-export type RecordKind = 'loop' | 'decision_watch' | 'incident' | 'twin_incident' | 'codex' | 'evidence' | 'pattern_candidate' | 'backlog_task' | 'pattern' | 'short';
+export type RecordKind = 'loop' | 'decision_watch' | 'incident' | 'twin_incident' | 'codex' | 'evidence' | 'pattern_candidate' | 'backlog_task' | 'pattern' | 'threshold' | 'short';
 
 export interface RecordAnswer {
   id: string;
@@ -53,6 +54,8 @@ const SHAPES: [RecordKind, RegExp][] = [
   ['pattern_candidate', /^CAND-\d{10,}-[A-Z0-9]{4}$/],
   ['backlog_task', /^TASK-[A-Z0-9][A-Z0-9-]{3,}$/],
   ['pattern', /^BP-[A-Z0-9_]+-[A-Z0-9_-]+$/],
+  // A Monitoring Twin threshold record (8 Dec 2026, migration 233), e.g. TH-21dde23e-RACK1_WTEMP-temperature-v1.
+  ['threshold', /^TH-[A-Za-z0-9_.-]+-v\d+$/],
   // The last four characters of a loop, watch, evidence or candidate id, as people write them in Slack
   // (24 Nov 2026: Jason wrote EXLZ, SJCJ and YS6W and Genie said it could not match them).
   ['short', /^(?=.*[A-Z])[A-Z0-9]{4}$/],
@@ -275,6 +278,12 @@ export async function check(rawIds: unknown): Promise<CheckResult> {
   await codex(of(ids, 'codex'), out);
   await evidence(of(ids, 'evidence'), out);
   await shorts(of(ids, 'short'), out);
+  for (const id of of(ids, 'threshold')) {
+    const t = (await thresholds.list({ threshold_id: id }).catch(() => []))[0];
+    out.set(id, t
+      ? { id, kind: 'threshold', on_record: true, title: `${t.device_id} ${t.metric} on farm ${t.farm_id.slice(0, 8)}`, status: t.status, owner: t.owner_id, detail: t.say }
+      : { id, kind: 'threshold', on_record: false, note: 'No threshold record has this id.' });
+  }
   await simple(of(ids, 'pattern_candidate'), 'pattern_candidate', 'engine_pattern_candidates', 'Candidate', 'Status', out, 'A candidate registered as a pattern leaves the candidate list, so this may have been registered.');
   await simple(of(ids, 'backlog_task'), 'backlog_task', 'engine_lane_backlog', 'task', 'status', out);
   await simple(of(ids, 'pattern'), 'pattern', 'engine_build_patterns', 'pattern_name', null, out);

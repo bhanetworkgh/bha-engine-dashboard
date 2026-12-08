@@ -9,6 +9,7 @@ import * as un9d from '../un9d';
 import * as stressTest from '../stressTest';
 import * as twin from '../monitoringTwin';
 import * as mw from '../monitoringWindows';
+import * as th from '../monitoringThresholds';
 import { query } from '../pg';
 import { ADMIN_IDS } from '../writeGuards';
 import { auditClose, auditOpen } from './writeTools';
@@ -262,4 +263,63 @@ export const setMonitoringWindowTool: ToolDefinition = {
   },
 };
 
-export const UN9D_WRITE_TOOLS: ToolDefinition[] = [checkUn9dAcceptanceTool, runStressTestTool, setCropCycleTool, setMonitoringWindowTool];
+
+/**
+ * set_monitoring_threshold (8 Dec 2026, Destiny — Jason in C0ASMPYQLG3 1796657547.133819, DW-1796658247253-80B4).
+ * Sets a threshold record (monitoringThresholds.ts): one device and metric judged on its own warning and critical
+ * bands instead of the crop profile's stage range. A new version supersedes the active one; nothing is edited.
+ * Write connection, no agent's scope, refused on any agent token, Destiny or Jason, a reason, dry_run. Audited kind `vfarm`.
+ */
+export const setMonitoringThresholdTool: ToolDefinition = {
+  name: 'set_monitoring_threshold',
+  description:
+    "Set a threshold record for one device and metric on a vFarm farm: its own warning and critical bands, owned by a named person, with an id agents and alerts cite. While a record is active the Monitoring Twin judges that metric on it (a reading in the warning band opens a warning incident, in the critical band a critical one, and the incident carries the threshold id) instead of the crop profile's stage range. A change is a new version that supersedes the active one; nothing is edited or deleted. Destiny or Jason only, refused on any agent token, a reason of 8 characters or more. dry_run shows the record and the sentence agents will say.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      farm_id: { type: 'string' },
+      device_id: { type: 'string', description: 'e.g. RACK1_WTEMP' },
+      metric: { type: 'string', description: 'The reading key as vFarm sends it, e.g. temperature.' },
+      unit: { type: 'string' },
+      warning_high: { type: 'number' },
+      critical_high: { type: 'number' },
+      warning_low: { type: 'number' },
+      critical_low: { type: 'number' },
+      owner_id: { type: 'string', description: 'Slack id of the person who owns the bands.' },
+      note: { type: 'string' },
+      reason: { type: 'string' },
+      source_link: { type: 'string' },
+      requester_user_id: { type: 'string' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['farm_id', 'device_id', 'metric', 'owner_id', 'reason', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Set a monitoring threshold record' },
+  handler: async (args, deps) => {
+    const requester = typeof args.requester_user_id === 'string' ? args.requester_user_id.trim() : '';
+    const dry = args.dry_run === true;
+    const audit = await auditOpen({ tool: 'set_monitoring_threshold', args, access: deps.access, kind: 'vfarm', requester: requester || null, dry_run: dry });
+    if (deps.agent) {
+      await auditClose(audit, { outcome: 'refused', detail: 'agent token' });
+      return { ok: false, reason: 'not_permitted', message: 'A threshold record is set by a person on the connector, never on an agent token.', audit_id: audit };
+    }
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const r = await th.set({
+      farm_id: String(args.farm_id ?? ''), device_id: String(args.device_id ?? ''), metric: String(args.metric ?? ''),
+      unit: typeof args.unit === 'string' ? args.unit : null, warning_high: num(args.warning_high), critical_high: num(args.critical_high),
+      warning_low: num(args.warning_low), critical_low: num(args.critical_low), owner_id: String(args.owner_id ?? ''),
+      note: typeof args.note === 'string' ? args.note : null, requester_user_id: requester, reason: typeof args.reason === 'string' ? args.reason : '',
+      source_link: typeof args.source_link === 'string' ? args.source_link : undefined, dry_run: dry,
+    });
+    if (!r.ok) {
+      await auditClose(audit, { outcome: 'refused', detail: r.message });
+      return { ...r, audit_id: audit };
+    }
+    const id = 'threshold' in r && r.threshold ? r.threshold.threshold_id : 'would_write' in r && r.would_write ? r.would_write.threshold_id : null;
+    await auditClose(audit, { outcome: dry ? 'dry_run' : 'applied', detail: `${id}${r.supersedes ? ` supersedes ${r.supersedes}` : ''}`, natural_id: id ?? undefined, after: r });
+    return { ...r, audit_id: audit };
+  },
+};
+
+export const UN9D_WRITE_TOOLS: ToolDefinition[] = [checkUn9dAcceptanceTool, runStressTestTool, setCropCycleTool, setMonitoringWindowTool, setMonitoringThresholdTool];

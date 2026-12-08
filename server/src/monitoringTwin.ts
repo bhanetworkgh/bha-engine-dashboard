@@ -59,6 +59,7 @@ import * as monitoringNotify from './monitoringNotify';
 import * as timers from './timers';
 import { evidenceBlock } from './evidenceRules';
 import * as windows from './monitoringWindows';
+import * as thresholds from './monitoringThresholds';
 
 export class TwinError extends Error {
   constructor(
@@ -315,6 +316,20 @@ export function checkReadings(latest: unknown, targets: Record<string, Range> | 
   return out;
 }
 
+/** Readings judged on threshold records (migration 233): the band, and the record it was judged on. */
+export function checkThresholds(latest: unknown, own: thresholds.Threshold[]) {
+  if (!isObj(latest)) return [];
+  const out: Array<{ metric: string; value: number; unit: string | null; band: thresholds.Band; threshold_id: string; warning_low: number | null; warning_high: number | null; critical_high: number | null }> = [];
+  for (const t of own) {
+    const raw = (latest as Record<string, unknown>)[t.metric];
+    const value = readingValue(raw);
+    if (value === null) continue;
+    const unit = isObj(raw) && typeof raw.unit === 'string' ? raw.unit : t.unit;
+    out.push({ metric: t.metric, value, unit, band: thresholds.bandOf(value, t), threshold_id: t.threshold_id, warning_low: t.warning_low, warning_high: t.warning_high, critical_high: t.critical_high });
+  }
+  return out;
+}
+
 const SUBSYSTEM: Record<string, string> = { offline: 'SENSOR', out_of_range: 'ENVIRONMENT', feed_silent: 'FEED', ledger_refused: 'LEDGER', rover_pass: 'ROVER' };
 
 /**
@@ -348,6 +363,7 @@ interface Fault {
   max: number | null;
   stage: string | null;
   synthetic: boolean;
+  threshold_id?: string | null;
 }
 const faultKey = (f: { farm_id: string; device_id: string | null; kind: string; metric: string | null }) => `${f.farm_id}|${f.device_id ?? ''}|${f.kind}|${f.metric ?? ''}`;
 
@@ -548,6 +564,16 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
          FROM engine_monitoring_cycles c JOIN engine_monitoring_profiles p ON p.profile_id = c.profile_id AND p.version = c.profile_version`,
     );
   const cycleOf = new Map(cycles.rows.map((c) => [c.farm_id, c]));
+    // Threshold records (migration 233): a device and metric judged on its own bands.
+    let thresholdOf = new Map<string, thresholds.Threshold>();
+    await db.query('SAVEPOINT thresholds');
+    try {
+      thresholdOf = await thresholds.active(db);
+      await db.query('RELEASE SAVEPOINT thresholds');
+    } catch (e) {
+      await db.query('ROLLBACK TO SAVEPOINT thresholds');
+      console.error(`[monitoring-twin] threshold records not read: ${(e as Error).message}`);
+    }
     // The rover's own state (INC-BAYS.MONITORING-632). Read on its own, so a database without
     // the section costs this rule and never the pass.
     const roverState = new Map<string, RoverStateRow>();
@@ -595,7 +621,11 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
           state = fr.state;
           age = fr.age_s;
         }
-        const checks = state === 'LIVE' || state === 'STALE' ? checkReadings(d.latest, st?.stage?.targets ?? null) : [];
+        const live = state === 'LIVE' || state === 'STALE';
+        const own = [...thresholdOf.values()].filter((t) => t.farm_id === f.farm_id && t.device_id === d.device_id);
+        const ownMetrics = new Set(own.map((t) => t.metric));
+        const checks = live ? checkReadings(d.latest, st?.stage?.targets ?? null).filter((c) => !ownMetrics.has(c.metric)) : [];
+        const thChecks = live ? checkThresholds(d.latest, own) : [];
         const rover = d.gone || f.unlisted || feedSilent ? null : roverState.has(`${f.farm_id}|${d.device_id}`) ? roverVerdict(roverState.get(`${f.farm_id}|${d.device_id}`), now) : null;
         if (rover?.fault) {
           faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'rover_pass', metric: rover.fault.metric, severity: 'warning', detail: rover.fault.detail, value: rover.fault.value, min: null, max: null, stage: st?.stage?.stage ?? null, synthetic: f.synthetic });
@@ -606,13 +636,16 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
         for (const c of checks.filter((x) => !x.ok)) {
           faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'out_of_range', metric: c.metric, severity: 'warning', detail: `${c.metric} ${c.value}${c.unit ? ` ${c.unit}` : ''} is outside ${c.min ?? '−∞'}–${c.max ?? '∞'} for the ${st?.stage?.stage ?? '?'} stage.`, value: c.value, min: c.min, max: c.max, stage: st?.stage?.stage ?? null, synthetic: f.synthetic });
         }
+        for (const c of thChecks.filter((x) => x.band !== 'ok')) {
+          faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'out_of_range', metric: c.metric, severity: c.band === 'critical' ? 'critical' : 'warning', detail: `${c.metric} ${c.value}${c.unit ? ` ${c.unit}` : ''} is in the ${c.band.toUpperCase()} band per threshold record ${c.threshold_id} (warning from ${c.warning_high ?? '-'}, critical from ${c.critical_high ?? '-'}).`, value: c.value, min: c.warning_low, max: c.warning_high, stage: st?.stage?.stage ?? null, synthetic: f.synthetic, threshold_id: c.threshold_id });
+        }
         await db.query(
           `INSERT INTO engine_monitoring_device_state (device_id, farm_id, state, since, age_s, checks, evaluated_at)
            VALUES ($1,$2,$3, now(), $4, $5, now())
            ON CONFLICT (farm_id, device_id) DO UPDATE SET
              since = CASE WHEN engine_monitoring_device_state.state = EXCLUDED.state THEN engine_monitoring_device_state.since ELSE now() END,
              state = EXCLUDED.state, age_s = EXCLUDED.age_s, checks = EXCLUDED.checks, evaluated_at = now()`,
-          [d.device_id, f.farm_id, state, age, JSON.stringify(checks)],
+          [d.device_id, f.farm_id, state, age, JSON.stringify([...checks, ...thChecks.map((c) => ({ metric: c.metric, value: c.value, min: c.warning_low, max: c.warning_high, unit: c.unit, ok: c.band === 'ok', band: c.band, threshold_id: c.threshold_id }))])],
         );
       }
     }
@@ -651,13 +684,20 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
     for (const f of faults) {
       const k = faultKey(f);
       if (openKeys.has(k)) {
-        await db.query(`UPDATE engine_monitoring_incidents SET last_value = $2, last_seen_at = now() WHERE incident_id = $1`, [openKeys.get(k), f.value]);
+        // A reading that moves from the warning band to the critical band raises the open incident.
+        await db.query(
+          `UPDATE engine_monitoring_incidents SET last_value = $2, last_seen_at = now(),
+                  severity = CASE WHEN $3 = 'critical' THEN 'critical' ELSE severity END,
+                  detail = CASE WHEN $3 = 'critical' AND severity <> 'critical' THEN $4 ELSE detail END
+            WHERE incident_id = $1`,
+          [openKeys.get(k), f.value, f.severity, f.detail],
+        );
         continue;
       }
       await db.query(
-        `INSERT INTO engine_monitoring_incidents (incident_id, farm_id, device_id, kind, metric, severity, detail, first_value, last_value, range_min, range_max, stage, synthetic, opened_at, last_seen_at, planned_window_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12, now(), now(), $13)`,
-        [newIncidentId(f.kind), f.farm_id, f.device_id, f.kind, f.metric, f.severity, f.detail, f.value, f.min, f.max, f.stage, f.synthetic, windows.windowFor(planned, f, now)?.window_id ?? null],
+        `INSERT INTO engine_monitoring_incidents (incident_id, farm_id, device_id, kind, metric, severity, detail, first_value, last_value, range_min, range_max, stage, synthetic, opened_at, last_seen_at, planned_window_id, threshold_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12, now(), now(), $13, $14)`,
+        [newIncidentId(f.kind), f.farm_id, f.device_id, f.kind, f.metric, f.severity, f.detail, f.value, f.min, f.max, f.stage, f.synthetic, windows.windowFor(planned, f, now)?.window_id ?? null, f.threshold_id ?? null],
       );
       opened++;
     }
@@ -1294,6 +1334,8 @@ export async function monitoringData(db: Queryable = { query }) {
     farms: farmsOut,
     // Planned maintenance windows (monitoringWindows): offline cards inside one are not posted, not outages and not downtime.
     planned_windows: await windows.recent(10).catch(() => [] as windows.MonitoringWindow[]),
+    // Threshold records (migration 233): devices judged on their own bands; agents cite the id and say `say`.
+    thresholds: await thresholds.list({}, db).catch(() => []),
     customer_service: await monitoringCst.read(db, now),
     profiles: [...byId.entries()].map(([profile_id, versions]) => ({
       profile_id,

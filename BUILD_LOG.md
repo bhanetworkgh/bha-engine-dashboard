@@ -17545,3 +17545,10 @@ Files:      server/src/mcp/un9dTools.ts
 Problem:    set_crop_cycle failed: `column "synthetic" does not exist`. engine_vfarm_farms keeps synthetic inside fields, not as a column.
 Fix:        read it as coalesce((fields->>'synthetic')::boolean, false), the same expression monitoringTwin's farm read uses. Checked on production with query_postgres: the real rack reads false.
 Decision:   no behaviour change beyond the read; storeCycle still refuses a fast clock on a real farm.
+
+## 2026-12-08 08:25 — Threshold records: RACK1_WTEMP judged on its own bands
+Intent:     Jason (C0ASMPYQLG3 1796657547.133819, DW-1796658247253-80B4) asked for a water-temperature threshold record with an id agents and alerts can cite, v1 bands warning 26.0 °C, critical 28.0 °C.
+Files:      server/src/monitoringThresholds.ts (new), server/src/migrations.ts (233), server/src/monitoringTwin.ts, server/src/mcp/un9dTools.ts, server/src/recordCheck.ts, server/test/monitoring-threshold.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    INC-VFARM.ENVIRONMENT-1796654212691-XV18 (INC-BAYS.MONITORING-1558) fired on "temperature 27.4 C is outside 18.5–26 for the fruit_set stage": the water sensor was judged on the tomato profile's air range, on a stage the rack has not reached. No place held a per-device threshold.
+Fix:        engine_monitoring_thresholds, one active record per farm, device and metric, versioned and never edited (trigger). The judging pass uses a device's record for that metric instead of the stage range; warning or critical by band; the incident carries threshold_id. Seeded TH-21dde23e-RACK1_WTEMP-temperature-v1. set_monitoring_threshold, thresholds on read_monitoring_twin with a `say` sentence, TH- ids in the record check.
+Decision:   Bands stored as Jason set them (v1, dev rack); the crop profile stays for every other metric. A new version, not an edit, so an incident's threshold_id always names the bands it was judged on.
