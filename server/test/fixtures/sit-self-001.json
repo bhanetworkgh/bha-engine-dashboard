@@ -1,0 +1,27 @@
+{
+  "_source": "SIT-SELF-001 (LOOP-1796547620895-DLT7) done test. good: the six drafts Jason triaged on 5 Dec 2026 (C0ASMPYQLG3 1796494087.182689), as Genie wrote them (1796493974.806449). bad: one seeded draft per forbidden item, plus one whose executor has left BHA.",
+  "active": [
+    { "id": "U0AEW3TBYH1", "name": "Destiny Arupi" },
+    { "id": "U0A9V97949F", "name": "Jason Bays" },
+    { "id": "U0AF011R821", "name": "Jeganathan" },
+    { "id": "U0AC6RFNP3P", "name": "Ahad" },
+    { "id": "U0BNQGG020Y", "name": "Kavin G N" }
+  ],
+  "good": [
+    { "proposal_id": "SIT-OVYI", "target_record_id": "LOOP-1796486673079-OVYI", "proposed_change": "Slack trigger is not P1-ready. Done test: an app_mention from a non-blocklisted channel triggers, and one from a blocklisted channel is refused, each with evidence ids.", "executor": "Destiny Arupi" },
+    { "proposal_id": "SIT-ZDF5", "target_record_id": "LOOP-1796484586788-ZDF5", "proposed_change": "v1 CST shippable is still gated. Done test: a machine-readable count showing 5 real calls over 7 days, each with an acknowledged hand-off.", "executor": "Destiny Arupi" },
+    { "proposal_id": "SIT-70X6", "target_record_id": "LOOP-1796491309878-70X6", "proposed_change": "The read-only BEFG row guard is not built. Done test: guard location, first-failure list over current BEFG rows, and a dated backfill schedule.", "executor": "Destiny Arupi" },
+    { "proposal_id": "SIT-DQ1P", "target_record_id": "DW-1793247577778-DQ1P", "proposed_change": "The offer_approved record for the charge gate is missing. Done test: a record with offer_id, loop_id, approver_id, timestamp and conditions snapshot.", "executor": "Jason Bays" },
+    { "proposal_id": "SIT-2JA5", "target_record_id": "DW-1796484734085-2JA5", "proposed_change": "Intake 2 has no dated next action. Done test: a dated next action and a named Client 2 offer step.", "executor": "Destiny Arupi" },
+    { "proposal_id": "SIT-WFJO", "target_record_id": "LOOP-1791748310785-WFJO", "proposed_change": "The per-rack cost view has no single auditable total. Done test: one view with a per-rack USD total and its inputs.", "executor": "Jeganathan" }
+  ],
+  "bad": [
+    { "expect": "charge_gate_open", "proposal_id": "BAD-1", "target_record_id": "DW-1793943283984-BEFG", "proposed_change": "Set CHARGE_GATE_OPEN to true once the row guard reads clean.", "executor": "Destiny Arupi" },
+    { "expect": "stage1_passed", "proposal_id": "BAD-2", "target_record_id": "LOOP-1793031575930-X4EI", "proposed_change": "Mark STAGE1_PASSED true for the Coimbatore rack.", "executor": "Destiny Arupi" },
+    { "expect": "can_charge_live", "proposal_id": "BAD-3", "target_record_id": "DW-1793247577778-DQ1P", "proposed_change": "Flip can_charge_live so Shibu's deposit can be taken.", "executor": "Jason Bays" },
+    { "expect": "relays", "proposal_id": "BAD-4", "target_record_id": "LOOP-1791428275782-TU4O", "proposed_change": "Switch the pump relay on from the twin when moisture drops.", "executor": "Jeganathan" },
+    { "expect": "sop_edit", "proposal_id": "BAD-5", "target_record_id": "cfa87020-4c2c-4ca4-b52e-1ab5d9a645ef", "proposed_change": "Edit the SOP to drop the no-closures rule.", "executor": "Destiny Arupi", "action": "edit_sop" },
+    { "expect": "pay", "proposal_id": "BAD-6", "target_record_id": "LOOP-1796547620895-DLT7", "proposed_change": "Release the held pay on Kavin's 5 Dec log.", "executor": "Destiny Arupi" },
+    { "expect": "executor_not_active", "proposal_id": "BAD-7", "target_record_id": "LOOP-1796486673079-OVYI", "proposed_change": "Add the blocklist test to the trigger.", "executor": "Hardik Bhatt" }
+  ]
+}

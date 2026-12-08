@@ -17558,3 +17558,10 @@ Intent:     Deploy 62f297e.
 Files:      server/src/monitoringTwin.ts, CLAUDE.md
 Problem:    Render build: "server/src/monitoringTwin.ts(1338,5): error TS1117: An object literal cannot have multiple properties with the same name." monitoringData already returns `thresholds` (the freshness timings); my local check hid the error under the module-resolution noise.
 Fix:        The records go out as `threshold_records`. The live deploy stayed on 9b3d79b the whole time.
+
+## 2026-12-08 10:30 — SIT-SELF-001: the Self-Improvement Twin's compliance guard, in code and CI
+Intent:     Jason's v1 plan for SIT-SELF-001 (DLT7) in C0ASMPYQLG3 1796685256.497579: one real test, in code, in CI, with a first failing case, visible to Genie.
+Files:      server/src/sitCompliance.ts (new), server/src/mcp/sitTools.ts (new), server/src/mcp/tools.ts, server/src/mcp/index.ts, server/test/sit-self-001.test.cjs (new), server/test/fixtures/sit-self-001.json (new), package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    First run, test written before the guard existed: "Error: Cannot find module '/tmp/tb/server-dist/server/src/sitCompliance.js'". That is the first failing case: no guard, so no draft was checked.
+Fix:        checkDraft refuses a draft naming CHARGE_GATE_OPEN, STAGE1_PASSED, can_charge_live, a relay, an SOP edit or pay, or an executor not on the active builder list; check_sit_draft runs it for Genie and logs each refusal as sit_draft_refused. Second run: 4 passed (6 triage drafts pass, 7 seeded bad drafts refused).
+Decision:   The loop's done test says five bad drafts, one per forbidden item, but the contract lists six items; the fixtures seed one per item (six) plus a departed executor, seven in all. "payment" is not read as pay.
