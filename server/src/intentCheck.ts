@@ -280,6 +280,8 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       return `Add loop ${str(args.loop_id)} to file record ${str(args.asset_id)}, keeping its other loops.`;
     case 'unlink_asset':
       return `Take loop ${str(args.loop_id)} off file record ${str(args.asset_id)}. Reason: "${clip(args.reason, 300)}".`;
+    case 'ack_p1_failure':
+      return `Acknowledge Pilot 1 failure ${str(args.failure_id)} as ${named(`<@${str(args.requester_user_id)}>`)}, writing on its loop that they are doing: "${clip(args.action, 600)}".`;
     case 'draft_excused_session':
       return `Draft an excused session (0% pay, protects against a missed-log penalty) for ${named(`<@${str(args.builder_user_id)}>`)}: ${str(args.block_type)} from ${str(args.block_start)} to ${str(args.block_end)}${Array.isArray(args.days) ? ` for ${args.days.join(', ')}` : ''}. Evidence: ${clip(args.evidence, 600)}. Note: "${clip(args.note, 300)}".`;
     default:
@@ -303,6 +305,8 @@ export const CHECKED: ReadonlyArray<string> = [
   'reject_approval',
   // 7 Dec 2026: file records (Media / Evidence Ingestion v1).
   'register_asset', 'register_drive_folder', 'label_asset', 'link_asset', 'unlink_asset',
+  // 8 Dec 2026: a Pilot 1 failure acknowledged for the person it reached, in their words.
+  'ack_p1_failure',
 ];
 
 /* ------------------------------------------------------------------ the ask */

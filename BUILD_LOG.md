@@ -17572,3 +17572,10 @@ Files:      server/src/migrations.ts (234), server/src/buildGate.ts, server/src/
 Problem:    The migration was first inserted into the migrate() function (the file's last "];" was not the list's end); moved into MIGRATIONS. runStateTools logged outcome 'accepted', which engine_writes does not allow: "Type '"accepted" | "dry_run"' is not assignable".
 Fix:        Migration 234 placed after 233; run-state saves log inserted / updated / read.
 Decision:   No new storage for feedback: the existing gate rows carry it (Jason's "no new storage layer"). proposal_ref filters as a prefix so "SIT-SELF-003" finds every gate for it. A SIT-SELF ref is forced to lane SELF_IMPROVEMENT. Paging slices the same compact answer agents already read, so the pages and the whole read cannot disagree.
+
+## 2026-12-08 11:40 — P1_FAILURE escalation, live
+Intent:     Jason's P1_FAILURE escalation (C0ASMPYQLG3 1796585151.549819): detect failures on the Pilot 1 gates from the records and DM Destiny, then Jason after 60 minutes, then Jegan, with an acknowledgement that writes on the loop.
+Files:      server/src/p1Failure.ts (new), server/src/mcp/p1FailureTools.ts (new), server/src/migrations.ts (235), server/src/index.ts, server/src/mcp/tools.ts, server/src/mcp/index.ts, server/src/intentCheck.ts, server/test/p1-failure.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md.
+Problem:    Nothing in the engine watched for a Pilot 1 failure; the escalation existed only as Genie's draft SOP, and Genie cannot make code live.
+Fix:        A five-minute sweep, state-based (no backfill: today's records show no failure, checked before deploy), one row per failure keyed so it opens once, tiers claimed before each DM.
+Decision:   Detection reads records only. The gates and buyers are listed in code. Copy over-claims are not detected here; form2Line already says only "attempted". An acknowledgement must be by someone the failure has reached.

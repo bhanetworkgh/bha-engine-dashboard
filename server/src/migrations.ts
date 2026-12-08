@@ -6147,6 +6147,41 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE INDEX IF NOT EXISTS engine_agent_run_state_open ON engine_agent_run_state (agent, status, updated_at DESC)`,
     ],
   },
+  {
+    // P1_FAILURE (8 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1796585151.549819): one row per thing wrong on a Pilot 1
+    // gate, open until the records no longer show it, with which tier has been told and when and who acknowledged.
+    id: 235,
+    name: 'engine_p1_failures: Pilot 1 gate failures and their escalation (8 Dec 2026, Destiny)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_p1_failures (
+         failure_id      text PRIMARY KEY,
+         failure_key     text NOT NULL,
+         kind            text NOT NULL,
+         client          text NOT NULL,
+         gate            text NOT NULL,
+         record_id       text NOT NULL,
+         loop_id         text NOT NULL,
+         what            text NOT NULL,
+         failed_at       timestamptz,
+         required_action text NOT NULL,
+         target          text,
+         status          text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'acknowledged', 'resolved')),
+         tier            int NOT NULL DEFAULT 0 CHECK (tier BETWEEN 0 AND 3),
+         tier1_at        timestamptz,
+         tier2_at        timestamptz,
+         tier3_at        timestamptz,
+         acked_at        timestamptz,
+         acked_by        text,
+         ack_action      text,
+         resolved_at     timestamptz,
+         resolve_reason  text,
+         history         jsonb NOT NULL DEFAULT '[]'::jsonb,
+         detected_at     timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_p1_failures_live ON engine_p1_failures (failure_key) WHERE status <> 'resolved'`,
+      `CREATE INDEX IF NOT EXISTS engine_p1_failures_status ON engine_p1_failures (status, detected_at DESC)`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

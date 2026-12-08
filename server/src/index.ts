@@ -129,6 +129,7 @@ import * as blockerAlerts from './blockerAlerts';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
 import * as proofWatch from './proofWatch';
+import * as p1Failure from './p1Failure';
 import * as acceptanceCheckTools from './mcp/acceptanceCheckTools';
 import * as renewalReminder from './renewalReminder';
 import * as skillWatch from './skillWatch';
@@ -4287,6 +4288,7 @@ async function boot(): Promise<void> {
     patternCapture.startSweeping();
     codexGap.startSweeping();
     proofWatch.startSweeping();
+    p1Failure.startSweeping();
     watchPenalty.startSweeping();
     changeAnnounce.startSweeping();
     blockerAlerts.startSweeping();
