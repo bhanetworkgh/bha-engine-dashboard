@@ -10,6 +10,7 @@ import * as board from '../incomeBoard';
 import * as knowledge from '../knowledgeCapture';
 import * as mirror from '../mirror';
 import { auditClose, auditOpen } from './writeTools';
+import { pageList } from '../buildGate';
 import type { ToolDefinition } from './tools';
 
 /**
@@ -43,21 +44,44 @@ export function compactForAgent(r: Record<string, any>, blocked: Record<string, 
   };
 }
 
+export const PARTS = ['fields', 'blocking', 'gates', 'items', 'sections', 'owner_views', 'this_week', 'cst', 'blocked_loops', 'knowledge_capture'] as const;
+
+/** How large each part of the compact board is, so a reader can ask for one at a time. Pure. */
+export function partsIndex(compact: Record<string, any>) {
+  return PARTS.map((p) => {
+    const v = p === 'blocked_loops' ? compact.blocked_loops?.rows : p === 'knowledge_capture' ? compact.knowledge_capture?.rows : compact[p];
+    return { part: p, rows: Array.isArray(v) ? v.length : null, chars: JSON.stringify(v ?? null).length };
+  });
+}
+
 export const readIncomeBoard: ToolDefinition = {
   name: 'read_income_board',
   description: `The Production-Income Board (${board.BOARD_KEY}), Jason's reference for what gets worked on and who gets paid. Answers "${board.QUESTION}: Yes or No", and when No, every blocker by its id (LOOP-, DW-, or one of two gates: a real Stage 1 record passed, and real buyers may be charged) with its status, lane, owner and target date, fields (Ready_for_first_paid_pilot, STAGE1_PASSED, CHARGE_GATE_OPEN, read from the records only, never set by hand), sections (Jason's seven, each with the item ids done and remaining), owner_views (what Ahad, Jegan, Kavin, Hardik and Destiny, and Jason each owe that blocks Pilot 1, soonest first), this_week (items moved, dates slipped, stalled CST loops), each item with its section, impact (BLOCKS_PILOT_1 or QUALITY_OF_LIFE), target_date and date_state (set, date_to_set, slipped with days_slipped, closed), plus a CST lane summary (open loops, moving and stalled, open watches), and blocked_loops: every open loop marked blocked, with what blocks it, its unblock date (late when past), lane, tag, why and owner. Each item's state is read from its own loop or watch now. blocked_loops is a summary by design (the counts over every blocked loop, then the 25 that matter most: late first, then those that stop the paid pilot): say how many of how many are shown, never that the read was cut; the evening report and the blocker tags are built from the full list on the dashboard, not from this read. blocked_owner (a name or Slack id) returns that person's blocked loops in full; full: true returns every one. knowledge_capture is every piece of knowledge only one person holds that the pilot needs written down: holder, area, where it lives, mark (BLOCKS_PILOT_1 or KNOWLEDGE_CAPTURE_REQUIRED), who picks it up, handover date, status and proof; a row with to_confirm set was drafted from the records and not yet confirmed by its holder, so say so. The answer is compact by default (every id, owner, status and date, long texts shortened, the whole board, never a cut read); detail: true returns every field. Quote ready and why as given, and link a blocker by its link. Read only.`,
-  inputSchema: { type: 'object', properties: { full: { type: 'boolean', description: 'Every blocked loop, not the short list. Large.' }, blocked_owner: { type: 'string', description: "One person's blocked loops in full: a name (Jegan) or Slack id." }, detail: { type: 'boolean', description: 'Every field of every item and knowledge row, as the page has them. About 100,000 characters.' } }, additionalProperties: false },
+  inputSchema: { type: 'object', properties: { full: { type: 'boolean', description: 'Every blocked loop, not the short list. Large.' }, blocked_owner: { type: 'string', description: "One person's blocked loops in full: a name (Jegan) or Slack id." }, detail: { type: 'boolean', description: 'Every field of every item and knowledge row, as the page has them. About 100,000 characters.' }, part: { type: 'string', enum: [...PARTS], description: 'One part of the board only, so a large read fits. A list part (blocking, items, gates, blocked_loops, knowledge_capture) is paged with offset and limit; blocked_loops pages every blocked loop (or blocked_owner\'s), not the short list.' }, offset: { type: 'number', description: 'With part: where the page starts (the last answer\'s next_offset).' }, limit: { type: 'number', description: 'With part: rows per page. Default 25, at most 100.' } }, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read the Production-Income Board' },
   handler: async (args, deps) => {
     const t0 = Date.now();
     const [r, all, kc] = await Promise.all([board.read(), board.blockers(), knowledge.read()]);
     const owner = typeof args.blocked_owner === 'string' && args.blocked_owner.trim() ? args.blocked_owner : null;
     const blocked = args.full === true ? all : owner ? board.ownerBlockers(all, owner) : board.shortBlockers(all);
+    // Paging (8 Dec 2026, Jason's v1 refinement plan, C0CMPB01EQN 1796687221.467579): one part at a time, a list part
+    // a page at a time with its total and the exact next call, so a planning run never reads a cut board.
+    const part = typeof args.part === 'string' ? args.part : '';
+    if (part) {
+      const compact = compactForAgent(r as any, (owner ? board.ownerBlockers(all, owner) : all) as any, kc as any) as Record<string, any>;
+      const value = part === 'blocked_loops' ? compact.blocked_loops.rows : part === 'knowledge_capture' ? compact.knowledge_capture.rows : compact[part];
+      await mirror.logWrite({ endpoint: 'mcp:read_income_board', kind: 'income_board', method: 'MCP', key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read', detail: `part ${part}`, ms: Date.now() - t0 }).catch(() => undefined);
+      if (!Array.isArray(value)) return { ok: true, part, [part]: value ?? null, ready: r.ready, parts: partsIndex(compact) };
+      const { rows, ...page } = pageList(value, args.offset, args.limit, 25, 100);
+      const next_call = page.next_offset === null ? null : `read_income_board ${JSON.stringify({ part, ...(owner ? { blocked_owner: owner } : {}), offset: page.next_offset, limit: page.returned || 25 })}`;
+      return { ok: true, part, ready: r.ready, ...page, rows, next_call, ...(part === 'knowledge_capture' ? { counts: { ...compact.knowledge_capture, rows: undefined } } : {}), ...(part === 'blocked_loops' ? { counts: { ...compact.blocked_loops, rows: undefined } } : {}), parts: partsIndex(compact) };
+    }
     await mirror
       .logWrite({ endpoint: 'mcp:read_income_board', kind: 'income_board', method: 'MCP', key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read', detail: `${r.ready} ${r.blocking.length} blocking`, ms: Date.now() - t0 })
       .catch(() => undefined);
     if (args.detail === true) return { ok: true, ...r, blocked_loops: blocked, knowledge_capture: kc };
-    return { ok: true, ...compactForAgent(r as any, blocked as any, kc as any) };
+    const compact = compactForAgent(r as any, blocked as any, kc as any) as Record<string, any>;
+    return { ok: true, ...compact, size_chars: JSON.stringify(compact).length, parts: partsIndex(compact), paging: 'If this answer is too large to read whole, ask one part at a time (part, offset, limit); each list part answers total, next_offset and next_call.' };
   },
 };
 

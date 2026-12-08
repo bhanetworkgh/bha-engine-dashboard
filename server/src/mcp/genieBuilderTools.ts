@@ -28,7 +28,11 @@ export const readGenieBuilder: ToolDefinition = {
       requester_id: { type: 'string', description: 'Slack id of who asked for the build.' },
       search: { type: 'string', description: 'Words in the id, plan, build_ref, reason or reuse check.' },
       gate_id: { type: 'string', description: 'One start-a-build gate, BG-...: returned whole, and nothing else.' },
-      limit: { type: 'number', description: 'Rows to return, newest first. Default 50, at most 200. The summary is always over every row.' },
+      lane: { type: 'string', description: 'Build gates in this lane only (e.g. SELF_IMPROVEMENT), with their feedback: used / not used, reasons, not_used_category, choice, builder_decision and usefulness ratings. Answers the gates view, not the interactions.' },
+      proposal_ref: { type: 'string', description: 'Build gates answering this proposal: "SIT-SELF-003:LOOP-..." or just its start, "SIT-SELF-003". With or without lane.' },
+      part: { type: 'string', enum: ['build_trail', 'reuse_check', 'builder_trail', 'build_gates', 'summary', 'interactions'], description: 'One part of the answer only, so a large read fits: interactions is paged with offset and limit.' },
+      offset: { type: 'number', description: 'Where the page starts (the last answer\'s next_offset). For interactions, or the gates view.' },
+      limit: { type: 'number', description: 'Rows to return, newest first. Default 50, at most 200 (the gates view: 20, at most 100). The summary is always over every row.' },
     },
     additionalProperties: false,
   },
@@ -48,7 +52,27 @@ export const readGenieBuilder: ToolDefinition = {
       if (!gate) return { ok: false, reason: 'gate_not_found', message: `No build gate ${gateId} is held. Gate ids look like BG-1796244489976-3E8K.` };
       return { ok: true, gate, how_to_answer: 'This is the gate as the table holds it now: quote its choice, outcome, exempt and status from here.' };
     }
+    // The SELF_IMPROVEMENT feedback view (8 Dec 2026, Jason's v1 contract, C0CMPB01EQN 1796687221.467579).
+    const laneArg = typeof args.lane === 'string' ? args.lane.trim() : '';
+    const refArg = typeof args.proposal_ref === 'string' ? args.proposal_ref.trim() : '';
+    if (laneArg || refArg) {
+      const f = await buildGate.feedback({ lane: laneArg || null, proposal_ref: refArg || null, offset: args.offset as number, limit: args.limit as number });
+      await mirror.logWrite({
+        endpoint: 'mcp:read_genie_builder', kind: 'genie_builder', method: 'MCP',
+        key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read',
+        detail: `gates lane=${laneArg || '-'} proposal_ref=${refArg || '-'}: ${String(f.total)} held`, ms: Date.now() - t0,
+      });
+      return {
+        ok: true,
+        view: 'build_gates_feedback',
+        ...f,
+        next_call: f.next_offset === null ? null : `read_genie_builder ${JSON.stringify({ ...(laneArg ? { lane: laneArg } : {}), ...(refArg ? { proposal_ref: refArg } : {}), offset: f.next_offset })}`,
+        how_to_answer: 'Quote feedback.line first, then used / not used, the not_used_category and choice counts, the reasons and the ratings. Zero gates means none carries this lane or proposal_ref yet, not that no builds happened. Never fill this from the generic build_trail.',
+      };
+    }
+    const part = typeof args.part === 'string' ? args.part : '';
     const limit = typeof args.limit === 'number' ? Math.max(1, Math.min(200, Math.floor(args.limit))) : 50;
+    const offset = typeof args.offset === 'number' && args.offset > 0 ? Math.floor(args.offset) : 0;
     const r = await genieBuilder.read({
       rail_id: typeof args.rail_id === 'string' ? args.rail_id.trim() || null : null,
       interaction_id: typeof args.interaction_id === 'string' ? args.interaction_id.trim() || null : null,
@@ -56,16 +80,29 @@ export const readGenieBuilder: ToolDefinition = {
       used_genie: typeof args.used_genie === 'boolean' ? args.used_genie : null,
       requester_id: typeof args.requester_id === 'string' ? args.requester_id.trim() || null : null,
       search: typeof args.search === 'string' ? args.search.trim() || null : null,
-      limit,
+      limit: 500,
     });
+    const { rows: interactions, ...page } = buildGate.pageList(r.interactions as unknown[], offset, limit, 50, 200);
+    const filterArgs = Object.fromEntries(['rail_id', 'interaction_id', 'surface', 'used_genie', 'requester_id', 'search'].filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
+    const nextCall = page.next_offset === null ? null : `read_genie_builder ${JSON.stringify({ ...filterArgs, part: 'interactions', offset: page.next_offset, limit })}`;
+    const partsIndex = (['build_trail', 'reuse_check', 'builder_trail', 'build_gates', 'summary'] as const).map((k) => ({ part: k, chars: JSON.stringify((r as Record<string, unknown>)[k] ?? null).length }));
     await mirror.logWrite({
       endpoint: 'mcp:read_genie_builder', kind: 'genie_builder', method: 'MCP',
       key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read',
       detail: `${r.returned} of ${r.held} interaction(s); ${r.summary.all.counted_toward_proof} counted toward the proof`, ms: Date.now() - t0,
     });
+    if (part) {
+      const body = part === 'interactions' ? { interactions, interactions_page: { ...page, next_call: nextCall } } : { [part]: (r as Record<string, unknown>)[part] };
+      return { ok: true, part, ...body, parts: partsIndex, held: r.held };
+    }
     return {
       ok: true,
       ...r,
+      interactions,
+      returned: page.returned,
+      interactions_page: { ...page, next_call: nextCall },
+      parts: partsIndex,
+      paging: 'Too large to read whole? Ask one part at a time (part: build_trail, reuse_check, builder_trail, build_gates, summary or interactions); interactions is paged with offset and limit, and next_call names the next page.',
       how_to_answer: 'To say how many builds Genie has done, quote build_trail.builds and its ratings. To say whether the reuse check runs, quote reuse_check. interactions and summary are the separate Genie Builder record; an empty or filtered read of them never means no builds.',
     };
   },
@@ -149,6 +186,8 @@ export const startBuild: ToolDefinition = {
       requester_user_id: { type: 'string', description: 'Slack id of the person starting the build.' },
       surface: { type: 'string', enum: ['claude_code', 'genie_slack', 'genie_chat', 'other'], description: 'Default claude_code.' },
       build_ref: { type: 'string', description: 'The loop, PR, workflow or Codex id the build is for.' },
+      lane: { type: 'string', description: 'The lane the build serves, e.g. SELF_IMPROVEMENT. A SIT-SELF proposal_ref sets it to SELF_IMPROVEMENT.' },
+      proposal_ref: { type: 'string', description: 'The proposal this build answers, "<proposal id>:<loop id>", e.g. SIT-SELF-003:LOOP-1796547660588-094C. The loop must be held. Its used / not used answer is the feedback read_genie_builder shows by lane and proposal_ref.' },
       route: { type: 'string', description: 'The debrief route: the n8n workflow, tool or code path this build uses or proposes (e.g. "n8n workflow lON0a0xdXze2GaxK", "dashboard tool update_record", "bha_cst PR on engine/src/...").' },
       outside_sources: { type: 'array', items: { type: 'string' }, description: 'The debrief\'s outside sources: each outside or public source read for this build (an outside digest item, a web page, a vendor doc, an RSS feed). An empty list says none was read.' },
       dry_run: { type: 'boolean' },
@@ -160,7 +199,7 @@ export const startBuild: ToolDefinition = {
   handler: async (args, deps) => {
     const requester = sv(args.requester_user_id, 40) || null;
     const dry = args.dry_run === true;
-    return gateCall('start_build', args, deps, requester, dry, () => buildGate.start({ surface: sv(args.surface, 20) || 'claude_code', requester: requester ?? '', text: sv(args.text, 6000), build_ref: sv(args.build_ref, 200) || null, route: sv(args.route, 600) || null, outside_sources: args.outside_sources, dry_run: dry }));
+    return gateCall('start_build', args, deps, requester, dry, () => buildGate.start({ surface: sv(args.surface, 20) || 'claude_code', requester: requester ?? '', text: sv(args.text, 6000), build_ref: sv(args.build_ref, 200) || null, lane: sv(args.lane, 40) || null, proposal_ref: sv(args.proposal_ref, 80) || null, route: sv(args.route, 600) || null, outside_sources: args.outside_sources, dry_run: dry }));
   },
 };
 
@@ -218,7 +257,10 @@ export const recordBuildOutcome: ToolDefinition = {
     properties: {
       gate_id: { type: 'string' },
       used: { type: 'boolean' },
-      reason: { type: 'string' },
+      reason: { type: 'string', description: 'outcome_reason: why. Required (10 characters or more) when used is false.' },
+      not_used_category: { type: 'string', enum: ['missing_tool', 'trust', 'too_slow', 'ux', 'not_applicable', 'other'], description: 'With used false: what kind of reason.' },
+      builder_decision: { type: 'string', enum: ['accepted', 'modified', 'rejected'], description: 'What the builder did with the plan.' },
+      usefulness_rating: { type: 'integer', minimum: 1, maximum: 5, description: 'How useful the recommendation was, 1 to 5.' },
       interaction_id: { type: 'string' },
       route: { type: 'string', description: 'The debrief route: the n8n workflow, tool or code path this build uses or proposes (e.g. "n8n workflow lON0a0xdXze2GaxK", "dashboard tool update_record", "bha_cst PR on engine/src/...").' },
       outside_sources: { type: 'array', items: { type: 'string' }, description: 'The debrief\'s outside sources: each outside or public source read for this build (an outside digest item, a web page, a vendor doc, an RSS feed). An empty list says none was read.' },
@@ -232,7 +274,7 @@ export const recordBuildOutcome: ToolDefinition = {
   handler: async (args, deps) => {
     const requester = sv(args.requester_user_id, 40) || null;
     const dry = args.dry_run === true;
-    return gateCall('record_build_outcome', args, deps, requester, dry, () => buildGate.outcome({ gate_id: sv(args.gate_id, 40), used: args.used, reason: sv(args.reason, 2000) || null, route: sv(args.route, 600) || null, outside_sources: args.outside_sources, by: requester ?? '', interaction_id: sv(args.interaction_id, 80) || null, dry_run: dry }));
+    return gateCall('record_build_outcome', args, deps, requester, dry, () => buildGate.outcome({ gate_id: sv(args.gate_id, 40), used: args.used, reason: sv(args.reason, 2000) || null, not_used_category: args.not_used_category, builder_decision: args.builder_decision, usefulness_rating: args.usefulness_rating, route: sv(args.route, 600) || null, outside_sources: args.outside_sources, by: requester ?? '', interaction_id: sv(args.interaction_id, 80) || null, dry_run: dry }));
   },
 };
 

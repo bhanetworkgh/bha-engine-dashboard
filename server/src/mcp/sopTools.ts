@@ -375,7 +375,7 @@ export const readSopTool: ToolDefinition = {
   inputSchema: {
     type: 'object',
     properties: {
-      id: { type: 'string', description: 'The SOP\'s BHARAG document id (a UUID).' },
+      id: { type: 'string', description: 'The SOP\'s BHARAG document id (a UUID), or its first 6 or more characters (e.g. 0e0128ce): one match is read, several are named.' },
       title: { type: 'string', description: 'The SOP\'s exact title, e.g. "SOP -- Operator Playbook: Destiny Arupi (Engine Steward)". Case and punctuation do not matter.' },
     },
     additionalProperties: false,

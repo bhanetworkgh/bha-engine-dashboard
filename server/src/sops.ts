@@ -170,8 +170,28 @@ export type SopDocResult =
   | { ok: false; status: number; reason: string };
 
 /** One SOP's full text. Refused for a document whose title is not an SOP: this is not a general BHARAG reader. */
-export async function doc(id: string): Promise<SopDocResult> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, status: 400, reason: 'An SOP id is a BHARAG document id (a UUID).' };
+/**
+ * A short SOP id, as people quote them ("0e0128ce", 8 Dec 2026, Jason in C0CMPB01EQN 1796687221.467579), matched to
+ * the full BHARAG id. Pure: exactly one SOP whose id starts with it is a match; none or several is said, never picked.
+ */
+export function matchShortId(short: string, list: Array<{ id: string; title: string }>): { ok: true; id: string } | { ok: false; status: number; reason: string; matches?: Array<{ id: string; title: string }> } {
+  const s = short.trim().toLowerCase();
+  if (!/^[0-9a-f][0-9a-f-]{5,34}$/.test(s)) return { ok: false, status: 400, reason: 'An SOP id is a BHARAG document id (a UUID), or its first 6 or more characters (e.g. 0e0128ce).' };
+  const hits = list.filter((x) => x.id.toLowerCase().startsWith(s));
+  if (hits.length === 1) return { ok: true, id: hits[0].id };
+  if (!hits.length) return { ok: false, status: 404, reason: `No SOP id starts with ${s}.` };
+  return { ok: false, status: 409, reason: `${hits.length} SOP ids start with ${s}; send more of the id.`, matches: hits.map((x) => ({ id: x.id, title: x.title })) };
+}
+
+export async function doc(idIn: string): Promise<SopDocResult> {
+  let id = idIn.trim();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    const list = await read();
+    if (!list.ok) return { ok: false, status: 502, reason: `The SOP list could not be read to match a short id: ${list.error ?? 'unknown error'}` };
+    const m = matchShortId(id, list.sops);
+    if (!m.ok) return { ok: false, status: m.status, reason: m.matches ? `${m.reason} ${m.matches.map((x) => `${x.id} (${x.title})`).join('; ')}` : `${m.reason}${list.complete ? '' : ' The SOP list was read only in part, so it may be among the ones not read.'}` };
+    id = m.id;
+  }
   if (!process.env[keyVar()]?.trim()) return { ok: false, status: 503, reason: `Neither ${SOPS_KEY_VAR} nor ${bharag.INGEST_KEY_VARS[WORKSPACE]} is set on this server.` };
   let d: bharag.WorkspaceDocument | null;
   try {

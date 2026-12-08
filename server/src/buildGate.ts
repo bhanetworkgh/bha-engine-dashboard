@@ -88,6 +88,89 @@ const str = (v: unknown, n = 400) => (typeof v === 'string' ? v.replace(/\s+/g, 
  * hardware tied to the vFarm Twin; media patterns meant for reuse or automation. P1 is tagged by its loop: a build
  * that names a loop or watch on the Income Board is P1. Pure: the Income Board ids are passed in.
  */
+/* ------------------------------------------------- SELF_IMPROVEMENT feedback (8 Dec 2026, v1 contract) */
+
+/**
+ * Jason's v1 SELF_IMPROVEMENT feedback contract (8 Dec 2026, C0CMPB01EQN 1796687221.467579): the gate that answers a
+ * Twin proposal carries lane SELF_IMPROVEMENT and proposal_ref "SIT-SELF-00x:LOOP-...", and its outcome carries
+ * outcome, outcome_reason, not_used_category, builder_decision, usefulness_rating, decided_by, decided_at and
+ * interaction_id. read_genie_builder filters on lane and proposal_ref and shows the feedback before the next proposal.
+ */
+export const GATE_LANES = ['RT', 'NS', 'VFARM_HARDWARE', 'KIOSK', 'CAD_API', 'MEDIA', 'GENIE', 'CST', 'BAYS', 'CAPITAL', 'SELF_IMPROVEMENT', 'UNASSIGNED'] as const;
+export const GATE_NOT_USED = ['missing_tool', 'trust', 'too_slow', 'ux', 'not_applicable', 'other'] as const;
+export const GATE_DECISIONS = ['accepted', 'modified', 'rejected'] as const;
+const PROPOSAL_RE = /^([A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-\d{3}):(LOOP-\d{13}-[A-Z0-9]{4})$/;
+
+/** The lane and proposal_ref a gate may carry, checked. Pure. A SIT-SELF proposal is always lane SELF_IMPROVEMENT. */
+export function proposalTags(laneIn: unknown, refIn: unknown): { ok: true; lane: string | null; proposal_ref: string | null; loop_id: string | null } | { ok: false; reason: string; message: string } {
+  const lane = typeof laneIn === 'string' && laneIn.trim() ? laneIn.trim().toUpperCase().replace(/[\s-]+/g, '_') : null;
+  const ref = typeof refIn === 'string' && refIn.trim() ? refIn.trim() : null;
+  if (lane && !(GATE_LANES as readonly string[]).includes(lane)) return { ok: false, reason: 'bad_lane', message: `lane is one of ${GATE_LANES.join(', ')}.` };
+  if (!ref) return { ok: true, lane, proposal_ref: null, loop_id: null };
+  const m = PROPOSAL_RE.exec(ref);
+  if (!m) return { ok: false, reason: 'bad_proposal_ref', message: 'proposal_ref is "<proposal id>:<loop id>", e.g. SIT-SELF-003:LOOP-1796547660588-094C.' };
+  const sit = m[1].startsWith('SIT-SELF-');
+  if (sit && lane && lane !== 'SELF_IMPROVEMENT') return { ok: false, reason: 'lane_mismatch', message: `${m[1]} is a Self-Improvement Twin proposal, so its lane is SELF_IMPROVEMENT, not ${lane}.` };
+  return { ok: true, lane: lane ?? (sit ? 'SELF_IMPROVEMENT' : null), proposal_ref: ref, loop_id: m[2] };
+}
+
+/** The feedback over a set of answered and open gates, as the v1 contract asks it shown. Pure. */
+export function feedbackSummary(rows: Row[]) {
+  const count = (key: string) => {
+    const out: Record<string, number> = {};
+    for (const r of rows) {
+      const v = r[key];
+      if (v === null || v === undefined || v === '') continue;
+      out[String(v)] = (out[String(v)] ?? 0) + 1;
+    }
+    return out;
+  };
+  const answered = rows.filter((r) => r.outcome);
+  const ratings = rows.map((r) => (r.usefulness_rating === null || r.usefulness_rating === undefined ? null : Number(r.usefulness_rating))).filter((n): n is number => n !== null && Number.isFinite(n));
+  return {
+    gates: rows.length,
+    answered: answered.length,
+    awaiting_answer: rows.length - answered.length,
+    used: rows.filter((r) => r.outcome === 'used').length,
+    not_used: rows.filter((r) => r.outcome === 'not_used').length,
+    not_used_category: count('not_used_category'),
+    choice: count('choice'),
+    builder_decision: count('builder_decision'),
+    usefulness: { rated: ratings.length, average: ratings.length ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10 : null, by_rating: count('usefulness_rating') },
+    reasons: answered.filter((r) => r.outcome_reason).slice(0, 5).map((r) => ({ gate_id: r.gate_id, outcome: r.outcome, reason: String(r.outcome_reason).slice(0, 300) })),
+    line: rows.length
+      ? `SELF_IMPROVEMENT feedback rows: ${rows.length} (${rows.filter((r) => r.outcome === 'used').length} used, ${rows.filter((r) => r.outcome === 'not_used').length} not used, ${rows.length - answered.length} not answered yet).`
+      : 'SELF_IMPROVEMENT feedback rows: 0 (no gate carries this lane or proposal_ref yet).',
+  };
+}
+
+/** Gates by lane and/or proposal_ref (a prefix: "SIT-SELF-003" matches "SIT-SELF-003:LOOP-..."), paged, with the feedback over every match. */
+export async function feedback(o: { lane?: string | null; proposal_ref?: string | null; offset?: number; limit?: number }, db: Queryable = { query } as Queryable): Promise<Row> {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  const lane = o.lane ? o.lane.trim().toUpperCase().replace(/[\s-]+/g, '_') : null;
+  if (lane) { params.push(lane); where.push(`lane = $${params.length}`); }
+  if (o.proposal_ref && o.proposal_ref.trim()) { params.push(o.proposal_ref.trim()); where.push(`strpos(coalesce(proposal_ref, ''), $${params.length}) = 1`); }
+  const r = await db.query<Row>(
+    `SELECT gate_id, surface, requester, lane, proposal_ref, build_ref, status, choice, choice_target, choice_reason, choice_by, chosen_at,
+            outcome, outcome_reason, not_used_category, builder_decision, usefulness_rating, outcome_by AS decided_by, outcome_at AS decided_at,
+            interaction_id, in_scope, top_score, created_at, left(text, 400) AS text
+       FROM engine_build_gates${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC`,
+    params,
+  );
+  const { rows: gates, ...page } = pageList(r.rows, o.offset, o.limit, 20, 100);
+  return { filter: { lane, proposal_ref: o.proposal_ref?.trim() || null }, feedback: feedbackSummary(r.rows), ...page, gates };
+}
+
+/** One page of a list, with the total and where the next page starts (null when this is the last). Pure. */
+export function pageList<T>(rows: T[], offsetIn: unknown, limitIn: unknown, def: number, max: number): { total: number; offset: number; returned: number; next_offset: number | null; rows: T[] } {
+  const offset = typeof offsetIn === 'number' && offsetIn > 0 ? Math.floor(offsetIn) : 0;
+  const limit = typeof limitIn === 'number' && limitIn > 0 ? Math.min(max, Math.floor(limitIn)) : def;
+  const slice = rows.slice(offset, offset + limit);
+  const next = offset + slice.length < rows.length ? offset + slice.length : null;
+  return { total: rows.length, offset, returned: slice.length, next_offset: next, rows: slice };
+}
+
 export function inGenieBuilderScope(b: { text?: string | null; build_ref?: string | null; income_board_ids?: Iterable<string> }): { in_scope: boolean; why: string[] } {
   const text = `${b.text ?? ''} ${b.build_ref ?? ''}`;
   const why: string[] = [];
@@ -301,7 +384,7 @@ async function event(type: string, gate: string, actor: string, detail: Row): Pr
   }
 }
 
-export interface StartInput { surface?: string; requester?: string; text?: string; build_ref?: string | null; source_ref?: string | null; thread?: string | null; exclude_submission_id?: string | null; ask_key?: string | null; route?: string | null; outside_sources?: unknown; dry_run?: boolean }
+export interface StartInput { lane?: string | null; proposal_ref?: string | null; surface?: string; requester?: string; text?: string; build_ref?: string | null; source_ref?: string | null; thread?: string | null; exclude_submission_id?: string | null; ask_key?: string | null; route?: string | null; outside_sources?: unknown; dry_run?: boolean }
 
 /**
  * The debrief (Genie Builder Phase 1 item 7, 6 Dec 2026; Jason 1 Dec: "here is the pattern I recommend and why, which
@@ -382,6 +465,12 @@ export async function start(b: StartInput, db: Queryable = { query } as Queryabl
   const text = str(b.text, 6000);
   if (!text) throw new GateError(422, 'text_required', 'text is required: what the build is (goal and change).');
   const build_ref = str(b.build_ref, 200) || null;
+  const tags = proposalTags(b.lane, b.proposal_ref);
+  if (!tags.ok) throw new GateError(422, tags.reason, tags.message);
+  if (tags.loop_id) {
+    const held = await db.query(`SELECT 1 FROM engine_loops WHERE natural_id = $1 LIMIT 1`, [tags.loop_id]);
+    if (!held.rows.length) throw new GateError(404, 'loop_not_found', `${tags.loop_id} (in proposal_ref) is not a loop the dashboard holds.`);
+  }
   // One ask is one gate (3 Dec 2026): Genie raises a card per tool call, so one ask of Jason's made three gates in 40
   // seconds (RW7E, OJ01, 06QV). A start for the same ask inside the window answers with the gate already open.
   const ask_key = str(b.ask_key, 200) || null;
@@ -408,18 +497,18 @@ export async function start(b: StartInput, db: Queryable = { query } as Queryabl
   if (!('ran' in north_star)) throw new GateError(500, 'north_star_empty', 'The North Star read came back empty; a gate is never saved without it.');
   const debrief = composeDebrief(null, matches, { route: b.route, outside_sources: b.outside_sources });
   const gate = {
-    gate_id, surface, requester, build_ref, source_ref: str(b.source_ref, 120) || null, in_scope: scope.in_scope, scope_why: scope.why,
+    gate_id, surface, requester, build_ref, lane: tags.lane, proposal_ref: tags.proposal_ref, source_ref: str(b.source_ref, 120) || null, in_scope: scope.in_scope, scope_why: scope.why,
     reuse: { ran: check.ran, reason: check.reason ?? null, summary: check.summary, steps: check.steps }, matches, top_score: top, strong, status, north_star, debrief,
   };
   if (b.dry_run) return { ok: true, dry_run: true, ...gate, gate_id: null, would_be: gate_id };
   await db.query(
-    `INSERT INTO engine_build_gates (gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuse, matches, top_score, strong, status, north_star, ask_key, debrief)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13,$14::jsonb,$15,$16::jsonb)`,
-    [gate_id, surface, requester, text, build_ref, gate.source_ref, scope.in_scope, JSON.stringify(scope.why), JSON.stringify(gate.reuse), JSON.stringify(matches), top, strong, status, JSON.stringify(north_star), ask_key, JSON.stringify(debrief)],
+    `INSERT INTO engine_build_gates (gate_id, surface, requester, text, build_ref, source_ref, in_scope, scope_why, reuse, matches, top_score, strong, status, north_star, ask_key, debrief, lane, proposal_ref)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13,$14::jsonb,$15,$16::jsonb,$17,$18)`,
+    [gate_id, surface, requester, text, build_ref, gate.source_ref, scope.in_scope, JSON.stringify(scope.why), JSON.stringify(gate.reuse), JSON.stringify(matches), top, strong, status, JSON.stringify(north_star), ask_key, JSON.stringify(debrief), tags.lane, tags.proposal_ref],
   );
   // Every match shown is a trust line, whatever its kind (a loop or a Codex log as much as a build pattern).
   await trust.recordShown(matches.filter((m) => m.kind !== 'pattern').map((m) => m.id), gate_id, str(b.thread, 80) || null);
-  await event('build_gate_started', gate_id, requester, { surface, in_scope: scope.in_scope, top_score: top, strong, matches: matches.map((m) => m.id), north_star: { aligned: north_star.aligned, why_asked: north_star.why_asked, top: north_star.top.map((t) => t.lane), build_lanes: north_star.build_lanes.map((l) => l.lane) } });
+  await event('build_gate_started', gate_id, requester, { surface, lane: tags.lane, proposal_ref: tags.proposal_ref, in_scope: scope.in_scope, top_score: top, strong, matches: matches.map((m) => m.id), north_star: { aligned: north_star.aligned, why_asked: north_star.why_asked, top: north_star.top.map((t) => t.lane), build_lanes: north_star.build_lanes.map((l) => l.lane) } });
   return {
     ok: true,
     ...gate,
@@ -512,7 +601,20 @@ export async function choose(b: { gate_id?: string; choice?: string; target?: st
   return { ok: true, gate_id, accepted: true, choice, target, exempt: v.exempt, status, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, revenue_path: revenue, asset_plan: assetPlan, debrief, ...(notes ? { warning: notes } : {}), next: row.in_scope ? `In scope: record used or not used (record_build_outcome) before this build is marked done.${owed.length ? ` The debrief still needs: ${owed.join('; ')}. Pass route and outside_sources on record_build_outcome.` : ''}` : 'Record used or not used when the build is finished.' };
 }
 
-export async function outcome(b: { gate_id?: string; used?: unknown; reason?: string | null; route?: string | null; outside_sources?: unknown; by?: string; interaction_id?: string | null; dry_run?: boolean }, db: Queryable = { query } as Queryable): Promise<Row> {
+/** The three feedback fields an answer may carry, checked. Pure. */
+export function outcomeFields(b: { used?: unknown; not_used_category?: unknown; builder_decision?: unknown; usefulness_rating?: unknown }): { ok: true; not_used_category: string | null; builder_decision: string | null; usefulness_rating: number | null } | { ok: false; reason: string; message: string } {
+  const cat = typeof b.not_used_category === 'string' && b.not_used_category.trim() ? b.not_used_category.trim() : null;
+  if (cat && !(GATE_NOT_USED as readonly string[]).includes(cat)) return { ok: false, reason: 'bad_not_used_category', message: `not_used_category is one of ${GATE_NOT_USED.join(', ')}.` };
+  if (cat && b.used === true) return { ok: false, reason: 'category_on_used', message: 'not_used_category goes only with used false.' };
+  const dec = typeof b.builder_decision === 'string' && b.builder_decision.trim() ? b.builder_decision.trim() : null;
+  if (dec && !(GATE_DECISIONS as readonly string[]).includes(dec)) return { ok: false, reason: 'bad_builder_decision', message: `builder_decision is one of ${GATE_DECISIONS.join(', ')}.` };
+  const raw = b.usefulness_rating;
+  const rating = raw === undefined || raw === null || raw === '' ? null : Number(raw);
+  if (rating !== null && !(Number.isInteger(rating) && rating >= 1 && rating <= 5)) return { ok: false, reason: 'bad_usefulness_rating', message: 'usefulness_rating is a whole number from 1 to 5.' };
+  return { ok: true, not_used_category: cat, builder_decision: dec, usefulness_rating: rating };
+}
+
+export async function outcome(b: { gate_id?: string; used?: unknown; reason?: string | null; not_used_category?: unknown; builder_decision?: unknown; usefulness_rating?: unknown; route?: string | null; outside_sources?: unknown; by?: string; interaction_id?: string | null; dry_run?: boolean }, db: Queryable = { query } as Queryable): Promise<Row> {
   const gate_id = str(b.gate_id, 40);
   const row = await get(gate_id, db);
   if (!row) throw new GateError(404, 'not_found', `No gate ${gate_id}.`);
@@ -524,20 +626,23 @@ export async function outcome(b: { gate_id?: string; used?: unknown; reason?: st
   const by = str(b.by, 40);
   if (!by) throw new GateError(422, 'by_required', 'by is required: the Slack id of who answers.');
   const out = b.used ? 'used' : 'not_used';
+  const fb = outcomeFields(b);
+  if (!fb.ok) throw new GateError(422, fb.reason, fb.message);
   const debrief = composeDebrief(row.debrief as Partial<Debrief> | null, matchesOf(row), { target: str(row.choice_target, 80) || null, route: b.route, outside_sources: b.outside_sources });
   const owed = debriefBlockers({ ...row, debrief });
   if (owed.length) throw new GateError(422, 'debrief_required', `${gate_id} is in Jason's mandatory scope, so its debrief comes before the answer: ${owed.join('; ')}.`);
-  if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { outcome: out, reason: reason || null, debrief } };
+  if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { outcome: out, reason: reason || null, not_used_category: fb.not_used_category, builder_decision: fb.builder_decision, usefulness_rating: fb.usefulness_rating, debrief } };
   await db.query(
     `UPDATE engine_build_gates SET outcome = $2, outcome_reason = $3, outcome_by = $4, outcome_at = now(), status = 'done',
-            interaction_id = coalesce($5, interaction_id), debrief = $6::jsonb, updated_at = now() WHERE gate_id = $1 AND outcome IS NULL`,
-    [gate_id, out, reason || null, by, str(b.interaction_id, 80) || null, JSON.stringify(debrief)],
+            interaction_id = coalesce($5, interaction_id), debrief = $6::jsonb, not_used_category = $7, builder_decision = $8, usefulness_rating = $9,
+            updated_at = now() WHERE gate_id = $1 AND outcome IS NULL`,
+    [gate_id, out, reason || null, by, str(b.interaction_id, 80) || null, JSON.stringify(debrief), b.used ? null : fb.not_used_category, fb.builder_decision, fb.usefulness_rating],
   );
   // What was recommended: the record the build chose to build on, else the strongest match shown.
   const recommended = str(row.choice_target, 80) || matchesOf(row).sort((a, c) => c.score - a.score)[0]?.id || null;
   if (recommended) await trust.vote({ pattern_id: recommended, kind: b.used ? 'up' : 'down', reason: b.used ? 'used' : 'not_useful', voter: by, thread: null, source_ref: `${gate_id}:outcome` });
-  await event('build_gate_outcome', gate_id, by, { outcome: out, reason: reason || null, recommended });
-  return { ok: true, gate_id, outcome: out, status: 'done', trust_vote_on: recommended, debrief };
+  await event('build_gate_outcome', gate_id, by, { outcome: out, reason: reason || null, recommended, lane: row.lane ?? null, proposal_ref: row.proposal_ref ?? null, not_used_category: b.used ? null : fb.not_used_category, builder_decision: fb.builder_decision, usefulness_rating: fb.usefulness_rating });
+  return { ok: true, gate_id, outcome: out, status: 'done', lane: row.lane ?? null, proposal_ref: row.proposal_ref ?? null, not_used_category: b.used ? null : fb.not_used_category, builder_decision: fb.builder_decision, usefulness_rating: fb.usefulness_rating, trust_vote_on: recommended, debrief };
 }
 
 /** The gate for a Genie Builder interaction, by its interaction_id or a gate id named as its build_ref. */

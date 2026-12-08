@@ -6107,6 +6107,46 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE TRIGGER engine_vfarm_gate_history_frozen BEFORE UPDATE OR DELETE ON engine_vfarm_gate_history FOR EACH ROW EXECUTE FUNCTION engine_vfarm_gate_history_frozen()`,
     ],
   },
+  {
+    // SELF_IMPROVEMENT feedback and run state (8 Dec 2026, Destiny; Jason in C0CMPB01EQN 1796687221.467579, the v1
+    // contract). A build gate may carry its lane and the proposal it answers (proposal_ref "SIT-SELF-003:LOOP-..."),
+    // and its outcome the three fields the build trail already carries (not_used_category, builder_decision,
+    // usefulness_rating). engine_agent_run_state is where an agent writes what it has done, what is left and the next
+    // call, so a second pass picks up where the first stopped.
+    id: 234,
+    name: 'engine_build_gates lane, proposal_ref and outcome fields; engine_agent_run_state (8 Dec 2026, Destiny)',
+    statements: [
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS lane text`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS proposal_ref text`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS not_used_category text`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS builder_decision text`,
+      `ALTER TABLE engine_build_gates ADD COLUMN IF NOT EXISTS usefulness_rating int`,
+      `DO $d$ BEGIN
+         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'engine_build_gates_rating') THEN
+           ALTER TABLE engine_build_gates ADD CONSTRAINT engine_build_gates_rating CHECK (usefulness_rating IS NULL OR usefulness_rating BETWEEN 1 AND 5);
+         END IF;
+       END $d$`,
+      `CREATE INDEX IF NOT EXISTS engine_build_gates_lane ON engine_build_gates (lane, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS engine_build_gates_proposal ON engine_build_gates (proposal_ref)`,
+      `CREATE TABLE IF NOT EXISTS engine_agent_run_state (
+         run_id      text PRIMARY KEY,
+         agent       text NOT NULL,
+         lane        text,
+         topic       text NOT NULL,
+         status      text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'finished', 'abandoned')),
+         done        jsonb NOT NULL DEFAULT '[]'::jsonb,
+         left_items  jsonb NOT NULL DEFAULT '[]'::jsonb,
+         next_call   text,
+         note        text,
+         passes      int NOT NULL DEFAULT 1,
+         history     jsonb NOT NULL DEFAULT '[]'::jsonb,
+         created_by  text,
+         created_at  timestamptz NOT NULL DEFAULT now(),
+         updated_at  timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_agent_run_state_open ON engine_agent_run_state (agent, status, updated_at DESC)`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
