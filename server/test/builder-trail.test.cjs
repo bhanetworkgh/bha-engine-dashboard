@@ -62,6 +62,25 @@ assert.match(flag, /No Genie Builder trail for this build \(SOP 0e0128ce\): it i
 assert.equal(bt.cardFlag({ 'Builder Trail': JSON.stringify(bt.judge(log, { genie: [{ id: 'GB-1', used_genie: true }], approvals: [] })) }), null);
 ok('a serious build from 1 Dec with no Builder record is flagged, unless exempt; reports, non-code and earlier logs never are');
 
+{
+  const hw = { ...log, 'Session Description': 'Shibu dev rack: hardware assembled, wiring harness built', Timestamp: '2026-12-04T12:00:00Z' };
+  const lateRec = { id: 'GB-CODEX-x', used_genie: false, queued_at: '2026-12-08T08:54:49.838Z', not_used_reason: 'No gate was opened before the build.' };
+  const t = bt.judge(hw, { genie: [lateRec], approvals: [] });
+  assert.equal(t.state, 'violation', 'a reason filed four days later is not a trail');
+  assert.equal(t.reasons.length, 1);
+  assert.equal(t.reasons[0].id, 'GB-CODEX-x');
+  assert.match(t.why, /recorded after the build, on GB-CODEX-x: No gate was opened/);
+  assert.match(t.why, /not a trail and not an exemption/);
+  assert.match(bt.cardFlag({ 'Builder Trail': JSON.stringify(t) }), /reason was recorded after the build \(GB-CODEX-x\)/);
+  const inTime = bt.judge(hw, { genie: [{ ...lateRec, queued_at: '2026-12-04T13:00:00Z' }], approvals: [] });
+  assert.equal(inTime.state, 'recorded_without_genie', 'a not_used record inside the window is still a trail');
+  assert.equal(gb.sopState({ used_genie: false, build_ref: 'CODEX-20261204-jeganathan-shibu-rack-build', queued_at: '2026-12-08T08:54:49Z' }).state, 'trail_reason');
+  assert.equal(gb.productionBlockers({ used_genie: false, build_ref: 'CODEX-20261204-jeganathan-shibu-rack-build', queued_at: '2026-12-08T08:54:49Z', reuse_result: 'built_new', not_used_reason: 'r' }).length, 0, 'a reason-only record owes no SOP gate check');
+  assert.equal(gb.sopState({ used_genie: false, build_ref: 'LOOP-1796583615325-RVHZ', queued_at: '2026-12-08T08:54:49Z' }).state, 'missing', 'a not_used build on a loop still owes its SOP check');
+  assert.equal(gb.sopState({ used_genie: true, build_ref: 'CODEX-20261204-x', queued_at: '2026-12-08T08:54:49Z' }).state, 'missing', 'a Genie build still owes its SOP check');
+  ok('a reason filed after the build is put on the trail and stays a violation; a reason-only record owes no SOP gate check');
+}
+
 (async () => {
   const kept = await bt.onSubmission({ ...log, 'Jason Status': 'Approved' });
   assert.equal(kept['Builder Trail'], undefined, 'a decided log is left as it is');

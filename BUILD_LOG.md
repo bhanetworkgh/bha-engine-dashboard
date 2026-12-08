@@ -17579,3 +17579,10 @@ Files:      server/src/p1Failure.ts (new), server/src/mcp/p1FailureTools.ts (new
 Problem:    Nothing in the engine watched for a Pilot 1 failure; the escalation existed only as Genie's draft SOP, and Genie cannot make code live.
 Fix:        A five-minute sweep, state-based (no backfill: today's records show no failure, checked before deploy), one row per failure keyed so it opens once, tiers claimed before each DM.
 Decision:   Detection reads records only. The gates and buyers are listed in code. Copy over-claims are not detected here; form2Line already says only "attempted". An acknowledgement must be by someone the failure has reached.
+
+## 2026-12-08 12:10 — A Builder trail reason filed after the build lands on the Codex trail
+Intent:     Jegan filed his trail reason for CODEX-20261204-jeganathan-shibu-rack-build on GB-CODEX-20261204-jeganathan-shibu-rack-build (audit 11545), and the Codex trail still read "violation, no reason", and the GB record was listed as a production blocker for having no SOP gate check (Phase 1 thread, C0ASMPYQLG3 1796140937.447999).
+Files:      server/src/builderTrail.ts, server/src/genieBuilder.ts, server/test/builder-trail.test.cjs
+Problem:    The trail had no way to hold a reason filed late: a not_used record naming the log counted as a trail only if made in the window around the log, and Jason ruled these are violations, not exemptions. And every Builder record from 1 Dec owed an SOP check, even one that only carries a reason for a build already logged.
+Fix:        judge() splits not_used records made after the window (with a reason) into `reasons` on the trail: the state stays violation (or missing) and the why and Jason's card flag quote the reason and its record id. find() now reads each record's time and reason. A not_used record whose build_ref is a CODEX- id is a reason-only record (genieBuilder.isTrailReason): sop_state `trail_reason`, no SOP gate check owed. The rerun now also rewrites a row whose reasons changed.
+Decision:   A late reason never becomes a trail or an exemption; it is on record beside the violation, as Jason ruled.

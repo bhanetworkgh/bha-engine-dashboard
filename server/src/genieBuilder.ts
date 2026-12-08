@@ -286,6 +286,7 @@ interface HeldRow {
   approval_decision: string | null;
   two_builder_check: string | null;
   used_genie?: boolean | null;
+  build_ref?: string | null;
   reuse_result?: string | null;
   not_used_reason?: string | null;
   finished_at?: string | null;
@@ -296,7 +297,16 @@ interface HeldRow {
 }
 
 /** What the SOP gate check says about a build. Pure, exported for the test. */
-export function sopState(h: { queued_at?: string | null; sop_checks?: unknown; sop_override?: unknown }): { state: 'before_rule' | 'missing' | 'met' | 'violated' | 'overridden'; violated: string[] } {
+/**
+ * A reason-only record (8 Dec 2026, Jason's Phase 1 thread): built without Genie and naming a logged build by its
+ * CODEX- id, it carries the reason for a build that already happened. There is no build to gate, so no SOP gate
+ * check is owed. Pure.
+ */
+export function isTrailReason(h: { used_genie?: boolean | null; build_ref?: string | null }): boolean {
+  return h.used_genie === false && /^CODEX-\d{8}-/.test(String(h.build_ref ?? '').trim());
+}
+
+export function sopState(h: { queued_at?: string | null; sop_checks?: unknown; sop_override?: unknown; used_genie?: boolean | null; build_ref?: string | null }): { state: 'before_rule' | 'missing' | 'met' | 'violated' | 'overridden' | 'trail_reason'; violated: string[] } {
   type Check = { sop: string; result: string };
   let list: Check[] | null = null;
   try {
@@ -305,6 +315,7 @@ export function sopState(h: { queued_at?: string | null; sop_checks?: unknown; s
     list = null;
   }
   const violated = (list ?? []).filter((c) => c.result === 'violated').map((c) => c.sop);
+  if ((!list || !list.length) && isTrailReason(h)) return { state: 'trail_reason', violated };
   if (!list || !list.length) {
     const t = h.queued_at ? Date.parse(h.queued_at) : NaN;
     return { state: !Number.isNaN(t) && t < Date.parse(SOP_GATE.effective) ? 'before_rule' : 'missing', violated };
@@ -548,7 +559,7 @@ export function summarise(rows: Interaction[]) {
       without_genie: xs.filter((r) => !r.used_genie).length,
       reuse: Object.fromEntries(REUSE_RESULTS.map((k) => [k, xs.filter((r) => r.reuse_result === k).length])) as Record<(typeof REUSE_RESULTS)[number], number>,
       no_reuse_check: xs.filter((r) => !r.reuse_result).length,
-      sop_gate: { missing: xs.filter((r) => r.sop_state === 'missing').length, met: xs.filter((r) => r.sop_state === 'met').length, violated: xs.filter((r) => r.sop_state === 'violated').length, overridden: xs.filter((r) => r.sop_state === 'overridden').length, before_rule: xs.filter((r) => r.sop_state === 'before_rule').length },
+      sop_gate: { missing: xs.filter((r) => r.sop_state === 'missing').length, met: xs.filter((r) => r.sop_state === 'met').length, violated: xs.filter((r) => r.sop_state === 'violated').length, overridden: xs.filter((r) => r.sop_state === 'overridden').length, trail_reason: xs.filter((r) => r.sop_state === 'trail_reason').length, before_rule: xs.filter((r) => r.sop_state === 'before_rule').length },
       not_used_by_category: Object.fromEntries(NOT_USED_CATEGORIES.map((k) => [k, xs.filter((r) => r.not_used_category === k).length])) as Record<(typeof NOT_USED_CATEGORIES)[number], number>,
       by_surface: Object.fromEntries([...SURFACES, 'not_sent'].map((k) => [k, xs.filter((r) => (r.surface ?? 'not_sent') === k).length])),
       marked_production: xs.filter((r) => r.production_marked_at).length,

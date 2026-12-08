@@ -35,8 +35,14 @@ export interface Trail {
   /** Jason's mandatory scope (2 Dec 2026, Phase 1): in it, a missing trail is a violation, not a flag. */
   in_scope?: boolean;
   scope_why?: string[];
+  /**
+   * A reason filed after the build (8 Dec 2026, Jason on the Phase 1 thread, C0ASMPYQLG3 1796140937.447999): a
+   * not_used record naming this log by its CODEX- id, made after the window. It is put on the trail with its text,
+   * and the state stays violation (or missing): a late reason is not a trail and not an exemption.
+   */
+  reasons?: Array<{ id: string; at: string | null; reason: string }>;
 }
-export interface Found { genie: Array<{ id: string; used_genie: boolean }>; approvals: string[]; gates?: string[]; p1_loops?: string[] }
+export interface Found { genie: Array<{ id: string; used_genie: boolean; queued_at?: string | null; not_used_reason?: string | null }>; approvals: string[]; gates?: string[]; p1_loops?: string[] }
 
 function parts(fields: Obj): Array<{ kind?: string }> {
   const raw = fields['Work Parts'];
@@ -85,17 +91,25 @@ export function judge(fields: Obj, found: Found, now = new Date()): Trail {
   if (!isSerious(fields, p1)) return { ...base, state: 'not_serious', builds: [], why: 'No part of this log is code, PCB or hardware work, or a P1 infra loop, so it is not a serious build under the SOP.' };
   const exemption = typeof fields['Builder Trail Exemption'] === 'string' ? (fields['Builder Trail Exemption'] as string).trim() : '';
   if (exemption) return { ...base, state: 'exempt', builds: [], why: `Exempt in writing: ${exemption.slice(0, 300)}` };
-  const withGenie = found.genie.filter((g) => g.used_genie).map((g) => g.id);
-  const without = found.genie.filter((g) => !g.used_genie).map((g) => g.id);
+  const late = (g: Found['genie'][number]) => !!g.queued_at && Date.parse(g.queued_at) > at + RULE.after_hours * 3_600_000;
+  const lateReasons = found.genie.filter((g) => !g.used_genie && late(g) && (g.not_used_reason ?? '').trim());
+  const inTime = found.genie.filter((g) => !lateReasons.includes(g));
+  const withGenie = inTime.filter((g) => g.used_genie).map((g) => g.id);
+  const without = inTime.filter((g) => !g.used_genie).map((g) => g.id);
   const gates = found.gates ?? [];
   if (withGenie.length || found.approvals.length || gates.length) {
     const ids = [...gates, ...withGenie, ...found.approvals];
     return { ...base, state: 'recorded', builds: ids, why: `Built through Genie Builder: ${ids.slice(0, 5).join(', ')}.` };
   }
   if (without.length) return { ...base, state: 'recorded_without_genie', builds: without, why: `Recorded as built without Genie, with its reason: ${without.slice(0, 5).join(', ')}.` };
+  const reasons = lateReasons.map((g) => ({ id: g.id, at: g.queued_at ?? null, reason: String(g.not_used_reason).trim().slice(0, 1000) }));
+  const said = reasons.length
+    ? ` The reason was recorded after the build, on ${reasons.map((r) => r.id).join(', ')}: ${reasons[0].reason.slice(0, 400)} It stays a ${scope.in_scope ? 'violation' : 'missing trail'}: a reason filed late is on record, not a trail and not an exemption.`
+    : '';
+  const more = reasons.length ? { reasons } : {};
   const none = `No Genie Builder record by this builder in the ${RULE.before_hours} hours before the log or the ${RULE.after_hours} after it: no start-a-build gate, no Genie build, no not_used record with its reason, and no Genie change request.`;
-  if (scope.in_scope) return { ...base, state: 'violation', builds: [], why: `Violation of SOP 0e0128ce: this build is in Jason's mandatory scope (${scope.why.join('; ')}). ${none}` };
-  return { ...base, state: 'missing', builds: [], why: none };
+  if (scope.in_scope) return { ...base, ...more, state: 'violation', builds: [], why: `Violation of SOP 0e0128ce: this build is in Jason's mandatory scope (${scope.why.join('; ')}). ${none}${said}` };
+  return { ...base, ...more, state: 'missing', builds: [], why: `${none}${said}` };
 }
 
 /** The builds and change requests by this builder around the log, read from this database. */
@@ -113,8 +127,8 @@ export async function find(fields: Obj, db: Queryable = { query } as Queryable):
   const from = new Date(at.getTime() - RULE.before_hours * 3_600_000).toISOString();
   const to = new Date(at.getTime() + RULE.after_hours * 3_600_000).toISOString();
   const ids = [fields['Submission ID'], fields['Codex Entry ID']].map((v) => String(v ?? '').trim()).filter(Boolean);
-  const g = await db.query<{ id: string; used_genie: boolean }>(
-    `SELECT interaction_id AS id, used_genie FROM engine_genie_builder_interactions
+  const g = await db.query<{ id: string; used_genie: boolean; queued_at: string | null; not_used_reason: string | null }>(
+    `SELECT interaction_id AS id, used_genie, to_char(coalesce(queued_at, received_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS queued_at, not_used_reason FROM engine_genie_builder_interactions
       WHERE (requester_id = $1 AND coalesce(queued_at, received_at) BETWEEN $2 AND $3)
          OR (cardinality($4::text[]) > 0 AND (build_ref = ANY($4::text[]) OR EXISTS (SELECT 1 FROM unnest($4::text[]) x WHERE strpos(coalesce(plan_summary, ''), x) > 0)))
       ORDER BY coalesce(queued_at, received_at) DESC LIMIT 20`,
@@ -178,7 +192,7 @@ export async function rerun(opts: { since?: string; dry_run?: boolean } = {}, db
     const next = JSON.stringify(t);
     let prev: Obj = {};
     try { prev = JSON.parse(String(row.fields['Builder Trail'] ?? '{}')); } catch { prev = {}; }
-    if (prev.state === t.state && JSON.stringify(prev.builds ?? []) === JSON.stringify(t.builds)) continue;
+    if (prev.state === t.state && JSON.stringify(prev.builds ?? []) === JSON.stringify(t.builds) && JSON.stringify(prev.reasons ?? []) === JSON.stringify(t.reasons ?? [])) continue;
     changed++;
     if (!opts.dry_run) await db.query(`UPDATE engine_codex_submissions SET fields = jsonb_set(fields, '{Builder Trail}', to_jsonb($2::text)) WHERE id = $1::bigint`, [row.id, next]);
   }
@@ -195,6 +209,7 @@ export function cardFlag(fields: Obj): string | null {
     t = null;
   }
   if (!t) return null;
+  if (t.state === 'violation' && t.reasons?.length) return `Genie Builder violation (SOP 0e0128ce): an in-scope build with no Builder trail and no exemption; the builder's reason was recorded after the build (${t.reasons.map((r) => r.id).join(', ')}). It is not done. ${t.why ?? ''}`.trim();
   if (t.state === 'violation') return `Genie Builder violation (SOP 0e0128ce): an in-scope build with no Builder trail and no exemption. It is not done. ${t.why ?? ''}`.trim();
   if (t.state === 'missing') return `No Genie Builder trail for this build (SOP 0e0128ce): it is not counted as done unless an exemption is recorded. ${t.why ?? ''}`.trim();
   if ((t as { state?: string }).state === 'unchecked') return `The Builder trail could not be checked (SOP 0e0128ce). ${t.why ?? ''}`.trim();
