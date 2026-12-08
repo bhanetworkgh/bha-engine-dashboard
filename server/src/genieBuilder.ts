@@ -660,7 +660,7 @@ export async function read(opts: { rail_id?: string | null; interaction_id?: str
     build_trail: await buildTrail(),
     reuse_check: await reuseCheckRecord(),
     builder_trail: await builderTrailRecord(),
-    build_gates: await buildGate.record(20),
+    build_gates: await buildGate.record(5),
     filter_note: filtered && all.length === 0
       ? `Nothing in this record matches that filter; ${total} interaction(s) are held in all. An empty filtered read is not "no builds": the build trail below counts every Genie build.`
       : null,

@@ -734,7 +734,7 @@ export async function record(limit = 20, db: Queryable = { query } as Queryable)
   const choices = await db.query<{ choice: string; n: number }>(`SELECT choice, count(*)::int AS n FROM engine_build_gates WHERE choice IS NOT NULL GROUP BY 1`);
   const surfaces = await db.query<{ surface: string; n: number }>(`SELECT surface, count(*)::int AS n FROM engine_build_gates GROUP BY 1`);
   const rows = await db.query<Row>(
-    `SELECT gate_id, surface, requester, build_ref, in_scope, scope_why, top_score, strong, status, choice, choice_target, choice_reason, choice_by, exempt,
+    `SELECT gate_id, surface, requester, build_ref, lane, proposal_ref, in_scope, scope_why, top_score, strong, status, choice, choice_target, choice_reason, choice_by, exempt,
             attempts, outcome, outcome_reason, interaction_id, matches, north_star, why, why_missing, exploration, exploration_kind, upside, revenue_path, asset_plan, nudged_at, nudges, ask_key, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
        FROM engine_build_gates ORDER BY created_at DESC LIMIT $1`,
     [limit],

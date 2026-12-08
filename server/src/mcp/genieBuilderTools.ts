@@ -91,6 +91,13 @@ export const readGenieBuilder: ToolDefinition = {
       key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read',
       detail: `${r.returned} of ${r.held} interaction(s); ${r.summary.all.counted_toward_proof} counted toward the proof`, ms: Date.now() - t0,
     });
+    if (part === 'build_gates') {
+      // The gates part is paged on its own (42,904 characters for 20 gates on 8 Dec 2026, over Genie's 40,000).
+      const rec = (await buildGate.record(500)) as Record<string, unknown>;
+      const { rows: gates, ...gp } = buildGate.pageList((rec.gates as unknown[]) ?? [], args.offset, args.limit, 10, 50);
+      const next_call = gp.next_offset === null ? null : `read_genie_builder ${JSON.stringify({ part: 'build_gates', offset: gp.next_offset, limit: gp.returned || 10 })}`;
+      return { ok: true, part, build_gates: { ...rec, gates }, gates_page: { ...gp, next_call }, parts: partsIndex, held: r.held };
+    }
     if (part) {
       const body = part === 'interactions' ? { interactions, interactions_page: { ...page, next_call: nextCall } } : { [part]: (r as Record<string, unknown>)[part] };
       return { ok: true, part, ...body, parts: partsIndex, held: r.held };
