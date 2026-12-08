@@ -135,7 +135,7 @@ export const setCropCycleTool: ToolDefinition = {
     if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Destiny or Jason can set a crop cycle.');
     if (reason.length < 3 || reason.length > 1000) return refuse('bad_request', 'reason is required, 3 to 1,000 characters.');
     try {
-      const farm = await query<{ farm_id: string; synthetic: boolean }>(`SELECT farm_id, synthetic FROM engine_vfarm_farms WHERE farm_id = $1`, [farmId]);
+      const farm = await query<{ farm_id: string; synthetic: boolean }>(`SELECT farm_id, coalesce((fields->>'synthetic')::boolean, false) AS synthetic FROM engine_vfarm_farms WHERE farm_id = $1`, [farmId]);
       if (!farm.rows[0]) return refuse('farm_not_held', `No farm ${farmId} is held. Use the id vFarm sends in its snapshot.`);
       const synthetic = farm.rows[0].synthetic === true;
       const before = (await query(`SELECT profile_id, profile_version, transplanted_at, time_scale::float8 AS time_scale, synthetic, note FROM engine_monitoring_cycles WHERE farm_id = $1`, [farmId])).rows[0] ?? null;

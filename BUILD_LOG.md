@@ -17538,3 +17538,10 @@ Files:      server/src/fileAssets.ts (new), server/src/mcp/fileAssetTools.ts (ne
 Problem:    First database run: `invalid input syntax for type timestamp with time zone: "21:00:59"` on label: the UPDATE's values list left out vantage, so every later value shifted one column. Then the dry-run check failed because the test passed dry_run in the input instead of the options.
 Fix:        vantage added to the values list; the test passes dry_run as an option, the way both doors do.
 Decision:   One record per file with a list of loops, never a second record or a silent re-bind. Plants and vantage come only from the uploader (or their own message, by link), so an agent can attach Kavin's folder unlabelled but cannot say which plant is which. counts_as_proof keeps Jason's rule in code: a picture or video counts only with a person's caption or a mirror EV- record. History and the record's file are held by triggers, not by code alone. Ran the full test against a local Postgres 16 (through a psql stand-in for the pg module, since this workspace has no network): 19 checks passed.
+
+## 2026-12-08 08:15 — set_crop_cycle read a column the farms table never had
+Intent:     reset the real rack's crop-cycle note for M7HR (day 0 = 29 Oct transplant; first flower a milestone, not a switch to v2).
+Files:      server/src/mcp/un9dTools.ts
+Problem:    set_crop_cycle failed: `column "synthetic" does not exist`. engine_vfarm_farms keeps synthetic inside fields, not as a column.
+Fix:        read it as coalesce((fields->>'synthetic')::boolean, false), the same expression monitoringTwin's farm read uses. Checked on production with query_postgres: the real rack reads false.
+Decision:   no behaviour change beyond the read; storeCycle still refuses a fast clock on a real farm.
