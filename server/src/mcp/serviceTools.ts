@@ -10,6 +10,7 @@
  */
 import * as sr from '../serviceReads';
 import * as mirror from '../mirror';
+import * as ciStatus from '../ciStatus';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition, ToolDeps } from './tools';
 
@@ -98,5 +99,23 @@ export const twilioAdmin: ToolDefinition = {
   },
 };
 
-export const SERVICE_READ_TOOLS: ToolDefinition[] = [readGithub, readRender, readTwilio, readElevenlabs, readStripe, readApify];
+/**
+ * `read_ci_status` (9 Dec 2026, Destiny — LOOP-1796421354990-IHWH): CI for a pull request or commit, read from GitHub
+ * Actions runs for the exact head SHA, judged by ../ciStatus.ts. Read only, both connections, Bays' and so Genie's scope.
+ */
+export const readCiStatus: ToolDefinition = {
+  name: 'read_ci_status',
+  description: 'Whether CI is green for a bhanetworkgh pull request or commit, read the agreed way (Jason, IHWH, 8 Dec 2026): GitHub Actions runs for the exact head SHA, green only when runs exist for it and the newest run of every workflow concluded success. Give repo (e.g. bha_cst) and pr (a number, read at its current head) or sha (short or full). Answers verdict green, red, pending or no_runs, a sentence to quote (says), each run with its link, and for a pull request whether it is open, draft or merged. Use this, not check-runs, whenever someone asks whether CI passed on a PR. A refusal (not_authorised, not_found) means CI could not be read: say so, never that it is red. Read only: it re-runs and merges nothing.',
+  inputSchema: { type: 'object', properties: { repo: { type: 'string' }, pr: { type: 'number' }, sha: { type: 'string' } }, required: ['repo'], additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true, title: 'Read CI status for a PR or commit' },
+  handler: async (args, deps) => {
+    const t0 = Date.now();
+    const a = args as { repo?: string; pr?: number; sha?: string };
+    const out = await ciStatus.read({ repo: String(a.repo ?? ''), pr: a.pr ? Number(a.pr) : undefined, sha: a.sha });
+    await mirror.logWrite({ endpoint: 'mcp:read_ci_status', kind: 'github', method: 'MCP', key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read', detail: String(out.says ?? out.message ?? '').slice(0, 300), ms: Date.now() - t0 });
+    return out;
+  },
+};
+
+export const SERVICE_READ_TOOLS: ToolDefinition[] = [readGithub, readRender, readTwilio, readElevenlabs, readStripe, readApify, readCiStatus];
 export const SERVICE_WRITE_TOOLS: ToolDefinition[] = [twilioAdmin];

@@ -251,6 +251,9 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         // 2026-12-09 (Destiny; Jason in C0AFPJ5S1C1 1794334139.739009, the RAEI supporting build v0): the first tagged
         // buyer watch in one read: tagged and untagged posts, the counts, and the seven fields filled from the records.
         'read_first_buyer_watch',
+        // 2026-12-09 (Destiny; LOOP-1796421354990-IHWH): CI for a PR or commit, from GitHub Actions runs for the exact head
+        // SHA (Jason's agreed path), so Genie stops reading the check-runs endpoint that answers 403. A read.
+        'read_ci_status',
         // 2026-11-04 gave Bays the five live service reads (read_github, read_render, read_twilio, read_elevenlabs,
         // read_stripe); removed 2026-11-20 (Destiny, Genie rebuild audit): GitHub, Render, Twilio, ElevenLabs and Stripe
         // are Genie's, read through their own servers, and Bays has not used them since 19 Nov.

@@ -57,6 +57,7 @@ jobs:
       - run: npm run test:befg-row-guard
       - run: npm run test:sit-self-001
       - run: npm run test:first-buyer
+      - run: npm run test:ci-status
       - run: npm run test:self-improvement-feedback
       - run: npm run test:p1-failure
       - run: npm run test:single-flight
