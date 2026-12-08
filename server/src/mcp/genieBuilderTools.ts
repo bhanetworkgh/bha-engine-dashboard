@@ -71,8 +71,8 @@ export const readGenieBuilder: ToolDefinition = {
       };
     }
     const part = typeof args.part === 'string' ? args.part : '';
-    const limit = typeof args.limit === 'number' ? Math.max(1, Math.min(200, Math.floor(args.limit))) : 50;
-    const offset = typeof args.offset === 'number' && args.offset > 0 ? Math.floor(args.offset) : 0;
+    const limit = Number(args.limit) > 0 ? Math.max(1, Math.min(200, Math.floor(Number(args.limit)))) : 50;
+    const offset = Number(args.offset) > 0 ? Math.floor(Number(args.offset)) : 0;
     const r = await genieBuilder.read({
       rail_id: typeof args.rail_id === 'string' ? args.rail_id.trim() || null : null,
       interaction_id: typeof args.interaction_id === 'string' ? args.interaction_id.trim() || null : null,

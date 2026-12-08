@@ -164,8 +164,12 @@ export async function feedback(o: { lane?: string | null; proposal_ref?: string 
 
 /** One page of a list, with the total and where the next page starts (null when this is the last). Pure. */
 export function pageList<T>(rows: T[], offsetIn: unknown, limitIn: unknown, def: number, max: number): { total: number; offset: number; returned: number; next_offset: number | null; rows: T[] } {
-  const offset = typeof offsetIn === 'number' && offsetIn > 0 ? Math.floor(offsetIn) : 0;
-  const limit = typeof limitIn === 'number' && limitIn > 0 ? Math.min(max, Math.floor(limitIn)) : def;
+  // A number may arrive as a string ("25") from a client reading an older tool schema.
+  const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : NaN);
+  const o = num(offsetIn);
+  const l = num(limitIn);
+  const offset = o > 0 ? Math.floor(o) : 0;
+  const limit = l > 0 ? Math.min(max, Math.floor(l)) : def;
   const slice = rows.slice(offset, offset + limit);
   const next = offset + slice.length < rows.length ? offset + slice.length : null;
   return { total: rows.length, offset, returned: slice.length, next_offset: next, rows: slice };

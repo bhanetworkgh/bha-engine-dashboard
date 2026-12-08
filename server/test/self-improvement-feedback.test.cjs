@@ -52,7 +52,8 @@ let p = bg.pageList(list, 0, 25, 25, 100);
 assert.deepEqual([p.total, p.offset, p.returned, p.next_offset], [53, 0, 25, 25]);
 p = bg.pageList(list, 50, 25, 25, 100);
 assert.deepEqual([p.returned, p.next_offset, p.rows[0]], [3, null, 50]);
-assert.equal(bg.pageList(list, 0, 999, 25, 100).returned, 53 > 100 ? 100 : 53);
+assert.equal(bg.pageList(list, 0, 999, 25, 100).returned, 53);
+assert.deepEqual([bg.pageList(list, '25', '2', 25, 100).offset, bg.pageList(list, '25', '2', 25, 100).returned], [25, 2]);
 ok('a page carries its total, offset and next_offset, and the last page says null');
 
 // 5. income board parts
