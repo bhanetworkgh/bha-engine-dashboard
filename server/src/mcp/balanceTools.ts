@@ -5,6 +5,7 @@
 import * as balances from '../serviceBalances';
 import * as rails from '../billingRails';
 import * as mirror from '../mirror';
+import * as firstBuyer from '../firstBuyerWatch';
 import type { ToolDefinition } from './tools';
 
 export const checkServiceBalances: ToolDefinition = {
@@ -40,4 +41,22 @@ export const readBillingRails: ToolDefinition = {
   },
 };
 
-export const BALANCE_READ_TOOLS: ToolDefinition[] = [checkServiceBalances, readBillingRails];
+
+/**
+ * `read_first_buyer_watch` (9 Dec 2026, Destiny — Jason in C0AFPJ5S1C1 1794334139.739009, the RAEI supporting build
+ * v0). Read only, both connections, in Bays' and so Genie's scope. The read is ../firstBuyerWatch.ts.
+ */
+export const readFirstBuyerWatch: ToolDefinition = {
+  name: 'read_first_buyer_watch',
+  description: `Where the first real buyer through a tagged Media Twin /vfarm link stands (watch ${'DW-1796531742682-QI6J'}, loop LOOP-1796531433685-RAEI), in one read: counts (posts with a tagged link, posts that went live untagged, non-team signups with and without a campaign tag), every Media Twin post with its tagged and untagged platforms and live links (paged: offset, limit up to 100), every non-team signup whose campaign names a draft with the watch's seven fields filled from the records and what is still missing, and the seven-field checklist itself. Use it when someone asks how close the first tagged buyer is, which posts carry tagged links, or what to record when a buyer lands. Read only: it closes no watch, writes no Codex record and never decides a signup qualifies; a person confirms.`,
+  inputSchema: { type: 'object', properties: { offset: { type: 'number' }, limit: { type: 'number' } }, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read the first tagged buyer watch' },
+  handler: async (args, deps) => {
+    const t0 = Date.now();
+    const out = await firstBuyer.read({ offset: Number((args as { offset?: unknown }).offset ?? 0), limit: Number((args as { limit?: unknown }).limit ?? 25) });
+    await mirror.logWrite({ endpoint: 'mcp:read_first_buyer_watch', kind: 'media_measure', method: 'MCP', key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read', detail: out.summary.slice(0, 300), ms: Date.now() - t0 });
+    return out;
+  },
+};
+
+export const BALANCE_READ_TOOLS: ToolDefinition[] = [checkServiceBalances, readBillingRails, readFirstBuyerWatch];

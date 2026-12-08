@@ -248,6 +248,9 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         // 2026-12-06 (Destiny; LOOP-1796468670117-GG96, Jason 3 Dec): which card each service bills, the SOP Core
         // Infra Billing Rails verdict, the run rate and one proposed action each. A read; it proposes, a person approves.
         'read_billing_rails',
+        // 2026-12-09 (Destiny; Jason in C0AFPJ5S1C1 1794334139.739009, the RAEI supporting build v0): the first tagged
+        // buyer watch in one read: tagged and untagged posts, the counts, and the seven fields filled from the records.
+        'read_first_buyer_watch',
         // 2026-11-04 gave Bays the five live service reads (read_github, read_render, read_twilio, read_elevenlabs,
         // read_stripe); removed 2026-11-20 (Destiny, Genie rebuild audit): GitHub, Render, Twilio, ElevenLabs and Stripe
         // are Genie's, read through their own servers, and Bays has not used them since 19 Nov.

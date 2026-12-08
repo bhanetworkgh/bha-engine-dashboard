@@ -90,6 +90,7 @@
     "test:codex-gap": "node --no-warnings=ExperimentalWarning server/test/codex-gap.test.cjs",
     "test:change-announce": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/change-announce.test.cjs",
     "test:held-pay-watch": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/held-pay-watch.test.cjs",
+    "test:first-buyer": "npm run build:server --silent && node server/test/first-buyer-watch.test.cjs",
     "test:sit-self-001": "npm run build:server --silent && node server/test/sit-self-001.test.cjs",
     "test:p1-failure": "npm run build:server --silent && node server/test/p1-failure.test.cjs",
     "test:self-improvement-feedback": "npm run build:server --silent && node server/test/self-improvement-feedback.test.cjs",
