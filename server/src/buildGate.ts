@@ -312,6 +312,7 @@ export const WHY_PART_MAX = 3000;
 /** Option B (same day): the full reasoning lives on a record and the WHY names it; ids of these kinds are accepted. */
 export const WHY_REF_RE = /^(LOOP-\d{10,}-[A-Z0-9]{4}|DW-\d{10,}-[A-Z0-9]{4}|EV-\d{10,}-[A-Z0-9]{4}|CODEX-\d{8}-[a-z0-9][a-z0-9-]*)$/;
 
+const OTHER_LABEL = /^\s*(pieces|lanes|used[ -]in|upside|revenue path|exploration)\s*[:\-]/i;
 const LABELS: Array<[keyof Why, RegExp]> = [
   ['north_star', /^\s*north[ -]?star(?:\s+dimension)?\s*[:\-]\s*/i],
   ['problem', /^\s*problem\s*[:\-]\s*/i],
@@ -335,6 +336,8 @@ export function parseWhy(v: unknown): { why: Why | null; missing: Array<keyof Wh
     for (const line of v.split(/\r?\n/)) {
       const hit = LABELS.find(([, re]) => re.test(line));
       if (hit && !parts[hit[0]]) { at = hit[0]; parts[at] = [line.replace(hit[1], '')]; continue; }
+      // Another labelled line the same text carries (the asset plan, the upside) ends the part.
+      if (OTHER_LABEL.test(line)) { at = null; continue; }
       if (at) parts[at]!.push(line);
     }
     for (const [k] of LABELS) o[k] = str((parts[k] ?? []).join('\n'), k === 'ref' ? 120 : WHY_PART_MAX);

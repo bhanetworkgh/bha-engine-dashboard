@@ -160,6 +160,7 @@ function memDb(board = []) {
   const multi = gate.parseWhy('North Star: engine leverage\nProblem: Genie Builder stops on its step cap\nand writes no record.\nAlternative rejected: waiting for the event\nFull why: LOOP-1796531433685-RAEI').why;
   assert.equal(multi.problem, 'Genie Builder stops on its step cap and writes no record.', 'a part written over two lines is kept whole');
   assert.equal(multi.ref, 'LOOP-1796531433685-RAEI');
+  assert.equal(gate.parseWhy('North Star: engine leverage\nProblem: no record\nAlternative rejected: waiting\nPieces: 1\nLanes: MEDIA\nUsed in: the watch thread').why.alternative_rejected, 'waiting', 'the asset plan lines end the last part');
   assert.match(gate.whyText(multi), /\nFull why: LOOP-1796531433685-RAEI$/);
   assert.equal(gate.parseWhy({ north_star: 'engine leverage', problem: 'amnesia', alternative_rejected: 'a big rewrite', ref: 'see the thread' }).bad_ref, 'see the thread', 'a ref that is not an id is named, never kept');
   assert.equal(gate.parseWhy({ north_star: 'engine leverage', problem: 'amnesia', alternative_rejected: 'a big rewrite' }).why.ref, undefined, 'no ref, no ref field');
