@@ -386,7 +386,8 @@ export async function decide(b: Row): Promise<Row> {
   // Use what exists is a deny with its own choice: nothing runs, and the match it points at gets the credit.
   const status = decision === 'approve' && askedChoice !== 'reuse' ? 'approved' : 'denied';
   // A protected record is approved only with a why (30 Nov 2026): Genie opens the pop-up on this answer.
-  const why = str(b.why, 1000);
+  // 9 Dec 2026: three 3,000-character parts, a Full why line and labels (Genie's pop-up).
+  const why = str(b.why, 10000);
   if (row.requires_why && status === 'approved' && why.length < MIN_WHY) {
     return { ok: false, reason: 'why_required', message: `This is a protected record, so approving needs a reason of ${MIN_WHY} characters or more. Nothing was changed.`, row };
   }
@@ -398,7 +399,7 @@ export async function decide(b: Row): Promise<Row> {
   const gateId = typeof (plan.gate as Row | null | undefined)?.gate_id === 'string' ? String((plan.gate as Row).gate_id) : '';
   // The WHY (Jason's three parts) and the exploration flag come from Genie's reason pop-up.
   const exploration = b.exploration === true;
-  const upside = str(b.upside, 1000) || null;
+  const upside = str(b.upside, 3000) || null;
   let gatePlan = gateId && (status === 'approved' || askedChoice === 'reuse') ? { ...gateChoiceFor(plan, askedChoice, who, why), exploration, upside } : null;
   if (gatePlan) {
     let v: Row;

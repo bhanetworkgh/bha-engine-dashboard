@@ -153,6 +153,16 @@ function memDb(board = []) {
   assert.deepEqual(gate.lanesFor('vFarm Assist voice line for the rack', []), ['CST', 'VFARM_HARDWARE']);
   assert.equal(gate.parseWhy({ north_star: 'engine leverage', problem: 'amnesia', alternative_rejected: 'a big rewrite' }).why.problem, 'amnesia');
   assert.deepEqual(gate.parseWhy('North Star: P1 income\nProblem: x').missing, ['problem', 'alternative_rejected']);
+  // 9 Dec 2026 (C0AFPJ5S1C1 1794334139.739009): a long part is kept whole, a part over several lines is kept whole,
+  // and the full reasoning may live on a record the WHY names.
+  const long = 'x'.repeat(2500);
+  assert.equal(gate.parseWhy({ north_star: 'engine leverage', problem: long, alternative_rejected: 'a big rewrite' }).why.problem.length, 2500, 'a 2,500-character part is not cut');
+  const multi = gate.parseWhy('North Star: engine leverage\nProblem: Genie Builder stops on its step cap\nand writes no record.\nAlternative rejected: waiting for the event\nFull why: LOOP-1796531433685-RAEI').why;
+  assert.equal(multi.problem, 'Genie Builder stops on its step cap and writes no record.', 'a part written over two lines is kept whole');
+  assert.equal(multi.ref, 'LOOP-1796531433685-RAEI');
+  assert.match(gate.whyText(multi), /\nFull why: LOOP-1796531433685-RAEI$/);
+  assert.equal(gate.parseWhy({ north_star: 'engine leverage', problem: 'amnesia', alternative_rejected: 'a big rewrite', ref: 'see the thread' }).bad_ref, 'see the thread', 'a ref that is not an id is named, never kept');
+  assert.equal(gate.parseWhy({ north_star: 'engine leverage', problem: 'amnesia', alternative_rejected: 'a big rewrite' }).why.ref, undefined, 'no ref, no ref field');
   assert.equal(gate.judgeChoice(strong, { choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'short' }).reason, 'upside_required');
   assert.equal(gate.judgeChoice(strong, { choice: 'new', by: 'U0BNQGG020Y', exploration: true, upside: 'could halve the rack wiring' }).reason, 'why_required');
   const why = gate.parseWhy({ north_star: 'P1 income', problem: 'wiring takes a day', alternative_rejected: 'the current harness' }).why;

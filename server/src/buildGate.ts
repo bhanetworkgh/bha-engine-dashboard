@@ -41,6 +41,7 @@ import * as trust from './patternTrust';
 import * as engineEvents from './engineEvents';
 import { ADMIN_IDS } from './writeGuards';
 import * as laneRanking from './laneRanking';
+import * as recordCheck from './recordCheck';
 
 type Row = Record<string, unknown>;
 
@@ -301,29 +302,50 @@ export function counterProposal(ranked: Array<{ lane_id: string; rank: number; s
 
 /* ------------------------------------------------------------------ 2c. the WHY (pure) */
 
-export interface Why { north_star: string; problem: string; alternative_rejected: string }
-export const WHY_TEMPLATE = 'North Star: <the dimension it serves>\nProblem: <the problem>\nAlternative rejected: <the alternative considered and why not>';
+export interface Why { north_star: string; problem: string; alternative_rejected: string; ref?: string | null }
+export const WHY_TEMPLATE = 'North Star: <the dimension it serves>\nProblem: <the problem>\nAlternative rejected: <the alternative considered and why not>\nFull why: <optional: the LOOP-, CODEX-, EV- or DW- id holding the full reasoning>';
+/**
+ * How long each part may be (9 Dec 2026, Destiny — Jason in C0AFPJ5S1C1 1794334139.739009: the 300-character
+ * boxes refused a serious WHY). Slack's own ceiling for one box; a part is never cut shorter than the box allowed.
+ */
+export const WHY_PART_MAX = 3000;
+/** Option B (same day): the full reasoning lives on a record and the WHY names it; ids of these kinds are accepted. */
+export const WHY_REF_RE = /^(LOOP-\d{10,}-[A-Z0-9]{4}|DW-\d{10,}-[A-Z0-9]{4}|EV-\d{10,}-[A-Z0-9]{4}|CODEX-\d{8}-[a-z0-9][a-z0-9-]*)$/;
 
-/** Jason's three-part WHY, from fields or from labelled lines. Pure. */
-export function parseWhy(v: unknown): { why: Why | null; missing: Array<keyof Why> } {
+const LABELS: Array<[keyof Why, RegExp]> = [
+  ['north_star', /^\s*north[ -]?star(?:\s+dimension)?\s*[:\-]\s*/i],
+  ['problem', /^\s*problem\s*[:\-]\s*/i],
+  ['alternative_rejected', /^\s*alternative(?:\s+(?:considered|rejected|considered and rejected))?\s*[:\-]\s*/i],
+  ['ref', /^\s*full why\s*[:\-]\s*/i],
+];
+
+/**
+ * Jason's three-part WHY, from fields or from labelled lines, and the record holding the full reasoning when one
+ * is named. A part runs from its label to the next label, so a part written over several lines is kept whole.
+ * Pure.
+ */
+export function parseWhy(v: unknown): { why: Why | null; missing: Array<keyof Why>; bad_ref?: string } {
   let o: Partial<Record<keyof Why, string>> = {};
   if (v && typeof v === 'object') {
     const r = v as Record<string, unknown>;
-    o = { north_star: str(r.north_star ?? r.north_star_dimension, 600), problem: str(r.problem, 600), alternative_rejected: str(r.alternative_rejected ?? r.alternative, 600) };
+    o = { north_star: str(r.north_star ?? r.north_star_dimension, WHY_PART_MAX), problem: str(r.problem, WHY_PART_MAX), alternative_rejected: str(r.alternative_rejected ?? r.alternative, WHY_PART_MAX), ref: str(r.ref ?? r.why_ref, 120) };
   } else if (typeof v === 'string') {
-    const t = v;
-    const grab = (re: RegExp) => str((t.match(re) ?? [])[1], 600);
-    o = {
-      north_star: grab(/north[ -]?star(?:\s+dimension)?\s*[:\-]\s*([^\n]+)/i),
-      problem: grab(/problem\s*[:\-]\s*([^\n]+)/i),
-      alternative_rejected: grab(/alternative(?:\s+(?:considered|rejected|considered and rejected))?\s*[:\-]\s*([^\n]+)/i),
-    };
+    const parts: Partial<Record<keyof Why, string[]>> = {};
+    let at: keyof Why | null = null;
+    for (const line of v.split(/\r?\n/)) {
+      const hit = LABELS.find(([, re]) => re.test(line));
+      if (hit && !parts[hit[0]]) { at = hit[0]; parts[at] = [line.replace(hit[1], '')]; continue; }
+      if (at) parts[at]!.push(line);
+    }
+    for (const [k] of LABELS) o[k] = str((parts[k] ?? []).join('\n'), k === 'ref' ? 120 : WHY_PART_MAX);
   }
+  const ref = (o.ref ?? '').trim();
   const missing = (['north_star', 'problem', 'alternative_rejected'] as const).filter((k) => (o[k] ?? '').length < RULE.min_why_part);
-  return { why: missing.length ? null : (o as Why), missing: [...missing] };
+  const why: Why = { north_star: o.north_star ?? '', problem: o.problem ?? '', alternative_rejected: o.alternative_rejected ?? '', ...(ref && WHY_REF_RE.test(ref) ? { ref } : {}) };
+  return { why: missing.length ? null : why, missing: [...missing], ...(ref && !WHY_REF_RE.test(ref) ? { bad_ref: ref } : {}) };
 }
 
-export const whyText = (w: Why) => `North Star: ${w.north_star}\nProblem: ${w.problem}\nAlternative rejected: ${w.alternative_rejected}`;
+export const whyText = (w: Why) => `North Star: ${w.north_star}\nProblem: ${w.problem}\nAlternative rejected: ${w.alternative_rejected}${w.ref ? `\nFull why: ${w.ref}` : ''}`;
 
 /* ------------------------------------------------------------------ 2d. SOP 5e8ecd30 (pure) */
 
@@ -566,8 +588,17 @@ export async function choose(b: { gate_id?: string; choice?: string; target?: st
   const whyAsked = ns.why_asked === true;
   const whyRequired = whyAsked && row.surface !== 'genie_chat';
   const exploration = b.exploration === true;
-  const upside = str(b.upside, 1000) || null;
+  const upside = str(b.upside, WHY_PART_MAX) || null;
   const assets = parseAssetPlan(b.asset_plan ?? b.reason);
+  // Option B (9 Dec 2026): a named record must be one this dashboard holds, or the WHY points at nothing.
+  if (parsed.bad_ref || parsed.why?.ref) {
+    const refused = parsed.bad_ref
+      ? { reason: 'why_ref_bad', message: `"${parsed.bad_ref}" is not a LOOP-, CODEX-, EV- or DW- id, so the full WHY cannot be found from it. Name the record that holds it, or leave Full why out.` }
+      : (await recordCheck.check([parsed.why!.ref])).records[0]?.on_record === true
+        ? null
+        : { reason: 'why_ref_not_found', message: `${parsed.why!.ref} is not on record, so the full WHY cannot be read from it. Put the reasoning on the record first, or leave Full why out.` };
+    if (refused) return { ok: false, gate_id, accepted: false, ...refused, ...(b.dry_run ? { dry_run: true } : {}) };
+  }
   const v = judgeChoice(g, { choice: str(b.choice, 20), target: b.target, reason: b.reason, by, why: parsed.why, why_required: whyRequired, exploration, upside, asset_plan: assets.plan });
   if (!v.ok) {
     if (!b.dry_run) {
@@ -584,7 +615,7 @@ export async function choose(b: { gate_id?: string; choice?: string; target?: st
   const status = choice === 'use_existing' ? 'reused' : 'accepted';
   const whyMissing = whyAsked && !parsed.why;
   const track = explorationOf(exploration, ns.aligned, parsed.why);
-  const reasonText = str(b.reason, 2000) || (parsed.why ? whyText(parsed.why) : '') || null;
+  const reasonText = str(b.reason, 4 * WHY_PART_MAX) || (parsed.why ? whyText(parsed.why) : '') || null;
   const debrief = composeDebrief(row.debrief as Partial<Debrief> | null, matchesOf(row), { target, route: b.route, outside_sources: b.outside_sources });
   if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { choice, target, status, exempt: v.exempt, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, revenue_path: revenue, asset_plan: assetPlan, debrief }, ...(v.warning ? { warning: v.warning } : {}) };
   const done = await db.query<Row>(

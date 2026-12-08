@@ -140,6 +140,8 @@ const COLS = `id::text, approval_id, tool, arguments, summary, target, agent, re
 
 /** The shortest why an approval of a protected-record change takes. */
 export const MIN_WHY = 10;
+/** The longest why the box takes: Slack's own ceiling for one box (9 Dec 2026, was 1,000). */
+export const MAX_WHY = 3000;
 
 async function byId(approvalId: string): Promise<ApprovalRow | null> {
   const r = await query<ApprovalRow>(`SELECT ${COLS} FROM engine_approvals WHERE approval_id = $1`, [approvalId]);
@@ -504,7 +506,7 @@ async function openWhyModal(row: ApprovalRow, triggerId: string, channel: string
         type: 'input',
         block_id: 'why',
         label: { type: 'plain_text', text: 'Why are you approving this?' },
-        element: { type: 'plain_text_input', action_id: 'why_text', multiline: true, min_length: MIN_WHY, max_length: 1000 },
+        element: { type: 'plain_text_input', action_id: 'why_text', multiline: true, min_length: MIN_WHY, max_length: MAX_WHY },
       },
     ],
   };
@@ -576,7 +578,7 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
     return { status: 200, body: { ok: false, reason: 'not_an_approver', raise: false, approval_id: row.approval_id, message: `${input.user_id} is not an approver. Nothing was changed.` } };
   }
 
-  const why = typeof input.why === 'string' ? input.why.trim().slice(0, 1000) : '';
+  const why = typeof input.why === 'string' ? input.why.trim().slice(0, MAX_WHY) : '';
   if (row.requires_why && input.decision === 'approve' && why.length < MIN_WHY && row.status === 'pending') {
     // 30 Nov 2026 (Jason): a change to a protected record is approved only with a written why.
     const trigger = typeof input.trigger_id === 'string' ? input.trigger_id.trim() : '';

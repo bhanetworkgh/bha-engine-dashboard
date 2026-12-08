@@ -17593,3 +17593,10 @@ Files:      server/src/hardwarePaySop.ts
 Problem:    "could not determine data type of parameter $1": the held-pay query bound two parameters but only used $2, so Postgres could not type $1. The tests stood in for the query.
 Fix:        The query binds one parameter, the loop id wrapped in %, as $1.
 Decision:   none.
+
+## 2026-12-09 — the WHY fits, and can point at its record (Option B)
+
+Intent:     Jason in C0AFPJ5S1C1 1794334139.739009: the North Star WHY boxes refused a serious reason for the RAEI / Genie Builder helper ask. Destiny chose Option B (short fields, full reasoning on a record, named by id) with a bigger box as the backstop.
+Files:      server/src/buildGate.ts, server/src/approvals.ts, server/src/genieApprovals.ts, server/test/build-gate.test.cjs
+Change:     Each WHY part is kept to 3,000 characters (Slack's box ceiling; was 600 here and 300 in Genie's pop-up), and a part written over several lines is read whole (it was cut at the first line). A WHY may end "Full why: <LOOP-, CODEX-, EV- or DW- id>"; it is kept on the gate's why as ref and in whyText, and choose_build_path refuses a ref that is not an id (why_ref_bad) or not held (why_ref_not_found, read through recordCheck). The approval reason box takes 3,000 (MAX_WHY); Genie's stored why 10,000, its upside 3,000.
+Decision:   Destiny, 9 Dec 2026: Option B, with the bigger box.
