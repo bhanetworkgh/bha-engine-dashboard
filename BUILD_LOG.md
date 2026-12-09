@@ -17635,3 +17635,8 @@ Files:      server/src/serviceReads.ts, server/src/mcp/serviceTools.ts, server/t
 Problem:    The document record is long and is cut at 30,000 characters, so Genie paged it looking for more instead of moving on.
 Fix:        serviceReads.onshapeNext (pure) puts `next` first on every Onshape answer: a search names each document's read path, a document read names its workspace id and the elements call, an elements read names each Part Studio's size, parts, names and mass calls and each Assembly's BOM, and a bounding box read gives the size in mm. The tool description says to follow `next` and never page a document record.
 Decision:   The ids are worked out in code rather than left to the prompt, so the next step does not depend on the model reading a cut record correctly.
+
+## 2026-12-09 09:05 — An Onshape parts read lists every part up front
+Intent:     Genie's NFT Rack parts read was cut at 30,000 of 96,494 characters, so it named about 38 parts and could not say how many there are.
+Files:      server/src/serviceReads.ts, server/src/mcp/serviceTools.ts, server/test/service-reads.test.cjs
+Fix:        onshapeNext gives a /parts read `part_count` and every part's name, part id and material (600 at most, the rest counted), ahead of the cut raw answer, and says not to page the raw answer.

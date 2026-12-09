@@ -270,6 +270,14 @@ export function onshapeNext(path: string, body: unknown): Record<string, unknown
     }).filter(Boolean);
     return els.length ? { document_id: did, workspace_id: wid, elements: els, say: 'For a parts list read parts (or an assembly bom); for the overall size read size. Lengths are metres: say them in mm.' } : null;
   }
+  if (/^\/parts\/d\/[A-Za-z0-9]+\/w\/[A-Za-z0-9]+\/e\/[A-Za-z0-9]+$/.test(p) && Array.isArray(body)) {
+    const all = (body as unknown[]).map((x) => {
+      const q = o(x);
+      return { name: typeof q.name === 'string' ? q.name : null, part_id: typeof q.partId === 'string' ? q.partId : null, material: typeof o(q.material).displayName === 'string' ? o(q.material).displayName : null };
+    }).filter((q) => q.name || q.part_id);
+    const LIMIT = 600;
+    return { part_count: all.length, parts: all.slice(0, LIMIT), ...(all.length > LIMIT ? { parts_not_listed: all.length - LIMIT } : {}), say: `Every part in this Part Studio is listed here (${all.length}); do not page the raw answer below with offset to find more.` };
+  }
   m = /^\/partstudios\/d\/[A-Za-z0-9]+\/w\/[A-Za-z0-9]+\/e\/[A-Za-z0-9]+\/boundingboxes$/.exec(p);
   if (m) {
     const b = o(body); const n = (k: string) => (typeof b[k] === 'number' ? b[k] as number : null);

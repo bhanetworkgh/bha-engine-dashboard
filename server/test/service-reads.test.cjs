@@ -60,6 +60,8 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.deepEqual(sr.onshapeNext('/partstudios/d/D1/w/W1/e/E1/boundingboxes', { lowX: -0.3, lowY: 0, lowZ: 0, highX: 0.3, highY: 0.45, highZ: 1.8 }).size_mm, { x: 600, y: 450, z: 1800 });
   assert.equal(sr.onshapeNext('/documents', { items: [{ id: 'D1', name: 'NFT Rack' }] }).documents[0].read, '/documents/D1');
   assert.equal(sr.onshapeNext('/users/sessioninfo', {}), null);
+  const osParts = sr.onshapeNext('/parts/d/D1/w/W1/e/E1', Array.from({ length: 700 }, (_, i) => ({ name: 'P' + i, partId: 'K' + i, material: { displayName: 'Steel' }, junk: 'x'.repeat(200) })));
+  assert.equal(osParts.part_count, 700); assert.equal(osParts.parts.length, 600); assert.equal(osParts.parts_not_listed, 100); assert.equal(osParts.parts[0].material, 'Steel');
   ok('Onshape: each answer names its ids and the exact next call first, so a long record is never paged');
 
 
