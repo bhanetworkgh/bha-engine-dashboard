@@ -1,6 +1,6 @@
 /**
  * Reads of the services builders work on (4 Nov 2026, Destiny): GitHub, Render, Twilio, ElevenLabs and Stripe
- * (and Apify's usage from 19 Nov 2026),
+ * (and Apify's usage from 19 Nov 2026, and BHA's Onshape CAD from 9 Dec 2026),
  * so the automatic code check, Bays and the dashboard can see what is really live instead of what a log says.
  *
  * Every read is a GET to a path on an allowlist. A path that is not on the list is refused here, whatever the key
@@ -19,7 +19,7 @@ export const MAX_CHARS = 30_000;
 export const TIMEOUT_MS = 20_000;
 export const GITHUB_ORG = 'bhanetworkgh';
 
-export type Service = 'github' | 'render' | 'twilio' | 'elevenlabs' | 'stripe' | 'apify';
+export type Service = 'github' | 'render' | 'twilio' | 'elevenlabs' | 'stripe' | 'apify' | 'onshape';
 
 const env = (k: string): string | null => process.env[k]?.trim() || null;
 const seg = '[A-Za-z0-9._-]+';
@@ -67,6 +67,13 @@ export const ALLOWED: Record<Service, RegExp[]> = {
   ],
   // 19 Nov 2026 (Destiny): Apify's usage and runs, so BHA RSS's spend is read, not guessed. /users/me is on no
   // list: it carries the proxy password.
+  // 9 Dec 2026 (Destiny): BHA's Onshape CAD (cad@bhanetwork.org, company BHA): documents, part studios, parts,
+  // assemblies, BOMs, metadata, drawings. Every GET under these resources; nothing else on the account.
+  onshape: [
+    /^\/(documents|partstudios|assemblies|parts|metadata|drawings|elements|blobelements|featurestudios|thumbnails|folders|globaltreenodes|teams)(\/[A-Za-z0-9._~-]+)*$/,
+    /^\/companies(\/[A-Za-z0-9]+)?$/,
+    /^\/users\/sessioninfo$/,
+  ],
   apify: [
     /^\/users\/me\/(limits|usage\/monthly)$/,
     /^\/actor-runs(\/[A-Za-z0-9]+)?$/,
@@ -107,6 +114,11 @@ export function target(service: Service, path: string): { url: string; headers: 
   if (service === 'apify') {
     const k = env('APIFY_READ_TOKEN');
     return k ? { url: `https://api.apify.com/v2${path}`, headers: { authorization: `Bearer ${k}`, accept: 'application/json' } } : { missing: 'APIFY_READ_TOKEN' };
+  }
+  if (service === 'onshape') {
+    const a = env('ONSHAPE_ACCESS_KEY');
+    const k = env('ONSHAPE_SECRET_KEY');
+    return a && k ? { url: `${onshapeBase()}${path}`, headers: onshapeHeaders(a, k) } : { missing: !a ? 'ONSHAPE_ACCESS_KEY' : 'ONSHAPE_SECRET_KEY' };
   }
   const sid = env('TWILIO_READ_KEY_SID');
   const secret = env('TWILIO_READ_KEY_SECRET');
@@ -200,5 +212,40 @@ export async function twilioAdmin(method: AdminMethod, path: string, params: Rec
     return { ok: r.ok, status: r.status, path, ...(r.ok ? {} : { reason: 'twilio_refused', raise: r.status === 401 || r.status >= 500 }), ...shape(body) };
   } catch (e) {
     return { ok: false, reason: 'unreachable', message: `Twilio could not be reached: ${e instanceof Error ? e.message : String(e)}`, raise: true };
+  }
+}
+
+/* --------------------------------------------------------------- Onshape */
+
+/** The Onshape REST API; ONSHAPE_API_URL is optional, for a stand-in. */
+export const onshapeBase = (): string => (env('ONSHAPE_API_URL') ?? 'https://cad.onshape.com/api/v10').replace(/\/+$/, '');
+/** Pure: Onshape takes an API key's two halves as Basic auth. */
+export const onshapeHeaders = (access: string, secret: string): Record<string, string> => ({
+  authorization: `Basic ${Buffer.from(`${access}:${secret}`).toString('base64')}`,
+  accept: 'application/json;charset=UTF-8; qs=0.09',
+});
+
+export const ONSHAPE_ADMIN_METHODS = ['POST', 'DELETE'] as const;
+export type OnshapeMethod = (typeof ONSHAPE_ADMIN_METHODS)[number];
+
+/** A change to BHA's Onshape account, for Destiny or Jason only (see mcp/serviceTools.ts onshapeAdmin). */
+export async function onshapeAdmin(method: OnshapeMethod, path: string, body: unknown, query: Record<string, string> = {}, fetcher: Fetcher = fetch): Promise<Record<string, unknown>> {
+  const a = env('ONSHAPE_ACCESS_KEY');
+  const k = env('ONSHAPE_SECRET_KEY');
+  if (!a || !k) return { ok: false, reason: 'not_configured', message: `${!a ? 'ONSHAPE_ACCESS_KEY' : 'ONSHAPE_SECRET_KEY'} is not set on this service.` };
+  const qs = new URLSearchParams(query).toString();
+  try {
+    const r = await fetcher(`${onshapeBase()}${path}${qs ? `?${qs}` : ''}`, {
+      method,
+      headers: { ...onshapeHeaders(a, k), ...(method === 'POST' ? { 'content-type': 'application/json;charset=UTF-8; qs=0.09' } : {}) },
+      ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    const raw = await r.text();
+    let out: unknown = raw;
+    try { out = JSON.parse(raw); } catch { /* an empty answer */ }
+    return { ok: r.ok, status: r.status, path, ...(r.ok ? {} : { reason: 'onshape_refused', raise: r.status === 401 || r.status >= 500 }), ...shape(out) };
+  } catch (e) {
+    return { ok: false, reason: 'unreachable', message: `Onshape could not be reached: ${e instanceof Error ? e.message : String(e)}`, raise: true };
   }
 }

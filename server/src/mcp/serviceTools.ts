@@ -56,6 +56,50 @@ export const readStripe = reader('stripe', 'read_stripe', 'Read Stripe', 'Read B
 
 export const readApify = reader('apify', 'read_apify', 'Read Apify', 'Read BHA\'s Apify account: what this month has cost and which Actor spent it. BHA RSS uses Apify for YouTube transcripts and LinkedIn posts. Read only; it starts no run. Paths: /users/me/limits (the month\'s cycle dates, usage so far in USD and the limits), /users/me/usage/monthly (cost per service, per day), /actor-runs (query desc=1, limit; each run carries usageTotalUsd), /actor-runs/<id>, /acts, /acts/<id>/runs. Say which cycle a figure is for.', 'For example /users/me/limits.');
 
+export const readOnshape = reader('onshape', 'read_onshape', 'Read Onshape', `Read BHA's CAD in Onshape (account cad@bhanetwork.org, company BHA): every document, part, dimension, mass, material, assembly, BOM and drawing. Read only. Start with /documents (query q to search by name, filter=7 with owner=<company id> for the company's, limit, offset); a document id (did) comes back with its default workspace (wid). Then: /documents/d/<did>/w/<wid>/elements (the tabs: Part Studios, Assemblies, Drawings), /partstudios/d/<did>/w/<wid>/e/<eid>/features, /parts/d/<did>/w/<wid>/e/<eid> (parts and their ids), /partstudios/d/<did>/w/<wid>/e/<eid>/massproperties (mass, volume, centroid; query partId), /partstudios/d/<did>/w/<wid>/e/<eid>/boundingboxes (overall size), /metadata/d/<did>/w/<wid>/e/<eid>/p (part names, part numbers, materials), /assemblies/d/<did>/w/<wid>/e/<eid> (instances; query includeMateFeatures=true), /assemblies/d/<did>/w/<wid>/e/<eid>/bom (query indented=false), /documents/d/<did>/versions, /users/sessioninfo (which account the key is). Lengths come back in metres. A 403 means the key cannot see it: say so, never that it does not exist.`, 'For example /documents?q=NFT%20Rack.');
+
+export const onshapeAdmin: ToolDefinition = {
+  name: 'onshape_admin',
+  description: 'Change BHA\'s Onshape CAD for Destiny or Jason: method POST or DELETE on an Onshape API path (for example /documents/d/<did>/w/<wid>/... or /documents/<did>/share), with a JSON body. Reads go through read_onshape. A change is previewed first and runs only when called again with confirm set to exactly "<METHOD> <path>", once the person has seen the preview: it can edit or delete a model. requester_user_id is theirs. Refused on any agent token. Audited on engine_mcp_writes, kind onshape.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      method: { type: 'string', enum: [...sr.ONSHAPE_ADMIN_METHODS] },
+      path: { type: 'string' },
+      body: { type: 'object' },
+      query: { type: 'object', additionalProperties: { type: 'string' } },
+      confirm: { type: 'string' },
+      requester_user_id: { type: 'string' },
+    },
+    required: ['method', 'path', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true, title: 'Change Onshape' },
+  handler: async (args, deps: ToolDeps) => {
+    const method = str(args, 'method') as sr.OnshapeMethod;
+    const raw = str(args, 'path');
+    const path = raw.startsWith('/') ? raw : `/${raw}`;
+    const requester = str(args, 'requester_user_id');
+    const confirmed = str(args, 'confirm') === sr.confirmWords(method, path);
+    const audit = await auditOpen({ tool: 'onshape_admin', args, access: deps.access, kind: 'onshape', requester, dry_run: !confirmed });
+    const refuse = async (reason: string, message: string) => {
+      await auditClose(audit, { outcome: 'refused', detail: `${reason}: ${message}`, guard_result: { reason } });
+      return { ok: false, reason, message: `${message} Nothing was changed.`, audit_id: audit };
+    };
+    if (deps.agent) return refuse('agent_not_permitted', `An agent (${deps.agent}) may not use onshape_admin.`);
+    if (!APPROVERS.has(requester)) return refuse('not_permitted', 'Only Destiny or Jason may use onshape_admin.');
+    if (!sr.ONSHAPE_ADMIN_METHODS.includes(method)) return refuse('bad_method', 'method is POST or DELETE; reads go through read_onshape.');
+    if (path.includes('..') || /^\/?https?:/i.test(raw)) return refuse('bad_path', 'path is an Onshape API path, not a URL.');
+    if (!confirmed) {
+      await auditClose(audit, { outcome: 'dry_run', detail: `${method} ${path}` });
+      return { ok: false, reason: 'needs_confirmation', preview: { method, path, body: args.body ?? null, query: strings(args.query) }, confirm_with: sr.confirmWords(method, path), message: 'Nothing has changed. Show this to the person, then call again with confirm set to confirm_with.', audit_id: audit };
+    }
+    const r = await sr.onshapeAdmin(method, path, args.body, strings(args.query));
+    await auditClose(audit, { outcome: r.ok ? 'updated' : 'failed', detail: `${method} ${path}: ${String(r.status ?? r.reason)}` });
+    return { ...r, audit_id: audit };
+  },
+};
+
 export const twilioAdmin: ToolDefinition = {
   name: 'twilio_admin',
   description: `Work on BHA's Twilio account for Destiny, including what read_twilio cannot see, such as A2P and Trust Hub. method GET, POST or DELETE. path: under the account (/Messages.json, /IncomingPhoneNumbers/<sid>.json) or on a product host (/messaging/v1/..., /trusthub/v1/..., /voice/v1/..., /numbers/v2/...). params: form values, or the query for a GET. A GET runs at once. A POST or DELETE changes nothing until it is called again with confirm set to exactly "<METHOD> <path>", once the person has seen the preview: it can send real texts to customers, repoint a live number or release one. Use it only when Destiny or Jason asks for that change. requester_user_id is theirs. Refused on any agent token. Audited on engine_mcp_writes.`,
@@ -117,5 +161,5 @@ export const readCiStatus: ToolDefinition = {
   },
 };
 
-export const SERVICE_READ_TOOLS: ToolDefinition[] = [readGithub, readRender, readTwilio, readElevenlabs, readStripe, readApify, readCiStatus];
-export const SERVICE_WRITE_TOOLS: ToolDefinition[] = [twilioAdmin];
+export const SERVICE_READ_TOOLS: ToolDefinition[] = [readGithub, readRender, readTwilio, readElevenlabs, readStripe, readApify, readCiStatus, readOnshape];
+export const SERVICE_WRITE_TOOLS: ToolDefinition[] = [twilioAdmin, onshapeAdmin];

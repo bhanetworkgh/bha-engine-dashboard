@@ -17621,3 +17621,10 @@ Files:      server/src/mediaRead.ts (new), server/src/hardwarePaySop.ts, server/
 Problem:    The engine had no way to look at a picture or video: read_slack_file and Genie's slack_file_read refuse both, and the file records (7 Dec) only reach a loop when somebody registers each file by hand. The hardware-pay SOP read only the threads it was pointed at, so Genie's two runs on 97UU failed on missing input (358849, 358860).
 Fix:        mediaRead: a picture to a vision model, a video watched by the model where it takes one, else one frame and the sound with watched false, a recording transcribed; read_slack_media and POST /api/engine/media-read. attach_loop_proof: the executor's or owner's photos and videos in the loop's threads become file records captioned with their own words, the model's description in the note. run_hardware_pay_sop reads the loop's file records first and the threads they came from.
 Decision:   A model's description is never proof and never a caption: the evidence rules make a person's caption the proof, so the builder's own message is the caption and the model's words sit in the note, marked. A video is never called watched unless the model was sent the video. The OpenRouter models are the audio transcriber's, so no new service or key.
+
+## 2026-12-09 08:05 — Onshape CAD read and admin tools
+Intent:     Let Claude and Genie read BHA's CAD in Onshape (parts, dimensions, BOMs, drawings) through the one dashboard connection, with changes held for Destiny or Jason.
+Files:      server/src/serviceReads.ts, server/src/mcp/serviceTools.ts, server/src/mcp/index.ts, server/test/service-reads.test.cjs, CLAUDE.md
+Problem:    No Onshape connector exists; the CAD was only reachable by signing in.
+Fix:        read_onshape (GET on an allowlist under the v10 API, API key as Basic auth) and onshape_admin (POST/DELETE with typed confirm, people only). Keys ONSHAPE_ACCESS_KEY and ONSHAPE_SECRET_KEY set on Render by Destiny.
+Decision:   Added to the existing service reads rather than a separate Onshape MCP, per the one-connection rule.

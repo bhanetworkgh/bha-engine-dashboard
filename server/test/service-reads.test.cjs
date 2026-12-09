@@ -37,6 +37,20 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.equal(refused.reason, 'path_refused');
   assert.equal(called, 0);
   ok('a refused path calls nothing, even with no key');
+  // Onshape (9 Dec 2026): BHA's CAD read with the API key as Basic auth; admin changes need the key too.
+  for (const p of ['/documents', '/documents/d/abc123/w/def456/elements', '/parts/d/a1/w/b2/e/c3', '/partstudios/d/a1/w/b2/e/c3/massproperties', '/assemblies/d/a1/w/b2/e/c3/bom', '/metadata/d/a1/w/b2/e/c3/p', '/users/sessioninfo']) assert.equal(sr.refusal('onshape', p, {}), null, p);
+  for (const p of ['/users', '/apikeys', '/accounts/x', '/documents/../users']) assert.equal(sr.refusal('onshape', p, {})?.reason, 'path_refused', p);
+  ok('Onshape: the CAD reads are on the list, account and key paths are not');
+  delete process.env.ONSHAPE_ACCESS_KEY; delete process.env.ONSHAPE_SECRET_KEY;
+  assert.equal((await sr.read('onshape', '/documents', {}, { fetcher: count })).reason, 'not_configured');
+  process.env.ONSHAPE_ACCESS_KEY = 'acc'; process.env.ONSHAPE_SECRET_KEY = 'sec';
+  let seenOs = null;
+  const os = await sr.read('onshape', '/documents', { q: 'NFT Rack' }, { fetcher: async (url, init) => { seenOs = { url, auth: init.headers.authorization }; return new Response(JSON.stringify({ items: [{ name: 'NFT Rack' }] })); } });
+  assert.equal(os.ok, true);
+  assert.equal(seenOs.url, 'https://cad.onshape.com/api/v10/documents?q=NFT+Rack');
+  assert.equal(seenOs.auth, 'Basic ' + Buffer.from('acc:sec').toString('base64'));
+  ok('Onshape: a read goes to the v10 API with the key as Basic auth');
+
 
   process.env.GITHUB_READ_TOKEN = 'k';
   let seen = null;
