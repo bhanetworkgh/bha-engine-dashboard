@@ -240,8 +240,8 @@ export async function readSlackMedia(fileId: string, question?: string | null): 
   const d = await slack.download(url);
   if (!d.ok) return { ok: false, reason: d.outcome, file_id: fileId, name, message: d.message };
   const out = await describeBytes({ bytes: d.bytes, content_type: fromCopy ? 'image/jpeg' : mime || d.content_type, name, question, frame });
-  const answer = { ...out, file_id: fileId, name, ...(fromCopy ? { read_from: fromCopy } : {}), ...(typeof f.permalink === 'string' ? { permalink: f.permalink } : {}) };
-  if (answer.ok) {
+  const answer: Record<string, unknown> = { ...out, file_id: fileId, name, ...(fromCopy ? { read_from: fromCopy } : {}), ...(typeof f.permalink === 'string' ? { permalink: f.permalink } : {}) };
+  if (answer.ok === true) {
     if (done.size >= 200) done.delete(done.keys().next().value as string);
     done.set(key, answer);
   }
