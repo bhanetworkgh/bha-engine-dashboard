@@ -168,10 +168,14 @@ export function builderText(f: Obj): string {
   return [str(f['Proof Type Answer']), ...links].filter(Boolean).join('\n');
 }
 
-/** A builder's "proof type: …" reply, or null. Pure. */
+/**
+ * A builder's "proof type: …" reply, or null. Pure. The "proof type:" line may sit anywhere in the message, after
+ * tags, a cc or a "Loop:" line (9 Dec 2026: Kavin's G3VH reply opened with tags and was skipped); the answer runs
+ * from it to the next blank line.
+ */
 export function parseProofReply(text: string): string | null {
-  const t = text.replace(/<@[A-Z0-9]+>/g, '').trim();
-  const m = t.match(/^\s*\*?proof[ _-]?type\*?\s*[:=-]\s*([\s\S]{3,1500})$/i);
+  const t = text.replace(/<@[A-Z0-9|]+[^>]*>/g, '').replace(/\r/g, '');
+  const m = t.match(/(?:^|\n)[ \t>*_]*proof[ _-]?type[*_]*\s*[:=-]\s*([\s\S]{3,1500}?)(?:\n\s*\n|$)/i);
   if (!m || !PROOF_WORD.test(m[1])) return null;
   return m[1].trim();
 }

@@ -72,6 +72,9 @@ assert.equal(s.parseProofReply('<@U0ADAEB9JTH> proof type: live_natural, ran on 
 assert.equal(s.parseProofReply('Proof_type = test_forced (bench)'), 'test_forced (bench)');
 assert.equal(s.parseProofReply('I will add the proof type tomorrow'), null);
 assert.equal(s.parseProofReply('proof type: done'), null);
+// Kavin's G3VH reply, 9 Dec 2026: tags, cc and a Loop line before it, and more paragraphs after.
+assert.equal(s.parseProofReply('<@U0ADAEB9JTH> <@U0A9V97949F> cc <@U0AEW3TBYH1> <@U0AF011R821>\nLoop: LOOP-1796137546803-G3VH\n\nproof type: test_forced. The relay tests (30 Nov, 7 Dec) and the 8 Dec pH calibration were run by me on the Pilot 1 rack.\n\n_Files promised yesterday:_\n• Broker log'), 'test_forced. The relay tests (30 Nov, 7 Dec) and the 8 Dec pH calibration were run by me on the Pilot 1 rack.');
+assert.equal(s.parseProofReply('Loop: X\nwe still need the proof type: live_natural later'), null);
 ok('a "proof type:" reply is read only when it names test_forced or live_natural');
 
 const w = { watch_id: 'DW-1', decision: 'Fill in the proof type', next_step: null, lane: null, owner_user_id: 'U0BNQGG020Y', channel_id: 'C1', thread_ts: '1.2', record_kind: null, record_id: null, created_at: '2026-11-20' };

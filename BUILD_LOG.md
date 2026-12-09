@@ -17647,3 +17647,9 @@ Files:      server/src/drainRules.ts (new), server/src/monitoringTwin.ts, src/sc
 Problem:    The dashboard never receives the program's enabled state (no automations section in the snapshot, no vFarm read key; Genie's read of /automations got a 401). And "late if no drain row by 17:00 + window" falls before the drain step starts (valve 4 min, wait 10 min, drain 3 min), so it would call every day late.
 Fix:        Rules read at read time from the drain rows vFarm already sends (25 held, all Tray A). The program state comes from history.sections.automations, specified in the vFarm contract; until it arrives the rules say "state not sent" and R-DRAIN-5 stays unarmed. The R-DRAIN-5 deadline is 17:00 + the program's 1,020 s run + the 270 s window. Nothing opens a Research Twin job; operational stays false. Monitoring Twin page gets a Drain rules tab.
 Decision:   The deadline reading is flagged to Jason in the thread rather than built to the letter.
+
+## 2026-12-09 09:40 — A "proof type:" reply is read wherever it sits in the message
+Intent:     Kavin answered the Watch Supervisor on G3VH (C0ASMPYQLG3 1796785366.288509) with "proof type: test_forced", and his log U0BNQGG020Y_1796754548105 still had no proof type.
+Files:      server/src/watchSupervisor.ts, server/test/watch-supervisor.test.cjs
+Problem:    parseProofReply only matched a message that began with "proof type:". Kavin's opened with tags, a cc and a "Loop:" line, so it was skipped and the watch would keep asking.
+Fix:        The "proof type:" line may sit at the start of any line; the answer runs to the next blank line. A sentence that merely mentions the proof type mid-line is still not an answer. Kavin's real message is a test case.
