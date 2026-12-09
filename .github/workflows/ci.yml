@@ -81,6 +81,7 @@ jobs:
       - run: npm run test:multi-loop-write
       - run: npm run test:slack-thread
       - run: npm run test:sop-source-link
+      - run: npm run test:sops
       # Rule-1 regression guards (29 Nov 2026): an empty or partly wired farm is never shown as live, and
       # its uptime never as a farm-wide figure. Pure, no database.
       - run: npm run test:vfarm-evidence

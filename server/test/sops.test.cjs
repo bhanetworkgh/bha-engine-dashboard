@@ -75,5 +75,12 @@ srv.listen(0, async () => {
   const notSop = await sops.doc(docs[1].id); assert.equal(notSop.ok, false); assert.equal(notSop.status, 404); assert.match(notSop.reason, /not an SOP/);
   const gone = await sops.doc('00000000-0000-0000-0000-123456789012'); assert.equal(gone.status, 404); assert.match(gone.reason, /no document/);
   const bad = await sops.doc('../etc'); assert.equal(bad.status, 400);
-  console.log('sops: 22 checks passed'); srv.close();
+  // NR36 (9 Dec 2026): an SOP logged after the list was held is found by its short id, not called missing.
+  await sops.read({fresh:true});
+  docs.unshift({ id: 'abcdef12-0000-0000-0000-000000000001', title: 'SOP -- Logged a moment ago', status:'indexed', created_at: new Date().toISOString(), metadata:{} });
+  const late = await sops.doc('abcdef12');
+  assert.equal(late.ok, true, 'a short id missing from the held list is asked of BHARAG again');
+  assert.equal(late.sop.title, 'SOP -- Logged a moment ago');
+  assert.equal(typeof sops.heldAgeSeconds(), 'number');
+  console.log('sops: 25 checks passed'); srv.close();
 });

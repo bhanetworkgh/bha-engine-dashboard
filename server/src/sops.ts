@@ -183,12 +183,25 @@ export function matchShortId(short: string, list: Array<{ id: string; title: str
   return { ok: false, status: 409, reason: `${hits.length} SOP ids start with ${s}; send more of the id.`, matches: hits.map((x) => ({ id: x.id, title: x.title })) };
 }
 
+/** How old the held SOP list is, in seconds, or null when none is held (NR36: every read says what it served). */
+export function heldAgeSeconds(): number | null {
+  return held ? Math.round((Date.now() - held.at) / 1000) : null;
+}
+
 export async function doc(idIn: string): Promise<SopDocResult> {
   let id = idIn.trim();
   if (!/^[0-9a-f-]{36}$/i.test(id)) {
-    const list = await read();
+    let list = await read();
     if (!list.ok) return { ok: false, status: 502, reason: `The SOP list could not be read to match a short id: ${list.error ?? 'unknown error'}` };
-    const m = matchShortId(id, list.sops);
+    let m = matchShortId(id, list.sops);
+    // NR36 (9 Dec 2026): a short id not in the held list is asked of BHARAG again before it is called missing,
+    // so an SOP logged in the last five minutes is never reported as not found from a stale list.
+    if (!m.ok && !m.matches) {
+      const again = await read({ fresh: true });
+      if (!again.ok) return { ok: false, status: 502, reason: `The SOP list could not be read again to match a short id: ${again.error ?? 'unknown error'}` };
+      list = again;
+      m = matchShortId(id, list.sops);
+    }
     if (!m.ok) return { ok: false, status: m.status, reason: m.matches ? `${m.reason} ${m.matches.map((x) => `${x.id} (${x.title})`).join('; ')}` : `${m.reason}${list.complete ? '' : ' The SOP list was read only in part, so it may be among the ones not read.'}` };
     id = m.id;
   }

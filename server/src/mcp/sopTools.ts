@@ -388,14 +388,28 @@ export const readSopTool: ToolDefinition = {
     let id = str(args.id);
     const title = str(args.title);
     if (!id && !title) return { ok: false, reason: 'no_sop_named', message: 'Send id (the BHARAG document id) or title (the SOP\'s exact title).' };
+    let listServed: 'not_used' | 'held' | 'fresh' = 'not_used';
     if (!id) {
-      const list = await sops.read();
+      let list = await sops.read();
+      listServed = 'held';
       if (!list.ok) {
         await log(`title "${title}" → list unreadable: ${list.error ?? 'unknown'}`);
         return { ok: false, reason: 'sops_unreadable', message: `The SOP list could not be read from BHARAG: ${list.error ?? 'unknown error'}. Nothing was guessed.` };
       }
       const want = normTitle(title);
-      const exact = list.sops.filter((s) => normTitle(s.title) === want);
+      let exact = list.sops.filter((s) => normTitle(s.title) === want);
+      // NR36 (9 Dec 2026, Jason in C0AFR4BH9UH 1796755164.113219): a title missing from the list held for up to
+      // five minutes is looked up again in BHARAG before it is called missing.
+      if (exact.length === 0) {
+        const again = await sops.read({ fresh: true });
+        listServed = 'fresh';
+        if (!again.ok) {
+          await log(`title "${title}" → fresh list unreadable: ${again.error ?? 'unknown'}`);
+          return { ok: false, reason: 'sops_unreadable', message: `The SOP list could not be read again from BHARAG: ${again.error ?? 'unknown error'}. Nothing was guessed.` };
+        }
+        list = again;
+        exact = list.sops.filter((s) => normTitle(s.title) === want);
+      }
       if (exact.length === 0) {
         const words = want.split(' ').filter((w) => w.length > 2 && w !== 'sop');
         const close = list.sops
@@ -419,6 +433,12 @@ export const readSopTool: ToolDefinition = {
     await log(`${id} "${d.sop.title}" → ${content.length} chars${truncated ? ' (cut)' : ''}`);
     return {
       ok: true,
+      // NR36: what this answer was served from. The text is always read live from BHARAG; nothing here is cached.
+      served: {
+        text: 'read live from BHARAG on this call',
+        read_at: new Date().toISOString(),
+        title_lookup: listServed === 'not_used' ? 'not used (read by id)' : listServed === 'fresh' ? 'SOP list read fresh from BHARAG' : `SOP list held ${sops.heldAgeSeconds() ?? 0}s (at most 300s)`,
+      },
       id: d.sop.id,
       title: d.sop.title,
       created_at: d.sop.created_at,
