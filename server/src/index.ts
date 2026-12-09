@@ -110,6 +110,7 @@ import * as buildGateUpkeep from './buildGate';
 import { FORMER_BUILDERS as GATE_FORMER } from './sources';
 import * as gateTimers from './timers';
 import * as recordCheck from './recordCheck';
+import * as mediaRead from './mediaRead';
 import * as intentHeal from './intentHeal';
 import * as layer0Notice from './layer0Notice';
 import * as baysAsks from './baysAsks';
@@ -898,6 +899,30 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       await mirror.logWrite({ endpoint, kind: 'file_text', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: null, outcome: 'read', detail: `${name} (${bytes.length} bytes) → ${ft.ok ? `${ft.text.length} chars` : String((ft as Record<string, unknown>).reason)}`.slice(0, 300) });
       if (!ft.ok) return send(res, 200, ft);
       return send(res, 200, { ok: true, outcome: 'extracted', ...ft.extra, bytes: bytes.length, chars: ft.text.length, text: ft.text });
+    }
+    // The media read, for Genie (9 Dec 2026, Destiny — 97UU): what a picture or video shows. Genie sends a file id
+    // (read here with the Bays token) or the bytes it downloaded with its own token. Reads only: nothing is stored,
+    // and the log line carries the name, size and how it was read, never the description.
+    if (p === '/api/engine/media-read') {
+      if (method !== 'POST') throw new HttpError(405, 'POST {file_id, question?} or {name, content_type, bytes_b64, frame_b64?, question?}.');
+      const body = await readJson(req, 36 * 1024 * 1024);
+      const question = typeof body.question === 'string' ? body.question.slice(0, 300) : null;
+      let out: Record<string, unknown>;
+      let name = '';
+      if (typeof body.file_id === 'string' && body.file_id.trim()) {
+        name = body.file_id.trim();
+        out = await mediaRead.readSlackMedia(name, question);
+      } else {
+        name = String(body.name ?? 'file').slice(0, 200);
+        const b64 = typeof body.bytes_b64 === 'string' ? body.bytes_b64 : '';
+        if (!b64) throw new HttpError(422, 'file_id or bytes_b64 is required.');
+        const bytes = Buffer.from(b64, 'base64');
+        if (!bytes.length || bytes.length > mediaRead.MEDIA_MAX_BYTES) throw new HttpError(422, `The file must be between 1 byte and ${mediaRead.MEDIA_MAX_BYTES / 1048576} MB.`);
+        const frameB64 = typeof body.frame_b64 === 'string' ? body.frame_b64 : '';
+        out = await mediaRead.describeBytes({ bytes, content_type: String(body.content_type ?? ''), name, question, frame: frameB64 ? { bytes: Buffer.from(frameB64, 'base64'), content_type: 'image/jpeg' } : null });
+      }
+      await mirror.logWrite({ endpoint, kind: 'media_read', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: null, outcome: 'read', detail: `${name} → ${out.ok ? String(out.read) : String(out.reason)}`.slice(0, 300), ms: Date.now() - t0 });
+      return send(res, 200, out);
     }
     // The record check, for Genie (21 Nov 2026, Destiny): the ids a file names, looked up before Genie answers
     // about it, so a file's claim about a loop, watch, incident or log is read beside what is on record.

@@ -11,6 +11,7 @@
  * label, link and unlink tools are intent-checked on Genie's and Bays' tokens.
  */
 import * as fa from '../fileAssets';
+import * as hardwarePay from '../hardwarePaySop';
 import { auditClose, auditOpen } from './writeTools';
 import { currentAgent } from './caller';
 import type { ToolDefinition } from './tools';
@@ -216,5 +217,39 @@ export const unlinkAsset: ToolDefinition = {
   handler: (args, deps) => guarded('unlink_asset', args, deps, (agent) => fa.relink(args as never, 'unlink', { via: 'mcp:unlink_asset', agent, dry_run: args.dry_run === true })),
 };
 
+/**
+ * attach_loop_proof (9 Dec 2026, Destiny — SOP 3e688a7e, Loop-Scoped Media Ingestion for Proof; Jason in
+ * C0ASMPYQLG3 1796738518.750439 after 97UU): hardwarePaySop.attachProof does the work.
+ */
+export const attachLoopProof: ToolDefinition = {
+  name: 'attach_loop_proof',
+  description: `Attach a loop's proof files as file records on the loop, so the loop can be closed and hardware pay run without anyone pointing at a thread. Reads the loop's Source Link, its Proof Thread, the threads of files already on it and any threads you pass; each photo or video its executor or owner posted there becomes a record on the loop, captioned with the poster's own words (the message it came in, else their message in that thread naming the loop) and labelled from that message. With describe (default true) a vision or video model's description goes in the record's note, marked not proof. A file already registered is linked to the loop. A file posted with no words of the builder's is attached unlabelled and does not count until captioned. ${RULES_LINE} dry_run lists what would be attached and asks no model.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      loop_id: { type: 'string', description: 'LOOP-...' },
+      threads: { type: 'array', items: { type: 'string' }, description: 'Slack thread links where proof was posted, beside the loop\'s own.' },
+      describe: { type: 'boolean', description: 'Put a model\'s description of each picture or video in its note. Default true.' },
+      ...common,
+    },
+    required: ['loop_id', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true, title: "Attach a loop's proof files" },
+  handler: async (args, deps) => {
+    const dry = args.dry_run === true;
+    const agent = deps.agent ?? currentAgent() ?? null;
+    const audit = await auditOpen({ tool: 'attach_loop_proof', args, access: deps.access as never, kind: 'file_assets', requester: str(args, 'requester_user_id') || null, dry_run: dry });
+    try {
+      const r = (await hardwarePay.attachProof({ loop_id: str(args, 'loop_id'), threads: Array.isArray(args.threads) ? args.threads.map(String) : [], requester_user_id: str(args, 'requester_user_id'), describe: args.describe !== false, dry_run: dry, agent })) as Record<string, unknown>;
+      await auditClose(audit, { outcome: r.ok === false ? 'refused' : dry ? 'dry_run' : 'applied', detail: r.ok === false ? String(r.message) : `${r.found} found: ${r.attached} attached, ${r.linked} linked, ${r.already_on_loop} already on it, ${r.refused} refused`, natural_id: str(args, 'loop_id') || null });
+      return { ...r, audit_id: audit };
+    } catch (e) {
+      await auditClose(audit, { outcome: 'error', detail: e instanceof Error ? e.message.slice(0, 400) : String(e) });
+      throw e;
+    }
+  },
+};
+
 export const FILE_ASSET_READ_TOOLS: ToolDefinition[] = [findAssets];
-export const FILE_ASSET_WRITE_TOOLS: ToolDefinition[] = [registerAsset, registerDriveFolder, labelAsset, linkAsset, unlinkAsset];
+export const FILE_ASSET_WRITE_TOOLS: ToolDefinition[] = [registerAsset, registerDriveFolder, labelAsset, linkAsset, unlinkAsset, attachLoopProof];

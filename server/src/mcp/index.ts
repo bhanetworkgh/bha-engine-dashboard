@@ -179,6 +179,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'reject_approval',
         // 2026-12-07 (Jason, C0ASMPYQLG3 1796658701.755099): file records, Media / Evidence Ingestion v1.
         'find_assets', 'register_asset', 'register_drive_folder', 'label_asset', 'link_asset', 'unlink_asset',
+        // 2026-12-09 (SOP 3e688a7e, 97UU): a loop's proof files attached from its threads.
+        'attach_loop_proof',
         'list_writable_kinds', 'find_records', 'create_record', 'update_record', 'archive_record', 'delete_record',
         'get_page_data', 'get_health', 'get_recovery_status', 'list_n8n_workflows', 'get_n8n_workflow',
         'read_slack_file', 'share_doc', 'grant_drive_access', 'create_doc', 'send_nudge', 'post_file',
@@ -187,6 +189,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'create_client_report_doc', 'get_execution_quota',
         // 2026-10-07: speech to text for a voice note or audio file (834A).
         'transcribe_slack_audio',
+        // 2026-12-09: what a Slack picture or video shows (97UU, Jason in C0ASMPYQLG3 1796738518.750439).
+        'read_slack_media',
         // 2026-10-05: reminder posts Slack holds and sends as Bays.
         'schedule_reminder', 'list_reminders', 'cancel_reminder',
         // 2026-10-01: what may be said about vFarm (T0NO).

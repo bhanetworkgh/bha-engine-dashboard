@@ -21,11 +21,13 @@ import * as slack from './slack';
 import * as engineEvents from './engineEvents';
 import { LANE_OWNERS } from './writeGuards';
 import { parseLink } from './chargeGate';
+import * as fileAssets from './fileAssets';
+import * as mediaRead from './mediaRead';
 
 export const SCOPE_TAGS = ['VFARM_HARDWARE', 'HARDWARE_PAY'] as const;
 export type ArtifactKind = 'photo' | 'video' | 'text';
 export interface DoneItem { item: string; kind: ArtifactKind }
-export interface Artifact { source: 'ev' | 'slack'; id: string; kind: ArtifactKind | 'other'; name: string; link: string | null; by: string | null }
+export interface Artifact { source: 'ev' | 'slack' | 'asset'; id: string; kind: ArtifactKind | 'other'; name: string; link: string | null; by: string | null }
 export interface HeldPay { submission_id: string; codex_entry_id: string | null; held_share: number }
 export interface LoopFacts {
   loop_id: string;
@@ -116,7 +118,7 @@ export function assess(loop: LoopFacts, artifacts: Artifact[], held: HeldPay[], 
     pass: missing.length === 0,
     from,
     required: items.map((i) => `${i.item} (${i.kind})`),
-    met: met.map((m) => `${m.item}: ${m.by.source === 'ev' ? m.by.id : m.by.name}`),
+    met: met.map((m) => `${m.item}: ${m.by.source === 'slack' ? m.by.name : m.by.id}`),
     missing: missing.map((m) => `${m.item} (${m.kind})`),
   };
 
@@ -198,14 +200,19 @@ export async function run(args: { loop_id: string; threads?: string[]; actor?: s
     await log(loopId, 'out_of_scope', null, [], args.actor);
     return { ok: false, reason: 'out_of_scope', message: pre.message };
   }
-  const threads = [...new Set([f['Source Link'], ...asList(f['Proof Thread']), ...(args.threads ?? [])].filter((x): x is string => typeof x === 'string' && x.startsWith('https://')))];
+  // The loop's own file records first (9 Dec 2026, SOP 3e688a7e): a proof file once attached is read from the
+  // record, and the thread it was posted in is read too, so no run depends on being pointed at the thread.
+  const assets = await loopAssets(loopId);
+  const threads = [...new Set([f['Source Link'], ...asList(f['Proof Thread']), ...assets.threads, ...(args.threads ?? [])].filter((x): x is string => typeof x === 'string' && x.startsWith('https://')))];
   const accept = new Set([loop.assignee, loop.working_builder, LANE_OWNERS.VFARM_HARDWARE].filter((x): x is string => !!x));
   const artifacts: Artifact[] = [];
   const unread: string[] = [];
   let drive = 0;
+  artifacts.push(...assets.artifacts);
+  const onRecord = new Set(assets.sources);
   for (const t of threads) {
     const r = await threadArtifacts(t, loop, accept);
-    artifacts.push(...r.artifacts);
+    artifacts.push(...r.artifacts.filter((a) => !(a.source === 'slack' && onRecord.has(a.id))));
     drive += r.drive;
     if (r.error) unread.push(r.error);
   }
@@ -231,6 +238,154 @@ export async function run(args: { loop_id: string; threads?: string[]; actor?: s
     threads_read: threads.length - unread.length,
     threads_unread: unread,
     writes: 'None. This changes no pay and no loop: Destiny or Treasury approves the note and applies it.',
+  };
+}
+
+/** A Slack thread link from a channel and ts. Pure. */
+export function threadLink(channel: string | null, ts: string | null): string | null {
+  if (!channel || !ts || !/^[CDG][A-Z0-9]+$/.test(channel) || !/^\d+\.\d+$/.test(ts)) return null;
+  return `https://bayshorizonnetwork.slack.com/archives/${channel}/p${ts.replace('.', '')}`;
+}
+
+/** A file record as SOP evidence: only one that counts as proof (a person's caption or an EV mirror) is counted. Pure. */
+export function assetArtifact(a: { asset_id: string; media_kind: string; file_name: string | null; url: string | null; uploader_id: string; caption: string | null; mirror_evidence_id: string | null; source_kind: string }): Artifact {
+  const counts = fileAssets.countsAsProof(a as never).counts;
+  const kind: Artifact['kind'] = !counts ? 'other' : a.media_kind === 'image' ? 'photo' : a.media_kind === 'video' ? 'video' : a.media_kind === 'document' ? 'text' : 'other';
+  return { source: 'asset', id: a.asset_id, kind, name: a.file_name ?? a.asset_id, link: a.url, by: a.uploader_id };
+}
+
+async function loopAssets(loopId: string): Promise<{ artifacts: Artifact[]; threads: string[]; sources: string[] }> {
+  const r = await query<any>(
+    `SELECT asset_id, source_kind, source_ref, media_kind, file_name, url, uploader_id, caption, mirror_evidence_id, slack_channel, slack_ts
+       FROM engine_file_assets WHERE $1 = ANY(loop_ids) AND NOT test ORDER BY created_at`,
+    [loopId],
+  );
+  const threads = r.rows.map((a) => threadLink(a.slack_channel, a.slack_ts)).filter((x): x is string => !!x);
+  return { artifacts: r.rows.map((a) => assetArtifact(a)), threads: [...new Set(threads)], sources: r.rows.filter((a) => a.source_kind === 'slack_file').map((a) => String(a.source_ref)) };
+}
+
+/** Slack's mrkdwn as plain words: mentions, channels and links shown as their labels. Pure. */
+export function plainText(text: string): string {
+  return String(text ?? '')
+    .replace(/<@([A-Z0-9]+)\|([^>]+)>/g, '@$2')
+    .replace(/<@([A-Z0-9]+)>/g, (_m, id: string) => `@${NAME[id] ?? id}`)
+    .replace(/<#[A-Z0-9]+\|([^>]+)>/g, '#$1')
+    .replace(/<(https?:[^|>]+)\|([^>]+)>/g, '$2')
+    .replace(/<(https?:[^>]+)>/g, '$1')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+}
+
+export interface ThreadFile { file_id: string; name: string; mimetype: string | null; poster: string; caption: string | null; message_link: string; channel: string; ts: string }
+
+/**
+ * The proof files in a thread posted by the loop's executor or owner, each with the builder's own words as its
+ * caption: the message the file came in, or, when that carries no words, the poster's own message in the same
+ * thread that names the loop (the closure note). Pure: takes the thread's messages.
+ */
+export function proofFiles(messages: any[], channel: string, loopId: string, accept: Set<string>): ThreadFile[] {
+  const human = (messages ?? []).filter((m) => !m.bot_id && m.user && accept.has(m.user));
+  const closure = new Map<string, string>();
+  for (const m of human) {
+    const t = plainText(m.text ?? '');
+    if (namesLoop(String(m.text ?? ''), loopId) && t.length >= fileAssets.RULE.caption_min && !closure.has(m.user)) closure.set(m.user, t);
+  }
+  const out: ThreadFile[] = [];
+  for (const m of human) {
+    const own = plainText(m.text ?? '');
+    for (const f of (m.files as any[]) ?? []) {
+      if (kindOf(f.mimetype, f.name) === 'other') continue;
+      const words = own.length >= fileAssets.RULE.caption_min ? own : closure.get(m.user) ?? null;
+      out.push({
+        file_id: String(f.id),
+        name: String(f.name ?? f.title ?? f.id),
+        mimetype: f.mimetype ?? null,
+        poster: m.user,
+        caption: words ? words.slice(0, fileAssets.RULE.caption_max) : null,
+        message_link: threadLink(channel, String(m.ts)) as string,
+        channel,
+        ts: String(m.ts),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Attach a loop's proof files as file records (9 Dec 2026, Destiny — SOP 3e688a7e, Loop-Scoped Media Ingestion
+ * for Proof; Jason in C0ASMPYQLG3 1796738518.750439): each photo or video its executor or owner posted in the
+ * loop's threads becomes a record on the loop, captioned with the poster's own words and labelled from their own
+ * message, and, with describe, the media read's description in its note (never as the caption). A file already
+ * registered is linked to this loop if it is not on it yet. dry_run lists what would be attached.
+ */
+export async function attachProof(args: { loop_id: string; threads?: string[]; requester_user_id: string; describe?: boolean; dry_run?: boolean; agent?: string | null }) {
+  const loopId = String(args.loop_id || '').trim();
+  const res = await query<any>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [loopId]);
+  if (!res.rows[0]) return { ok: false, reason: 'not_found', message: `No loop ${loopId}.` };
+  const f = res.rows[0].fields ?? {};
+  const asList = (v: unknown) => (Array.isArray(v) ? v.map(String) : typeof v === 'string' && v ? v.split(/[,\s]+/).filter(Boolean) : []);
+  const accept = new Set([f['Assignee Slack User ID'], f.working_builder, LANE_OWNERS.VFARM_HARDWARE].filter((x): x is string => typeof x === 'string' && /^U[A-Z0-9]+$/.test(x)));
+  const held = await loopAssets(loopId);
+  const threads = [...new Set([f['Source Link'], ...asList(f['Proof Thread']), ...held.threads, ...(args.threads ?? [])].filter((x): x is string => typeof x === 'string' && x.startsWith('https://')))];
+  const files: ThreadFile[] = [];
+  const unread: string[] = [];
+  for (const t of threads) {
+    const l = parseLink(t);
+    if (!l) { unread.push(`not a Slack message link: ${t}`); continue; }
+    const r = await slack.botCall('conversations.replies', { channel: l.channel, ts: l.thread_ts ?? l.ts, limit: 200 }, 'form');
+    if (!r.ok) { unread.push(`${l.channel} ${l.thread_ts ?? l.ts}: ${r.error}`); continue; }
+    files.push(...proofFiles((r.messages as any[]) ?? [], l.channel, loopId, accept));
+  }
+  const seen = new Set<string>();
+  const results: Array<Record<string, unknown>> = [];
+  for (const file of files) {
+    if (seen.has(file.file_id)) continue;
+    seen.add(file.file_id);
+    if (held.sources.includes(file.file_id)) { results.push({ file_id: file.file_id, name: file.name, outcome: 'already_on_loop' }); continue; }
+    let note = `Proof for ${loopId}, posted by ${NAME[file.poster] ?? file.poster} in ${file.message_link}.`;
+    if (args.describe !== false && !args.dry_run) {
+      const seenBy = await mediaRead.readSlackMedia(file.file_id, null).catch(() => null);
+      if (seenBy && seenBy.ok) {
+        const d = String(seenBy.description ?? [seenBy.frame_description, seenBy.transcript].filter(Boolean).join(' Sound: ') ?? '');
+        note = `${note} Model's description (${String(seenBy.read)}, not proof): ${d}`.slice(0, fileAssets.RULE.note_max);
+      }
+    }
+    try {
+      const out = await fileAssets.register(
+        { slack_file: file.file_id, loop_ids: [loopId], uploader_id: file.poster, requester_user_id: args.requester_user_id, caption: file.caption ?? undefined, label_message_link: file.caption ? file.message_link : undefined, slack_channel: file.channel, slack_ts: file.ts, note },
+        { via: 'mcp:attach_loop_proof', agent: args.agent ?? null, dry_run: !!args.dry_run },
+      );
+      results.push({ file_id: file.file_id, name: file.name, outcome: out.written ? 'attached' : 'would_attach', asset_id: out.asset.asset_id, counts_as_proof: fileAssets.countsAsProof(out.asset as never).counts, caption: file.caption });
+    } catch (e: any) {
+      if (e?.reason === 'already_registered' && e?.extra?.asset_id) {
+        if (args.dry_run) { results.push({ file_id: file.file_id, name: file.name, outcome: 'would_link', asset_id: e.extra.asset_id }); continue; }
+        try {
+          await fileAssets.relink({ asset_id: e.extra.asset_id, loop_id: loopId, requester_user_id: args.requester_user_id, reason: `Proof posted for ${loopId} in ${file.message_link}` }, 'link', { via: 'mcp:attach_loop_proof', agent: args.agent ?? null });
+          results.push({ file_id: file.file_id, name: file.name, outcome: 'linked', asset_id: e.extra.asset_id });
+        } catch (e2: any) {
+          results.push({ file_id: file.file_id, name: file.name, outcome: 'refused', reason: e2?.reason ?? 'error', message: String(e2?.message ?? e2).slice(0, 300) });
+        }
+      } else {
+        results.push({ file_id: file.file_id, name: file.name, outcome: 'refused', reason: e?.reason ?? 'error', message: String(e?.message ?? e).slice(0, 300) });
+      }
+    }
+  }
+  const count = (o: string) => results.filter((r) => r.outcome === o).length;
+  return {
+    ok: true,
+    loop_id: loopId,
+    dry_run: !!args.dry_run,
+    threads_read: threads.length - unread.length,
+    threads_unread: unread,
+    found: seen.size,
+    attached: count('attached') + count('would_attach'),
+    linked: count('linked') + count('would_link'),
+    already_on_loop: count('already_on_loop'),
+    refused: count('refused'),
+    without_caption: results.filter((r) => (r.outcome === 'attached' || r.outcome === 'would_attach') && !r.caption).map((r) => r.file_id),
+    results,
+    note: 'A file counts as proof by its caption, the builder\'s own words. A file posted with no words of the builder\'s naming the loop is attached unlabelled and does not count until they caption it (label_asset). The model\'s description sits in the note and is never proof.',
   };
 }
 

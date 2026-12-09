@@ -34,7 +34,7 @@ import * as protectedRecords from '../protectedRecords';
 import { currentAgent } from './caller';
 import { WRITE_TOOLS } from './writeTools';
 import { DOC_WRITE_TOOLS, readSlackFile, readDoc } from './docTools';
-import { transcribeSlackAudio } from './audioTools';
+import { transcribeSlackAudio, readSlackMedia } from './audioTools';
 import { getN8nWorkflow, listN8nWorkflows, sweepAirtableNodes } from './n8nTools';
 import { NORTH_STAR_TOOLS } from './northStarTools';
 import { SLACK_WRITE_TOOLS } from './slackTools';
@@ -1146,6 +1146,8 @@ export const TOOLS: ToolDefinition[] = [
   readDoc,
   // 2026-10-07: speech to text for a Slack voice note or audio file (834A).
   transcribeSlackAudio,
+  // 2026-12-09: what a Slack picture or video shows (97UU, the media reviewer path).
+  readSlackMedia,
   // 2026-09-24: North Star's three code tools, off its Tools Router.
   ...NORTH_STAR_TOOLS,
   // 2026-09-28: the weighted lane ranking North Star reads (Jason, #bha-north-star-twin).

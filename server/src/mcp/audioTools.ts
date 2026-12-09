@@ -113,7 +113,7 @@ async function askModel(model: string, bytes: Buffer, format: string): Promise<{
  * refusal (402) or a missing key is the account's, not the model's, so the
  * second is not asked. "No speech" from the first is taken as the answer.
  */
-async function viaModel(bytes: Buffer, format: string): Promise<({ ok: true; text: string; model: string } | Fail) & { tried?: string[]; first_error?: string }> {
+export async function viaModel(bytes: Buffer, format: string): Promise<({ ok: true; text: string; model: string } | Fail) & { tried?: string[]; first_error?: string }> {
   const first = await askModel(AUDIO_MODEL, bytes, format);
   if (first.ok || ['not_configured', 'audio_too_large', 'model_billing', 'no_speech'].includes(first.reason) || AUDIO_FALLBACK_MODEL === AUDIO_MODEL) return first;
   const second = await askModel(AUDIO_FALLBACK_MODEL, bytes, format);
@@ -228,6 +228,51 @@ export const transcribeSlackAudio: ToolDefinition = {
       key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET',
       outcome: 'read',
       detail: `${(url.split('?')[0] || id).slice(0, 200)} → ${answer.ok ? `${String(answer.source)}${answer.cached ? ' (cached)' : ''}, ${String(answer.chars)} chars` : String(answer.reason)}`,
+      ms: Date.now() - t0,
+    });
+    return answer;
+  },
+};
+
+/**
+ * read_slack_media (9 Dec 2026, Destiny — Jason in C0ASMPYQLG3 1796738518.750439): what a picture or video
+ * somebody shared in Slack shows. mediaRead.readSlackMedia does the work; see that file.
+ */
+export const readSlackMedia: ToolDefinition = {
+  name: 'read_slack_media',
+  description: `See what a picture or video somebody shared in Slack shows, or hear a recording. Pass file_id (F…), or the file's url, and optionally question (what you need to know, e.g. "does it show the valve opening at the rack?"). A picture is described by a vision model; a video is watched whole by a video model where it can be (up to 25 MB), else one still frame and its sound are read and watched is false; a recording is transcribed. Always say which (read: seen, watched, frame_and_sound, heard) and never say a video was watched when watched is false. The answer is a model's description, not proof: a person's caption is the proof under the evidence rules, so never quote it as the builder's words and never close a loop or release pay on it alone. A failure is ok: false with a reason (not_media, too_large, file_not_found, not_authorised, model_error, model_billing, all_models_failed, not_configured), told to the person, never passed over. Read only; saves nothing.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      file_id: { type: 'string', description: 'The Slack file id, e.g. F0ABC123DEF.' },
+      url: { type: 'string', description: 'Or the file’s url_private (https://files.slack.com/ only).' },
+      question: { type: 'string', description: 'Optional: what you need to know from it.' },
+    },
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true, title: 'See a Slack picture or video' },
+  handler: async (args, deps) => {
+    const t0 = Date.now();
+    const url = typeof args.url === 'string' ? args.url.trim() : '';
+    const id = (typeof args.file_id === 'string' ? args.file_id.trim() : '') || (url && slack.isSlackFileUrl(url) ? fileIdFromUrl(url) ?? '' : '');
+    const question = typeof args.question === 'string' ? args.question.slice(0, 300) : null;
+    let answer: Record<string, unknown>;
+    if (!id) answer = { ok: false, reason: url ? 'not_a_slack_file_url' : 'missing_file', message: 'Pass file_id (F…) or a https://files.slack.com/ url.' };
+    else {
+      try {
+        const { readSlackMedia: read } = await import('../mediaRead');
+        answer = await read(id, question);
+      } catch (e) {
+        answer = { ok: false, reason: 'error', message: `The media read failed: ${e instanceof Error ? e.message : String(e)}` };
+      }
+    }
+    await mirror.logWrite({
+      endpoint: 'mcp:read_slack_media',
+      kind: 'slack_file',
+      method: 'MCP',
+      key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET',
+      outcome: 'read',
+      detail: `${id || url.slice(0, 120)} → ${answer.ok ? `${String(answer.read)}${answer.cached ? ' (cached)' : ''}` : String(answer.reason)}`.slice(0, 300),
       ms: Date.now() - t0,
     });
     return answer;

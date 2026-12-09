@@ -280,6 +280,8 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       return `Add loop ${str(args.loop_id)} to file record ${str(args.asset_id)}, keeping its other loops.`;
     case 'unlink_asset':
       return `Take loop ${str(args.loop_id)} off file record ${str(args.asset_id)}. Reason: "${clip(args.reason, 300)}".`;
+    case 'attach_loop_proof':
+      return `Attach the photos and videos the executor or owner of ${str(args.loop_id)} posted in its threads${Array.isArray(args.threads) && args.threads.length ? ` and in ${args.threads.join(', ')}` : ''} as file records on that loop, each captioned with the poster's own words.`;
     case 'ack_p1_failure':
       return `Acknowledge Pilot 1 failure ${str(args.failure_id)} as ${named(`<@${str(args.requester_user_id)}>`)}, writing on its loop that they are doing: "${clip(args.action, 600)}".`;
     case 'draft_excused_session':
@@ -305,6 +307,8 @@ export const CHECKED: ReadonlyArray<string> = [
   'reject_approval',
   // 7 Dec 2026: file records (Media / Evidence Ingestion v1).
   'register_asset', 'register_drive_folder', 'label_asset', 'link_asset', 'unlink_asset',
+  // 9 Dec 2026: a loop's proof files attached from its threads (SOP 3e688a7e).
+  'attach_loop_proof',
   // 8 Dec 2026: a Pilot 1 failure acknowledged for the person it reached, in their words.
   'ack_p1_failure',
 ];
