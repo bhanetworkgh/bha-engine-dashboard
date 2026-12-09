@@ -1,8 +1,8 @@
 // replay_stripe_test_event: the header it signs must verify under the webhook's own check, as test mode,
 // and fail under another secret or a changed body. Pure: no database, no network.
 const assert = require('assert');
-const { signForReplay } = require('../../server-dist/mcp/stripeReplayTools.js');
-const { verify } = require('../../server-dist/stripeLedger.js');
+const { signForReplay } = require('../../server-dist/server/src/mcp/stripeReplayTools.js');
+const { verify } = require('../../server-dist/server/src/stripeLedger.js');
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok', n, name); };
 const body = JSON.stringify({ id: 'evt_test_1', livemode: false, type: 'checkout.session.completed' });
