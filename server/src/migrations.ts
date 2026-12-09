@@ -6181,7 +6181,17 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE UNIQUE INDEX IF NOT EXISTS engine_p1_failures_live ON engine_p1_failures (failure_key) WHERE status <> 'resolved'`,
       `CREATE INDEX IF NOT EXISTS engine_p1_failures_status ON engine_p1_failures (status, detected_at DESC)`,
     ],
+  },  {
+    // 9 Dec 2026, Destiny: only the tagged owner's reply is the action taken on a Monitoring Twin alert. A reply
+    // from anyone else (his nudge to Jegan on IRIG) had been saved as the action; clear those, the events stay.
+    id: 236,
+    name: 'engine_monitoring_incidents: clear actions not taken by the tagged owner (9 Dec 2026, Destiny)',
+    statements: [
+      `UPDATE engine_monitoring_incidents SET action_by = NULL, action_text = NULL, action_at = NULL, action_link = NULL
+        WHERE action_by IS NOT NULL AND notify_to IS NOT NULL AND action_by <> notify_to`,
+    ],
   },
+
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

@@ -11,8 +11,10 @@
  * - Each card carries a colour label (Destiny, 3 Dec 2026): red when a device or feed is down or the fault is
  *   critical, yellow for a warning. When it clears, one green line goes in that post's thread and the card itself
  *   is redrawn green.
- * - A person's reply in the thread is the action taken: the first is written on the incident (action_by, _text,
- *   _at, _link) and every one is an `monitoring_alert_action` event.
+ * - A person's reply in the thread is a `monitoring_alert_action` event; the first reply from the tagged owner
+ *   (notify_to) is the action taken and is written on the incident (action_by, _text, _at, _link). Anyone else's
+ *   reply, a nudge asking the owner what they did included, is kept as an event and never as the action
+ *   (9 Dec 2026, Destiny: on IRIG his own ask to Jegan had been saved as the operator's action).
  * An incident inside a planned maintenance window (monitoringWindows, 4 Dec 2026) is never posted.
  * The post is claimed on the row before it goes to Slack and given back if Genie cannot post, so an alert is never
  * sent twice and never silently skipped. A simulated farm is never posted. Never throws.
@@ -167,6 +169,11 @@ export function personReplies(messages: SlackMsg[], alertTs: string): SlackMsg[]
   return messages.filter((m) => m.ts && m.ts !== alertTs && !m.bot_id && !m.subtype && m.user && m.text?.trim());
 }
 
+/** Whether a reply is the action taken: only the tagged owner's; with no owner recorded, any person's. Pure. */
+export function isOwnerAction(user: string | undefined, owner: string | null): boolean {
+  return !!user && (!owner || user === owner);
+}
+
 /** One alert for a whole farm dropping: every device named, one thread. Pure. */
 export function farmText(farm: string, rows: AlertRow[], owner: string): string {
   const kinds = [...new Set(rows.map((r) => KIND_WORDS[r.kind] ?? r.kind))].join(', ');
@@ -276,8 +283,8 @@ async function clearDue(): Promise<number> {
 }
 
 async function readActions(): Promise<{ written: number; errors: string[] }> {
-  const rows = await query<{ incident_id: string; ledger_id: string | null; notify_channel: string; notify_ts: string; action_at: string | null }>(
-    `SELECT incident_id, ledger_id, notify_channel, notify_ts, action_at FROM engine_monitoring_incidents
+  const rows = await query<{ incident_id: string; ledger_id: string | null; notify_channel: string; notify_ts: string; notify_to: string | null; action_at: string | null }>(
+    `SELECT incident_id, ledger_id, notify_channel, notify_ts, notify_to, action_at FROM engine_monitoring_incidents
       WHERE notify_ts IS NOT NULL AND notified_at > now() - make_interval(hours => $1) ORDER BY notify_ts`,
     [RULE.reply_window_h],
   );
@@ -291,8 +298,9 @@ async function readActions(): Promise<{ written: number; errors: string[] }> {
     for (const m of personReplies(read.messages as SlackMsg[], r.notify_ts)) {
       const at = new Date(parseFloat(m.ts!) * 1000).toISOString();
       const href = link(r.notify_channel, m.ts!, r.notify_ts);
-      const ev = await record({ event_type: 'monitoring_alert_action', subject_id: r.ledger_id ?? r.incident_id, lane: 'VFARM_HARDWARE', actor: m.user!, detail: { incident_id: r.incident_id, by: m.user, text: m.text!.slice(0, 2000), at, link: href }, dedupe_key: `monitoring_alert_action:${r.incident_id}:${m.ts}` }).catch(() => ({ recorded: false }));
-      if (!ev.recorded) continue;
+      const owner = isOwnerAction(m.user, r.notify_to);
+      const ev = await record({ event_type: 'monitoring_alert_action', subject_id: r.ledger_id ?? r.incident_id, lane: 'VFARM_HARDWARE', actor: m.user!, detail: { incident_id: r.incident_id, by: m.user, owner_reply: owner, text: m.text!.slice(0, 2000), at, link: href }, dedupe_key: `monitoring_alert_action:${r.incident_id}:${m.ts}` }).catch(() => ({ recorded: false }));
+      if (!ev.recorded || !owner) continue;
       await query(
         `UPDATE engine_monitoring_incidents SET action_by = $2, action_text = $3, action_at = $4, action_link = $5 WHERE incident_id = $1 AND action_at IS NULL`,
         [r.incident_id, m.user, m.text!.slice(0, 2000), at, href],

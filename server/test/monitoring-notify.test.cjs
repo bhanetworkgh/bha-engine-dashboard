@@ -45,6 +45,11 @@ const ok = (m) => { count++; console.log(`  ok ${m}`); };
   const r = n.personReplies(msgs, '100.1');
   assert.deepEqual(r.map((m) => m.ts), ['100.2']);
   ok('only a person\'s reply counts as the action');
+  assert.equal(n.isOwnerAction('U0AF011R821', 'U0AF011R821'), true);
+  assert.equal(n.isOwnerAction('U0AEW3TBYH1', 'U0AF011R821'), false);
+  assert.equal(n.isOwnerAction('U2', null), true);
+  assert.equal(n.isOwnerAction(undefined, null), false);
+  ok('only the tagged owner\'s reply is the action taken; a nudge from anyone else is not');
 }
 {
   const mk = (d, farm = 'v-farm') => ({ incident_id: 'I-' + d, farm_id: farm, device_id: d, kind: 'offline', metric: null, severity: 'warning', detail: '', last_value: null, range_min: null, range_max: null, stage: null, ledger_id: null, opened_at: new Date().toISOString() });
