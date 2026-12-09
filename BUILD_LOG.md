@@ -17628,3 +17628,10 @@ Files:      server/src/serviceReads.ts, server/src/mcp/serviceTools.ts, server/s
 Problem:    No Onshape connector exists; the CAD was only reachable by signing in.
 Fix:        read_onshape (GET on an allowlist under the v10 API, API key as Basic auth) and onshape_admin (POST/DELETE with typed confirm, people only). Keys ONSHAPE_ACCESS_KEY and ONSHAPE_SECRET_KEY set on Render by Destiny.
 Decision:   Added to the existing service reads rather than a separate Onshape MCP, per the one-connection rule.
+
+## 2026-12-09 08:45 — Onshape answers name their next call
+Intent:     Genie's NFT Rack test found the workspace id, then re-read the same document record twice with offset and never read the elements or the bounding box.
+Files:      server/src/serviceReads.ts, server/src/mcp/serviceTools.ts, server/test/service-reads.test.cjs, CLAUDE.md
+Problem:    The document record is long and is cut at 30,000 characters, so Genie paged it looking for more instead of moving on.
+Fix:        serviceReads.onshapeNext (pure) puts `next` first on every Onshape answer: a search names each document's read path, a document read names its workspace id and the elements call, an elements read names each Part Studio's size, parts, names and mass calls and each Assembly's BOM, and a bounding box read gives the size in mm. The tool description says to follow `next` and never page a document record.
+Decision:   The ids are worked out in code rather than left to the prompt, so the next step does not depend on the model reading a cut record correctly.

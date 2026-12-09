@@ -50,6 +50,17 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.equal(seenOs.url, 'https://cad.onshape.com/api/v10/documents?q=NFT+Rack');
   assert.equal(seenOs.auth, 'Basic ' + Buffer.from('acc:sec').toString('base64'));
   ok('Onshape: a read goes to the v10 API with the key as Basic auth');
+  const docRead = await sr.read('onshape', '/documents/122becc7e691e6228a98ffbe', {}, { fetcher: async () => new Response(JSON.stringify({ id: '122becc7e691e6228a98ffbe', name: 'NFT Rack', defaultWorkspace: { id: '460b43d0a577336b9a36a07b' }, defaultElementId: '5bb7e56122b21a1e9ca80939', notes: 'x'.repeat(40000) })) });
+  assert.equal(docRead.next.workspace_id, '460b43d0a577336b9a36a07b');
+  assert.equal(docRead.next.elements, '/documents/d/122becc7e691e6228a98ffbe/w/460b43d0a577336b9a36a07b/elements');
+  assert.equal(docRead.truncated, true);
+  const els = sr.onshapeNext('/documents/d/D1/w/W1/elements', [{ id: 'E1', name: 'Part Studio 1', elementType: 'PARTSTUDIO' }, { id: 'E2', name: 'Assembly 1', elementType: 'ASSEMBLY' }]);
+  assert.equal(els.elements[0].size, '/partstudios/d/D1/w/W1/e/E1/boundingboxes');
+  assert.equal(els.elements[1].bom, '/assemblies/d/D1/w/W1/e/E2/bom');
+  assert.deepEqual(sr.onshapeNext('/partstudios/d/D1/w/W1/e/E1/boundingboxes', { lowX: -0.3, lowY: 0, lowZ: 0, highX: 0.3, highY: 0.45, highZ: 1.8 }).size_mm, { x: 600, y: 450, z: 1800 });
+  assert.equal(sr.onshapeNext('/documents', { items: [{ id: 'D1', name: 'NFT Rack' }] }).documents[0].read, '/documents/D1');
+  assert.equal(sr.onshapeNext('/users/sessioninfo', {}), null);
+  ok('Onshape: each answer names its ids and the exact next call first, so a long record is never paged');
 
 
   process.env.GITHUB_READ_TOKEN = 'k';

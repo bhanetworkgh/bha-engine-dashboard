@@ -177,7 +177,8 @@ export async function read(service: Service, path: string, query: Record<string,
       const s = shape(body, { mask: opts.mask });
       return { ok: false, reason: r.status === 401 || r.status === 403 ? 'not_authorised' : r.status === 404 ? 'not_found' : 'upstream_error', status: r.status, message: `${service} answered ${r.status} to ${clean}.`, detail: s.text.slice(0, 600), raise: r.status === 401 || r.status >= 500 };
     }
-    return { ok: true, service, path: clean, status: r.status, ...shape(decodeContent(service, body), opts) };
+    const next = service === 'onshape' ? onshapeNext(clean, body) : null;
+    return { ok: true, service, path: clean, status: r.status, ...(next ? { next } : {}), ...shape(decodeContent(service, body), opts) };
   } catch (e) {
     return { ok: false, reason: 'unreachable', message: `${service} could not be reached: ${e instanceof Error ? e.message : String(e)}`, raise: true };
   }
@@ -224,6 +225,61 @@ export const onshapeHeaders = (access: string, secret: string): Record<string, s
   authorization: `Basic ${Buffer.from(`${access}:${secret}`).toString('base64')}`,
   accept: 'application/json;charset=UTF-8; qs=0.09',
 });
+
+/**
+ * Pure (9 Dec 2026): the ids an Onshape answer carries and the exact calls that come next, put first
+ * in the answer so a reader never pages a long record with offset to find them (Genie did, on the
+ * NFT Rack test). A document search names each hit's document read; a document read names its
+ * workspace and the elements call; an elements read names, per Part Studio and Assembly, the size,
+ * parts, names and BOM calls. Anything else answers null and the answer is unchanged.
+ */
+export function onshapeNext(path: string, body: unknown): Record<string, unknown> | null {
+  const o = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});
+  const sid = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9]+$/.test(v) ? v : null);
+  const p = path.split('?')[0].replace(/\/+$/, '');
+  if (p === '/documents') {
+    const items = Array.isArray(o(body).items) ? o(body).items as unknown[] : [];
+    const docs = items.slice(0, 20).map((it) => {
+      const d = o(it); const id = sid(d.id);
+      return id ? { name: d.name ?? null, document_id: id, owner: o(d.owner).name ?? null, read: `/documents/${id}` } : null;
+    }).filter(Boolean);
+    return docs.length ? { documents: docs, say: 'Read the chosen document with its read path next. Do not page this list with offset.' } : null;
+  }
+  let m = /^\/documents\/([A-Za-z0-9]+)$/.exec(p);
+  if (m) {
+    const did = m[1];
+    const wid = sid(o(o(body).defaultWorkspace).id);
+    if (!wid) return null;
+    const eid = sid(o(body).defaultElementId);
+    return {
+      document_id: did, workspace_id: wid, default_element_id: eid,
+      elements: `/documents/d/${did}/w/${wid}/elements`,
+      say: 'Call elements next; do not page this document record with offset: everything needed from it is here.',
+    };
+  }
+  m = /^\/documents\/d\/([A-Za-z0-9]+)\/w\/([A-Za-z0-9]+)\/elements$/.exec(p);
+  if (m && Array.isArray(body)) {
+    const [, did, wid] = m;
+    const els = (body as unknown[]).map((e) => {
+      const x = o(e); const id = sid(x.id); const type = String(x.elementType ?? x.type ?? '');
+      if (!id) return null;
+      const base = { name: x.name ?? null, element_id: id, type };
+      if (/PARTSTUDIO/i.test(type)) return { ...base, size: `/partstudios/d/${did}/w/${wid}/e/${id}/boundingboxes`, parts: `/parts/d/${did}/w/${wid}/e/${id}`, names_and_materials: `/metadata/d/${did}/w/${wid}/e/${id}/p`, mass: `/partstudios/d/${did}/w/${wid}/e/${id}/massproperties` };
+      if (/ASSEMBLY/i.test(type)) return { ...base, bom: `/assemblies/d/${did}/w/${wid}/e/${id}/bom`, instances: `/assemblies/d/${did}/w/${wid}/e/${id}` };
+      return base;
+    }).filter(Boolean);
+    return els.length ? { document_id: did, workspace_id: wid, elements: els, say: 'For a parts list read parts (or an assembly bom); for the overall size read size. Lengths are metres: say them in mm.' } : null;
+  }
+  m = /^\/partstudios\/d\/[A-Za-z0-9]+\/w\/[A-Za-z0-9]+\/e\/[A-Za-z0-9]+\/boundingboxes$/.exec(p);
+  if (m) {
+    const b = o(body); const n = (k: string) => (typeof b[k] === 'number' ? b[k] as number : null);
+    const [lx, ly, lz, hx, hy, hz] = ['lowX', 'lowY', 'lowZ', 'highX', 'highY', 'highZ'].map(n);
+    if ([lx, ly, lz, hx, hy, hz].some((v) => v === null)) return null;
+    const mm = (a: number, z: number) => Math.round((z - a) * 10000) / 10;
+    return { size_mm: { x: mm(lx!, hx!), y: mm(ly!, hy!), z: mm(lz!, hz!) }, say: 'The overall size of every part in this Part Studio, worked out from the bounding box in metres.' };
+  }
+  return null;
+}
 
 export const ONSHAPE_ADMIN_METHODS = ['POST', 'DELETE'] as const;
 export type OnshapeMethod = (typeof ONSHAPE_ADMIN_METHODS)[number];
