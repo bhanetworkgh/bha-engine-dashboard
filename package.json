@@ -95,6 +95,7 @@
     "test:first-buyer": "npm run build:server --silent && node server/test/first-buyer-watch.test.cjs",
     "test:media-read": "npm run build:server --silent && node server/test/media-read.test.cjs",
     "test:sit-self-001": "npm run build:server --silent && node server/test/sit-self-001.test.cjs",
+    "test:sit-self-004": "npm run build:server --silent && node server/test/sit-self-004.test.cjs",
     "test:p1-failure": "npm run build:server --silent && node server/test/p1-failure.test.cjs",
     "test:self-improvement-feedback": "npm run build:server --silent && node server/test/self-improvement-feedback.test.cjs",
     "test:stripe-replay": "npm run build:server --silent && node server/test/stripe-replay.test.cjs",

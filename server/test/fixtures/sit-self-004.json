@@ -1,0 +1,12 @@
+{
+  "now": "2026-12-09T12:00:00.000Z",
+  "ids": ["LOOP-A", "LOOP-B", "LOOP-C", "LOOP-D", "LOOP-E"],
+  "loops": [
+    { "loop_id": "LOOP-A", "Status": "In Progress", "updated_at": "2026-12-08T09:00:00.000Z" },
+    { "loop_id": "LOOP-B", "Status": "Open", "updated_at": "2026-11-20T09:00:00.000Z" },
+    { "loop_id": "LOOP-C", "Status": "Open", "updated_at": "2026-11-20T09:00:00.000Z", "decision_log": ["2026-12-07 (Destiny): touched"] },
+    { "loop_id": "LOOP-D", "Status": "Closed", "updated_at": "2026-10-01T09:00:00.000Z" },
+    { "loop_id": "LOOP-E", "Status": "Open", "updated_at": "2026-12-02T12:00:00.000Z" }
+  ],
+  "expect_stalled": ["LOOP-B", "LOOP-E"]
+}
