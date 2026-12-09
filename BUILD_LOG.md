@@ -17653,3 +17653,10 @@ Intent:     Kavin answered the Watch Supervisor on G3VH (C0ASMPYQLG3 1796785366.
 Files:      server/src/watchSupervisor.ts, server/test/watch-supervisor.test.cjs
 Problem:    parseProofReply only matched a message that began with "proof type:". Kavin's opened with tags, a cc and a "Loop:" line, so it was skipped and the watch would keep asking.
 Fix:        The "proof type:" line may sit at the start of any line; the answer runs to the next blank line. A sentence that merely mentions the proof type mid-line is still not an answer. Kavin's real message is a test case.
+
+## 2026-12-09 10:05 — The BEFG drills, run from here
+Intent:     Jason (C0ASMPYQLG3 1796787192.209789) asked for one Stripe repeat answered 200 duplicate and one refused conflicting charge-gate write, so check_befg_rows can count NNNO's two drills.
+Files:      server/src/mcp/stripeReplayTools.ts, server/src/mcp/tools.ts, server/test/stripe-replay.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    Stripe's API has no "resend this event" call; the Stripe connection reaches the sandbox but can only read or create, and the built-in browser was not signed in to Stripe. The 409 drill could not be run against CG-1793247501592-59M7 itself: its message is Hardik's, and the owner check (Destiny from 28 Nov) refuses before the conflict lookup.
+Fix:        409 drill: a TEST row CG-1796809930147-BFXX on Destiny's own message (1796770198.608639), then the same message with a different contract_version, refused decision_conflict (audit 11897); check_befg_rows counts it. Repeat drill: replay_stripe_test_event signs a stored test-mode event with the test webhook secret and posts it to the dashboard's own webhook, so the public path runs end to end.
+Decision:   CG-1793247501592-59M7 is not edited: charge-gate rows are append-only. The fix Jason needs is a fresh green pass from Destiny carrying every field.
