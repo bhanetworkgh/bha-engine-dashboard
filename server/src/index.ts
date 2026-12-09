@@ -55,6 +55,7 @@ import * as submitLogTestTools from './mcp/submitLogTestTools';
 import * as logstreamE2eTools from './mcp/logstreamE2eTools';
 import * as un9dTools from './mcp/un9dTools';
 import * as leadMoveTools from './mcp/leadMoveTools';
+import * as stripeReplayTools from './mcp/stripeReplayTools';
 import * as loopTools from './mcp/loopTools';
 import * as slackDeleteTools from './mcp/slackDeleteTools';
 import * as recovery from './recovery';
@@ -870,6 +871,14 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       const body = decodeBodyB64(await readJson(req, 64 * 1024));
       const out = (await leadMoveTools.editVfarmLeadTool.handler(body as Record<string, unknown>, { access: 'write' } as never)) as { ok: boolean; reason?: string; message?: string };
       await mirror.logWrite({ endpoint, kind: 'vfarm_leads', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: typeof body.lead === 'string' ? body.lead : null, outcome: out.ok ? 'updated' : 'rejected', detail: `${String(body.action)}${out.ok ? '' : `: ${out.reason ?? 'failed'} ${out.message ?? ''}`}`.slice(0, 400), ms: Date.now() - t0 });
+      return send(res, 200, out);
+    }
+    // replay_stripe_test_event (9 Dec 2026, the BEFG repeat-200 drill), the same handler, for when the connector's tool list has not picked it up.
+    if (p === '/api/engine/stripe-replay') {
+      if (method !== 'POST') throw new HttpError(405, 'POST {event_id, requester_user_id, reason, dry_run?}.');
+      const body = decodeBodyB64(await readJson(req, 16 * 1024));
+      const out = (await stripeReplayTools.replayStripeTestEventTool.handler(body as Record<string, unknown>, { access: 'write' } as never)) as { ok: boolean; reason?: string; message?: string };
+      await mirror.logWrite({ endpoint, kind: 'stripe', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: typeof body.event_id === 'string' ? body.event_id : null, outcome: out.ok ? 'read' : 'rejected', detail: String(out.message ?? out.reason ?? '').slice(0, 300), ms: Date.now() - t0 });
       return send(res, 200, out);
     }
     // reassign_loops (29 Nov 2026, S0AD), the same handler, for when the connector's tool list has not picked it up.
