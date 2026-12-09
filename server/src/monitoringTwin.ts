@@ -60,6 +60,7 @@ import * as timers from './timers';
 import { evidenceBlock } from './evidenceRules';
 import * as windows from './monitoringWindows';
 import * as thresholds from './monitoringThresholds';
+import * as drainRules from './drainRules';
 
 export class TwinError extends Error {
   constructor(
@@ -1336,6 +1337,8 @@ export async function monitoringData(db: Queryable = { query }) {
     planned_windows: await windows.recent(10).catch(() => [] as windows.MonitoringWindow[]),
     // Threshold records (migration 233): devices judged on their own bands; agents cite the id and say `say`.
     threshold_records: await thresholds.list({}, db).catch(() => []),
+    // The drain lane's accepted Research Twin rules, read from vFarm's drain rows (drainRules, 9 Dec 2026).
+    drain_rules: await drainRules.read(db, now).catch((e: unknown) => ({ error: `The drain rules could not be read: ${e instanceof Error ? e.message : String(e)}` })),
     customer_service: await monitoringCst.read(db, now),
     profiles: [...byId.entries()].map(([profile_id, versions]) => ({
       profile_id,

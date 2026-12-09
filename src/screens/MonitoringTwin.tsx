@@ -36,7 +36,7 @@ import {
  * the vFarm page as vFarm's own.
  */
 
-const TABS = ['Farms', 'Incidents', 'Crop profiles', 'Customer service'] as const;
+const TABS = ['Farms', 'Incidents', 'Drain rules', 'Crop profiles', 'Customer service'] as const;
 type Tab = (typeof TABS)[number];
 
 const when = (iso: string | null) => (iso ? iso.slice(0, 16).replace('T', ' ') : '—');
@@ -91,7 +91,7 @@ export default function MonitoringTwin() {
       ) : (
         <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-6 pb-6 md:px-8">
           <Rules data={data} />
-          {tab === 'Farms' ? <Farms data={data} /> : tab === 'Incidents' ? <Incidents data={data} /> : tab === 'Crop profiles' ? <Profiles data={data} /> : <CustomerService data={data} />}
+          {tab === 'Farms' ? <Farms data={data} /> : tab === 'Incidents' ? <Incidents data={data} /> : tab === 'Drain rules' ? <DrainRules data={data} /> : tab === 'Crop profiles' ? <Profiles data={data} /> : <CustomerService data={data} />}
         </div>
       )}
     </div>
@@ -254,6 +254,63 @@ function FarmCard({ f }: { f: MonitoringFarm }) {
       </Card>
       {f.open_incidents.length > 0 && <IncidentTable rows={f.open_incidents} title="Open incidents" showFarm={false} />}
     </section>
+  );
+}
+
+const DRAIN_STATUS: Record<string, { label: string; tone?: 'failing' | 'degraded' }> = {
+  live_and_firing: { label: 'rule and program both live and firing' },
+  live_not_firing: { label: 'program live, no drain on the last scheduled day', tone: 'failing' },
+  present_program_disabled: { label: 'rule present, program disabled', tone: 'degraded' },
+  present_program_state_not_sent: { label: 'rule present, program state not sent by vFarm yet', tone: 'degraded' },
+  pending_measurement: { label: 'pending measurement' },
+};
+
+/** The drain lane's accepted Research Twin rules (H5VJ, 9 Dec 2026): what state each is in, never a job opened. */
+function DrainRules({ data }: { data: MonitoringTwinData }) {
+  const d = data.drain_rules;
+  if (!d || 'error' in d) return <EmptyState>{d && 'error' in d ? d.error : 'The drain rules are not in this read.'}</EmptyState>;
+  return (
+    <>
+      <p className="px-1 text-[12px] text-dim">{d.note} Program {d.program.id_prefix}: {d.program.words}.</p>
+      {d.trays.map((t) => {
+        const st = DRAIN_STATUS[t.status] ?? { label: t.status };
+        return (
+          <Card key={t.label} className="pb-3">
+            <CardHeader title={t.label} right={st.tone ? <Pill tone={st.tone}>{st.label}</Pill> : <span className="text-[11.5px] text-faint">{st.label}</span>} />
+            {!t.rules ? (
+              <EmptyState compact>{t.note}</EmptyState>
+            ) : (
+              <TableFrame flat grow={false} label={`${t.label} drain rules`}>
+                <thead>
+                  <tr>
+                    <th className="th">rule</th>
+                    <th className="th">reading</th>
+                    <th className="th">rule as accepted</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="td">R-DRAIN-2 slow drain</td>
+                    <td className="td">{t.rules['R-DRAIN-2'].open ? <Pill tone="failing">open since {t.rules['R-DRAIN-2'].open_since}</Pill> : t.rules['R-DRAIN-2'].days.length ? `closed · ${t.rules['R-DRAIN-2'].days.length} day(s) of normal drains read` : 'no normal drain in the last 7 days'}</td>
+                    <td className="td text-dim">baseline {t.rules['R-DRAIN-2'].baseline_ms / 1000} s; opens when {t.rules['R-DRAIN-2'].open_when}; closes when {t.rules['R-DRAIN-2'].close_when}</td>
+                  </tr>
+                  <tr>
+                    <td className="td">R-DRAIN-5 missed drain</td>
+                    <td className="td">{t.rules['R-DRAIN-5'].armed ? (t.rules['R-DRAIN-5'].late_days?.length ? <Pill tone="failing">late on {(t.rules['R-DRAIN-5'].late_days ?? []).join(', ')}</Pill> : `on time ${t.rules['R-DRAIN-5'].on_time_streak_days ?? 0} day(s) running`) : `not armed: ${t.rules['R-DRAIN-5'].not_armed_because}`}</td>
+                    <td className="td text-dim">{t.rules['R-DRAIN-5'].schedule}; late when {t.rules['R-DRAIN-5'].late_when}</td>
+                  </tr>
+                </tbody>
+              </TableFrame>
+            )}
+            {t.rules && <p className="px-4 pt-2 text-[11.5px] text-faint">{t.drain_rows} drain row(s) held, last {t.last_drain_at ? relativeTime(t.last_drain_at) : 'none'}. Operational only when {t.operational_when}.</p>}
+          </Card>
+        );
+      })}
+      <Card className="pb-3">
+        <CardHeader title="Held" />
+        <p className="px-4 text-[12px] text-dim">{d.held.map((h) => `${h.id} ${h.name}`).join(' · ')}. {d.held[0]?.why}</p>
+      </Card>
+    </>
   );
 }
 

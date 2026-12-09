@@ -17640,3 +17640,10 @@ Decision:   The ids are worked out in code rather than left to the prompt, so th
 Intent:     Genie's NFT Rack parts read was cut at 30,000 of 96,494 characters, so it named about 38 parts and could not say how many there are.
 Files:      server/src/serviceReads.ts, server/src/mcp/serviceTools.ts, server/test/service-reads.test.cjs
 Fix:        onshapeNext gives a /parts read `part_count` and every part's name, part id and material (600 at most, the rest counted), ahead of the cut raw answer, and says not to page the raw answer.
+
+## 2026-12-09 09:40 — The drain rules Jason accepted, on the Engine (H5VJ)
+Intent:     Jason accepted R-DRAIN-2 and R-DRAIN-5 for Tray A on 8 Dec (C0CJUTHBBH8 1796729050.827769) and asked for them on the Engine with Tray B pending and the program's on/off state visible; 1, 3 and 4 held.
+Files:      server/src/drainRules.ts (new), server/src/monitoringTwin.ts, src/screens/MonitoringTwin.tsx, src/data/types.ts, server/test/drain-rules.test.cjs, package.json, .github/workflows/ci.yml, docs/contracts/vfarm.md, CLAUDE.md
+Problem:    The dashboard never receives the program's enabled state (no automations section in the snapshot, no vFarm read key; Genie's read of /automations got a 401). And "late if no drain row by 17:00 + window" falls before the drain step starts (valve 4 min, wait 10 min, drain 3 min), so it would call every day late.
+Fix:        Rules read at read time from the drain rows vFarm already sends (25 held, all Tray A). The program state comes from history.sections.automations, specified in the vFarm contract; until it arrives the rules say "state not sent" and R-DRAIN-5 stays unarmed. The R-DRAIN-5 deadline is 17:00 + the program's 1,020 s run + the 270 s window. Nothing opens a Research Twin job; operational stays false. Monitoring Twin page gets a Drain rules tab.
+Decision:   The deadline reading is flagged to Jason in the thread rather than built to the letter.

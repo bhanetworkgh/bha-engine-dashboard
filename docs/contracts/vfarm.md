@@ -165,6 +165,27 @@ snapshot may carry what each lane really managed since the previous one:
   that stops reporting keeps its incident open and says it has not reported since. A simulated report
   never judges a real farm.
 
+### Automation programs (9 Dec 2026, H5VJ)
+
+The drain rules Jason accepted for Tray A (R-DRAIN-2, R-DRAIN-5) need to know whether the drain program is
+switched on: R-DRAIN-5 arms only while it is, and each rule reads "rule present, program disabled" or "rule
+and program both live and firing". Send every automation program in `history.sections.automations`, the
+whole list on every snapshot, one row each:
+
+```json
+"automations": { "rows": [
+  { "id": "fdbc4719-…", "farm_id": "<uuid>", "name": "wet_loop", "enabled": false,
+    "sublocation_id": "<uuid>", "schedule": "17:00", "timezone": "Asia/Kolkata",
+    "steps": [ { "kind": "valve", "s": 240 }, { "kind": "wait", "s": 600 }, { "kind": "drain", "s": 180 } ],
+    "updated_at": "<ISO>", "at": "<ISO>" }
+] }
+```
+
+- `id` and `enabled` (true or false) are required; a row with no boolean `enabled` is read as "state not
+  sent", never as on or off. The rest are optional and read only for display.
+- Until this section arrives, the Monitoring Twin's Drain rules tab says the program state is not sent by
+  vFarm yet, and R-DRAIN-5 stays unarmed.
+
 ## 2. Alert fires: live, the envelope you already build
 
 `POST /api/engine/vfarm-alerts`
