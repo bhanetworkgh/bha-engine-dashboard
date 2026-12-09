@@ -1069,7 +1069,7 @@ const readVfarmHistory: ToolDefinition = {
       farm_id: { type: 'string', description: 'A farm\'s id, code or name. Omit for every real farm.' },
       since: { type: 'string', description: 'ISO time; rows at or after it.' },
       until: { type: 'string', description: 'ISO time; rows at or before it.' },
-      device_id: { type: 'string', description: 'Only this device.' },
+      device_id: { type: 'string', description: 'Only this device: its id (rack1_ph) or the name vFarm shows for it (Ph_01).' },
       metric: { type: 'string', description: 'readings only: one metric, e.g. temperature.' },
       limit: { type: 'number', description: 'Rows to return, newest first. Default 50, at most 500.' },
       include_gone: { type: 'boolean', description: 'Setup sections: include items vFarm stopped sending (marked gone). Default false.' },
@@ -1092,7 +1092,14 @@ const readVfarmHistory: ToolDefinition = {
     }
     const farmIds = match.farms.map((f) => f.farm_id);
     const iso = (v: unknown) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null);
-    const opts = { farm_ids: farmIds, since: iso(args.since), until: iso(args.until), device_id: typeof args.device_id === 'string' ? args.device_id : null, limit };
+    const deviceRef = typeof args.device_id === 'string' && args.device_id.trim() ? args.device_id.trim() : null;
+    // 9 Dec 2026: a device may be named as vFarm shows it ("Ph_01") as well as by its id (rack1_ph).
+    const device = deviceRef ? vfarmHistory.matchDevice(await vfarmHistory.devicesOf(farmIds), deviceRef) : null;
+    if (deviceRef && device && !device.ids.length) {
+      return { ok: true, section, farms: match.farms.map((f) => ({ farm_id: f.farm_id, code: f.code, name: f.name })), matched: 0, rows: [],
+        note: `No device with the id or name "${deviceRef}" is listed for these farms, so nothing was read. Use the device id or the name vFarm shows (read_monitoring_twin lists both).` };
+    }
+    const opts = { farm_ids: farmIds, since: iso(args.since), until: iso(args.until), device_id: null, device_ids: device ? device.ids : null, limit };
     const res = section === 'readings'
       ? await vfarmHistory.readReadings({ ...opts, metric: typeof args.metric === 'string' ? args.metric : null })
       : await vfarmHistory.readRows({ ...opts, section, include_gone: args.include_gone === true });
@@ -1101,6 +1108,7 @@ const readVfarmHistory: ToolDefinition = {
       section,
       farms: match.farms.map((f) => ({ farm_id: f.farm_id, code: f.code, name: f.name, synthetic: f.synthetic, listed: !f.unlisted })),
       matched_by: match.matched_by,
+      device: device ? { asked: deviceRef, device_ids: device.ids, matched_by: device.matched_by } : null,
       matched: res.matched,
       returned: res.rows.length,
       capped: res.matched > res.rows.length,

@@ -324,13 +324,39 @@ export async function roverInputs(farmId: string, devices: Array<{ device_id: st
 
 /* ------------------------------------------------------------------ rows, for the read tool */
 
-export async function readRows(opts: { farm_ids: string[]; section: string; since?: string | null; until?: string | null; device_id?: string | null; limit: number; include_gone?: boolean }, db: Queryable = { query }) {
+/**
+ * A device named the way a person sees it (9 Dec 2026, Destiny — UO5J: Genie asked for "Ph_01", the pH
+ * sensor's screen name, and the history read found nothing, because the rows are keyed rack1_ph). An exact
+ * device id wins; otherwise a device whose vFarm name matches, ignoring case, spaces, hyphens and underscores.
+ * Pure. Returns every id that fits, so a name two devices share is not quietly read as one of them.
+ */
+export function matchDevice(devices: Array<{ device_id: string; name: string | null }>, ref: string): { ids: string[]; matched_by: 'id' | 'name' | null } {
+  const r = ref.trim();
+  if (!r) return { ids: [], matched_by: null };
+  if (devices.some((d) => d.device_id === r)) return { ids: [r], matched_by: 'id' };
+  const norm = (v: string) => v.toLowerCase().replace(/[\s_-]+/g, '');
+  const want = norm(r);
+  const byName = devices.filter((d) => d.name && norm(d.name) === want).map((d) => d.device_id);
+  if (byName.length) return { ids: [...new Set(byName)], matched_by: 'name' };
+  const byId = devices.filter((d) => norm(d.device_id) === want).map((d) => d.device_id);
+  return byId.length ? { ids: [...new Set(byId)], matched_by: 'id' } : { ids: [], matched_by: null };
+}
+
+/** The devices of these farms with their vFarm names, for matchDevice. */
+export async function devicesOf(farmIds: string[], db: Queryable = { query }) {
+  const r = await db.query<{ device_id: string; name: string | null }>(
+    `SELECT device_id, fields->>'name' AS name FROM engine_vfarm_devices WHERE farm_id = ANY($1::text[])`, [farmIds]);
+  return r.rows;
+}
+
+export async function readRows(opts: { farm_ids: string[]; section: string; since?: string | null; until?: string | null; device_id?: string | null; device_ids?: string[] | null; limit: number; include_gone?: boolean }, db: Queryable = { query }) {
   const params: unknown[] = [opts.farm_ids, opts.section];
   const where = [`farm_id = ANY($1::text[])`, `section = $2`];
   if (!opts.include_gone) where.push('gone_at IS NULL');
   if (opts.since) { params.push(opts.since); where.push(`at >= $${params.length}::timestamptz`); }
   if (opts.until) { params.push(opts.until); where.push(`at <= $${params.length}::timestamptz`); }
-  if (opts.device_id) { params.push(opts.device_id); where.push(`device_id = $${params.length}`); }
+  if (opts.device_ids?.length) { params.push(opts.device_ids); where.push(`device_id = ANY($${params.length}::text[])`); }
+  else if (opts.device_id) { params.push(opts.device_id); where.push(`device_id = $${params.length}`); }
   const count = await db.query<{ n: string }>(`SELECT count(*)::text AS n FROM engine_vfarm_history WHERE ${where.join(' AND ')}`, params);
   params.push(opts.limit);
   const rows = await db.query<{ source_id: string; farm_id: string; device_id: string | null; at: string | null; row: Obj; gone_at: string | null }>(
@@ -342,12 +368,13 @@ export async function readRows(opts: { farm_ids: string[]; section: string; sinc
   return { matched: Number(count.rows[0]?.n ?? 0), rows: rows.rows };
 }
 
-export async function readReadings(opts: { farm_ids: string[]; since?: string | null; until?: string | null; device_id?: string | null; metric?: string | null; limit: number }, db: Queryable = { query }) {
+export async function readReadings(opts: { farm_ids: string[]; since?: string | null; until?: string | null; device_id?: string | null; device_ids?: string[] | null; metric?: string | null; limit: number }, db: Queryable = { query }) {
   const params: unknown[] = [opts.farm_ids];
   const where = ['farm_id = ANY($1::text[])', 'synthetic = false'];
   if (opts.since) { params.push(opts.since); where.push(`read_at >= $${params.length}::timestamptz`); }
   if (opts.until) { params.push(opts.until); where.push(`read_at <= $${params.length}::timestamptz`); }
-  if (opts.device_id) { params.push(opts.device_id); where.push(`device_id = $${params.length}`); }
+  if (opts.device_ids?.length) { params.push(opts.device_ids); where.push(`device_id = ANY($${params.length}::text[])`); }
+  else if (opts.device_id) { params.push(opts.device_id); where.push(`device_id = $${params.length}`); }
   if (opts.metric) { params.push(opts.metric); where.push(`metric = $${params.length}`); }
   const count = await db.query<{ n: string }>(`SELECT count(*)::text AS n FROM engine_vfarm_readings WHERE ${where.join(' AND ')}`, params);
   params.push(opts.limit);

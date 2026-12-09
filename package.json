@@ -213,7 +213,8 @@
     "test:decision-watch-decision": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-decision.test.cjs",
     "test:watch-upstream": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/watch-upstream.test.cjs",
     "test:approved-gaps": "npm run build:server --silent && node server/test/approved-gaps.test.cjs",
-    "test:file-assets": "npm run build:server --silent && node server/test/file-assets.test.cjs"
+    "test:file-assets": "npm run build:server --silent && node server/test/file-assets.test.cjs",
+    "test:vfarm-device-name": "npm run build:server --silent && node server/test/vfarm-device-name.test.cjs"
   },
   "dependencies": {
     "pg": "^8.23.0",
