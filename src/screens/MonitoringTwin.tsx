@@ -289,6 +289,16 @@ function DrainRules({ data }: { data: MonitoringTwinData }) {
                   </tr>
                 </thead>
                 <tbody>
+                  {(['R-DRAIN-1', 'R-DRAIN-3', 'R-DRAIN-4'] as const).map((id) => {
+                    const r = t.rules![id];
+                    return (
+                      <tr key={id}>
+                        <td className="td">{id} {r.name.toLowerCase()}</td>
+                        <td className="td">{r.armed ? (r.open ? <Pill tone="failing">open</Pill> : 'armed · closed') : `dormant: ${r.not_armed_because}`}</td>
+                        <td className="td text-dim">arms only while the {r.arm_condition}; opens on {r.open_when}; closes on {r.close_when}</td>
+                      </tr>
+                    );
+                  })}
                   <tr>
                     <td className="td">R-DRAIN-2 slow drain</td>
                     <td className="td">{t.rules['R-DRAIN-2'].open ? <Pill tone="failing">open since {t.rules['R-DRAIN-2'].open_since}</Pill> : t.rules['R-DRAIN-2'].days.length ? `closed · ${t.rules['R-DRAIN-2'].days.length} day(s) of normal drains read` : 'no normal drain in the last 7 days'}</td>
@@ -308,7 +318,7 @@ function DrainRules({ data }: { data: MonitoringTwinData }) {
       })}
       <Card className="pb-3">
         <CardHeader title="Held" />
-        <p className="px-4 text-[12px] text-dim">{d.held.map((h) => `${h.id} ${h.name}`).join(' · ')}. {d.held[0]?.why}</p>
+        <p className="px-4 text-[12px] text-dim">{d.held.length ? `${d.held.map((h) => `${h.id} ${h.name}`).join(' · ')}. ${d.held[0]?.why}` : `Nothing is held. ${d.present.map((p) => p.id).join(', ')} were accepted by Jason on 9 Dec and are present, armed only while the ${d.present[0]?.arm_condition ?? 'program is enabled'}.`}</p>
       </Card>
     </>
   );

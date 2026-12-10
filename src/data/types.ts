@@ -4467,6 +4467,9 @@ export interface MonitoringCst {
   recent?: Array<{ turn_id: string; channel: string | null; at: string | null; status: string | null; intent: string | null; delivery_status: string | null; delivery_error: string | null; duration_ms: number | null; failed: boolean }>;
 }
 
+/** R-DRAIN-1, 3 or 4 for one tray: read only while the program is enabled (Jason, 9 Dec 2026). */
+export interface DrainArmedRule { name: string; armed: boolean; arm_condition: string; open_when: string; close_when: string; open: boolean; not_armed_because?: string; trips_24h?: number; trips_7d?: number; events_7d?: number; crashes_7d?: number }
+
 /** The drain lane's accepted Research Twin rules (server/src/drainRules.ts, 9 Dec 2026). */
 export interface MonitoringDrainRules {
   schema: string;
@@ -4474,7 +4477,9 @@ export interface MonitoringDrainRules {
   program: { id_prefix: string; state: 'not_sent' | 'enabled' | 'disabled'; words: string };
   note: string;
   opens_research: false;
+  /** Empty since 9 Dec 2026: R-DRAIN-1, 3 and 4 are present. */
   held: Array<{ id: string; name: string; status: string; why: string }>;
+  present: Array<{ id: string; name: string; status: string; open_when: string; close_when: string; arm_condition: string }>;
   trays: Array<{
     label: string;
     status: string;
@@ -4486,6 +4491,9 @@ export interface MonitoringDrainRules {
     drain_rows?: number;
     last_drain_at?: string | null;
     rules?: {
+      'R-DRAIN-1': DrainArmedRule;
+      'R-DRAIN-3': DrainArmedRule;
+      'R-DRAIN-4': DrainArmedRule;
       'R-DRAIN-2': { baseline_ms: number; window_ms: number; open: boolean; open_since: string | null; days: Array<{ day: string; cycles: number; median_ms: number; ratio: number }>; open_when: string; close_when: string };
       'R-DRAIN-5': { schedule: string; late_when: string; armed: boolean; late_days?: string[]; on_time_streak_days?: number; not_armed_because?: string };
     };

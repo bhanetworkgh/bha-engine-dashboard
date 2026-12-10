@@ -183,6 +183,7 @@ whole list on every snapshot, one row each:
 
 - `id` and `enabled` (true or false) are required; a row with no boolean `enabled` is read as "state not
   sent", never as on or off. The rest are optional and read only for display.
+- Owner (Destiny, 9 Dec 2026, asked by Jason): the vFarm backend sends this section, as part of this contract (Kavin builds it, Jegan deploys it). The dashboard only reads it; it does not call vFarm's automations endpoint itself, which needs a vFarm sign-in. R-DRAIN-1, 3, 4 and 5 arm only while the program reads `enabled: true`.
 - Until this section arrives, the Monitoring Twin's Drain rules tab says the program state is not sent by
   vFarm yet, and R-DRAIN-5 stays unarmed.
 
