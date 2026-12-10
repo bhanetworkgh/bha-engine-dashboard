@@ -243,10 +243,11 @@ const srv = http.createServer((req, res) => {
   assert.equal(a['What decision criteria will you use when the price is put to you?'], undefined, 'an optional field left empty is not stored');
   assert.equal(r.intake_2.buyer_intake_id, BUYER);
   assert.equal(await eventsFor('serious_buyer_spec_intake_completed', BUYER), 1);
-  assert.equal(st.posts.length, 1);
-  assert.equal(st.posts[0].channel, 'C0C36GPEB3L');
-  assert.match(st.posts[0].text, /Interest only/);
-  assert.equal(st.posts[0].token, 'Bearer xoxb-bays');
+  const received = () => st.posts.filter((p) => p.text.includes('Form 2 received'));
+  assert.equal(received().length, 1);
+  assert.equal(received()[0].channel, 'C0C36GPEB3L');
+  assert.match(received()[0].text, /Interest only/);
+  assert.equal(received()[0].token, 'Bearer xoxb-bays');
   assert.ok(r.intake_2.notified.ts);
   ok('answers land on the lead’s own row by label, one completion event, one Slack post as Bays');
 
@@ -255,7 +256,7 @@ const srv = http.createServer((req, res) => {
   assert.equal(s2.already, true);
   await assert.rejects(i2.submit(token, { answers: { ...good, f1: 'Something else' } }, null), (e) => e.status === 409);
   assert.equal(await eventsFor('serious_buyer_spec_intake_completed', BUYER), 1);
-  assert.equal(st.posts.length, 1);
+  assert.equal(received().length, 1);
   await assert.rejects(i2.upload(token, 5, 'late.pdf', 'application/pdf', Buffer.from('%PDF')), (e) => e.status === 409);
   const after = await i2.issueInvite(L, { by: 'test', resend: true });
   assert.equal(after.reason, 'already_completed');
@@ -284,6 +285,22 @@ const srv = http.createServer((req, res) => {
   assert.equal((await row(L)).intake_2.confirmation_email.outcome, 'sent');
   assert.equal(st.invites.filter((x) => x.kind === 'invite').length >= 2, true);
   ok('the buyer gets one receipt email on submit, recorded on the answers');
+
+  /* 10b2. every send is announced once in #vfarm-early-access, without the buyer's link */
+  {
+    const notices = st.posts.filter((p) => /Form 2 invite (sent|NOT delivered)|Form 2 reminder/.test(p.text));
+    assert.ok(notices.length >= 1, 'the invite send was announced');
+    assert.ok(notices.every((p) => !p.text.includes('/intake/')), 'no post carries the Form 2 link');
+    assert.ok(notices.some((p) => p.text.includes('*Form 2 invite sent*') && p.text.includes('Interest only')));
+    const inv = (await row(L)).intake_2_invite;
+    assert.ok(Object.values(inv.send_notices).every((x) => x.ts && !x.error), 'the post outcome is on the invite row');
+    assert.ok(!JSON.stringify(inv.send_notices).includes('/intake/'), 'the stored outcome holds no link');
+    assert.equal(await eventsFor('form2_send_notice', BUYER), Object.keys(inv.send_notices).length, 'one claim per send id');
+    const before = st.posts.length;
+    await i2.noticeSend(await (async () => ({ ...(await row(L)), full_name: 'x' }))(), inv.sends[0], 'invite', 1);
+    assert.equal(st.posts.length, before, 'the same send id never posts twice');
+    ok('each send is announced once in the channel with no link, outcome stored on the invite row');
+  }
 
   /* 10c. stage 3 waits on Intake-2 */
   await assert.rejects(ea.moveStage({ id: L2 }, 3, 'test', null, 'page'), (e) => e.status === 409);
@@ -315,7 +332,7 @@ const srv = http.createServer((req, res) => {
   assert.deepEqual(sw.unresponsive, [B2]);
   assert.ok((await row(L2)).intake_2_invite.unresponsive_at);
   assert.equal(await eventsFor('serious_buyer_spec_intake_unresponsive', B2), 1);
-  assert.match(st.posts[st.posts.length - 1].text, /no answer after 14 days/);
+  assert.ok(st.posts.some((p) => /no answer after 14 days/.test(p.text)));
   sw = await i2.sweepFollowUps(at(21));
   assert.deepEqual(sw.unresponsive, []);
   const cleared = await i2.clearUnresponsive(L2, 'test');

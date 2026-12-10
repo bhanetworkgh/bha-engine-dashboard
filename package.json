@@ -124,6 +124,7 @@
     "test:research-signals": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/research-signals.test.cjs",
     "test:model-spend": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/model-spend.test.cjs",
     "test:draft-eval": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/draft-eval.test.cjs",
+    "test:form2-send-notice": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/form2-send-notice.test.cjs",
     "test:intake2": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/intake2.test.cjs",
     "test:builder-trail": "npm run build:server --silent && node server/test/builder-trail.test.cjs",
     "test:build-gate": "npm run build:server --silent && node server/test/build-gate.test.cjs",

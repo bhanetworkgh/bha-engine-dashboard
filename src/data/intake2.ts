@@ -466,6 +466,8 @@ export interface Intake2Invite {
   unresponsive_at?: string | null;
   unresponsive_alert?: { ts: string | null; error: string | null } | null;
   unresponsive_cleared?: { at: string; by: string; was: string | null }[];
+  /** The #vfarm-early-access post for each send, by send id (10 Dec 2026). Holds no link or token. */
+  send_notices?: Record<string, { at: string; ts: string | null; error: string | null; attempts: number }>;
 }
 
 export interface Intake2Send {

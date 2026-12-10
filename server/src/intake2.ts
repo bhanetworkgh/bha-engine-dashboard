@@ -43,6 +43,7 @@ import * as slack from './slack';
 import * as n8n from './n8n';
 import { getMeta, setMeta } from './db';
 import * as timers from './timers';
+import { noticeText, noticeKey, noticeDue, kindOfSendId, type NoticeKind } from './form2SendNotice';
 import {
   INTAKE2_CONTRACT,
   INTAKE2_FIELDS,
@@ -226,9 +227,68 @@ export async function issueInvite(leadId: string, opts: { by: string; resend?: b
   const send = await sendEmail({ send_id: sendIdFor(buyer, n), invite_id: inviteId, to: email, name: row.full_name, organisation: row.organization_name, link, by });
   await query(`UPDATE engine_vfarm_leads SET intake_2_invite = jsonb_set(intake_2_invite, '{sends}', coalesce(intake_2_invite->'sends', '[]'::jsonb) || $2::jsonb) WHERE id = $1`, [row.id, JSON.stringify([send])]);
   events.changed('vfarm_leads', row.id);
+  await noticeSend(row, send, 'invite', n);
   if (send.outcome === 'sent') return { ok: true, reason: 'sent', message: `Form 2 emailed to ${email}.`, invite_id: inviteId, link, send };
   console.error(`[intake-2] invite ${send.send_id} to ${email} not sent: ${send.error}`);
   return { ok: false, reason: 'send_failed', message: `The invite was made but the email did not go: ${send.error}`, invite_id: inviteId, link, send };
+}
+
+/**
+ * The #vfarm-early-access post for one email send (10 Dec 2026, Destiny): "Form 2 invite sent", or
+ * "NOT delivered" with the reason, and a compact line for each reminder. Never throws and never
+ * touches the invite or the stage move. One post per send id: the claim is an engine event keyed on
+ * the send id, written before the post and given back when Slack refuses, so a retry posts once and
+ * a refused post is tried again (`retryNotices`, up to NOTICE_MAX_TRIES). The outcome is written on
+ * `intake_2_invite.send_notices`, which holds no link or token.
+ */
+export async function noticeSend(row: Row, send: Intake2Send, kind: NoticeKind, sendNumber?: number): Promise<void> {
+  const buyer = row.form_a?.buyer_intake_id;
+  if (!buyer) return;
+  let claimId: number | null = null;
+  try {
+    const held = row.intake_2_invite?.send_notices?.[send.send_id];
+    const claim = await engineEvents.record({
+      event_type: 'form2_send_notice',
+      at: new Date().toISOString(),
+      subject_id: buyer,
+      lane: 'CAPITAL',
+      actor: 'intake-2',
+      source_ref: `${base()}/vfarm?tab=early-access&lead=${row.id}`,
+      detail: { buyer_intake_id: buyer, send_id: send.send_id, outcome: send.outcome, kind, attempt: (held?.attempts ?? 0) + 1 },
+      dedupe_key: noticeKey(send.send_id),
+    });
+    if (!claim.recorded) return;
+    claimId = claim.id;
+    const text = noticeText({ kind, name: row.full_name, buyer, send, sendNumber, leadUrl: `${base()}/vfarm?tab=early-access&lead=${row.id}` });
+    const r = await slack.botCall('chat.postMessage', { channel: ALERT_CHANNEL, text, unfurl_links: false });
+    const attempts = (held?.attempts ?? 0) + 1;
+    const rec = r.ok ? { at: new Date().toISOString(), ts: String(r.ts ?? ''), error: null, attempts } : { at: new Date().toISOString(), ts: null, error: String(r.error ?? 'unknown'), attempts };
+    await query(
+      `UPDATE engine_vfarm_leads SET intake_2_invite = intake_2_invite || jsonb_build_object('send_notices', coalesce(intake_2_invite->'send_notices', '{}'::jsonb) || jsonb_build_object($2::text, $3::jsonb)) WHERE id = $1 AND intake_2_invite IS NOT NULL`,
+      [row.id, send.send_id, JSON.stringify(rec)],
+    );
+    if (!r.ok) {
+      if (claimId !== null) await query(`DELETE FROM engine_events WHERE id = $1`, [claimId]);
+      console.error(`[intake-2] send notice for ${send.send_id} not posted: ${r.error}`);
+    }
+    events.changed('vfarm_leads', row.id);
+  } catch (e) {
+    if (claimId !== null) await query(`DELETE FROM engine_events WHERE id = $1`, [claimId]).catch(() => undefined);
+    console.error(`[intake-2] send notice for ${send.send_id} failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** A post Slack refused is tried again on the follow-up pass, while the send is young and under the try limit. */
+async function retryNotices(row: Row, now: number): Promise<void> {
+  const inv = row.intake_2_invite as (Row['intake_2_invite'] & { followups?: Record<string, Intake2Send> }) | null;
+  if (!inv) return;
+  const sends: Intake2Send[] = [...(inv.sends ?? []), ...Object.values(inv.followups ?? {}).filter((x) => x && x.send_id)];
+  for (const s of sends) {
+    const kind = kindOfSendId(s.send_id);
+    if (kind && noticeDue(s, inv.send_notices?.[s.send_id], now) && inv.send_notices?.[s.send_id]) {
+      await noticeSend(row, s, kind, kind === 'invite' ? Number(s.send_id.split('-').pop()) || undefined : undefined);
+    }
+  }
 }
 
 export type MailKind = 'invite' | 'followup_1' | 'followup_2' | 'received' | 'proposal';
@@ -674,6 +734,7 @@ export async function sweepFollowUps(now = new Date()): Promise<SweepResult> {
     const buyer = row.form_a?.buyer_intake_id;
     if (first === null || !buyer) continue;
     const age = now.getTime() - first;
+    await retryNotices(row, now.getTime());
     const fu: Record<string, Intake2Send & { attempts?: number }> = { ...(inv.followups ?? {}) };
     const steps: Array<['fu1' | 'fu2', number, MailKind]> = [
       ['fu1', FOLLOW_UP.first_days, 'followup_1'],
@@ -697,6 +758,7 @@ export async function sweepFollowUps(now = new Date()): Promise<SweepResult> {
       );
       fu[key] = { ...send, attempts };
       events.changed('vfarm_leads', row.id);
+      await noticeSend(row, send, kind as NoticeKind);
       (send.outcome === 'sent' ? out.sent : out.failed).push(`${buyer} ${key}`);
       if (send.outcome !== 'sent') console.error(`[intake-2] ${key} to ${row.email} not sent (attempt ${attempts}): ${send.error}`);
       break; // one email per lead per pass
