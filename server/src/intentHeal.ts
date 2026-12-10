@@ -39,17 +39,57 @@ export function targetOf(action: string | null | undefined): string | null {
   return String(action ?? '').match(TARGET)?.[0] ?? null;
 }
 
-export interface CheckRow { check_id: string; tool: string; at: string; action: string }
+/**
+ * The people a send_nudge DM goes to, as one sorted key, or null. Pure. A DM that names no loop was never
+ * closed here (INC-BAYS.AGENT-198 and -199, 9 Dec 2026: Genie's nudge to Destiny was refused twice, the same
+ * nudge landed minutes later on Jason's next ask, and both incidents stayed open for a person). The recipients
+ * are the record for a DM; a marked copy (cc) is not a recipient.
+ */
+export function recipientsOf(action: string | null | undefined): string[] {
+  const head = String(action ?? '').split('. The message says:')[0] ?? '';
+  const to = head.split(', with a marked copy to')[0] ?? '';
+  return [...new Set(to.match(/\bU[A-Z0-9]{8,12}\b/g) ?? [])].sort();
+}
+
+/** The Slack channel an ask key names (`slack:<channel>:<ts>`), or null. Pure. */
+export function channelOf(askKey: string | null | undefined): string | null {
+  return /^slack:([A-Z0-9]+):/.exec(String(askKey ?? ''))?.[1] ?? null;
+}
+
+export interface CheckRow { check_id: string; tool: string; at: string; action: string; ask_key?: string }
 
 /** The passing check that fixes this miss, or null. Pure. */
 export function passFor(miss: CheckRow, passes: CheckRow[], windowMinutes: number = RULE.window_minutes): CheckRow | null {
-  const target = targetOf(miss.action);
-  if (!target) return null;
   const from = Date.parse(miss.at);
   const to = from + windowMinutes * 60_000;
-  return [...passes]
-    .sort((a, b) => a.at.localeCompare(b.at))
-    .find((p) => p.tool === miss.tool && Date.parse(p.at) > from && Date.parse(p.at) <= to && targetOf(p.action) === target) ?? null;
+  const sorted = [...passes].sort((a, b) => a.at.localeCompare(b.at));
+  const inWindow = (p: CheckRow) => p.tool === miss.tool && Date.parse(p.at) > from && Date.parse(p.at) <= to;
+  const target = targetOf(miss.action);
+  if (target && miss.tool !== 'send_nudge') {
+    const same = sorted.find((p) => inWindow(p) && targetOf(p.action) === target);
+    return same ?? null;
+  }
+  // A DM's record is its recipients. Only send_nudge, only the same people (a marked copy is not a recipient),
+  // only from an ask in the same channel, and, if the refused text named a record, a pass that names it too.
+  if (miss.tool !== 'send_nudge') return null;
+  const people = recipientsOf(miss.action);
+  const channel = channelOf(miss.ask_key);
+  if (!people.length || !channel) return null;
+  const named = idsOf(miss.action);
+  return sorted.find((p) => {
+    if (!inWindow(p) || channelOf(p.ask_key) !== channel) return false;
+    const got = recipientsOf(p.action);
+    if (!people.every((id) => got.includes(id))) return false;
+    if (!named.length) return true;
+    const there = idsOf(p.action);
+    return named.some((id) => there.includes(id));
+  }) ?? null;
+}
+
+const ALL_IDS = /\b(?:LOOP|DW|TASK|CAND|CARD|JOB|MTP)-\d{10,}-[A-Z0-9]{4}\b/g;
+/** Every record id an action names. Pure. */
+export function idsOf(action: string | null | undefined): string[] {
+  return [...new Set(String(action ?? '').match(ALL_IDS) ?? [])];
 }
 
 interface MissRow extends CheckRow { agent: string; ask_key: string; incident_id: string; open_now: boolean | null; status: string | null; lane_id: string | null }
@@ -57,6 +97,17 @@ interface MissRow extends CheckRow { agent: string; ask_key: string; incident_id
 export interface HealResult { checked: number; closed: string[]; backfilled: string[]; left_open: Array<{ incident_id: string; why: string }>; failed: Array<{ incident_id: string; why: string }>; dry_run: boolean }
 
 async function landedWrite(pass: CheckRow, target: string): Promise<string | null> {
+  if (target.startsWith('dm:')) {
+    const people = target.slice(3).split(',');
+    const r = await query<{ id: string }>(
+      `SELECT id::text FROM engine_mcp_writes
+        WHERE tool = 'send_nudge' AND outcome = 'applied' AND at >= $1::timestamptz AND at <= $1::timestamptz + ($2 || ' seconds')::interval
+          AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) p WHERE arguments::text NOT LIKE '%' || p || '%')
+        ORDER BY at LIMIT 1`,
+      [pass.at, String(RULE.landed_within_seconds), people],
+    );
+    return r.rows[0]?.id ?? null;
+  }
   const r = await query<{ id: string }>(
     `SELECT id::text FROM engine_mcp_writes
       WHERE tool = $1 AND outcome = ANY($2) AND at >= $3::timestamptz AND at <= $3::timestamptz + ($4 || ' seconds')::interval
@@ -124,11 +175,14 @@ export async function sweep(opts: { dry_run?: boolean } = {}): Promise<HealResul
     for (const m of misses.rows) {
       out.checked++;
       if (await alreadyRecorded(m.incident_id)) continue;
-      const target = targetOf(m.action);
+      const people = m.tool === 'send_nudge' ? recipientsOf(m.action) : [];
+      const target = m.tool === 'send_nudge' && people.length ? `dm:${people.join(',')}` : targetOf(m.action);
+      const channel = channelOf(m.ask_key);
       const passes = await query<CheckRow>(
-        `SELECT check_id, tool, at::text AS at, action FROM engine_intent_checks
-          WHERE agent = $1 AND ask_key = $2 AND verdict = 'match' AND at > $3::timestamptz AND at <= $3::timestamptz + ($4 || ' minutes')::interval`,
-        [m.agent, m.ask_key, m.at, String(RULE.window_minutes)],
+        `SELECT check_id, tool, at::text AS at, action, ask_key FROM engine_intent_checks
+          WHERE agent = $1 AND verdict = 'match' AND at > $3::timestamptz AND at <= $3::timestamptz + ($4 || ' minutes')::interval
+            AND (ask_key = $2 OR ($5::text IS NOT NULL AND tool = 'send_nudge' AND ask_key LIKE 'slack:' || $5 || ':%'))`,
+        [m.agent, m.ask_key, m.at, String(RULE.window_minutes), channel],
       );
       const pass = passFor(m, passes.rows);
       const open = m.open_now !== false && !['self_healed', 'manually_resolved', 'wont_fix'].includes(String(m.status));
@@ -154,7 +208,7 @@ export async function sweep(opts: { dry_run?: boolean } = {}): Promise<HealResul
       const by = `intent-check (the same ask passed on ${pass.check_id} and landed, audit ${audit})`;
       const closed = await closeLedger(m, by);
       if (!closed.ok) { out.failed.push({ incident_id: m.incident_id, why: closed.why ?? 'unknown' }); continue; }
-      const text = line(m.incident_id, m.tool, target!, pass.check_id, audit, seconds);
+      const text = line(m.incident_id, m.tool, target!.startsWith('dm:') ? `the DM to ${target!.slice(3)}` : target!, pass.check_id, audit, seconds);
       const posted = await slack.botCall('chat.postMessage', { channel: RULE.channel, text, unfurl_links: false }).catch((e) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }) as Record<string, unknown>);
       detail.slack = posted.ok ? { ok: true, ts: posted.ts } : { ok: false, error: posted.error ?? 'no reason' };
       if (!posted.ok) console.error(`[intent-heal] ${m.incident_id} closed but the #bha-self-healing line was refused: ${String(posted.error)}`);
