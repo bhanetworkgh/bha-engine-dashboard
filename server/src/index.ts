@@ -389,7 +389,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
    * and the answers. The token in the path is the only credential; a token that
    * opens nothing is a plain 404, whatever the reason.
    */
-  const pub2 = p.match(/^\/api\/public\/intake-2\/([A-Za-z0-9_-]{1,80})(\/file)?$/);
+  const pub2 = p.match(/^\/api\/public\/intake-2\/([A-Za-z0-9_-]{1,80})(\/file|\/report)?$/);
   if (pub2) {
     const token = pub2[1];
     const wrap = async (fn: () => Promise<void>) => {
@@ -400,6 +400,16 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         throw e;
       }
     };
+    if (pub2[2] === '/report') {
+      // The page tells us it failed in the buyer's browser (10 Dec 2026: Shibu's submit never reached the server and
+      // nothing could say why). Best effort, one event per buyer per hour, never an error back to the page.
+      if (method !== 'POST') throw new HttpError(405, 'POST a short error report.');
+      return wrap(async () => {
+        const body = await readJson(req, 4 * 1024);
+        await intake2.reportClientError(token, body, typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null);
+        send(res, 200, { ok: true });
+      });
+    }
     if (pub2[2]) {
       if (method !== 'POST') throw new HttpError(405, 'POST one file.');
       return wrap(async () => {

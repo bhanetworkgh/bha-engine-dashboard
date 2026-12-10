@@ -893,7 +893,10 @@ export async function storeFormA(body: Record<string, unknown>): Promise<FormAWr
     const own = await db.query(`SELECT 1 FROM engine_vfarm_leads WHERE form_a->>'buyer_intake_id' = $1`, [buyer]);
     if (!own.rows.length) {
       const prev = await db.query<{ id: string; form_a: FormAStored | null; created_at: Date }>(
-        `SELECT id::text AS id, form_a, created_at FROM engine_vfarm_leads WHERE lower(email) = $1 ORDER BY created_at, id LIMIT 1 FOR UPDATE`,
+        // Only an OPEN lead takes a repeat (one open lead per email). A closed lead is finished: a person who signs up
+        // again after it was closed is a new lead, not a line on a lead nobody is working (10 Dec 2026: a real test
+        // sign-up merged into a lead closed weeks earlier and no new lead, alert or Stage 2 path existed).
+        `SELECT id::text AS id, form_a, created_at FROM engine_vfarm_leads WHERE lower(email) = $1 AND closed_at IS NULL ORDER BY created_at, id LIMIT 1 FOR UPDATE`,
         [email],
       );
       if (prev.rows.length) {

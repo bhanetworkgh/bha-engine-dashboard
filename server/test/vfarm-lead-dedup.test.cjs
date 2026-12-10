@@ -86,6 +86,18 @@ const req = (m) => require(path.join(DIST, 'server/src', m));
     assert.notEqual(other.id, first.id);
     ok('the same name with a different email is a separate lead: names are never matched');
 
+    // A closed lead takes no repeat: the same email signing up again after the close is a new lead.
+    await query(`UPDATE engine_vfarm_leads SET closed_at = now(), closed_reason = 'timing' WHERE id::text = $1`, [first.id]);
+    const reopened = await post(`VFBUYER-DEDUP-${t}-D`, { organisation: 'Third Org' });
+    ids.push(reopened.id);
+    assert.equal(reopened.stored, 'inserted');
+    assert.notEqual(reopened.id, first.id);
+    assert.equal(reopened.merged_into, null);
+    const openRows = (await query(`SELECT id::text FROM engine_vfarm_leads WHERE lower(email) = $1 AND closed_at IS NULL`, [email])).rows;
+    assert.equal(openRows.length, 1);
+    assert.equal(openRows[0].id, reopened.id);
+    ok('a sign-up with the email of a CLOSED lead makes a new open lead, and the closed one is left as it was');
+
     const ev = (await query(`SELECT count(*)::int n FROM engine_events WHERE event_type = 'VFARM_LEAD_CAPTURED' AND subject_id = ANY($1)`, [[`VFBUYER-DEDUP-${t}-A`, `VFBUYER-DEDUP-${t}-B`]])).rows[0].n;
     assert.equal(ev, 1);
     ok('a repeat sign-up writes no second lead event');
