@@ -17667,3 +17667,10 @@ Files:      server/src/vfarmHistory.ts (matchDevice, devicesOf, device_ids), ser
 Problem:    The readings are keyed by device id (rack1_ph); "Ph_01" is the name vFarm shows on the screen, so the exact match found nothing. The data was there: 33 rack1_ph readings for 8 Dec 12:27-14:03 UTC, 5.72-6.13 after dosing.
 Fix:        device_id takes the id or the vFarm name (case, spaces, hyphens, underscores ignored); a name two devices share reads both; an unknown name answers that no device is listed, never an empty success. The answer says how the device was matched.
 Decision:   Kavin's three photos registered on UO5J as file records with his own words as captions (FA-1796812532700-PWQ7, FA-1796812542394-HCL9, FA-1796812543687-QH9C); the image read (40bd441) already reads them. No local build (no node_modules here); CI is the check.
+
+## 2026-12-09 20:00 — SIT-SELF-004: uncut P1 stall counter, contract and test first
+Intent:     Jason, C0ASMPYQLG3 1796490271.605749 (LOOP-1796547670000-SG2N, contract SOP cfa87020): a read-only count of the five named P1 loops with no dated update in 7 days, from a full, uncut read.
+Files:      server/src/sitStallCounter.ts (new), server/test/sit-self-004.test.cjs (new), server/test/fixtures/sit-self-004.json (new), package.json, .github/workflows/ci.yml, BUILD_LOG.md
+Problem:    SIT-SELF-004 had no contract or test, so a cut read could be counted as if it were whole.
+Fix:        pure countStalled: refuses a truncated read (read_truncated) and a read missing a named loop (loop_not_in_read); a Closed loop is never stalled; a dated decision_log entry counts as an update; exactly 7 days quiet is stalled. test:sit-self-004 runs in CI after test:sit-self-001.
+Decision:   contract and test first, as Jason asked; no tool wiring yet, so nothing writes, edits or closes a loop and no gate is touched. Wiring to the daily Top-5 is the next step. Run locally with types stripped (7 checks passed); typecheck and the real CI run are still to come on the PR.

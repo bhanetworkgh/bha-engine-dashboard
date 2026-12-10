@@ -58,6 +58,7 @@ jobs:
       - run: npm run test:stripe-replay
       - run: npm run test:vfarm-device-name
       - run: npm run test:sit-self-001
+      - run: npm run test:sit-self-004
       - run: npm run test:first-buyer
       - run: npm run test:ci-status
       - run: npm run test:media-read
