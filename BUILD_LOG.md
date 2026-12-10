@@ -17700,3 +17700,10 @@ Files:      server/src/form2SendNotice.ts, server/src/intake2.ts, src/data/intak
 Problem:    Local npm ci failed ("npm error Exit handler never called!"), so typecheck, build and the database test could not run locally. Existing intake2 assertions counted all st.posts as Form 2 received posts.
 Fix:        noticeSend (never throws, claimed per send id, link-free) called from issueInvite and sweepFollowUps; failed posts retried by retryNotices. Pure test passes locally; the database half runs in CI (test:intake2).
 Decision:   Only sends after 2026-12-10 are announced, so history is never replayed. The receipt email is not announced.
+
+## 2026-12-10 09:10 — Form 2 page reports browser failures; closed leads take no repeat sign-up
+Intent:     Shibu's Form 2 never reached the server and nothing could say why; a real-style website sign-up on 10 Dec merged into a lead closed weeks before and made no new lead.
+Files:      server/src/intake2Page.ts, server/src/intake2.ts, server/src/index.ts, server/src/earlyAccess.ts, server/test/vfarm-lead-dedup.test.cjs, CLAUDE.md
+Problem:    send() built the request body inside the fetch call, so if collect(form) threw, the button stayed on "Sending…" with no message and no report. storeFormA matched lower(email) across closed leads too.
+Fix:        send() builds the body in a try block and, on failure, re-enables the button, shows a message and reports it to POST /api/public/intake-2/<token>/report (one intake2_client_error event per buyer per hour). storeFormA now merges only into an OPEN lead (closed_at IS NULL).
+Decision:   Report is an engine event only, no Slack alert, no answers sent. Not run locally: the sandbox has no tsc or database, so the build and test:vfarm-lead-dedup run in CI.

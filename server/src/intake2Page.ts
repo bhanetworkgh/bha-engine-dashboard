@@ -195,11 +195,19 @@ function loadDraft(form){var a;try{a=JSON.parse(localStorage.getItem(DKEY)||'nul
     else if(f.kind==='select'||f.kind==='multi'){var set=f.kind==='select'?[v.choice]:(v.choices||[]);Array.prototype.forEach.call(form.querySelectorAll('input[name="'+f.id+(f.kind==='multi'?'[]':'')+'"]'),function(x){x.checked=set.indexOf(x.value)>=0});if(fd[f.id+'-d'])fd[f.id+'-d'].value=v.detail||'';}
     else if(f.kind==='group'){f.parts.forEach(function(p){var nm=f.id+'-'+p.key;if(p.kind==='multi'){Array.prototype.forEach.call(form.querySelectorAll('input[name="'+nm+'[]"]'),function(x){x.checked=(v[p.key]||[]).indexOf(x.value)>=0});}else if(fd[nm])fd[nm].value=v[p.key]||'';});}
   });}
+function report(step,err){try{fetch(api+'/report',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({step:step,message:String((err&&err.message)||err||'').slice(0,300),page:location.pathname.slice(0,12)}),keepalive:true}).catch(function(){});}catch(e){}}
+window.addEventListener('error',function(e){report('page_error',e&&e.message);});
 function send(form,btn,banner){
   if(Object.keys(files).some(function(k){return files[k].some(function(x){return x.pending})})){banner.style.display='block';banner.textContent='A file is still uploading. Wait a moment, then send.';return;}
   Array.prototype.forEach.call(form.querySelectorAll('.q.bad'),function(q){q.classList.remove('bad')});banner.style.display='none';
   btn.disabled=true;btn.textContent='Sending…';
-  fetch(api,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({answers:collect(form)})}).then(function(r){return r.json().then(function(b){return {r:r,b:b}})}).then(function(x){
+  var payload;
+  try{payload=JSON.stringify({answers:collect(form)});}catch(err){
+    btn.disabled=false;btn.textContent='Send my site specification';banner.style.display='block';
+    banner.textContent='Something on this page went wrong before your answers could be sent. Nothing was lost: they are kept on this device. Reload this page and press Send again, or reply to your invite email and we will take them from there.';
+    report('collect',err);banner.scrollIntoView({behavior:'smooth',block:'center'});return;
+  }
+  fetch(api,{method:'POST',headers:{'content-type':'application/json'},body:payload}).then(function(r){return r.json().then(function(b){return {r:r,b:b}})}).then(function(x){
     if(x.r.ok&&x.b.ok){try{localStorage.removeItem(DKEY)}catch(e){}done(x.b.submitted_at,false);window.scrollTo(0,0);return;}
     btn.disabled=false;btn.textContent='Send my site specification';
     banner.style.display='block';banner.textContent=(x.b&&x.b.message)||'Something went wrong. Please try again.';

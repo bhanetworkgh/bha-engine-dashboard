@@ -541,6 +541,29 @@ export interface SubmitResult {
  * first are refused, because the first is what the record says the buyer told
  * us. The event lands in the same transaction as the answers.
  */
+/**
+ * A failure inside the buyer's browser, reported by the Form 2 page. One engine event per buyer per hour (so a looping
+ * page cannot flood the log), carrying the step, a short message and the browser. A link that opens nothing is a quiet
+ * 404 and nothing is recorded. Reads no answers and writes no lead field.
+ */
+export async function reportClientError(token: string, body: Record<string, unknown>, userAgent: string | null): Promise<void> {
+  const row = await rowByToken(token);
+  const buyer = row?.form_a?.buyer_intake_id;
+  if (!row || !buyer) throw new Intake2Error(404, 'not_found', 'This link is not valid.');
+  const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').slice(0, n) : null);
+  const hour = new Date().toISOString().slice(0, 13);
+  console.error('[intake-2] client error', buyer, clip(body.step, 40), clip(body.message, 300));
+  await engineEvents.record({
+    event_type: 'intake2_client_error',
+    subject_id: buyer,
+    lane: 'CAPITAL',
+    actor: 'the buyer (Intake-2 link)',
+    source_ref: `${base()}/vfarm?tab=early-access&lead=${row.id}`,
+    detail: { buyer_intake_id: buyer, lead_row_id: row.id, step: clip(body.step, 40), message: clip(body.message, 300), user_agent: userAgent ? userAgent.slice(0, 300) : null },
+    dedupe_key: `intake2_client_error:${buyer}:${hour}`,
+  });
+}
+
 export async function submit(token: string, body: Record<string, unknown>, userAgent: string | null): Promise<SubmitResult> {
   const row = await rowByToken(token);
   if (!row || row.stage !== 2 || !row.intake_2_invite) throw new Intake2Error(404, 'not_found', 'This link is not valid.');
