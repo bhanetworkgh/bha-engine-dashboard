@@ -133,6 +133,21 @@ export interface StageRow {
 }
 
 /** The SOP gate check (rule 3 of SOP 0e0128ce). Exported for the test. */
+/**
+ * sop.pass_rules.v1 (SOP 146f0959-2a2b-4740-a9f7-c6b4fbd6f2cc, 9 Dec 2026, Jason in C0ASMPYQLG3 1796738518.750439):
+ * the areas of each SOP the gate judges, and which are hard. A mirror of that SOP's JSON block; changing a rule is an
+ * edit to the SOP and to this table together. A violated hard area blocks done unless Destiny or Jason record sop_override.
+ */
+export const PASS_RULES_SOP = '146f0959-2a2b-4740-a9f7-c6b4fbd6f2cc';
+export const PASS_RULE_AREAS: Record<string, Record<string, { hard: boolean }>> = {
+  '0e0128ce-81ad-42d6-a257-ef84afc4ff68': {
+    initiation: { hard: true }, reuse_check: { hard: true }, sop_gate_check: { hard: true }, build_trail: { hard: true }, counting_work: { hard: false },
+  },
+  'e4eb6e5e-7f13-4e82-8dff-955866a90b9d': {
+    caption_present: { hard: true }, caption_names_file_id: { hard: true }, caption_names_time_window: { hard: true }, caption_before_citation: { hard: true },
+  },
+};
+
 export function parseSopChecks(v: unknown, w: string): string {
   if (!Array.isArray(v) || !v.length) throw new FeedError(422, `${w}: sop_checks is required: a list of { sop, result: satisfied | violated | not_applicable, reason }, one per SOP that applies to this build's area (SOP 0e0128ce, rule 3). Find them with read_sop or a BHARAG search before the build counts as done.`);
   if (v.length > 50) throw new FeedError(413, `${w}: ${v.length} SOP checks; at most 50.`);
@@ -143,7 +158,32 @@ export function parseSopChecks(v: unknown, w: string): string {
     const result = oneOf(c.result, SOP_RESULTS, w, `sop_checks[${i}].result`, true) as string;
     const reason = text(c.reason, 1000);
     if (result !== 'satisfied' && !reason) throw new FeedError(422, `${w}: sop_checks[${i}] is ${result}, so its reason is required.`);
-    return { sop, title: text(c.title, 300), result, reason };
+    const rules = Object.entries(PASS_RULE_AREAS).find(([id]) => sop === id || sop.toLowerCase() === id.slice(0, 8) || sop.toLowerCase().startsWith(id.slice(0, 8)))?.[1];
+    let areas: { area: string; result: string; reason: string | null; hard: boolean }[] | undefined;
+    let finalResult = result;
+    if (c.areas !== undefined && c.areas !== null) {
+      if (!rules) throw new FeedError(422, `${w}: sop_checks[${i}].areas: no pass rules are defined for this SOP (sop.pass_rules.v1, SOP ${PASS_RULES_SOP.slice(0, 8)}).`);
+      if (!Array.isArray(c.areas) || !c.areas.length) throw new FeedError(422, `${w}: sop_checks[${i}].areas is a list of { area, result, reason }.`);
+      const seen = new Set<string>();
+      areas = c.areas.map((a: unknown, j: number) => {
+        if (!isObj(a)) throw new FeedError(422, `${w}: sop_checks[${i}].areas[${j}] is not an object.`);
+        const area = text(a.area, 80) ?? '';
+        if (!rules[area]) throw new FeedError(422, `${w}: sop_checks[${i}].areas[${j}].area "${area}" is not one of ${Object.keys(rules).join(', ')}.`);
+        if (seen.has(area)) throw new FeedError(422, `${w}: sop_checks[${i}].areas names ${area} twice.`);
+        seen.add(area);
+        const ar = oneOf(a.result, SOP_RESULTS, w, `sop_checks[${i}].areas[${j}].result`, true) as string;
+        const areaReason = text(a.reason, 1000);
+        if (ar !== 'satisfied' && !areaReason) throw new FeedError(422, `${w}: sop_checks[${i}].areas[${j}] (${area}) is ${ar}, so its reason is required.`);
+        return { area, result: ar, reason: areaReason, hard: rules[area].hard };
+      });
+      const missing = Object.keys(rules).filter((k) => !seen.has(k));
+      if (missing.length) throw new FeedError(422, `${w}: sop_checks[${i}].areas must give a verdict for every area; missing ${missing.join(', ')}.`);
+      // The entry's verdict follows its areas: a violated hard area violates the SOP; a soft one is surfaced and does not block.
+      finalResult = areas.some((a) => a.hard && a.result === 'violated') ? 'violated' : areas.every((a) => a.result === 'not_applicable') ? 'not_applicable' : 'satisfied';
+      if (finalResult !== result && finalResult === 'violated') { /* areas win over a lenient entry result */ }
+    }
+    const entryReason = reason ?? (finalResult === 'violated' && areas ? areas.filter((a) => a.hard && a.result === 'violated').map((a) => `${a.area}: ${a.reason}`).join('; ') : null);
+    return { sop, title: text(c.title, 300), result: finalResult, reason: entryReason, ...(areas ? { areas } : {}) };
   });
   return JSON.stringify(out);
 }

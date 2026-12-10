@@ -100,4 +100,22 @@ assert.deepEqual(ga.ratingFromReview('accepted', 3), { rating: 'partly', reason:
 assert.deepEqual(ga.ratingFromReview('modified', 5), { rating: 'partly', reason: null });
 assert.deepEqual(ga.ratingFromReview('rejected', 4), { rating: 'not_useful', reason: 'wrong' }); ok('a build review reads as the per-change rating');
 
+
+// sop.pass_rules.v1 per-area verdicts (9 Dec 2026, SOP 146f0959)
+{
+  const G = '0e0128ce-81ad-42d6-a257-ef84afc4ff68';
+  const mk = (over) => ['initiation', 'reuse_check', 'sop_gate_check', 'build_trail', 'counting_work'].map((a) => ({ area: a, result: 'satisfied', ...(over[a] || {}) }));
+  const parse = (areas, result = 'satisfied') => JSON.parse(gb.parseSopChecks([{ sop: G, result, reason: null, areas }], 'w'))[0];
+  assert.equal(parse(mk({})).result, 'satisfied'); ok('all areas satisfied gives a satisfied SOP, with its areas kept');
+  const hard = parse(mk({ build_trail: { result: 'violated', reason: 'no review stage' } }));
+  assert.equal(hard.result, 'violated'); assert.match(hard.reason, /build_trail/); assert.equal(hard.areas.find((a) => a.area === 'build_trail').hard, true); ok('a violated hard area makes the SOP violated, whatever the entry said');
+  assert.deepEqual(gb.productionBlockers({ reuse_result: 'built_new', sop_checks: JSON.stringify([hard]), used_genie: true, finished_at: 'x', builder_decision: 'accepted', queued_at: '2026-12-09T00:00:00Z' }).filter((b) => /violates/.test(b)).length, 1); ok('a violated hard area blocks done');
+  assert.equal(gb.productionBlockers({ reuse_result: 'built_new', sop_checks: JSON.stringify([hard]), sop_override: { by: 'U0AEW3TBYH1', reason: 'accepted risk' }, used_genie: true, finished_at: 'x', builder_decision: 'accepted', queued_at: '2026-12-09T00:00:00Z' }).length, 0); ok('a logged override by Destiny or Jason lifts it');
+  const soft = parse(mk({ counting_work: { result: 'violated', reason: 'no builder record yet' } }));
+  assert.equal(soft.result, 'satisfied'); assert.equal(soft.areas.find((a) => a.area === 'counting_work').result, 'violated'); ok('a violated soft area is surfaced and does not block');
+  refuses(() => parse(mk({ initiation: { result: 'violated' } })), /reason is required/, 'a violated area with no reason is refused');
+  refuses(() => parse(mk({}).slice(1)), /missing initiation/, 'a missing area is refused');
+  refuses(() => parse([...mk({}), { area: 'bogus', result: 'satisfied' }]), /not one of/, 'an unknown area is refused');
+}
+
 console.log(`\n${n} passed`);
