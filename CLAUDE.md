@@ -1474,6 +1474,7 @@ then BUILD_LOG, with Jason's yes before a buyer sees it; Hardik is no longer at 
   Then one post in #vfarm-early-access as Bays, whose outcome is written on the row.
 - **Interest only.** The five request checks (feasibility, pricing, ownership, licensing,
   food safety) are never touched: the answers are evidence for them, not a decision.
+- **Every send is announced once** (10 Dec 2026, Destiny): the invite and each follow-up post one line in #vfarm-early-access as Bays (`server/src/form2SendNotice.ts`, `intake2.noticeSend`): sent, or "NOT delivered" with the reason. Claimed once per send id (`form2_send_notice` event), never awaited into the invite or the stage move, a refused post is recorded on `intake_2_invite.send_notices` and retried up to 3 times within 24 hours. No link or token is ever in it. `npm run test:form2-send-notice` (unit job) and `test:intake2` (database job).
 - **Four emails, one n8n workflow** (15 Oct 2026, Destiny): the dashboard sends a `kind`
   (`invite`, `followup_1`, `followup_2`, `received`) and n8n picks the template. The buyer
   gets a receipt on submit (`VFINT2-RCV-…`, stored as `intake_2.confirmation_email`),
