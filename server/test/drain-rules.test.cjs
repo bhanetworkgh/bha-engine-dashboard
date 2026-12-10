@@ -48,9 +48,45 @@ const on = dr.evaluate(rows, dr.programState([{ source_id: 'fdbc4719-aaaa', row:
 assert.equal(on.trays[0].status, 'live_and_firing');
 assert.equal(on.trays[0].rules['R-DRAIN-5'].armed, true);
 assert.equal(on.trays[0].operational, false, 'never operational from code alone');
-assert.deepEqual(on.held.map((h) => h.id), ['R-DRAIN-1', 'R-DRAIN-3', 'R-DRAIN-4']);
+assert.deepEqual(on.held, [], 'nothing is held since 9 Dec');
+assert.deepEqual(on.present.map((h) => h.id), ['R-DRAIN-1', 'R-DRAIN-3', 'R-DRAIN-4']);
+assert.equal(on.present[0].status, 'present_armed');
+assert.equal(off.present[0].status, 'present_dormant');
 const noBool = dr.programState([{ source_id: 'fdbc4719-aaaa', row: { id: 'fdbc4719-aaaa' } }], 'fdbc4719');
 assert.equal(noBool.state, 'not_sent', 'a row with no enabled flag is not read as on or off');
-ok('present-program-disabled, present-state-not-sent and live-and-firing are told apart; Tray B is pending; 1, 3 and 4 held');
+ok('present-program-disabled, present-state-not-sent and live-and-firing are told apart; Tray B is pending; 1, 3 and 4 present');
+
+// R-DRAIN-1, 3 and 4 (Jason accepted 9 Dec, arm only while the program is enabled).
+const fail = (at, reason, extra = {}) => ({ at, opened_at: at, tray: 'Sub Location A', status: 'failed', actual_duration_ms: 270000, failure_reason: reason, safety_timer_tripped: reason === 'safety_timer_trip', relay_confirmed: reason !== 'relay_no_confirm', ...extra });
+const good = (at) => ({ ...cyc(at, 170000), relay_confirmed: true, safety_timer_tripped: false, failure_reason: null });
+const N = Date.parse('2026-12-09T13:00:00Z');
+// 1: two trips in 24 h open; two trips three days apart do not; three in 7 days do; three normal cycles after close it.
+assert.equal(dr.safetyTimerTrips([fail('2026-12-09T01:00:00Z', 'safety_timer_trip'), fail('2026-12-09T05:00:00Z', 'safety_timer_trip')], N).open, true);
+assert.equal(dr.safetyTimerTrips([fail('2026-12-06T01:00:00Z', 'safety_timer_trip'), fail('2026-12-09T05:00:00Z', 'safety_timer_trip')], N).open, false);
+assert.equal(dr.safetyTimerTrips([fail('2026-12-04T01:00:00Z', 'safety_timer_trip'), fail('2026-12-06T01:00:00Z', 'safety_timer_trip'), fail('2026-12-08T05:00:00Z', 'safety_timer_trip')], N).open, true);
+const closed1 = dr.safetyTimerTrips([fail('2026-12-09T01:00:00Z', 'safety_timer_trip'), fail('2026-12-09T02:00:00Z', 'safety_timer_trip'), good('2026-12-09T05:00:00Z'), good('2026-12-09T06:00:00Z'), good('2026-12-09T07:00:00Z')], N);
+assert.equal(closed1.open, false); assert.equal(closed1.normal_cycles_since_last_trip, 3);
+assert.equal(dr.safetyTimerTrips([fail('2026-12-09T01:00:00Z', 'safety_timer_trip'), fail('2026-12-09T02:00:00Z', 'safety_timer_trip'), good('2026-12-09T05:00:00Z'), good('2026-12-09T06:00:00Z')], N).open, true, 'two normal cycles do not close it');
+ok('R-DRAIN-1 opens on 2 trips in 24 h or 3 in 7 days and closes on 3 normal cycles in a row');
+// 3: two relay-not-confirmed in 7 days open; three confirmed cycles close.
+assert.equal(dr.relayNotConfirmed([fail('2026-12-05T01:00:00Z', 'relay_no_confirm'), fail('2026-12-08T01:00:00Z', 'relay_no_confirm')], N).open, true);
+assert.equal(dr.relayNotConfirmed([fail('2026-12-05T01:00:00Z', 'relay_no_confirm')], N).open, false);
+assert.equal(dr.relayNotConfirmed([fail('2026-12-05T01:00:00Z', 'relay_no_confirm'), fail('2026-12-08T01:00:00Z', 'relay_no_confirm'), good('2026-12-08T05:00:00Z'), good('2026-12-08T06:00:00Z'), good('2026-12-09T05:00:00Z')], N).open, false);
+ok('R-DRAIN-3 opens on 2 relay-not-confirmed closes in 7 days and closes on 3 confirmed cycles in a row');
+// 4: two crashes in 7 days open; a crash older than 7 days does not count.
+assert.equal(dr.agentCrashes([fail('2026-12-05T01:00:00Z', 'agent_crash'), fail('2026-12-08T01:00:00Z', 'agent_crash')], N).open, true);
+assert.equal(dr.agentCrashes([fail('2026-11-30T01:00:00Z', 'agent_crash'), fail('2026-12-08T01:00:00Z', 'agent_crash')], N).open, false);
+ok('R-DRAIN-4 opens on 2 agent-crash closes in 7 days and counts nothing older');
+// Arm condition: dormant while the program is disabled or unsent, read when enabled.
+const trips = [fail('2026-12-09T01:00:00Z', 'safety_timer_trip'), fail('2026-12-09T05:00:00Z', 'safety_timer_trip')];
+const dis = dr.evaluate(trips, dr.programState([{ source_id: 'fdbc4719-aaaa', row: { id: 'fdbc4719-aaaa', enabled: false } }], 'fdbc4719'), N);
+for (const id of ['R-DRAIN-1', 'R-DRAIN-3', 'R-DRAIN-4']) { assert.equal(dis.trays[0].rules[id].armed, false); assert.equal(dis.trays[0].rules[id].open, false); assert.match(dis.trays[0].rules[id].not_armed_because, /dormant/); }
+const ns = dr.evaluate(trips, dr.programState([], 'fdbc4719'), N);
+assert.equal(ns.trays[0].rules['R-DRAIN-1'].open, false);
+const en = dr.evaluate(trips, dr.programState([{ source_id: 'fdbc4719-aaaa', row: { id: 'fdbc4719-aaaa', enabled: true } }], 'fdbc4719'), N);
+assert.equal(en.trays[0].rules['R-DRAIN-1'].armed, true); assert.equal(en.trays[0].rules['R-DRAIN-1'].open, true);
+assert.equal(en.trays[0].rules['R-DRAIN-1'].arm_condition, 'program enabled');
+assert.equal(en.trays[1].rules, undefined, 'Tray B has no rules');
+ok('R-DRAIN-1, 3 and 4 are dormant while the program is disabled or unsent, and read once it is enabled');
 
 console.log(`\n${n} checks passed`);

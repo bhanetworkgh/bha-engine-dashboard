@@ -8,8 +8,11 @@
  *     closed when a day's median is back under 1.1 x.
  *   R-DRAIN-5 missed drain: Tray A's wet_loop runs once a day at 17:00 (24 h interval); a cycle is late
  *     when no drain_cycle row has landed by the deadline.
- * R-DRAIN-1, 3 and 4 are held until he accepts them. Tray B is pending measurement: no baseline is
- * generalised to it.
+ * R-DRAIN-1, 3 and 4 (receipt 5, EV-1796729298486-MF8Y) were held until the 3 min vs 5 min drain step was
+ * settled (180 s, Jegan and Kavin, 9 Dec); Jason accepted them as written on 9 Dec (C0CJUTHBBH8, 14:06 UTC),
+ * with one arm condition: they arm and operate only while program fdbc4719 is enabled, and while it is
+ * disabled they stay dormant (no drain rows are expected). They are present now. Tray B is pending
+ * measurement: no baseline is generalised to it.
  *
  * Jason's contract: each rule reads either "rule present, program disabled" or "rule and program both live
  * and firing", and counts as operational only once program fdbc4719 is enabled and several days of 17:00
@@ -37,15 +40,17 @@ export const RULE = {
   drift_open: 1.25,
   drift_close: 1.1,
   days: 7,
-  held: [
-    { id: 'R-DRAIN-1', name: 'Safety timer trips' },
-    { id: 'R-DRAIN-3', name: 'Relay not confirmed' },
-    { id: 'R-DRAIN-4', name: 'Agent crash around a cycle' },
+  /** Accepted 9 Dec 2026 as written on receipt 5; they arm only while the program is enabled. */
+  present: [
+    { id: 'R-DRAIN-1', name: 'Safety timer trips', open_when: '2 safety-timer closes on one tray in 24 h, or 3 in 7 days', close_when: '3 normal cycles in a row after the last trip' },
+    { id: 'R-DRAIN-3', name: 'Relay not confirmed', open_when: '2 relay-not-confirmed closes on one tray in 7 days', close_when: '3 cycles in a row with the relay confirmed' },
+    { id: 'R-DRAIN-4', name: 'Agent crash around a cycle', open_when: '2 agent-crash closes on one tray in 7 days', close_when: '7 days with no agent-crash close' },
   ],
-  held_why: 'Held until Jason accepts them, once Jegan and Kavin settle the 3 min drain step against the 5 min the 27 Nov report paired with the 270 s window.',
+  present_accepted: { by: 'Jason Bays', at: '2026-12-09', source: 'https://bayshorizonnetwork.slack.com/archives/C0CJUTHBBH8/p1796729050827769', evidence: 'EV-1796729298486-MF8Y' },
+  arm_condition: 'program enabled',
 } as const;
 
-export interface DrainRow { at: string; tray: string | null; status: string | null; actual_duration_ms: number | null; opened_at: string | null }
+export interface DrainRow { at: string; tray: string | null; status: string | null; actual_duration_ms: number | null; opened_at: string | null; failure_reason?: string | null; safety_timer_tripped?: boolean | null; relay_confirmed?: boolean | null }
 export type ProgramState = { state: 'not_sent' } | { state: 'enabled' | 'disabled'; program_id: string; read_at: string | null };
 
 /** Pure: the local calendar day (YYYY-MM-DD) of an instant in a time zone. */
@@ -111,6 +116,67 @@ export function programState(rows: Array<{ source_id: string; row: Record<string
   return { state: hit.row.enabled ? 'enabled' : 'disabled', program_id: String(hit.row.id ?? hit.row.program_id ?? hit.source_id), read_at: typeof hit.row.updated_at === 'string' ? hit.row.updated_at : typeof hit.row.at === 'string' ? hit.row.at : null };
 }
 
+
+const DAY = 86_400_000;
+const when = (r: DrainRow) => Date.parse(r.opened_at ?? r.at);
+const isTrip = (r: DrainRow) => r.failure_reason === 'safety_timer_trip' || r.safety_timer_tripped === true;
+const isNoRelay = (r: DrainRow) => r.failure_reason === 'relay_no_confirm' || r.relay_confirmed === false;
+const isCrash = (r: DrainRow) => r.failure_reason === 'agent_crash';
+/** Rows of one tray, oldest first, up to now. */
+const sorted = (rows: DrainRow[], now: number) => rows.filter((r) => when(r) <= now).sort((a, b) => when(a) - when(b));
+/** How many cycles in a row, newest back, since the last event, are normal for this rule. */
+const normalRunAfter = (rs: DrainRow[], isEvent: (r: DrainRow) => boolean, isNormal: (r: DrainRow) => boolean) => {
+  let n = 0;
+  for (let i = rs.length - 1; i >= 0 && !isEvent(rs[i]) && isNormal(rs[i]); i--) n++;
+  return n;
+};
+
+/** Pure: R-DRAIN-1 over one tray's rows (receipt 5: 2 trips in 24 h or 3 in 7 days; closes on 3 normal cycles in a row). */
+export function safetyTimerTrips(rows: DrainRow[], now: number) {
+  const rs = sorted(rows, now);
+  const trips = rs.filter(isTrip);
+  const in24 = trips.filter((r) => when(r) > now - DAY).length;
+  const in7 = trips.filter((r) => when(r) > now - 7 * DAY).length;
+  const normal = normalRunAfter(rs, isTrip, (r) => r.status === 'ok' && !isTrip(r));
+  const tripped = in24 >= 2 || in7 >= 3;
+  return { open: tripped && normal < 3, trips_24h: in24, trips_7d: in7, normal_cycles_since_last_trip: normal };
+}
+
+/** Pure: R-DRAIN-3 over one tray's rows (2 relay-not-confirmed closes in 7 days; closes on 3 confirmed cycles in a row). */
+export function relayNotConfirmed(rows: DrainRow[], now: number) {
+  const rs = sorted(rows, now);
+  const events = rs.filter(isNoRelay).filter((r) => when(r) > now - 7 * DAY).length;
+  const confirmed = normalRunAfter(rs, isNoRelay, (r) => r.relay_confirmed === true);
+  return { open: events >= 2 && confirmed < 3, events_7d: events, confirmed_cycles_since_last: confirmed };
+}
+
+/** Pure: R-DRAIN-4 over one tray's rows (2 agent-crash closes in 7 days; closes after 7 days with none). */
+export function agentCrashes(rows: DrainRow[], now: number) {
+  const crashes = sorted(rows, now).filter(isCrash).filter((r) => when(r) > now - 7 * DAY).length;
+  return { open: crashes >= 2, crashes_7d: crashes };
+}
+
+
+/** R-DRAIN-1, 3 and 4 for one tray: read only while the program is enabled; otherwise present and dormant (Jason, 9 Dec). */
+function armedRules(mine: DrainRow[], program: ProgramState, now: number) {
+  const armed = program.state === 'enabled';
+  const why = program.state === 'disabled' ? 'the program is disabled, so no drain rows are expected and the rule is dormant' : 'vFarm does not send the program\'s enabled state yet, so the rule stays dormant';
+  const def = (id: 'R-DRAIN-1' | 'R-DRAIN-3' | 'R-DRAIN-4') => RULE.present.find((p) => p.id === id)!;
+  const wrap = <T extends object>(id: 'R-DRAIN-1' | 'R-DRAIN-3' | 'R-DRAIN-4', name: string, read: () => T) => ({
+    name,
+    armed,
+    arm_condition: RULE.arm_condition,
+    open_when: def(id).open_when,
+    close_when: def(id).close_when,
+    ...(armed ? read() : { open: false as const, not_armed_because: why }),
+  });
+  return {
+    'R-DRAIN-1': wrap('R-DRAIN-1', 'Safety timer trips', () => safetyTimerTrips(mine, now)),
+    'R-DRAIN-3': wrap('R-DRAIN-3', 'Relay not confirmed', () => relayNotConfirmed(mine, now)),
+    'R-DRAIN-4': wrap('R-DRAIN-4', 'Agent crash around a cycle', () => agentCrashes(mine, now)),
+  };
+}
+
 /** Pure: the whole answer from the rows. */
 export function evaluate(rows: DrainRow[], program: ProgramState, now: number) {
   const tz = RULE.timezone;
@@ -134,6 +200,7 @@ export function evaluate(rows: DrainRow[], program: ProgramState, now: number) {
       drain_rows: mine.length,
       last_drain_at: lastAt === null ? null : new Date(lastAt).toISOString(),
       rules: {
+        ...armedRules(mine, program, now),
         'R-DRAIN-2': { name: 'Slow drain', baseline_ms: t.baseline_ms, window_ms: t.window_ms, ...slowDrain(mine, t.baseline_ms, tz, now) },
         'R-DRAIN-5': {
           name: 'Missed drain',
@@ -154,7 +221,8 @@ export function evaluate(rows: DrainRow[], program: ProgramState, now: number) {
     accepted: RULE.accepted,
     program: { id_prefix: RULE.program_prefix, ...program, words: programWords },
     trays,
-    held: RULE.held.map((h) => ({ ...h, status: 'held', why: RULE.held_why })),
+    held: [] as Array<{ id: string; name: string; status: string; why: string }>,
+    present: RULE.present.map((p) => ({ ...p, status: program.state === 'enabled' ? 'present_armed' : 'present_dormant', arm_condition: RULE.arm_condition, accepted: RULE.present_accepted })),
     opens_research: false,
     note: 'Read from the drain rows and the program state vFarm sends; nothing here opens a Research Twin job until a rule is operational.',
   };
@@ -178,6 +246,9 @@ export async function read(db: Queryable = { query }, now = Date.now()) {
     status: typeof r.status === 'string' ? r.status : null,
     actual_duration_ms: typeof r.actual_duration_ms === 'number' ? r.actual_duration_ms : null,
     opened_at: typeof r.opened_at === 'string' ? r.opened_at : null,
+    failure_reason: typeof r.failure_reason === 'string' ? r.failure_reason : null,
+    safety_timer_tripped: typeof r.safety_timer_tripped === 'boolean' ? r.safety_timer_tripped : null,
+    relay_confirmed: typeof r.relay_confirmed === 'boolean' ? r.relay_confirmed : null,
   }));
   return evaluate(rows, programState(auto.rows, RULE.program_prefix), now);
 }
