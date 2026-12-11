@@ -46,6 +46,7 @@
  * last refusal word for word; a send that fails is retried on the next pass
  * and is never folded into success.
  */
+import * as readingOffsets from './readingOffsets';
 import { hostname } from 'node:os';
 import * as vfarmHistory from './vfarmHistory';
 import { query, withTransaction, type Queryable } from './pg';
@@ -625,7 +626,7 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
         const live = state === 'LIVE' || state === 'STALE';
         const own = [...thresholdOf.values()].filter((t) => t.farm_id === f.farm_id && t.device_id === d.device_id);
         const ownMetrics = new Set(own.map((t) => t.metric));
-        const checks = live ? checkReadings(d.latest, st?.stage?.targets ?? null).filter((c) => !ownMetrics.has(c.metric)) : [];
+        const checks = live ? checkReadings(d.latest, st?.stage?.targets ?? null).filter((c) => !ownMetrics.has(c.metric)).map((c) => readingOffsets.qualify(c, f.farm_id, d.device_id)) : [];
         const thChecks = live ? checkThresholds(d.latest, own) : [];
         const rover = d.gone || f.unlisted || feedSilent ? null : roverState.has(`${f.farm_id}|${d.device_id}`) ? roverVerdict(roverState.get(`${f.farm_id}|${d.device_id}`), now) : null;
         if (rover?.fault) {
