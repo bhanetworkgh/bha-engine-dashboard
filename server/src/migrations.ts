@@ -6192,6 +6192,40 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     ],
   },
 
+  {
+    // 11 Dec 2026, Destiny (Jason, C0ASMPYQLG3 1796914540.879029; SOP 38e146fc; gate BG-1796991194187-P1SP): the Nudge record.
+    id: 237,
+    name: 'engine_nudges: one record per tracked nudge, one open per dedupe key (11 Dec 2026, Destiny)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_nudges (
+         nudge_id               text PRIMARY KEY,
+         recipient_slack_id     text NOT NULL,
+         owner                  text,
+         loop_ids               text[] NOT NULL,
+         checklist              text NOT NULL,
+         due_date               timestamptz,
+         thread_link            text,
+         sent_at                timestamptz,
+         status                 text NOT NULL DEFAULT 'sent' CHECK (status IN ('pending', 'sent', 'acked', 'closed')),
+         escalation_target      text NOT NULL,
+         escalation_after_hours int NOT NULL DEFAULT 168,
+         dedupe_key             text NOT NULL,
+         reminders_sent         int NOT NULL DEFAULT 0,
+         escalated_at           timestamptz,
+         snoozed_until          timestamptz,
+         closed_at              timestamptz,
+         closed_by              text,
+         close_proof            text,
+         slack_ts               text,
+         slack_channel          text,
+         audit_id               bigint,
+         sent_by                text,
+         created_at             timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_nudges_one_open ON engine_nudges (dedupe_key) WHERE status IN ('pending', 'sent', 'acked')`,
+      `CREATE INDEX IF NOT EXISTS engine_nudges_recipient ON engine_nudges (recipient_slack_id, status)`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

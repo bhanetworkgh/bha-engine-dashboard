@@ -24,6 +24,7 @@ import * as slack from '../slack';
 import { query } from '../pg';
 import * as approvals from '../approvals';
 import { isFormerBuilder } from '../sources';
+import * as nudges from '../nudges';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition, ToolDeps } from './tools';
 
@@ -140,6 +141,11 @@ export const sendNudge: ToolDefinition = {
       },
       text: { type: 'string', description: 'The message. Slack mrkdwn.' },
       thread_link: { type: 'string', description: 'Optional permalink to the thread this is about; appended after a blank line unless the text already has it.' },
+      loop_ids: { description: 'Tracked nudge (SOP 38e146fc): the LOOP- ids this nudge is about, an array or one string. Give with checklist. A recipient who already has an open nudge on the same checklist for any of these loops is skipped, not sent a second.', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
+      checklist: { type: 'string', description: 'Tracked nudge: the checklist this nudge carries, by name. A tracked nudge always names it.' },
+      due_date: { type: 'string', description: 'Tracked nudge: when the work is due (YYYY-MM-DD or a timestamp with its zone). The 24, 72 and 168 hour cadence counts from it.' },
+      owner: { type: 'string', description: 'Tracked nudge: the builder id who owns the work.' },
+      escalation_target: { type: 'string', description: 'Tracked nudge: Slack id told if it stays open at 168 hours. Defaults to Jason.' },
       cc: {
         description: 'People to copy, not ask: Slack user ids or <@U…> mentions, an array or one string. Each gets the text under "Copy for you: Bays sent this to …".',
         anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }],
@@ -191,7 +197,17 @@ export const sendNudge: ToolDefinition = {
       const skippedLines: NudgeLine[] = former.map((u) => ({ recipient: `<@${u}>`, user_id: u, role: valid.includes(u) ? 'recipient' : 'cc', ok: false, ts: '', channel: '', error: 'no_longer_with_bha' }));
       const unknown = await unknownRecipients([...sendTo, ...copyTo]);
       const held = unknown.length && approvals.needsApproval() ? unknown : [];
-      const nowTo = sendTo.filter((u) => !held.includes(u));
+      const nowToAll = sendTo.filter((u) => !held.includes(u));
+      // 11 Dec 2026 (SOP 38e146fc): a tracked nudge names its loops and checklist; one open nudge per recipient and
+      // checklist for any of those loops, so a second send is skipped and names the open one.
+      const trackedIn = nudges.trackedFrom(args);
+      if (trackedIn.error) {
+        return { outcome: 'refused', detail: 'bad_tracked_nudge', target: valid.join(','), answer: { ok: false, reason: 'bad_tracked_nudge', sent_count: 0, failed_count: 0, results: invalidLines, summary: trackedIn.error } };
+      }
+      const tracked = trackedIn.tracked;
+      const openNudges = tracked ? await nudges.openFor(nowToAll, tracked) : new Map<string, { nudge_id: string; status: string; loop_ids: string[] }>();
+      const nowTo = nowToAll.filter((u) => !openNudges.has(u));
+      const skippedOpen = [...openNudges.entries()].map(([u, o]) => ({ recipient: `<@${u}>`, user_id: u, nudge_id: o.nudge_id, status: o.status, loop_ids: o.loop_ids }));
       const nowCc = copyTo.filter((u) => !held.includes(u));
       const ccText = `_Copy for you: ${sender} sent this to ${sendTo.map((u) => `<@${u}>`).join(', ')}._\n\n${text}`;
       if (args.dry_run === true) {
@@ -206,6 +222,8 @@ export const sendNudge: ToolDefinition = {
             would_copy: nowCc,
             moved_to_cc: movedToCc,
             skipped_left_bha: former,
+            skipped_open_nudge: skippedOpen,
+            tracked: !!tracked,
             not_in_builder_profiles: unknown,
             would_wait_for_approval: held.length > 0,
             would_wait_for: held,
@@ -214,6 +232,14 @@ export const sendNudge: ToolDefinition = {
             slack_configured: slack.slackConfigured(),
             summary: `Would send ${nowTo.length} DM${nowTo.length === 1 ? '' : 's'}${nowCc.length ? ` and ${nowCc.length} marked cop${nowCc.length === 1 ? 'y' : 'ies'}` : ''}${former.length ? `; ${former.length} skipped, no longer with BHA` : ''}${held.length ? `; ${held.length} would wait for Approve` : ''}${invalid.length ? `; ${invalid.length} recipient${invalid.length === 1 ? ' is' : 's are'} not a Slack user id` : ''}.`,
           },
+        };
+      }
+      if (!nowTo.length && !nowCc.length && !held.length && skippedOpen.length) {
+        return {
+          outcome: 'refused',
+          detail: `open_nudge_exists (${skippedOpen.map((x) => x.nudge_id).join(',')})`,
+          target: valid.join(','),
+          answer: { ok: false, reason: 'open_nudge_exists', sent_count: 0, failed_count: 0, skipped_open_nudge: skippedOpen, results: invalidLines, summary: `Nothing was sent: ${skippedOpen.map((x) => `${x.recipient} already has open nudge ${x.nudge_id} (${x.status}) on this checklist`).join('; ')}. One open nudge per recipient and checklist.` },
         };
       }
       if (!nowTo.length && !nowCc.length && !held.length) {
@@ -262,6 +288,19 @@ export const sendNudge: ToolDefinition = {
           }),
         );
       }
+      // A nudge is recorded only for a DM Slack confirmed; a failed DM leaves no record that says it was sent.
+      const recorded: Array<{ recipient: string; nudge_id: string }> = [];
+      const recordErrors: string[] = [];
+      if (tracked) {
+        for (const r of results) {
+          if (!r.ok || r.role !== 'recipient') continue;
+          try {
+            recorded.push({ recipient: r.recipient, nudge_id: await nudges.record({ recipient: r.user_id, t: tracked, slackTs: r.ts, channel: r.channel, auditId: null, sentBy: str(args, 'requester_user_id').toUpperCase() || (asGenie ? 'genie' : 'bays') }) });
+          } catch (e) {
+            recordErrors.push(`${r.recipient}: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        }
+      }
       results.push(...skippedLines, ...invalidLines);
       const sent = results.filter((r) => r.ok).length;
       const failed = results.filter((r) => !r.ok && r.error !== 'no_longer_with_bha').length;
@@ -283,6 +322,8 @@ export const sendNudge: ToolDefinition = {
           failed_count: failed,
           posted_as: sender,
           ...(former.length ? { skipped_left_bha: former } : {}),
+          ...(skippedOpen.length ? { skipped_open_nudge: skippedOpen } : {}),
+          ...(tracked ? { nudges: recorded, ...(recordErrors.length ? { nudge_record_errors: recordErrors, raise: true } : {}) } : {}),
           ...(movedToCc.length ? { moved_to_cc: movedToCc, note: `${movedToCc.map((u) => `<@${u}>`).join(', ')} asked for this nudge, so they got a marked copy rather than a DM written to someone else.` } : {}),
           results,
           summary,
