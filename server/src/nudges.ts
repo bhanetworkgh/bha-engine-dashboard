@@ -57,7 +57,16 @@ export type TrackedInput = { loop_ids: string[]; checklist: string; due_date: st
 
 /** Reads the optional tracking arguments of send_nudge. A nudge is tracked only when it names its checklist and at least one loop. */
 export function trackedFrom(args: Record<string, unknown>): { tracked: TrackedInput | null; error: string | null } {
-  const rawLoops = args.loop_ids;
+  let rawLoops = args.loop_ids;
+  // A client may send the list as a JSON-encoded string ('["LOOP-1-AAAA"]'); that is the same list.
+  if (typeof rawLoops === 'string') {
+    try {
+      const p = JSON.parse(rawLoops);
+      if (Array.isArray(p)) rawLoops = p;
+    } catch {
+      /* a plain string */
+    }
+  }
   const loops = (Array.isArray(rawLoops) ? rawLoops : typeof rawLoops === 'string' ? rawLoops.split(/[\s,;]+/) : []).map((x) => String(x).trim()).filter(Boolean);
   const checklist = typeof args.checklist === 'string' ? args.checklist.trim() : '';
   if (!loops.length && !checklist) return { tracked: null, error: null };

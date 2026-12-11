@@ -23,6 +23,7 @@ assert.match(n.trackedFrom({ loop_ids: ['not-a-loop'], checklist: 'x' }).error, 
 assert.match(n.trackedFrom({ loop_ids: ['LOOP-1-AAAA'], checklist: 'x', due_date: 'someday' }).error, /not a date/);
 const t = n.trackedFrom({ loop_ids: 'LOOP-1796928392188-BD8Y, LOOP-1796928375588-RXRS', checklist: 'Nudge store', due_date: '2026-12-12', owner: 'destiny' }).tracked;
 assert.equal(t.loop_ids.length, 2);
+assert.deepEqual(n.trackedFrom({ loop_ids: '["LOOP-1796928392188-BD8Y"]', checklist: 'x' }).tracked.loop_ids, ['LOOP-1796928392188-BD8Y']);
 assert.equal(t.escalation_target, 'U0A9V97949F');
 assert.equal(t.escalation_after_hours, 168);
 assert.equal(t.due_date, '2026-12-12T00:00:00.000Z');
