@@ -28,7 +28,7 @@ const MAX = 50;
 export const closeIncidentsTool: ToolDefinition = {
   name: 'close_incidents',
   description:
-    'Close open incidents in the BHARAG incident ledger as manually resolved — the Engine health page\'s own close, through the same function. test: true also marks each one closed as a test (see mark_incidents_test). ids: the incident ids as the page lists them (e.g. INC-BAYS.AGENT-038), at most 50. reason: why they are being closed (required, kept on the audit line). confirm: exactly "CLOSE <n>" where n is the number of ids; without it, or with dry_run true, nothing is changed and the answer says what each id would do (already closed, not held, or would close). Each incident is closed in the ledger first with its own lane key, and marked closed on the dashboard only once the ledger accepts; a refusal comes back per id with BHARAG\'s reason. Returns {closed, failed, skipped, results, note}. Audited on engine_mcp_writes.',
+    'Close open incidents in the BHARAG incident ledger as manually resolved — the Engine health page\'s own close, through the same function. test: true also marks each one closed as a test (see mark_incidents_test). ids: the incident ids as the page lists them (e.g. INC-BAYS.AGENT-038), at most 50. reason: why they are being closed (required, kept on the audit line). confirm: exactly "CLOSE <n>" where n is the number of ids; without it, or with dry_run true, nothing is changed and the answer says what each id would do (already closed, not held, or would close; an incident this dashboard marked closed is checked in the ledger and closed there if still open). Each incident is closed in the ledger first with its own lane key, and marked closed on the dashboard only once the ledger accepts; a refusal comes back per id with BHARAG\'s reason. Returns {closed, failed, skipped, results, note}. Audited on engine_mcp_writes.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -67,11 +67,13 @@ export const closeIncidentsTool: ToolDefinition = {
       const preview = ids.map((id) => {
         const r = by.get(id);
         if (!r) return { id, would: 'skip', why: 'not held on this dashboard' };
-        if (r.open_now === false || (r.status && r.status !== 'open' && r.status !== 'retrying')) return { id, would: 'skip', why: `already closed (${r.status ?? 'closed'})` };
+        if (r.status && r.status !== 'open' && r.status !== 'retrying') return { id, would: 'skip', why: `already closed (${r.status})` };
+        // Marked closed on this dashboard only: the real close asks the ledger, so the preview does not claim it is done.
+        if (r.open_now === false) return { id, would: 'check_ledger_then_close', lane: r.lane_id, why: 'closed here; the ledger is asked, and it is closed there only if it is still open', status: r.status, workflow: r.wf };
         return { id, would: 'close', lane: r.lane_id, status: r.status, workflow: r.wf };
       });
       const note = confirmed ? 'dry_run: nothing changed.' : `Nothing changed. To close, call again with confirm "CLOSE ${ids.length}".`;
-      await auditClose(audit, { outcome: 'dry_run', detail: `${preview.filter((p) => p.would === 'close').length} of ${ids.length} would close`, after: preview });
+      await auditClose(audit, { outcome: 'dry_run', detail: `${preview.filter((p) => p.would === 'close' || p.would === 'check_ledger_then_close').length} of ${ids.length} would close or be checked in the ledger`, after: preview });
       return { ok: true, dry_run: true, preview, note, audit_id: audit };
     }
 

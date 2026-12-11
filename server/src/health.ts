@@ -575,8 +575,8 @@ export async function closeIncidents(ids: string[], actor: string): Promise<Inci
       results.push({ id, outcome: 'skipped', reason: 'Not held on this dashboard, so there is no lane to close it with.', http: null });
       continue;
     }
-    if (row.open_now === false || (row.status && TERMINAL.has(row.status))) {
-      results.push({ id, outcome: 'skipped', reason: `Already closed${row.status ? ` (${row.status})` : ''}.`, http: null });
+    if (row.status && TERMINAL.has(row.status)) {
+      results.push({ id, outcome: 'skipped', reason: `Already closed (${row.status}).`, http: null });
       continue;
     }
     const lane = row.lane_id ?? '';
@@ -584,16 +584,41 @@ export async function closeIncidents(ids: string[], actor: string): Promise<Inci
       results.push({ id, outcome: 'skipped', reason: `The ${lane} lane is read only here: ${lane} closes its own incidents.`, http: null });
       continue;
     }
+    // Closed here but not known to be closed in the ledger (11 Dec 2026, Destiny — PCM7). `open_now = false` is this
+    // dashboard's own mark, set when a read stopped listing the incident as open; it is not the ledger's word. Before
+    // this the mark alone made a close skip, so an incident the dashboard called closed stayed open in BHARAG for
+    // good (INC-GENIE.FRONTDOOR-072). Ask the ledger: closed there too is skipped, still open there is closed there.
+    const closedHere = row.open_now === false;
+    if (closedHere) {
+      try {
+        const led = await bharag.getIncident(lane, id);
+        const ledStatus = typeof led?.resolution_status === 'string' ? led.resolution_status : null;
+        if (ledStatus && TERMINAL.has(ledStatus)) {
+          await query(`UPDATE engine_incidents SET fields = fields || $2::jsonb, updated_at = $3 WHERE natural_id = $1`, [id, JSON.stringify({ resolution_status: ledStatus }), at]);
+          events.changed('incidents');
+          results.push({ id, outcome: 'skipped', reason: `Already closed in the ledger (${ledStatus}); the copy held here now says so.`, http: null });
+          continue;
+        }
+      } catch (e) {
+        const http = e instanceof bharag.BharagError ? e.status || null : null;
+        const reason = `Closed here, but the ledger could not be asked whether it is closed there: ${why(e)}`;
+        await logClose(id, 'failed', row.status ?? 'open', reason, http, actor, lane);
+        results.push({ id, outcome: 'failed', reason, http });
+        continue;
+      }
+    }
     try {
       const after = await bharag.closeIncident(lane, id, actor, at);
       const status = typeof after?.resolution_status === 'string' ? after.resolution_status : 'manually_resolved';
       // The ledger's own copy where it sent one back; otherwise the two keys
       // this transition set, merged into what was held.
       const whole = after && typeof after === 'object' && after.entity_id === id;
+      // Already marked closed here: the ledger now agrees, and the date and signer this dashboard recorded when it
+      // first saw the incident drop out are kept, not replaced by this close.
       await query(
         whole
-          ? `UPDATE engine_incidents SET fields = $2::jsonb, open_now = false, updated_at = $3, resolved_at = $3, resolved_by = $4 WHERE natural_id = $1`
-          : `UPDATE engine_incidents SET fields = fields || $2::jsonb, open_now = false, updated_at = $3, resolved_at = $3, resolved_by = $4 WHERE natural_id = $1`,
+          ? `UPDATE engine_incidents SET fields = $2::jsonb, open_now = false, updated_at = $3, resolved_at = ${closedHere ? 'COALESCE(resolved_at, $3)' : '$3'}, resolved_by = ${closedHere ? 'COALESCE(resolved_by, $4)' : '$4'} WHERE natural_id = $1`
+          : `UPDATE engine_incidents SET fields = fields || $2::jsonb, open_now = false, updated_at = $3, resolved_at = ${closedHere ? 'COALESCE(resolved_at, $3)' : '$3'}, resolved_by = ${closedHere ? 'COALESCE(resolved_by, $4)' : '$4'} WHERE natural_id = $1`,
         [id, JSON.stringify(whole ? after : { resolution_status: status }), at, actor],
       );
       events.changed('incidents');

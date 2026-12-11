@@ -219,6 +219,17 @@ export async function closeIncident(lane: string, entityId: string, resolvedBy: 
 }
 
 /**
+ * One incident as the ledger holds it now (11 Dec 2026, Destiny — PCM7). A read with the lane's own key, so a close
+ * can ask the ledger rather than trust this dashboard's copy, which marks an incident closed the moment a read no
+ * longer lists it as open (`health.resync`) and never asks the ledger whether it really closed.
+ */
+export async function getIncident(lane: string, entityId: string): Promise<LedgerIncident> {
+  const key = keyFor(lane);
+  if (!key) throw new BharagError(`${LANE_KEY_VARS[lane] ?? `a key for ${lane}`} is not set on this server, so this lane's incidents cannot be read from here.`, 503);
+  return call<LedgerIncident>(`/incidents/${encodeURIComponent(entityId)}`, key);
+}
+
+/**
  * Open one incident in the ledger (2026-10-03, Destiny — the Monitoring Twin's
  * incidents, UN9D). The same call the three error handlers' `Open Incident`
  * node makes: `POST /incidents` with the lane's key and exactly
