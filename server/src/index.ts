@@ -2546,7 +2546,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         // A pattern whose text an n8n PATCH changed is sent to BHARAG again (2026-10-15, D2),
         // the same as update_record does; its outcome travels in the answer and never fails the write.
         if (kind === 'patterns' && patched.changed && writeTools.touchesPatternText(patch as Record<string, unknown>)) {
-          const bharag = await writeTools.reingestPattern(rowId, `engine:PATCH ${p}`, { access: 'write' });
+          const bharag = await writeTools.reingestPattern(rowId, `engine:PATCH ${p}`, { access: 'write' } as never);
           return send(res, 200, { ...patched, reingested_to_bharag: bharag.ok, bharag });
         }
         return send(res, 200, patched);
