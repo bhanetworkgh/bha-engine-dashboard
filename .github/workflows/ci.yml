@@ -143,6 +143,7 @@ jobs:
       # the claim rules a draft must pass, the doctrine check, a rewrite keeping its sources, and the
       # publication decision. Pure, no database. Media stays "unguarded" until the mapping's full set runs here.
       - run: npm run test:media-claims
+      - run: npm run test:pr-files
       - run: npm run test:media-assets
       - run: npm run test:review-card
       - run: npm run test:monitoring-notify

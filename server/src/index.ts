@@ -143,6 +143,7 @@ import * as watchSupervisor from './watchSupervisor';
 import * as codeCheckTools from './mcp/codeCheckTools';
 import * as codeCheckDraft from './codeCheckDraft';
 import * as serviceReads from './serviceReads';
+import * as prFiles from './prFiles';
 import * as sops from './sops';
 import { toolByName as mcpToolByName } from './mcp/tools';
 import { callerStore } from './mcp/caller';
@@ -952,6 +953,15 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       if (!Array.isArray(body.ids)) throw new HttpError(422, 'ids is required: a list of record ids.');
       const out = await recordCheck.check(body.ids);
       await mirror.logWrite({ endpoint, kind: 'record_check', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: null, outcome: 'read', detail: `${out.checked} checked, ${out.on_record} on record${out.not_on_record.length ? `, not held: ${out.not_on_record.join(', ')}` : ''}`.slice(0, 400), ms: Date.now() - t0 });
+      return send(res, 200, out);
+    }
+    // 11 Dec 2026 (Destiny): a pull request's changed files, whole, for Genie's review_pr_checks (its model could not
+    // pass 19 diffs through tools that cut at 40,000 characters). Reads only.
+    if (p === '/api/engine/pr-files') {
+      if (method !== 'POST') throw new HttpError(405, 'POST {repo, pull_number}.');
+      const body = decodeBodyB64(await readJson(req, 4 * 1024));
+      const out = await prFiles.readPrFiles(String(body.repo ?? '').trim(), Number(body.pull_number));
+      await mirror.logWrite({ endpoint, kind: 'pr_files', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: `${String(body.repo ?? '')}#${String(body.pull_number ?? '')}`, outcome: 'read', detail: out.ok ? `${out.files_returned} of ${out.changed_files} files` : String(out.reason) });
       return send(res, 200, out);
     }
     // 4 Dec 2026 (Destiny): the error handlers ask which backups also failed in a run, because n8n's Error
@@ -2536,7 +2546,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         // A pattern whose text an n8n PATCH changed is sent to BHARAG again (2026-10-15, D2),
         // the same as update_record does; its outcome travels in the answer and never fails the write.
         if (kind === 'patterns' && patched.changed && writeTools.touchesPatternText(patch as Record<string, unknown>)) {
-          const bharag = await writeTools.reingestPattern(rowId, `engine:PATCH ${p}`, { access: 'write' } as never);
+          const bharag = await writeTools.reingestPattern(rowId, `engine:PATCH ${p}`, { access: 'write' });
           return send(res, 200, { ...patched, reingested_to_bharag: bharag.ok, bharag });
         }
         return send(res, 200, patched);
