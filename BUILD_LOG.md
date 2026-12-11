@@ -17762,3 +17762,10 @@ Files:      server/src/migrations.ts (238), server/src/nudges.ts, server/src/mcp
 Problem:    close_nudge is person-only, so the person a nudge reached had no way to say what happened to it, and nothing counted answers apart from silence.
 Fix:        record_nudge_outcome (acted needs proof and debrief {done, next, open_concerns}; not_acted needs why and a category; both need source_link, the person's own Slack message; only the recipient, Destiny or Jason; acted moves to acked, closing stays on proof) and read_nudge_outcomes (counts acted, not acted by category, no answer yet).
 Decision:   An outcome is the person's statement and is intent-checked; silence is never counted as either outcome. Not proven live yet: no real nudge has had an outcome recorded.
+
+## 2026-12-11 17:20 — CI fix: test:mcp-write archived a loop without its why, evidence and assumptions
+Intent:     405db19 made closing a loop over MCP need Close Why, Close Evidence and Close Assumptions. Its CI run was red and I had not read it.
+Files:      server/test/mcp-write.test.cjs
+Problem:    Database job, step "test:mcp-write (database)" failed on 405db19 and on 2260edd (the nudge commit): the test's archive_record closed a loop with reason "MCP write test" and no evidence or assumptions, now refused close_rationale_missing; the three database tests after it were skipped.
+Fix:        The test's archive_record carries a reason of 20+ characters, evidence "audit 1" and assumptions "none". The guard is unchanged.
+Decision:   The route n8n uses (PATCH /api/engine/loops) is not covered by the guard, and the test's PATCH close still passes; that gap is already named on OERU.

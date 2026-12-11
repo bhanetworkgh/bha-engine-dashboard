@@ -178,7 +178,7 @@ async function call(token, name, args) {
     ok('5 update to In Progress', () => true);
 
     // 6. archive
-    const arch = await call(WRITE, 'archive_record', { kind: 'loops', id: String(created.id), requester_user_id: 'U0AEW3TBYH1', reason: 'MCP write test' });
+    const arch = await call(WRITE, 'archive_record', { kind: 'loops', id: String(created.id), requester_user_id: 'U0AEW3TBYH1', reason: 'MCP write test: the loop was made only for this test and its work is done', evidence: 'audit 1', assumptions: 'none' });
     assert.equal(arch.ok, true, JSON.stringify(arch));
     assert.equal(arch.row.fields.Status, 'Closed');
     assert.equal((await query(`SELECT count(*)::int n FROM engine_loops WHERE natural_id = $1`, [created.natural_id])).rows[0].n, 1, 'row still present');
