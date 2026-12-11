@@ -1223,12 +1223,16 @@ async function writeFields(kind: RecordKind, mr: MirrorRow, patch: Record<string
  * folded into the fields the new row is created with, so there is no window
  * where the row has moved but still holds the old text.
  */
-export async function editLoop(id: string, patch: loops_.LoopPatch, actor = 'dashboard'): Promise<Loop> {
+export async function editLoop(id: string, patch: loops_.LoopPatch, actor = 'dashboard', close?: loops_.CloseRationale): Promise<Loop> {
   loops_.validate(patch);
   const mr = await mirrorRowById('loops', id);
   if (!mr) throw new StoreError('That loop is not held by this dashboard.', 404);
 
   const fields = loops_.asFields(patch);
+  // OERU (11 Dec 2026, Jason, LOOP-1796991238287-OERU): a close from the page carries why, evidence and
+  // assumptions, the same rule the MCP write path holds. Held here so the panel and the row action meet it alike.
+  const closeFields = loops_.closeRationaleFields(mr.fields ?? {}, fields, close);
+  if (closeFields && 'refusal' in closeFields) throw new StoreError(closeFields.refusal, 422);
   const fromBuilder = mr.builder_id;
   const fromTable = tableOf('loops', mr);
   const moveTo = patch.builder && patch.builder !== fromBuilder ? patch.builder : null;
@@ -1242,7 +1246,8 @@ export async function editLoop(id: string, patch: loops_.LoopPatch, actor = 'das
 
   // 1. Postgres takes the field edits first, and they stand whatever Airtable
   //    does next. The builder is deliberately not among them — see step 3.
-  const m = await writeFields('loops', mr, fields);
+  const stored = closeFields ? { ...fields, ...closeFields.fields, decision_log: loops_.withDecision(mr.fields?.decision_log, closeFields.entry(actor)) } : fields;
+  const m = await writeFields('loops', mr, stored);
   if (patch.status !== undefined) await recordState('loops', m, 'ui', nowIso(), await lastEventFor('loops', id));
 
   // 2. Airtable.
@@ -1398,7 +1403,7 @@ export const builderForSlackId = (slack: string): string | null => SLACK_TO_BUIL
 export const slackIdForBuilder = (builder: string): string | null => SLACK_TO_BUILDER_ID[builder] ?? null;
 
 /** Changes one record's status, and records the change in the ledger. */
-export async function setStatus(kind: RecordKind, id: string, status: string, note?: string, actor = 'dashboard'): Promise<Loop | CodexEntry | BuildPattern | Opportunity> {
+export async function setStatus(kind: RecordKind, id: string, status: string, note?: string, actor = 'dashboard', close?: loops_.CloseRationale): Promise<Loop | CodexEntry | BuildPattern | Opportunity> {
   if (!STATUSES[kind].length) throw new StoreError(`${kind} is read-only in this dashboard: the engine writes it.`, 422);
   // A loop's status is one of the things the panel edits, so it goes the same
   // way as the rest of them. Two paths writing the same field is what this
@@ -1406,7 +1411,7 @@ export async function setStatus(kind: RecordKind, id: string, status: string, no
   if (kind === 'loops') {
     if (note !== undefined) await setNote('loops', id, note);
     try {
-      return await editLoop(id, { status: status as LoopStatus }, actor);
+      return await editLoop(id, { status: status as LoopStatus }, actor, close);
     } catch (e) {
       if (e instanceof loops_.LoopError) throw new StoreError(e.message, e.status);
       throw e;

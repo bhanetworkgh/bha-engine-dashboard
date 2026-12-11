@@ -295,6 +295,12 @@ function send(res: ServerResponse, status: number, body: unknown, extra: Record<
   res.end(text);
 }
 
+/** The why, evidence and assumptions a close from the page carries (OERU). */
+function closeFrom(body: Record<string, unknown>): { why?: string; evidence?: string; assumptions?: string } {
+  const t = (v: unknown) => (typeof v === 'string' ? v.slice(0, 4000) : undefined);
+  return { why: t(body.close_why), evidence: t(body.close_evidence), assumptions: t(body.close_assumptions) };
+}
+
 async function readJson(req: IncomingMessage, limit = 64 * 1024): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -3301,7 +3307,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       if (body.lane_tag === null || typeof body.lane_tag === 'string') patch.lane_tag = body.lane_tag === null ? null : str(body.lane_tag, 40);
       if (typeof body.builder === 'string') patch.builder = str(body.builder, 40);
       try {
-        return send(res, 200, await store.editLoop(decodeURIComponent(loop[1]), patch, sessionInfo(req).email));
+        return send(res, 200, await store.editLoop(decodeURIComponent(loop[1]), patch, sessionInfo(req).email, closeFrom(body)));
       } catch (e) {
         if (e instanceof loops.LoopError) throw new HttpError(e.status, e.message);
         if (e instanceof store.StoreError) throw new HttpError(e.status, e.message);
@@ -3369,7 +3375,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         // Who made the change, for the write-back's `actor`. One shared login,
         // so this is that account rather than a person — which is the truth,
         // and better than a literal "dashboard" that says nothing at all.
-        return send(res, 200, await store.setStatus(kind, id, status, note, sessionInfo(req).email));
+        return send(res, 200, await store.setStatus(kind, id, status, note, sessionInfo(req).email, closeFrom(body)));
       } catch (e) {
         if (e instanceof store.StoreError) throw new HttpError(e.status, e.message);
         throw e;

@@ -201,6 +201,7 @@
     "test:genie-note-only": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-note-only.test.cjs",
     "test:sop-append": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/sop-append.test.cjs",
     "test:nudges": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudges.test.cjs",
+    "test:dashboard-close": "node server/test/dashboard-close.test.cjs",
     "test:reading-offsets": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/reading-offsets.test.cjs",
     "test:nudge-retry": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudge-retry.test.cjs",
     "test:nudge-sweep": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudge-sweep.test.cjs",

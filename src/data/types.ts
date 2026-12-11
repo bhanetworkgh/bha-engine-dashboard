@@ -547,6 +547,10 @@ export interface LoopEdit {
   lane_tag?: LoopLaneTag | null;
   /** Not a field — the builder is which table the row sits in, so this is a move. */
   builder?: string;
+  /** Closing a loop carries its reason (OERU): the server refuses a close without all three. */
+  close_why?: string;
+  close_evidence?: string;
+  close_assumptions?: string;
 }
 
 export interface NewLoop {

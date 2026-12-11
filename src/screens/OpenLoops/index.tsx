@@ -3,6 +3,7 @@ import { useData } from '../../app/useData';
 import { BUILDER_NAMES, createLoop, getOpenLoops, getRecordMetrics, removeLoopDuplicate, resyncRecords, saveLoop, type Loop, type LoopEdit, type LoopMetrics, type LoopStatus, type NewLoop, type OpenLoopsData } from '../../data';
 import { useReplayKey, Tabs, PageHeader, Pagination, Button, Definition, thisMonth, Icon, LoadFailed, Loading, MonthPicker, monthsFrom, Toast, ResyncButton, RowsLine, SearchBox, Segmented, usePaged, useRecordLink, useResync, useToast } from '../../components/ui';
 import { LoopPanel } from './LoopPanel';
+import { CloseWhy, type CloseReason } from './CloseWhy';
 import { Loops, type StatusFilter } from './Loops';
 import { LoopMetricsPanel, LoopStatusStrip } from './Metrics';
 import { NewLoopForm } from './NewLoop';
@@ -177,10 +178,18 @@ export default function OpenLoops() {
    * may not have the id that went in — the list is keyed by id and so is the
    * open panel, and both follow the returned loop rather than the one clicked.
    */
-  async function save(loop: Loop, edit: LoopEdit, said: string) {
+  // A close asks for its why, evidence and assumptions first (OERU); the server refuses one without them.
+  const [closing, setClosing] = useState<{ loop: Loop; edit: LoopEdit; said: string } | null>(null);
+
+  async function save(loop: Loop, edit: LoopEdit, said: string, reason?: CloseReason) {
+    if (edit.status === 'closed' && loop.status !== 'closed' && !reason) {
+      setClosing({ loop, edit, said });
+      return;
+    }
     setBusyId(loop.id);
     try {
-      const updated = await saveLoop(loop.id, edit);
+      const updated = await saveLoop(loop.id, reason ? { ...edit, ...reason } : edit);
+      setClosing(null);
       setData((d) => (d ? { ...d, loops: d.loops.map((l) => (l.id === loop.id ? updated : l)) } : d));
       if (openId === loop.id) setOpenId(updated.id);
       setMetricsTick((n) => n + 1);
@@ -401,6 +410,15 @@ export default function OpenLoops() {
           onClose={() => setOpenId(null)}
           onSave={(edit) => void save(panelLoop, edit, edit.builder && edit.builder !== panelLoop.owner ? `Moved to ${BUILDER_NAMES[edit.builder] ?? edit.builder}.` : 'Saved.')}
           onRemoveDuplicate={() => void removeDuplicate(panelLoop)}
+        />
+      )}
+
+      {closing && (
+        <CloseWhy
+          title={closing.loop.title}
+          busy={busyId === closing.loop.id}
+          onCancel={() => setClosing(null)}
+          onConfirm={(r) => void save(closing.loop, closing.edit, closing.said, r)}
         />
       )}
 

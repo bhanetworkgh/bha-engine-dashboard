@@ -27,6 +27,7 @@
 import * as airtable from './airtable';
 import { LOOP_LANE_TAGS, LOOP_STATUS_TO_AIRTABLE, LOOP_TABLES, SLACK_TO_BUILDER, loopTable, type AtRecord } from './sources';
 import type { LoopStatus } from '../../src/data/types';
+import { closeRationaleCheck } from './writeGuards';
 
 /** Every field this dashboard writes or carries, spelled as Airtable spells it. */
 export const FIELD = {
@@ -72,6 +73,37 @@ export interface LoopPatch {
   lane_tag?: string | null;
   /** A move, not a field — see moveTo below. */
   builder?: string;
+}
+
+/** What a close from the page must carry (OERU, SOP 8800e110 section 10). */
+export interface CloseRationale { why?: string; evidence?: string; assumptions?: string }
+
+/**
+ * The close rationale for a status change from the page. Null when the change is not a close (or the loop was
+ * already closed). A close without why, evidence and assumptions is refused with the same words the MCP path uses
+ * (writeGuards.closeRationaleCheck, the one rule), and a full one comes back as the fields to store and the
+ * decision_log line. Pure.
+ */
+export function closeRationaleFields(before: Record<string, unknown>, fields: Record<string, unknown>, close?: CloseRationale):
+  | null
+  | { refusal: string }
+  | { fields: Record<string, string>; entry: (actor: string) => string } {
+  const asked = { ...fields, 'Close Why': close?.why ?? '', 'Close Evidence': close?.evidence ?? '', 'Close Assumptions': close?.assumptions ?? '' };
+  const isClose = String(fields[FIELD.status] ?? '').toLowerCase() === 'closed' && String(before[FIELD.status] ?? '').toLowerCase() !== 'closed';
+  if (!isClose) return null;
+  const gap = closeRationaleCheck(before, asked);
+  if (gap) return { refusal: `close_rationale_missing: ${gap}` };
+  const f = { 'Close Why': String(close!.why).trim(), 'Close Evidence': String(close!.evidence).trim(), 'Close Assumptions': String(close!.assumptions).trim() };
+  return {
+    fields: f,
+    entry: (actor) => `${new Date().toISOString().slice(0, 10)} (${actor}, closed from the dashboard): Why: ${f['Close Why']} Evidence: ${f['Close Evidence']} Assumptions: ${f['Close Assumptions']}`,
+  };
+}
+
+/** A decision_log with one line added at the end (a text value becomes the first item). */
+export function withDecision(current: unknown, entry: string): string[] {
+  const list = Array.isArray(current) ? current.map(String) : typeof current === 'string' && current ? [current] : [];
+  return [...list, entry];
 }
 
 /**
