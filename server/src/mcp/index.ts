@@ -281,7 +281,7 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         // when Destiny or Jason asks, instead of ingesting a second copy. Same id, old text on the audit line.
         'edit_sop',
         // 2026-11-11: the Sovereign Context Layer (see North Star's entry).
-        'read_true_home', 'read_record_history',
+        'read_true_home', 'read_record_history', 'read_dropped_by_ruling',
         // 2026-11-20: the Production-Income Board (Jason, 1795202126.334919). A read.
         'read_income_board',
         // 2026-12-03 (Jason, D0AF0DG8ZPY 1796170692.647259): Decision Watch lessons. A read.
@@ -327,7 +327,7 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         // dashboard holds, by name, never from a link that can move. A read.
         'read_evidence',
         // 2026-11-11: the Sovereign Context Layer. Where a fact lives before acting on it, and a record's earlier versions.
-        'read_true_home', 'read_record_history',
+        'read_true_home', 'read_record_history', 'read_dropped_by_ruling',
         // 2026-11-20: the Production-Income Board (Jason, 1795202126.334919). A read.
         'read_income_board',
         // 2026-12-03 (Jason, D0AF0DG8ZPY 1796170692.647259): Decision Watch lessons, so North Star ties a watch
@@ -352,7 +352,7 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         'read_media_doctrine', 'read_publication_decision', 'read_media_post_log',
         'read_engine_events', 'read_sop', 'read_evidence', 'get_vfarm_gates',
         // 2026-11-11: the Sovereign Context Layer (see North Star's entry).
-        'read_true_home', 'read_record_history',
+        'read_true_home', 'read_record_history', 'read_dropped_by_ruling',
       ]),
     },
     {
@@ -382,7 +382,7 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         // dashboard holds, by name, never from a link that can move. A read.
         'read_evidence',
         // 2026-11-11: the Sovereign Context Layer (see North Star's entry).
-        'read_true_home', 'read_record_history',
+        'read_true_home', 'read_record_history', 'read_dropped_by_ruling',
       ]),
     },
     {
@@ -482,7 +482,7 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         // read_providers, each part read from its own source, never from memory.
         'read_providers',
         // 2026-11-11: the Sovereign Context Layer (see North Star's entry).
-        'read_true_home', 'read_record_history',
+        'read_true_home', 'read_record_history', 'read_dropped_by_ruling',
         // 2026-11-13 (Destiny, Jason on 408M 2 Nov): the rack's outages by cause and whether each counts
         // against a run, so Genie answers reliability questions from the encoded rule, never a raw count.
         'classify_outages',

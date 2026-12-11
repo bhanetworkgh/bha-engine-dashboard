@@ -34,6 +34,7 @@ import * as approvals from '../approvals';
 import * as protectedRecords from '../protectedRecords';
 import * as genieApprovals from '../genieApprovals';
 import * as buildGates from '../buildRecordGates';
+import * as droppedByRuling from '../droppedByRuling';
 import { McpError } from './source';
 import { currentAgent } from './caller';
 import type { ToolDefinition, ToolDeps } from './tools';
@@ -671,6 +672,13 @@ const createRecord: ToolDefinition = {
     if (!plan.ok) {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, guard_result: plan });
       return refused(plan, { audit_id: audit });
+    }
+    if (spec.kind === 'loops' && deps.internal !== 'register_path') {
+      const dropped = droppedByRuling.judgeCreate(((plan.input.fields ?? {}) as Record<string, unknown>), requester ?? '');
+      if (!dropped.ok) {
+        await auditClose(audit, { outcome: 'refused', detail: `${dropped.reason}: ${dropped.message}`, guard_result: dropped });
+        return { ok: false, written: false, reason: dropped.reason, message: dropped.message, dropped: dropped.dropped, ruling: dropped.ruling, checks: plan.checks, audit_id: audit };
+      }
     }
     if (deps.internal !== 'register_path' && (spec.kind === 'loops' || spec.kind === 'commercial')) {
       const planFields = (plan.input.fields ?? {}) as Record<string, unknown>;

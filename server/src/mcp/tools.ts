@@ -89,6 +89,7 @@ import { SHARED_READ_TOOLS, SHARED_WRITE_TOOLS } from './sharedMemoryTools';
 import { EVIDENCE_READ_TOOLS, EVIDENCE_WRITE_TOOLS } from './evidenceTools';
 import { REGISTRY_READ_TOOLS, REGISTRY_WRITE_TOOLS } from './registryTools';
 import { TRUE_HOME_READ_TOOLS } from './trueHomeTools';
+import { readDroppedByRuling } from '../droppedByRuling';
 import { BALANCE_READ_TOOLS } from './balanceTools';
 import { SLACK_APPS_READ_TOOLS } from './slackAppsTools';
 import { SLACK_APP_UPDATE_WRITE_TOOLS } from './slackAppUpdateTools';
@@ -1195,6 +1196,7 @@ export const TOOLS: ToolDefinition[] = [
   ...REGISTRY_READ_TOOLS,
   // 2026-11-11: the Sovereign Context Layer's reads: where a fact lives, and a record's earlier versions.
   ...TRUE_HOME_READ_TOOLS,
+  readDroppedByRuling,
   ...INCOME_BOARD_READ_TOOLS,
   ...HARDWARE_PAY_READ_TOOLS,
   ...APPROVED_GAP_READ_TOOLS,

@@ -127,6 +127,7 @@ jobs:
       - run: npm run test:proof-watch
       # EDVU and WRY3 on create_record / update_record (5 Dec 2026, Destiny, 7UTG).
       - run: npm run test:build-record-gates
+      - run: npm run test:dropped-by-ruling
       # SE8L (3 Dec 2026, Jason on YEAO): the doctrine gap to Research Twin rule and the episode logic, pure.
       - run: npm run test:se8l-episode
       - run: npm run test:research-signals-open
