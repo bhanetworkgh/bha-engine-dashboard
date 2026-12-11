@@ -920,17 +920,15 @@ export function decisionPath(post: Pick<MediaPost, 'parent_post_id'>, by: string
 }
 
 /**
- * The most tweets an X post may have, its first tweet and its thread together (7 Dec 2026, Destiny): n8n's
- * Media Twin — Post Approved Draft posts at most 5, so a 6-tweet draft (MTP-1796661143193-FX9G) was approved and then
- * refused by the workflow with nothing posted. Held where a draft is saved or edited, so it never reaches Approve.
- * Keep in step with the workflow's Plan node.
+ * An X post has no cap on how many tweets it may carry (11 Dec 2026, Destiny: a rich post that needs six tweets must
+ * not fail the whole draft). Only the 280-character limit on each tweet is held where a draft is saved or edited.
+ * X_MAX_TWEETS is kept, as null, so older callers that read it still compile.
  */
-export const X_MAX_TWEETS = 5;
+export const X_MAX_TWEETS: number | null = null;
 
-/** Pure: refuses an X post the posting workflow would refuse: over X_MAX_TWEETS tweets, or a tweet over 280. */
+/** Pure: refuses an X post a tweet of which is over 280 characters. */
 export function xShapeProblem(text: string, thread: string[], fail: (code: string, message: string) => never): void {
   const tweets = [text, ...thread];
-  if (tweets.length > X_MAX_TWEETS) fail('too_many_tweets', `The X post has ${tweets.length} tweets; at most ${X_MAX_TWEETS} can be posted (first tweet plus ${X_MAX_TWEETS - 1} in the thread).`);
   const long = tweets.findIndex((t) => t.length > 280);
   if (long >= 0) fail('too_long', `Tweet ${long + 1} is over 280 characters.`);
 }

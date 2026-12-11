@@ -152,12 +152,11 @@ ok('A9DA MT-BK-07: honest declines of food claims are not flagged, and real clai
   assert.ok(flagged('The Stage 1 rack yields 3 kg a week.').includes('performance_or_revenue_number'));
   assert.ok(flagged('It is healthier and pesticide-free, no claims needed.').includes('food_or_ingredient_claim'));
 });
-ok('X posts are held to the posting workflow: at most 5 tweets, each at most 280 (7 Dec 2026, MTP-1796661143193-FX9G)', () => {
+ok('X posts have no tweet-count cap, only the 280 limit per tweet (11 Dec 2026, Destiny)', () => {
   const fail = (code, message) => { const e = new Error(message); e.code = code; throw e; };
   const code = (text, thread) => { try { m.xShapeProblem(text, thread, fail); return null; } catch (e) { return e.code; } };
-  assert.equal(m.X_MAX_TWEETS, 5);
   assert.equal(code('one', ['two', 'three', 'four', 'five']), null);
-  assert.equal(code('one', ['two', 'three', 'four', 'five', 'six']), 'too_many_tweets');
+  assert.equal(code('one', ['two', 'three', 'four', 'five', 'six', 'seven']), null);
   assert.equal(code('x'.repeat(281), []), 'too_long');
   assert.equal(code('x'.repeat(280), []), null);
 });
