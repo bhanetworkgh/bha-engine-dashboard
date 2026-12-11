@@ -270,6 +270,8 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       return `Edit SOP ${str(args.id) || str(args.title) || '(not named)'}. ${args.content !== undefined ? `Its text becomes: "${shown(args.content, 6000)}"` : `Replacements: ${clip(args.replacements, 1200)}`}. Reason given: "${clip(args.reason, 400)}".`;
     case 'append_sop':
       return `Add a section at the END of SOP ${str(args.id) || '(not named)'}, keeping its existing text. The section says: "${shown(args.section, 6000)}". Reason given: "${clip(args.reason, 400)}".`;
+    case 'promote_proof_pack':
+      return `Check proof pack ${str(args.submission_id)} against the Evidence Promotion bar${args.dry_run === false ? ' and, if every check passes, tag it engine-accepted' : ' (a dry run, nothing is written)'}. EVs: ${clip(args.evs, 300)}. Loops: ${clip(args.loops, 300)}. Contradictions listed: ${clip(args.contradictions ?? [], 400)}.`;
     case 'reject_approval':
       return `Reject approval card ${str(args.approval_id)} as ${named(`<@${str(args.requester_user_id)}>`)}, so nothing it held runs. Reason given: "${clip(args.reason, 400)}".`;
     case 'register_asset':
@@ -309,6 +311,8 @@ export const CHECKED: ReadonlyArray<string> = [
   'draft_excused_session',
   // 7 Dec 2026: an engine approval card rejected with a reason, when Destiny or Jason asks.
   'reject_approval',
+  // 11 Dec 2026: a proof pack promoted under SOP 8800e110 section 9.
+  'promote_proof_pack',
   // 7 Dec 2026: file records (Media / Evidence Ingestion v1).
   'register_asset', 'register_drive_folder', 'label_asset', 'link_asset', 'unlink_asset',
   // 9 Dec 2026: a loop's proof files attached from its threads (SOP 3e688a7e).

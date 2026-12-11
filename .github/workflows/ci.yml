@@ -144,6 +144,7 @@ jobs:
       # publication decision. Pure, no database. Media stays "unguarded" until the mapping's full set runs here.
       - run: npm run test:media-claims
       - run: npm run test:pr-files
+      - run: npm run test:proof-promotion
       - run: npm run test:media-assets
       - run: npm run test:review-card
       - run: npm run test:monitoring-notify

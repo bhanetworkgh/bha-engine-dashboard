@@ -177,6 +177,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'update_records',
         // 2026-12-07 (Jason, C0CPX8TMR1B 1796655595.458059): reject an engine approval card with a reason, when Destiny or Jason asks.
         'reject_approval',
+        // 2026-12-11 (Jason, #workflow-logs-kavin 1797009689.842149, SOP 8800e110 s9): a P1 proof pack checked against the Evidence Promotion bar.
+        'promote_proof_pack',
         // 2026-12-07 (Jason, C0ASMPYQLG3 1796658701.755099): file records, Media / Evidence Ingestion v1.
         'find_assets', 'register_asset', 'register_drive_folder', 'label_asset', 'link_asset', 'unlink_asset',
         // 2026-12-09 (SOP 3e688a7e, 97UU): a loop's proof files attached from its threads.
