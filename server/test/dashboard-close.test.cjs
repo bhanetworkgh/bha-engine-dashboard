@@ -2,8 +2,10 @@
 // A close from the page needs why, evidence and assumptions, the one rule the MCP write path holds.
 // proof type: test_forced (pure function; the GUI press is the live_natural proof still owed).
 const assert = require('node:assert');
-const dist = process.env.SERVER_DIST || '../dist';
-const loops = require(require('node:path').resolve(dist, 'server/src/loops.js'));
+const path = require('node:path');
+const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
+require.cache[require.resolve(path.join(DIST, 'server/src/pg.js'))] = { exports: { query: async () => ({ rows: [] }), withTransaction: async (fn) => fn({ query: async () => ({ rows: [] }) }) } };
+const loops = require(path.join(DIST, 'server/src/loops.js'));
 let n = 0;
 const ok = (name, fn) => { fn(); n += 1; console.log(`ok ${n} ${name}`); };
 const open = { Status: 'Open', decision_log: ['2026-12-01 (x): earlier'] };
