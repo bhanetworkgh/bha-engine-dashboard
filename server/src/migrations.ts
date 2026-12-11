@@ -6243,6 +6243,38 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE INDEX IF NOT EXISTS engine_nudges_outcome ON engine_nudges (outcome) WHERE outcome IS NOT NULL`,
     ],
   },
+  {
+    id: 239,
+    name: 'engine_nudge_retries and its attempt trace: a saved retry record for a failed send_nudge (11 Dec 2026, Destiny; VR1E)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_nudge_retries (
+         retry_id text PRIMARY KEY,
+         tool text NOT NULL CHECK (tool = 'send_nudge'),
+         agent text NOT NULL,
+         args jsonb NOT NULL,
+         original_audit_id bigint,
+         error text NOT NULL,
+         incident_id text,
+         status text NOT NULL CHECK (status IN ('queued','replaying','healed_on_its_own','still_requires_human')),
+         attempts integer NOT NULL DEFAULT 0,
+         next_attempt_at timestamptz,
+         reason text,
+         created_at timestamptz NOT NULL DEFAULT now(),
+         closed_at timestamptz
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_nudge_retries_due ON engine_nudge_retries (next_attempt_at) WHERE status = 'queued'`,
+      `CREATE TABLE IF NOT EXISTS engine_nudge_retry_attempts (
+         id bigserial PRIMARY KEY,
+         retry_id text NOT NULL REFERENCES engine_nudge_retries (retry_id),
+         attempt integer NOT NULL,
+         at timestamptz NOT NULL DEFAULT now(),
+         outcome text NOT NULL CHECK (outcome IN ('healed_on_its_own','still_requires_human','requeued')),
+         reason text NOT NULL,
+         intent_check_verdict text,
+         detail jsonb
+       )`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

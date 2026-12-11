@@ -81,6 +81,7 @@ import { callerStore, currentAgent } from './caller';
 import { auditOpen, auditClose } from './writeTools';
 import { COPY_TOOLS, copyNote } from './trueHomeTools';
 import * as intentCheck from '../intentCheck';
+import * as nudgeRetry from '../nudgeRetry';
 import * as genieApprovals from '../genieApprovals';
 
 /** The protocol revisions this server knows how to speak. Newest first. */
@@ -189,7 +190,7 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         // 2026-12-04 (Destiny): a nudge on everything a person holds, the complete list built in code.
         'nudge_outstanding',
         // 2026-12-11 (Destiny; Jason on Genie Builder v1): what happened to a nudge, in the person's own words, and how nudges land.
-        'record_nudge_outcome', 'read_nudge_outcomes',
+        'record_nudge_outcome', 'read_nudge_outcomes', 'read_nudge_retries',
         'create_client_report_doc', 'get_execution_quota',
         // 2026-10-07: speech to text for a voice note or audio file (834A).
         'transcribe_slack_audio',
@@ -707,6 +708,13 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
           },
           () => tool.handler(callArgs, deps),
         );
+        // 11 Dec 2026 (VR1E): a send_nudge that failed on a transient Slack error is saved as a retry record (with the
+        // ask the call came with, so the intent check can run again on the replay) and the answer carries its id.
+        if (name === 'send_nudge' && deps.agent && intentCheck.CHECKED_AGENTS.has(deps.agent) && value && typeof value === 'object' && !Array.isArray(value)) {
+          const v = value as Record<string, unknown>;
+          const rid = await nudgeRetry.capture({ tool: name, agent: deps.agent, args, answer: v, auditId: typeof v.audit_id === 'number' ? v.audit_id : null });
+          if (rid) value = { ...v, retry_record: rid, retry_note: `Saved as ${rid}: a scheduled sweep replays it at most twice, re-running the intent check each time. Read the outcome with read_nudge_retries; do not say it was retried until a trace line exists.` };
+        }
         // 2026-11-11 (Sovereign Context Layer): an answer built from a copy says so: which store is the
         // original, when the dashboard last copied it, and that the original wins.
         if (value && typeof value === 'object' && !Array.isArray(value) && COPY_TOOLS[name]) {

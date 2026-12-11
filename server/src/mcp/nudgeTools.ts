@@ -10,6 +10,9 @@
  */
 import * as nudges from '../nudges';
 import * as sweepMod from '../nudgeSweep';
+import * as nudgeRetry from '../nudgeRetry';
+import * as intentCheck from '../intentCheck';
+import { sendNudge } from './slackTools';
 import { ADMIN_IDS } from '../writeGuards';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
@@ -129,5 +132,36 @@ export const readNudgeOutcomes: ToolDefinition = {
   handler: async (args) => nudges.outcomeSummary({ days: typeof args.days === 'number' ? args.days : undefined, limit: typeof args.limit === 'number' ? args.limit : undefined }),
 };
 
-export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, snoozeNudge, runNudgeSweep, recordNudgeOutcome];
-export const NUDGE_STORE_READ_TOOLS: ToolDefinition[] = [readNudgeOutcomes];
+export const readNudgeRetries: ToolDefinition = {
+  name: 'read_nudge_retries',
+  description: 'The nudge lane\'s saved retry records (VR1E): each failed send_nudge saved on a transient Slack error, its status (queued, replaying, healed_on_its_own, still_requires_human), and one trace line per replay with its reason and intent-check verdict. Counts first. No record means nothing was saved: never say a nudge will be retried without a retry id from here.',
+  inputSchema: { type: 'object', properties: { limit: { type: 'number' } }, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read nudge retry records' },
+  handler: async (args) => nudgeRetry.read(typeof args.limit === 'number' ? args.limit : 50),
+};
+
+/** The real replayer: the intent check again, then send_nudge's own handler, as the agent that asked. */
+export function realReplayer(): nudgeRetry.Replayer {
+  return {
+    gate: (agent, args) => intentCheck.gate(agent, 'send_nudge', args),
+    send: async (agent, args) =>
+      (await sendNudge.handler(args, { dispatch: async () => ({ status: 404, body: null }), startedAt: new Date().toISOString(), access: 'write', agent })) as Record<string, unknown>,
+  };
+}
+
+export const runNudgeRetries: ToolDefinition = {
+  name: 'run_nudge_retries',
+  description: 'Replay every due saved nudge retry now, the same sweep the timer runs each minute. Destiny or Jason only; refused on any agent token. Each replay re-runs the intent check and writes a trace line.',
+  inputSchema: { type: 'object', properties: { requester_user_id: { type: 'string' } }, required: ['requester_user_id'], additionalProperties: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true, title: 'Run the nudge retry sweep' },
+  handler: async (args, deps) => {
+    const who = String(args.requester_user_id ?? '').toUpperCase();
+    if (deps.agent) return { ok: false, reason: 'not_permitted', message: 'An agent cannot run the retry sweep; the timer does.' };
+    if (!['U0AEW3TBYH1', 'U0A9V97949F'].includes(who)) return { ok: false, reason: 'not_permitted', message: 'Only Destiny or Jason.' };
+    const ran = await nudgeRetry.sweep(realReplayer());
+    return { ok: true, replayed: ran.length, results: ran };
+  },
+};
+
+export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, snoozeNudge, runNudgeSweep, recordNudgeOutcome, runNudgeRetries];
+export const NUDGE_STORE_READ_TOOLS: ToolDefinition[] = [readNudgeOutcomes, readNudgeRetries];

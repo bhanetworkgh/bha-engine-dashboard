@@ -135,6 +135,8 @@ import * as p1Failure from './p1Failure';
 import * as acceptanceCheckTools from './mcp/acceptanceCheckTools';
 import * as renewalReminder from './renewalReminder';
 import * as skillWatch from './skillWatch';
+import * as nudgeRetry from './nudgeRetry';
+import { realReplayer as nudgeRealReplayer } from './mcp/nudgeTools';
 import * as codeCheckWatch from './codeCheckWatch';
 import * as sopCheck from './sopCheck';
 import * as approvedGaps from './approvedGaps';
@@ -4143,6 +4145,18 @@ async function boot(): Promise<void> {
     };
     setTimeout(tick, 180_000).unref();
     setInterval(tick, 60 * 60_000).unref();
+  }
+
+  // 11 Dec 2026 (VR1E): the nudge-lane retry sweep. A scheduled check, not a promise: it replays only saved records.
+  {
+    const tick = () => {
+      gateTimers.beat('nudge retry sweep');
+      void nudgeRetry.sweep(nudgeRealReplayer())
+        .then((r) => { if (r.length) console.log(`  nudge retry: ${r.map((x) => `${x.retry_id} ${x.outcome}`).join(', ')}`); })
+        .catch((e: unknown) => console.error(`  nudge retry sweep failed: ${e instanceof Error ? e.message : String(e)}`));
+    };
+    setTimeout(tick, 90_000).unref();
+    setInterval(tick, 60_000).unref();
   }
 
   server.listen(PORT, () => {

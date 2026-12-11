@@ -104,6 +104,7 @@ jobs:
       # 11 Dec 2026 (OERU): a loop closes with its why, evidence and assumptions. Pure.
       - run: npm run test:close-rationale
       - run: npm run test:nudge-sweep
+      - run: npm run test:nudge-retry
       # 3 Dec 2026 (D5, 9YQU): vFarm Assist farm status, who is mapped and what is said. Pure.
       - run: npm run test:cst-farm-status
       # 4 Dec 2026 (219J): every agent's model key declared, and a key that is not BHA's said.
