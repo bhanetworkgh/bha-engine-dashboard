@@ -316,7 +316,7 @@ export interface Check {
 
 export interface Refusal {
   ok: false;
-  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'proof_required';
+  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required';
   message: string;
   detail?: Record<string, unknown>;
   checks: Check[];
@@ -745,6 +745,31 @@ export function closureBarCheck(before: Record<string, unknown>, fields: Record<
   return null;
 }
 
+/**
+ * A loop closes with its reason on the record (11 Dec 2026, Jason in C0ASMPYQLG3 1796991089.849039, LOOP-1796991238287-OERU:
+ * his approval of the LCHL and HBW8 close had no field for why, evidence or assumptions, so a closure could be recorded
+ * silently). Closing a loop (Status from not Closed to Closed) over MCP now needs, in the same write:
+ *   "Close Why"          what was decided and why, 20 characters or more (archive_record's reason serves as this);
+ *   "Close Evidence"     at least one reference another person can open: an EV, INC, LOOP, DW or CODEX id, an audit or
+ *                        execution or run number, a PR (#n), a commit sha or a link;
+ *   "Close Assumptions"  what the close rests on and was not re-read, or "none".
+ * One rule on the one MCP write path, so Slack, Genie, Bays and the connector meet it alike. Pure.
+ */
+export const CLOSE_EVIDENCE_REF = /(\bEV-\d{6,}|\bINC-[A-Z0-9][A-Z0-9.\-]*|\bLOOP-\d+|\bDW-\d+|\bCODEX-[\w-]+|\b(?:audit|execution|exec|run|PR|pull request)\s*#?\d+|#\d{2,}|\bpull\/\d+|\b[0-9a-f]{7,40}\b|https?:\/\/\S+)/i;
+export function closeRationaleCheck(before: Record<string, unknown>, fields: Record<string, unknown>): string | null {
+  const closing = 'Status' in fields && str(fields.Status).toLowerCase() === 'closed' && str(before.Status).toLowerCase() !== 'closed';
+  if (!closing) return null;
+  const why = str(fields['Close Why']);
+  const evidence = str(fields['Close Evidence']);
+  const assumptions = str(fields['Close Assumptions']);
+  const missing: string[] = [];
+  if (why.length < 20) missing.push('"Close Why" (what was decided and why, 20 characters or more)');
+  if (!evidence || !CLOSE_EVIDENCE_REF.test(evidence)) missing.push('"Close Evidence" (at least one reference someone can open: an EV, INC, LOOP, DW or CODEX id, an audit, execution or run number, a PR number, a commit or a link)');
+  if (assumptions.length < 4) missing.push('"Close Assumptions" (what the close rests on and was not re-read, or "none")');
+  if (!missing.length) return null;
+  return `Closing a loop needs its reason on the record. Missing: ${missing.join('; ')}. On update_record send them in "fields" or as why, evidence and assumptions; on archive_record the reason is the why and evidence and assumptions are sent beside it. Nothing was written.`;
+}
+
 export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields: Record<string, unknown>, requester: string | null | undefined, opts: { registerPath?: boolean; agent?: string | null; closeText?: string } = {}): Promise<UpdatePlan | Refusal> {
   const spec = writable(kind);
   const checks: Check[] = [];
@@ -778,6 +803,12 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
       fields.lane_tag = lane;
       checks.push({ guard: 'lane_validation', result: 'pass' });
     }
+    const rationaleGap = closeRationaleCheck(row.fields, fields);
+    if (rationaleGap) {
+      checks.push({ guard: 'close_rationale', result: 'fail' });
+      return refuse('close_rationale_missing', rationaleGap, checks);
+    }
+    if (str(fields.Status).toLowerCase() === 'closed' && str(fields['Close Why'])) checks.push({ guard: 'close_rationale', result: 'pass' });
     const barGap = closureBarCheck(row.fields, fields);
     if (barGap) {
       checks.push({ guard: 'closure_bar', result: 'fail' });

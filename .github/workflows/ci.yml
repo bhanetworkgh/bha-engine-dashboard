@@ -101,6 +101,8 @@ jobs:
       - run: npm run test:genie-note-only
       - run: npm run test:nudges
       - run: npm run test:sop-append
+      # 11 Dec 2026 (OERU): a loop closes with its why, evidence and assumptions. Pure.
+      - run: npm run test:close-rationale
       - run: npm run test:nudge-sweep
       # 3 Dec 2026 (D5, 9YQU): vFarm Assist farm status, who is mapped and what is said. Pure.
       - run: npm run test:cst-farm-status

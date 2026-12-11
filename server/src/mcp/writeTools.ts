@@ -586,6 +586,24 @@ export const PATTERN_DOC_FOLDER = '1o_EkaqsC9C1opq1to5mAmt63eUPFn55b';
 
 const WRITE_ANNOTATIONS = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } as const;
 
+/** why / evidence / assumptions sent as arguments become the loop's "Close Why", "Close Evidence" and "Close Assumptions" (OERU). */
+function rationaleFields(args: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  const why = s(args, 'why');
+  const evidence = s(args, 'evidence');
+  const assumptions = s(args, 'assumptions');
+  if (why) out['Close Why'] = why;
+  if (evidence) out['Close Evidence'] = evidence;
+  if (assumptions) out['Close Assumptions'] = assumptions;
+  return out;
+}
+
+const RATIONALE_ARGS = {
+  why: { type: 'string', description: 'When closing a loop: what was decided and why (20 characters or more). Kept on the loop as "Close Why".' },
+  evidence: { type: 'string', description: 'When closing a loop: the references someone can open (EV, INC, LOOP, DW or CODEX id, audit, execution or run number, PR, commit or link). Kept as "Close Evidence".' },
+  assumptions: { type: 'string', description: 'When closing a loop: what the close rests on and was not re-read, or "none". Kept as "Close Assumptions".' },
+};
+
 const GUARD_ARGS = {
   dry_run: { type: 'boolean', description: 'Run every guard and return exactly what would be written, without writing.' },
   requester_user_id: { type: 'string', description: 'Slack id of the person asking. Required to change, archive or delete a loop (the Tools Router’s permission rule).' },
@@ -809,7 +827,7 @@ const createRecord: ToolDefinition = {
 const updateRecord: ToolDefinition = {
   name: 'update_record',
   description:
-    'Change part of one record: only the fields sent change, and a field sent as null is removed. To add a note or decision without touching what a field holds, use append (e.g. { "decision_log": "2026-11-24 (Jason): …" }), never fields. To remove or change a few passages inside a long text field, use replace with the exact text, never resend the whole field. A call without dry_run writes; use dry_run only to preview. Name the row by id or natural_id. The same merge PATCH /api/engine/:kind/:id does. Loops need requester_user_id and follow the Tools Router’s permission rule (an admin, the assignee, or an unassigned loop); a lane must be one of the locked set. A pattern candidate cannot be set to Registered here (refused as use_register_path): register_pattern_candidate is the only way, because it also saves, announces and hands off the pattern. Returns the row before and after.',
+    'Change part of one record: only the fields sent change, and a field sent as null is removed. To add a note or decision without touching what a field holds, use append (e.g. { "decision_log": "2026-11-24 (Jason): …" }), never fields. To remove or change a few passages inside a long text field, use replace with the exact text, never resend the whole field. A call without dry_run writes; use dry_run only to preview. Name the row by id or natural_id. The same merge PATCH /api/engine/:kind/:id does. Loops need requester_user_id and follow the Tools Router’s permission rule (an admin, the assignee, or an unassigned loop); a lane must be one of the locked set. A pattern candidate cannot be set to Registered here (refused as use_register_path): register_pattern_candidate is the only way, because it also saves, announces and hands off the pattern. Returns the row before and after. CLOSING A LOOP (Status to Closed) needs its reason on the record in the same call: why (what was decided and why), evidence (an EV, INC, LOOP, DW or CODEX id, an audit, execution or run number, a PR, a commit or a link) and assumptions (what the close rests on and was not re-read, or \"none\"). Without them it is refused close_rationale_missing and nothing is written.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -829,6 +847,7 @@ const updateRecord: ToolDefinition = {
         description:
           'Exact cuts or swaps inside a long text field, applied by the server to the field as it stands: { "research_gleanings": [{ "find": "exact text", "with": "" }] }. Every place the find appears changes; "with" left out or empty removes it. A find that is not in the field refuses the whole call. Use this, never fields, to remove or change a few passages in a long field: the rest of the field stays exactly as it is.',
       },
+      ...RATIONALE_ARGS,
       ...GUARD_ARGS,
     },
     required: ['kind'],
@@ -840,6 +859,7 @@ const updateRecord: ToolDefinition = {
     const append = appendOf(args);
     const replace = replaceOf(args);
     const fields = (append || replace) && args.fields === undefined ? {} : { ...fieldsOf(args) };
+    Object.assign(fields, rationaleFields(args));
     if (append) {
       const both = Object.keys(append).filter((k) => k in fields);
       if (both.length) throw new McpError('bad_argument', `${both.join(', ')} is in both "fields" and "append": send a field one way or the other.`);
@@ -968,7 +988,7 @@ const updateRecord: ToolDefinition = {
 const archiveRecord: ToolDefinition = {
   name: 'archive_record',
   description:
-    'Soft-delete one record: set the closed state the page already understands and keep the row. For loops that is Status = Closed, behind the same permission rule as an update. A kind with no archived state a page understands is refused rather than given one — list_writable_kinds says which. The reason is recorded on the audit line.',
+    'Soft-delete one record: set the closed state the page already understands and keep the row. For loops that is Status = Closed, behind the same permission rule as an update. A kind with no archived state a page understands is refused rather than given one — list_writable_kinds says which. The reason is recorded on the audit line. On a loop, send evidence and assumptions beside the reason: the reason is the why (20 characters or more), the evidence must name something another person can open (an EV, INC, LOOP, DW or CODEX id, an audit, execution or run number, a PR, a commit or a link), and assumptions says what the close was not re-read against, or \"none\". Without them it is refused close_rationale_missing.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -978,6 +998,7 @@ const archiveRecord: ToolDefinition = {
       reason: { type: 'string', description: 'Why it is being archived. Required.' },
       bar_outcome: { type: 'string', enum: ['met', 'changed'], description: 'A loop that records a Closure Bar: met (bar met as written) or changed (send bar_change).' },
       bar_change: { type: 'string', description: 'With bar_outcome changed: the new bar and why.' },
+      ...RATIONALE_ARGS,
       ...GUARD_ARGS,
     },
     required: ['kind', 'reason'],
@@ -1007,6 +1028,10 @@ const archiveRecord: ToolDefinition = {
     const archiveFields: Record<string, unknown> = { [spec.archive.field]: spec.archive.value };
     if (s(args, 'bar_outcome')) archiveFields['Closure Bar Outcome'] = s(args, 'bar_outcome');
     if (s(args, 'bar_change')) archiveFields['Closure Bar Change'] = s(args, 'bar_change');
+    if (spec.kind === 'loops') {
+      archiveFields['Close Why'] = s(args, 'why') || reason;
+      Object.assign(archiveFields, rationaleFields({ evidence: args.evidence, assumptions: args.assumptions }));
+    }
     const plan = await guards.planUpdate(spec.kind, row, archiveFields, requester, { agent: deps.agent ?? null, closeText: reason });
     if (!plan.ok) {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan });

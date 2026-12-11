@@ -39,10 +39,11 @@ const AHAD = 'U0AC6RFNP3P';
 
   // The guard: refused on an agent token, let through with a note for a person.
   const row = { id: '7', natural_id: 'LOOP-1-ABCD', fields: open, builder_id: 'kavin', table_id: null };
-  const agent = await guards.planUpdate('loops', row, { Status: 'Closed' }, 'U0AEW3TBYH1', { agent: 'genie' });
+  const why = { 'Close Why': 'Closed on the evidence attached to the loop.', 'Close Evidence': 'audit 12850', 'Close Assumptions': 'none' };
+  const agent = await guards.planUpdate('loops', row, { Status: 'Closed', ...why }, 'U0AEW3TBYH1', { agent: 'genie' });
   assert.equal(agent.ok, false);
   assert.equal(agent.reason, 'proof_required');
-  const person = await guards.planUpdate('loops', row, { Status: 'Closed' }, 'U0AEW3TBYH1', {});
+  const person = await guards.planUpdate('loops', row, { Status: 'Closed', ...why }, 'U0AEW3TBYH1', {});
   assert.equal(person.ok, true);
   assert.ok(person.checks.some((c) => c.guard === 'proof_type' && /not refused/.test(c.note)));
   ok('planUpdate refuses an agent and notes a person');
