@@ -268,6 +268,8 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       return `Log a new ${/^Spec\s+--/i.test(str(args.title)) ? 'spec' : 'SOP'} in BHARAG titled "${clip(args.title, 300)}"${Array.isArray(args.tags) && args.tags.length ? `, tagged ${args.tags.join(', ')}` : ''}. Its text: "${shown(args.content, 6000)}".`;
     case 'edit_sop':
       return `Edit SOP ${str(args.id) || str(args.title) || '(not named)'}. ${args.content !== undefined ? `Its text becomes: "${shown(args.content, 6000)}"` : `Replacements: ${clip(args.replacements, 1200)}`}. Reason given: "${clip(args.reason, 400)}".`;
+    case 'append_sop':
+      return `Add a section at the END of SOP ${str(args.id) || '(not named)'}, keeping its existing text. The section says: "${shown(args.section, 6000)}". Reason given: "${clip(args.reason, 400)}".`;
     case 'reject_approval':
       return `Reject approval card ${str(args.approval_id)} as ${named(`<@${str(args.requester_user_id)}>`)}, so nothing it held runs. Reason given: "${clip(args.reason, 400)}".`;
     case 'register_asset':
@@ -294,7 +296,7 @@ export async function describe(tool: string, args: Args): Promise<string | null>
 export const CHECKED: ReadonlyArray<string> = [
   'update_record', 'update_records', 'create_record', 'archive_record', 'move_loop',
   'open_decision_watch', 'update_decision_watch', 'close_decision_watch', 'snooze_decision_watch', 'set_watch_upstream',
-  'send_nudge', 'post_file', 'edit_sop',
+  'send_nudge', 'post_file', 'edit_sop', 'append_sop',
   // 23 Nov 2026: Genie logs SOPs and specs when Destiny or Jason asks.
   'log_sop',
   // 20 Nov 2026 (Genie rebuild step 13): Genie's two new ways to act for a person.

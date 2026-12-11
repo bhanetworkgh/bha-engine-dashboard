@@ -280,6 +280,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         // 2026-11-08 (Destiny; Jason in #all-bayshorizonnetwork 1794151650.032329): correct an SOP in place
         // when Destiny or Jason asks, instead of ingesting a second copy. Same id, old text on the audit line.
         'edit_sop',
+        // 2026-12-11 (Destiny; Jason, C0AFR4BH9UH 1796926139.700239): add a section to the end of an SOP, never replacing it.
+        'append_sop',
         // 2026-11-11: the Sovereign Context Layer (see North Star's entry).
         'read_true_home', 'read_record_history', 'read_dropped_by_ruling',
         // 2026-11-20: the Production-Income Board (Jason, 1795202126.334919). A read.

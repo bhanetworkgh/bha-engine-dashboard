@@ -21,7 +21,7 @@ export interface Draft {
 export interface Builder { id: string; name: string }
 export interface Refusal { rule: string; reason: string }
 
-const SOP_TOOLS = ['log_sop', 'edit_sop', 'delete_sop'];
+const SOP_TOOLS = ['log_sop', 'edit_sop', 'append_sop', 'delete_sop'];
 const PAY_TOOLS = ['set_pay_note', 'release_pay_note', 'unrelease_pay_note', 'delete_pay_note', 'override_watch_penalty'];
 
 /** Each forbidden item, by the contract's words. */

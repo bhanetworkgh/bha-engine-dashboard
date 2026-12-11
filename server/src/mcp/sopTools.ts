@@ -352,6 +352,67 @@ export const editSopTool: ToolDefinition = {
 };
 
 /**
+ * append_sop (11 Dec 2026, Destiny; Jason in C0AFR4BH9UH 1796926139.700239: "for this ask, edit_sop is forbidden; you must use
+ * append_sop"). Genie's calls to edit_sop with a placeholder would have replaced a whole SOP and were blocked three times.
+ * An append has no replace path: it reads the SOP's text as it is, adds the new section after it with a blank line between,
+ * and sends that through edit_sop's own handler (same audit line with the old text, same in-place PATCH, same read-back).
+ * The existing text can never be shortened by this tool, a placeholder is refused, and the same section appended twice is
+ * "already there" rather than a second copy.
+ */
+const PLACEHOLDER = /^\s*(?:\[[^\]]{0,40}\]|\.{2,}|…|todo|tbd|text|section|the approved (?:text|section))\s*$/i;
+
+export function buildAppend(oldText: string, section: string): { ok: true; text: string } | { ok: false; reason: string; message: string } {
+  const add = section.replace(/\r\n/g, '\n').trim();
+  if (add.length < 20) return { ok: false, reason: 'section_too_short', message: 'The section to append must be at least 20 characters: send the approved text word for word, not a placeholder.' };
+  if (PLACEHOLDER.test(add) || /\[(?:text|section|full text|approved text|content)[^\]]*\]/i.test(add) || /(?:^|\s)\.\.\.(?:\s|$)/.test(add)) {
+    return { ok: false, reason: 'placeholder', message: 'That looks like a placeholder, not the section. Send the approved text word for word.' };
+  }
+  const old = oldText.replace(/\s+$/, '');
+  if (!old) return { ok: false, reason: 'no_text', message: 'BHARAG returned no text for this SOP, so there is nothing to append to.' };
+  if (old.includes(add)) return { ok: false, reason: 'already_there', message: 'This section is already in the SOP, so it was not added a second time.' };
+  return { ok: true, text: `${old}\n\n${add}\n` };
+}
+
+export const appendSopTool: ToolDefinition = {
+  name: 'append_sop',
+  description:
+    'Add one section to the END of an SOP in BHARAG, by its BHARAG id. The existing text is kept exactly and cannot be shortened by this tool; the section goes after it with a blank line between. Use it, never edit_sop, whenever the ask is to append, add or log a section to an existing SOP. Send `section`: the approved text, word for word (not a placeholder, at least 20 characters), `reason`, and requester_user_id (Destiny or Jason). The same section already in the SOP is refused as already_there. The result is read back: verified true only when the stored text is the old text plus the section. dry_run shows the result and writes nothing. Returns {ok, appended, verified, id, stored_section, audit_id}; on a failure it returns one clear error and stops.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', description: "The SOP's BHARAG document id (a UUID)." },
+      section: { type: 'string', description: 'The section to add at the end, word for word.' },
+      reason: { type: 'string', description: 'Why, in a sentence.' },
+      requester_user_id: { type: 'string', description: 'Slack id of the person asking: Destiny or Jason.' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['id', 'section', 'reason', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true, title: 'Append a section to an SOP' },
+  handler: async (args, deps) => {
+    const id = str(args.id);
+    const requester = str(args.requester_user_id) || null;
+    const refuse = async (reason: string, message: string) => {
+      const audit = await auditOpen({ tool: 'append_sop', args: { ...args, section: `${str(args.section).length} characters` }, access: deps.access, kind: 'bharag_sop', requester, dry_run: args.dry_run === true });
+      await auditClose(audit, { outcome: 'refused', detail: `${reason}: ${message}`, natural_id: id || null, guard_result: { reason } });
+      return { ok: false, appended: false, reason, message: `${message} Nothing was changed.`, audit_id: audit };
+    };
+    if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Destiny or Jason can have a section appended. Send requester_user_id.');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return refuse('bad_id', 'id must be a BHARAG document id.');
+    const d = await sops.doc(id);
+    if (!d.ok) return refuse('not_an_sop', d.reason);
+    const built = buildAppend(d.sop.content ?? '', str(args.section));
+    if (!built.ok) return refuse(built.reason, built.message);
+    const r = (await editSopTool.handler({ id, content: built.text, reason: str(args.reason) || 'append a section', requester_user_id: requester, ...(args.dry_run === true ? { dry_run: true } : {}) }, deps)) as Record<string, unknown>;
+    const section = str(args.section).replace(/\r\n/g, '\n').trim();
+    if (r.ok === true && r.verified === true) return { ...r, appended: true, stored_section: section, message: `Appended the section to "${String(r.title ?? d.sop.title)}"; same id. The text before it is kept on audit line ${String(r.audit_id)}.` };
+    if (r.ok === true && r.dry_run === true) return { ...r, appended: false, message: 'Dry run: nothing was changed.' };
+    return { ...r, appended: r.edited === true };
+  },
+};
+
+/**
  * read_sop (2026-10-14, Destiny — LOOP-1791848474713-ZZVU). One SOP's whole text, by BHARAG id
  * or by exact title, the same read the Codex page's SOPs tab makes (sops.doc).
  *
@@ -630,4 +691,4 @@ export const deleteCodexDocTool: ToolDefinition = {
 
 export const SOP_READ_TOOLS: ToolDefinition[] = [readSopTool];
 
-export const SOP_WRITE_TOOLS: ToolDefinition[] = [logSopTool, deleteSopTool, editSopTool, editCodexDocTool, deleteCodexDocTool];
+export const SOP_WRITE_TOOLS: ToolDefinition[] = [logSopTool, deleteSopTool, editSopTool, appendSopTool, editCodexDocTool, deleteCodexDocTool];
