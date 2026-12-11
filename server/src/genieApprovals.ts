@@ -147,6 +147,22 @@ export function digestOf(server: string, tool: string, args: unknown): string {
   return createHash('sha256').update(JSON.stringify([server, tool, args ?? {}])).digest('hex');
 }
 
+/**
+ * A change that only adds a note to a record is not a build (11 Dec 2026, Destiny; Jason could not approve Genie's
+ * note on XJ5X, GAP-1796929926816-SMR5): `update_record` with `append` and nothing else written. It skips the
+ * start-a-build gate, so no WHY, revenue path or reusable-asset plan is asked for. Before this, a note on a loop off
+ * North Star's top lanes needed an asset plan the reason pop-up has no box for, so every submit was refused and the
+ * pop-up reopened empty. Pure.
+ */
+export function isNoteOnly(server: string, tool: string, args: unknown): boolean {
+  if (server !== 'dashboard' || tool !== 'update_record') return false;
+  const a = (args && typeof args === 'object' ? args : {}) as Row;
+  const append = a.append;
+  if (!append || typeof append !== 'object' || Array.isArray(append) || !Object.keys(append as Row).length) return false;
+  const has = (v: unknown) => !!v && typeof v === 'object' && Object.keys(v as Row).length > 0;
+  return !has(a.fields) && !has(a.replace);
+}
+
 /** Stores a held call. A repeat of one still pending answers that request, so no second card is posted. */
 export async function request(b: Row): Promise<Row> {
   const server = str(b.server, 40);
@@ -184,7 +200,10 @@ export async function request(b: Row): Promise<Row> {
   // A gate that cannot be written falls back to the plain check, named on the plan, never to no check.
   let gate: Row | null = null;
   let check: reuse.Verdict;
-  try {
+  const noteOnly = isNoteOnly(server, tool, args);
+  if (noteOnly) {
+    check = await reuse.check({ text: `${goal}\n${summary}`, source_ref: id, thread: thread ? `${channel}:${thread}` : null });
+  } else try {
     // One ask is one gate (3 Dec 2026): every card for the same ask in the same thread shares the first card's gate.
     const ask_key = goal && thread ? `${surface}:${channel}:${thread}:${createHash('sha256').update(goal).digest('hex').slice(0, 24)}` : null;
     // The debrief's route is the change the card holds (item 7, 6 Dec 2026); the outside sources are what Genie read
@@ -400,7 +419,7 @@ export async function decide(b: Row): Promise<Row> {
   // The WHY (Jason's three parts) and the exploration flag come from Genie's reason pop-up.
   const exploration = b.exploration === true;
   const upside = str(b.upside, 3000) || null;
-  let gatePlan = gateId && (status === 'approved' || askedChoice === 'reuse') ? { ...gateChoiceFor(plan, askedChoice, who, why), exploration, upside } : null;
+  let gatePlan = gateId && !isNoteOnly(String(row.server), String(row.tool), row.args) && (status === 'approved' || askedChoice === 'reuse') ? { ...gateChoiceFor(plan, askedChoice, who, why), exploration, upside } : null;
   if (gatePlan) {
     let v: Row;
     try {
