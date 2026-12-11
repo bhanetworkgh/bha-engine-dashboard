@@ -13,9 +13,9 @@
  *     escalation at 168, never to a builder who has left BHA or while snoozed, nothing once closed.
  *   - A nudge closes on proof: a link posted under it, or Destiny or Jason closing it. Slack alone is never proof.
  *
- * NOT built here: the sweep that sends the reminders and the escalation. The rule is built and tested; nothing
- * runs it yet, so no reminder goes out on its own. The Pilot 1 guardrail (no automatic DMs to Jegan or Kavin on
- * Stage 1 asks, SOP 38e146fc section 6) is exactly why that is a separate, reviewed step.
+ * The sweep that sends reminders and escalations is in nudgeSweep.ts. It is NOT scheduled: it runs only through
+ * run_nudge_sweep (dry run by default). The Pilot 1 guardrail (no automatic DMs to Jegan or Kavin on Stage 1 asks,
+ * SOP 38e146fc section 6) is held there.
  */
 import { query, type Queryable } from './pg';
 import { isFormerBuilder } from './sources';
@@ -146,4 +146,51 @@ export function closeCheck(by: string, proof: string | null | undefined, reason:
   if (hasLink) return { ok: true };
   if (isCloser && reason && reason.trim().length >= 8) return { ok: true };
   return { ok: false, reason: isCloser ? 'A close without a proof link needs a reason of 8 characters or more.' : 'Only a proof link, or Destiny or Jason with a reason, closes a nudge. A Slack reply alone is not proof.' };
+}
+
+const SNOOZE_MAX_DAYS = 30;
+
+type DbLike = { query: Queryable['query'] };
+
+/** Closes one open nudge. Destiny or Jason are the callers of the tool; closeCheck still decides what counts as proof. */
+export async function closeNudge(
+  a: { nudge_id: string; by: string; proof?: string | null; reason?: string | null },
+  db: DbLike | null = null,
+): Promise<{ ok: true; nudge_id: string; status: 'closed' } | { ok: false; reason: string; message: string }> {
+  const q = db ? db.query.bind(db) : query;
+  const id = a.nudge_id.trim();
+  const cur = await q<{ status: string }>(`SELECT status FROM engine_nudges WHERE nudge_id = $1`, [id]);
+  if (!cur.rows[0]) return { ok: false, reason: 'not_found', message: `No nudge ${id}.` };
+  if (cur.rows[0].status === 'closed') return { ok: false, reason: 'already_closed', message: `${id} is already closed.` };
+  const chk = closeCheck(a.by, a.proof, a.reason);
+  if (!chk.ok) return { ok: false, reason: 'proof_required', message: chk.reason };
+  const proof = (a.proof && a.proof.trim()) || null;
+  const why = (a.reason && a.reason.trim()) || null;
+  const r = await q(
+    `UPDATE engine_nudges SET status = 'closed', closed_at = now(), closed_by = $2, close_proof = $3 WHERE nudge_id = $1 AND status <> 'closed'`,
+    [id, a.by, [proof, why].filter(Boolean).join(' | ')],
+  );
+  if (!r.rowCount) return { ok: false, reason: 'already_closed', message: `${id} was closed by someone else a moment ago.` };
+  return { ok: true, nudge_id: id, status: 'closed' };
+}
+
+/** Pauses the cadence until a date (at most 30 days ahead), or ends the pause. */
+export async function snoozeNudge(
+  a: { nudge_id: string; until?: string | null; clear?: boolean },
+  now: Date = new Date(),
+  db: DbLike | null = null,
+): Promise<{ ok: true; nudge_id: string; snoozed_until: string | null } | { ok: false; reason: string; message: string }> {
+  const q = db ? db.query.bind(db) : query;
+  const id = a.nudge_id.trim();
+  let until: string | null = null;
+  if (!a.clear) {
+    const t = Date.parse(String(a.until ?? ''));
+    if (Number.isNaN(t)) return { ok: false, reason: 'bad_date', message: 'until must be a date (YYYY-MM-DD or a timestamp with its zone), or pass clear: true.' };
+    if (t <= now.getTime()) return { ok: false, reason: 'date_in_past', message: 'until must be in the future.' };
+    if (t - now.getTime() > SNOOZE_MAX_DAYS * 86_400_000) return { ok: false, reason: 'too_far', message: `A snooze is at most ${SNOOZE_MAX_DAYS} days.` };
+    until = new Date(t).toISOString();
+  }
+  const r = await q(`UPDATE engine_nudges SET snoozed_until = $2 WHERE nudge_id = $1 AND status <> 'closed'`, [id, until]);
+  if (!r.rowCount) return { ok: false, reason: 'not_open', message: `${id} is not an open nudge.` };
+  return { ok: true, nudge_id: id, snoozed_until: until };
 }

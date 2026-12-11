@@ -1,0 +1,80 @@
+/**
+ * The Nudge store's person-only tools (11 Dec 2026, Destiny; SOP 38e146fc, LOOP-1796928392188-BD8Y).
+ * Write connection only, in no agent's scope, refused on any agent token, Destiny or Jason, audited kind `nudges`.
+ *   close_nudge      closes on a proof link, or Destiny or Jason with a reason of 8+ characters. A Slack reply is never proof.
+ *   snooze_nudge     pauses the 24/72/168 cadence until a date (30 days at most), or clears the pause.
+ *   run_nudge_sweep  one pass of the reminders and escalation. dry_run by default; not on any timer.
+ */
+import * as nudges from '../nudges';
+import * as sweepMod from '../nudgeSweep';
+import { ADMIN_IDS } from '../writeGuards';
+import { auditClose, auditOpen } from './writeTools';
+import type { ToolDefinition } from './tools';
+
+const ANN = (title: string, open: boolean) => ({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: open, title });
+
+type Gate = { requester: string } | { refusal: Record<string, unknown> };
+function gate(args: Record<string, unknown>, deps: { agent?: string | null }, what: string): Gate {
+  const requester = typeof args.requester_user_id === 'string' ? args.requester_user_id.trim().toUpperCase() : '';
+  if (deps.agent) return { refusal: { ok: false, reason: 'agent_not_permitted', message: `${what} is a person's call, through the connector.` } };
+  if (!ADMIN_IDS.includes(requester)) return { refusal: { ok: false, reason: 'not_permitted', message: `Only Destiny or Jason can ${what}.` } };
+  return { requester };
+}
+
+export const closeNudge: ToolDefinition = {
+  name: 'close_nudge',
+  description: 'Close one tracked nudge (NUD-...) on proof: proof_link (an https link to where the work is shown), or no link and a reason of 8 characters or more. A Slack reply alone is never proof. Destiny or Jason as requester, not on an agent token. dry_run checks and writes nothing.',
+  inputSchema: { type: 'object', properties: { nudge_id: { type: 'string' }, proof_link: { type: 'string' }, reason: { type: 'string' }, requester_user_id: { type: 'string' }, dry_run: { type: 'boolean' } }, required: ['nudge_id', 'requester_user_id'], additionalProperties: false },
+  annotations: ANN('Close a nudge on proof', false),
+  handler: async (args, deps) => {
+    const g = gate(args, deps, 'close a nudge');
+    if ('refusal' in g) return g.refusal;
+    const id = String(args.nudge_id ?? '').trim();
+    const dry = args.dry_run === true;
+    const audit = await auditOpen({ tool: 'close_nudge', args, access: deps.access, kind: 'nudges', requester: g.requester, dry_run: dry });
+    const proof = typeof args.proof_link === 'string' ? args.proof_link : null;
+    const reason = typeof args.reason === 'string' ? args.reason : null;
+    const chk = nudges.closeCheck(g.requester, proof, reason);
+    if (!chk.ok || dry) {
+      await auditClose(audit, { outcome: dry ? 'dry_run' : 'refused', detail: chk.ok ? 'would close' : chk.reason, natural_id: id });
+      return chk.ok ? { ok: true, dry_run: true, would_close: id } : { ok: false, reason: 'proof_required', message: chk.reason, audit_id: audit };
+    }
+    const r = await nudges.closeNudge({ nudge_id: id, by: g.requester, proof, reason });
+    await auditClose(audit, { outcome: r.ok ? 'updated' : 'refused', detail: r.ok ? `closed by ${g.requester}` : r.message, natural_id: id });
+    return { ...r, audit_id: audit };
+  },
+};
+
+export const snoozeNudge: ToolDefinition = {
+  name: 'snooze_nudge',
+  description: 'Pause the reminder and escalation cadence of one tracked nudge until a date (until, YYYY-MM-DD or a timestamp with its zone, at most 30 days ahead), or end the pause with clear: true. Destiny or Jason as requester, not on an agent token.',
+  inputSchema: { type: 'object', properties: { nudge_id: { type: 'string' }, until: { type: 'string' }, clear: { type: 'boolean' }, requester_user_id: { type: 'string' } }, required: ['nudge_id', 'requester_user_id'], additionalProperties: false },
+  annotations: ANN('Snooze a nudge', false),
+  handler: async (args, deps) => {
+    const g = gate(args, deps, 'snooze a nudge');
+    if ('refusal' in g) return g.refusal;
+    const id = String(args.nudge_id ?? '').trim();
+    const audit = await auditOpen({ tool: 'snooze_nudge', args, access: deps.access, kind: 'nudges', requester: g.requester, dry_run: false });
+    const r = await nudges.snoozeNudge({ nudge_id: id, until: typeof args.until === 'string' ? args.until : null, clear: args.clear === true });
+    await auditClose(audit, { outcome: r.ok ? 'updated' : 'refused', detail: r.ok ? `snoozed_until ${r.snoozed_until ?? 'cleared'}` : r.message, natural_id: id });
+    return { ...r, audit_id: audit };
+  },
+};
+
+export const runNudgeSweep: ToolDefinition = {
+  name: 'run_nudge_sweep',
+  description: 'Run the nudge reminder and escalation pass now. dry_run (the default) lists what it would send and what is held_by_guardrail (Jegan, Kavin and the Stage 1 gate loops H9KF and L4WA are never sent automatically) and sends and writes nothing; dry_run false sends reminder 1 at 24 hours after due, reminder 2 at 72, escalation at 168 as Bays. Nothing runs this on a timer. Destiny or Jason as requester, not on an agent token.',
+  inputSchema: { type: 'object', properties: { requester_user_id: { type: 'string' }, dry_run: { type: 'boolean' } }, required: ['requester_user_id'], additionalProperties: false },
+  annotations: ANN('Run the nudge sweep', true),
+  handler: async (args, deps) => {
+    const g = gate(args, deps, 'run the nudge sweep');
+    if ('refusal' in g) return g.refusal;
+    const dry = args.dry_run !== false;
+    const audit = await auditOpen({ tool: 'run_nudge_sweep', args, access: deps.access, kind: 'nudges', requester: g.requester, dry_run: dry });
+    const r = await sweepMod.sweep({ dry_run: dry });
+    await auditClose(audit, { outcome: dry ? 'dry_run' : 'updated', detail: JSON.stringify({ would_send: r.would_send.length, held: r.held_by_guardrail.length, sent: r.sent.length, failed: r.failed.length }).slice(0, 400) });
+    return { ...r, audit_id: audit };
+  },
+};
+
+export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, snoozeNudge, runNudgeSweep];

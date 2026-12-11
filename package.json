@@ -198,6 +198,7 @@
     "test:outside-sources": "npm run build:server --silent && node server/test/outside-sources.test.cjs",
     "test:genie-note-only": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-note-only.test.cjs",
     "test:nudges": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudges.test.cjs",
+    "test:nudge-sweep": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudge-sweep.test.cjs",
     "test:genie-approval-edit": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-approval-edit.test.cjs",
     "test:build-trail": "npm run build:server --silent && node server/test/build-trail.test.cjs",
     "test:monitoring-notify": "npm run build:server --silent && node server/test/monitoring-notify.test.cjs",
