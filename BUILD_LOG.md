@@ -17755,3 +17755,10 @@ Files:      server/src/writeGuards.ts (closeRationaleCheck, close_rationale_miss
 Problem:    Closing a loop over MCP needed only a reason on the audit line. Nothing required evidence a person could open or the assumptions the close rested on.
 Fix:        Closing a loop (Status to Closed) over MCP, by an agent or a person, is refused close_rationale_missing unless the same write carries Close Why (20+ characters), Close Evidence (an id, audit, execution or run number, PR, commit or link) and Close Assumptions (or "none"). One rule on the one MCP write path, so Slack, Genie, Bays and the connector meet it alike. The three fields are new field names kept on the loop.
 Decision:   Not covered: the dashboard page's own close button, and n8n's POST and PATCH on /api/engine/loops, which do not go through planUpdate. Genie's Approve card pop-up does not ask for the three fields yet. Not run live yet.
+
+## 2026-12-11 16:55 — Nudge lane: used / not used and why, with the debrief (gate BG-1796996436604-LHWC, loop BD8Y)
+Intent:     Jason (DM, 11 Dec): Genie Builder v1 on the nudge lane records whether a builder used the nudge and, if not, why, and enforces a debrief, so the pattern can be refined.
+Files:      server/src/migrations.ts (238), server/src/nudges.ts, server/src/mcp/nudgeTools.ts, server/src/mcp/tools.ts, server/src/mcp/index.ts (Bays' and so Genie's scope), server/src/intentCheck.ts, server/test/nudges.test.cjs
+Problem:    close_nudge is person-only, so the person a nudge reached had no way to say what happened to it, and nothing counted answers apart from silence.
+Fix:        record_nudge_outcome (acted needs proof and debrief {done, next, open_concerns}; not_acted needs why and a category; both need source_link, the person's own Slack message; only the recipient, Destiny or Jason; acted moves to acked, closing stays on proof) and read_nudge_outcomes (counts acted, not acted by category, no answer yet).
+Decision:   An outcome is the person's statement and is intent-checked; silence is never counted as either outcome. Not proven live yet: no real nudge has had an outcome recorded.

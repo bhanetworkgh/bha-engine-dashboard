@@ -81,7 +81,7 @@ import { BEFG_GUARD_READ_TOOLS } from './befgGuardTools';
 import { SIT_WRITE_TOOLS } from './sitTools';
 import { RUN_STATE_READ_TOOLS, RUN_STATE_WRITE_TOOLS } from './runStateTools';
 import { P1_FAILURE_READ_TOOLS, P1_FAILURE_WRITE_TOOLS } from './p1FailureTools';
-import { NUDGE_STORE_WRITE_TOOLS } from './nudgeTools';
+import { NUDGE_STORE_READ_TOOLS, NUDGE_STORE_WRITE_TOOLS } from './nudgeTools';
 import { ESSENCE_READ_TOOLS, ESSENCE_WRITE_TOOLS } from './essenceTools';
 import { HELP_READ_TOOLS, HELP_WRITE_TOOLS } from './helpPageTools';
 import { OUTSIDE_READ_TOOLS, OUTSIDE_SOURCE_READ_TOOLS, OUTSIDE_SOURCE_WRITE_TOOLS } from './outsideDigestTools';
@@ -1189,6 +1189,7 @@ export const TOOLS: ToolDefinition[] = [
   ...GENIE_BUILDER_READ_TOOLS,
   ...RUN_STATE_READ_TOOLS,
   ...P1_FAILURE_READ_TOOLS,
+  ...NUDGE_STORE_READ_TOOLS,
   ...HELP_READ_TOOLS,
   ...OUTSIDE_READ_TOOLS,
   ...OUTSIDE_SOURCE_READ_TOOLS,

@@ -194,3 +194,128 @@ export async function snoozeNudge(
   if (!r.rowCount) return { ok: false, reason: 'not_open', message: `${id} is not an open nudge.` };
   return { ok: true, nudge_id: id, snoozed_until: until };
 }
+
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Used / not used, and why (11 Dec 2026, Destiny; Jason: "records whether they used it, and if not, why", so Genie
+// Builder v1 can be refined from what builders actually do). One outcome per nudge:
+//   acted      the person did what the nudge asked. Needs a debrief (what was done, the proof, what happens next, open
+//              concerns), because a nudge answered with "done" and nothing to open is the failure this record ends.
+//   not_acted  the person did not, and says why, with one category so the reasons can be counted.
+// It is the person's own statement: written by them, or by Genie from their message, which it must link (source_link).
+// Never inferred from silence: a nudge nobody answered has no outcome and is counted as such.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const NOT_ACTED_CATEGORIES = ['no_time', 'unclear_ask', 'blocked_by_other', 'disagree', 'already_done', 'wrong_person', 'other'] as const;
+export type NotActedCategory = (typeof NOT_ACTED_CATEGORIES)[number];
+export const OUTCOME_RULE = { why_min: 15, done_min: 10, next_min: 4, concerns_min: 4, max: 1_000 } as const;
+
+const PROOF_REF = /^(https?:\/\/\S+|(?:EV|INC|LOOP|DW|CODEX|TASK|APR|REP)-[A-Za-z0-9._-]+|PR #\d+|#\d+|[0-9a-f]{7,40})$/;
+const SLACK_LINK = /^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d{10,}/;
+
+export type OutcomeInput = {
+  outcome: unknown;
+  category?: unknown;
+  why?: unknown;
+  proof?: unknown;
+  debrief?: unknown;
+  source_link?: unknown;
+};
+
+export type Outcome =
+  | { ok: true; outcome: 'acted'; why: string; proof: string; debrief: { done: string; next: string; open_concerns: string } ; source_link: string }
+  | { ok: true; outcome: 'not_acted'; why: string; category: NotActedCategory; source_link: string }
+  | { ok: false; reason: string; message: string };
+
+const s = (v: unknown, n: number = OUTCOME_RULE.max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+
+/** Checks what a person (or Genie, from their message) says happened to a nudge. Pure. */
+export function checkOutcome(a: OutcomeInput): Outcome {
+  const outcome = s(a.outcome, 20);
+  const source = s(a.source_link, 300);
+  if (!SLACK_LINK.test(source)) return { ok: false, reason: 'source_link_required', message: "source_link is the Slack link to the person's own message saying this. An outcome is their statement, never inferred from silence." };
+  if (outcome === 'acted') {
+    const d = (a.debrief && typeof a.debrief === 'object' ? a.debrief : {}) as Record<string, unknown>;
+    const done = s(d.done);
+    const next = s(d.next);
+    const concerns = s(d.open_concerns);
+    const proof = s(a.proof, 300);
+    if (done.length < OUTCOME_RULE.done_min) return { ok: false, reason: 'debrief_incomplete', message: `debrief.done: what was done, ${OUTCOME_RULE.done_min} characters or more.` };
+    if (!PROOF_REF.test(proof)) return { ok: false, reason: 'proof_required', message: 'proof: a link to where it is shown, or an id (EV-, INC-, LOOP-, DW-, CODEX-, a PR number or a commit). Slack words alone are not proof.' };
+    if (next.length < OUTCOME_RULE.next_min) return { ok: false, reason: 'debrief_incomplete', message: 'debrief.next: what happens next and who owns it, with a LOOP-, PR or DW id, or "nothing".' };
+    if (concerns.length < OUTCOME_RULE.concerns_min) return { ok: false, reason: 'debrief_incomplete', message: 'debrief.open_concerns: what is still worrying, or "none".' };
+    return { ok: true, outcome: 'acted', why: done, proof, debrief: { done, next, open_concerns: concerns }, source_link: source };
+  }
+  if (outcome === 'not_acted') {
+    const why = s(a.why);
+    const category = s(a.category, 40) as NotActedCategory;
+    if (why.length < OUTCOME_RULE.why_min) return { ok: false, reason: 'why_required', message: `why: the reason it was not done, in the person's words, ${OUTCOME_RULE.why_min} characters or more.` };
+    if (!(NOT_ACTED_CATEGORIES as readonly string[]).includes(category)) return { ok: false, reason: 'category_required', message: `category is one of ${NOT_ACTED_CATEGORIES.join(', ')}.` };
+    return { ok: true, outcome: 'not_acted', why, category, source_link: source };
+  }
+  return { ok: false, reason: 'bad_outcome', message: 'outcome is acted or not_acted.' };
+}
+
+/** Who may state an outcome: the person the nudge reached, Destiny or Jason. Pure. */
+export function mayState(by: string, recipient: string): boolean {
+  return by === recipient || (RULE.closers as readonly string[]).includes(by);
+}
+
+/** Records one outcome on an open or acked nudge. An acted outcome moves it to acked; closing stays on proof (closeNudge). */
+export async function recordOutcome(
+  a: { nudge_id: string; by: string; checked: Extract<Outcome, { ok: true }> },
+  db: DbLike | null = null,
+): Promise<{ ok: true; nudge_id: string; outcome: string; status: string } | { ok: false; reason: string; message: string }> {
+  const q = db ? db.query.bind(db) : query;
+  const id = a.nudge_id.trim();
+  const cur = await q<{ status: string; recipient_slack_id: string; outcome: string | null }>(`SELECT status, recipient_slack_id, outcome FROM engine_nudges WHERE nudge_id = $1`, [id]);
+  const row = cur.rows[0];
+  if (!row) return { ok: false, reason: 'not_found', message: `No nudge ${id}.` };
+  if (row.status === 'closed') return { ok: false, reason: 'already_closed', message: `${id} is closed.` };
+  if (!mayState(a.by, row.recipient_slack_id)) return { ok: false, reason: 'not_permitted', message: 'Only the person the nudge reached, Destiny or Jason states what happened to it.' };
+  const c = a.checked;
+  const status = c.outcome === 'acted' ? 'acked' : row.status;
+  const r = await q(
+    `UPDATE engine_nudges SET outcome = $2, outcome_category = $3, outcome_why = $4, outcome_by = $5, outcome_at = now(), outcome_source = $6, debrief = $7::jsonb, status = $8,
+            close_proof = COALESCE(close_proof, $9)
+      WHERE nudge_id = $1 AND status <> 'closed'`,
+    [id, c.outcome, c.outcome === 'not_acted' ? c.category : null, c.why, a.by, c.source_link, c.outcome === 'acted' ? JSON.stringify(c.debrief) : null, status, c.outcome === 'acted' ? c.proof : null],
+  );
+  if (!r.rowCount) return { ok: false, reason: 'already_closed', message: `${id} was closed a moment ago.` };
+  return { ok: true, nudge_id: id, outcome: c.outcome, status };
+}
+
+/** Counts for refining the nudge pattern: used, not used by category, and nothing said yet. Reads only. */
+export async function outcomeSummary(o: { days?: number; limit?: number } = {}, db: DbLike | null = null): Promise<Record<string, unknown>> {
+  const q = db ? db.query.bind(db) : query;
+  const days = Math.max(1, Math.min(365, Math.trunc(o.days ?? 30)));
+  const counts = await q<{ outcome: string | null; category: string | null; n: string }>(
+    `SELECT outcome, outcome_category AS category, count(*) AS n FROM engine_nudges WHERE sent_at > now() - ($1 || ' days')::interval GROUP BY 1, 2 ORDER BY 3 DESC`,
+    [String(days)],
+  );
+  const recent = await q<Record<string, unknown>>(
+    `SELECT nudge_id, recipient_slack_id, outcome, outcome_category, left(outcome_why, 300) AS why, outcome_at, outcome_source
+       FROM engine_nudges WHERE outcome IS NOT NULL AND outcome_at > now() - ($1 || ' days')::interval ORDER BY outcome_at DESC LIMIT $2`,
+    [String(days), Math.max(1, Math.min(50, Math.trunc(o.limit ?? 15)))],
+  );
+  let acted = 0, notActed = 0, silent = 0;
+  const byCategory: Record<string, number> = {};
+  for (const r of counts.rows) {
+    const n = Number(r.n);
+    if (r.outcome === 'acted') acted += n;
+    else if (r.outcome === 'not_acted') { notActed += n; byCategory[r.category ?? 'other'] = (byCategory[r.category ?? 'other'] ?? 0) + n; }
+    else silent += n;
+  }
+  const total = acted + notActed + silent;
+  return {
+    ok: true,
+    window_days: days,
+    nudges: total,
+    acted,
+    not_acted: notActed,
+    no_answer_yet: silent,
+    not_acted_by_category: byCategory,
+    recent: recent.rows,
+    note: 'no_answer_yet is nudges nobody has stated an outcome for. It is not counted as acted or as not acted.',
+  };
+}

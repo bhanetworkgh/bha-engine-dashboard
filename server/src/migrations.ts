@@ -6226,6 +6226,23 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE INDEX IF NOT EXISTS engine_nudges_recipient ON engine_nudges (recipient_slack_id, status)`,
     ],
   },
+  {
+    // 11 Dec 2026, Destiny (Jason, DM 1796993100: Genie Builder v1 on the nudge lane records whether a builder used the
+    // nudge, and if not why, so the pattern can be refined; SOP 38e146fc). One outcome per nudge, written by the person
+    // it reached or by Genie from their own words (source_link), never inferred.
+    id: 238,
+    name: 'engine_nudges: used / not used and why, with the debrief (11 Dec 2026, Destiny)',
+    statements: [
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS outcome text CHECK (outcome IS NULL OR outcome IN ('acted', 'not_acted'))`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS outcome_category text`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS outcome_why text`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS outcome_by text`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS outcome_at timestamptz`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS outcome_source text`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS debrief jsonb`,
+      `CREATE INDEX IF NOT EXISTS engine_nudges_outcome ON engine_nudges (outcome) WHERE outcome IS NOT NULL`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

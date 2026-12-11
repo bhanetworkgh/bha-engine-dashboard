@@ -4,6 +4,9 @@
  *   close_nudge      closes on a proof link, or Destiny or Jason with a reason of 8+ characters. A Slack reply is never proof.
  *   snooze_nudge     pauses the 24/72/168 cadence until a date (30 days at most), or clears the pause.
  *   run_nudge_sweep  one pass of the reminders and escalation. dry_run by default; not on any timer.
+ *   record_nudge_outcome  (not person-only) what happened to a nudge, from the person's own message: acted with a debrief and proof,
+ *                    or not_acted with a category and why. In Bays' and so Genie's scope, intent-checked.
+ *   read_nudge_outcomes   (read) used / not used by category, for refining the pattern.
  */
 import * as nudges from '../nudges';
 import * as sweepMod from '../nudgeSweep';
@@ -77,4 +80,54 @@ export const runNudgeSweep: ToolDefinition = {
   },
 };
 
-export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, snoozeNudge, runNudgeSweep];
+export const recordNudgeOutcome: ToolDefinition = {
+  name: 'record_nudge_outcome',
+  description: "Record what happened to one tracked nudge (NUD-...), from the person's own words: acted (needs proof, a link or an id, and debrief {done, next, open_concerns}) or not_acted (needs why, 15+ characters, and category: no_time, unclear_ask, blocked_by_other, disagree, already_done, wrong_person, other). source_link is the Slack link to their message saying it. requester_user_id is the person it reached, or Destiny or Jason. Never inferred from silence. An acted nudge moves to acked; it closes only on proof (close_nudge). dry_run checks and writes nothing.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      nudge_id: { type: 'string' },
+      outcome: { type: 'string', enum: ['acted', 'not_acted'] },
+      category: { type: 'string', enum: [...nudges.NOT_ACTED_CATEGORIES] },
+      why: { type: 'string', description: 'not_acted: the reason, in the person\'s words.' },
+      proof: { type: 'string', description: 'acted: a link or an id (EV-, INC-, LOOP-, DW-, CODEX-, PR #n, a commit).' },
+      debrief: { type: 'object', properties: { done: { type: 'string' }, next: { type: 'string' }, open_concerns: { type: 'string' } }, additionalProperties: false },
+      source_link: { type: 'string', description: "Slack link to the person's own message." },
+      requester_user_id: { type: 'string', description: 'Slack id of the person it reached, or Destiny or Jason.' },
+      dry_run: { type: 'boolean' },
+      ask: { type: 'object', properties: { channel_id: { type: 'string' }, thread_ts: { type: 'string' }, message_ts: { type: 'string' } }, additionalProperties: false },
+    },
+    required: ['nudge_id', 'outcome', 'source_link', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Record what happened to a nudge' },
+  handler: async (args, deps) => {
+    const requester = typeof args.requester_user_id === 'string' ? args.requester_user_id.trim().toUpperCase() : '';
+    const id = String(args.nudge_id ?? '').trim();
+    const dry = args.dry_run === true;
+    const audit = await auditOpen({ tool: 'record_nudge_outcome', args, access: deps.access, kind: 'nudges', requester, dry_run: dry });
+    const checked = nudges.checkOutcome({ outcome: args.outcome, category: args.category, why: args.why, proof: args.proof, debrief: args.debrief, source_link: args.source_link });
+    if (!checked.ok) {
+      await auditClose(audit, { outcome: 'refused', detail: checked.reason, natural_id: id });
+      return { ok: false, reason: checked.reason, message: checked.message, written: false, audit_id: audit };
+    }
+    if (dry) {
+      await auditClose(audit, { outcome: 'dry_run', detail: `would record ${checked.outcome}`, natural_id: id });
+      return { ok: true, dry_run: true, would_record: checked.outcome, nudge_id: id };
+    }
+    const r = await nudges.recordOutcome({ nudge_id: id, by: requester, checked });
+    await auditClose(audit, { outcome: r.ok ? 'updated' : 'refused', detail: r.ok ? `${r.outcome} by ${requester}` : r.message, natural_id: id });
+    return { ...r, written: r.ok, audit_id: audit };
+  },
+};
+
+export const readNudgeOutcomes: ToolDefinition = {
+  name: 'read_nudge_outcomes',
+  description: 'How nudges are landing, for refining the nudge pattern: in the last days (30 by default, 365 at most), how many were acted on, not acted on (by category), and not answered yet, with the most recent reasons. Silence is counted as no_answer_yet, never as acted or not acted. Read only.',
+  inputSchema: { type: 'object', properties: { days: { type: 'number' }, limit: { type: 'number' } }, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read nudge outcomes' },
+  handler: async (args) => nudges.outcomeSummary({ days: typeof args.days === 'number' ? args.days : undefined, limit: typeof args.limit === 'number' ? args.limit : undefined }),
+};
+
+export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, snoozeNudge, runNudgeSweep, recordNudgeOutcome];
+export const NUDGE_STORE_READ_TOOLS: ToolDefinition[] = [readNudgeOutcomes];

@@ -67,5 +67,48 @@ ok('a nudge closes on a proof link, or Destiny or Jason with a reason; a Slack r
   assert.deepEqual(seen[0][1][2], ['pending', 'sent', 'acked']);
   assert.equal((await n.openFor([], t, db)).size, 0);
   ok('the open-nudge lookup matches recipient, checklist, open states and any shared loop');
+
+  // --- used / not used, and why (11 Dec 2026) ---
+  const SL = 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796994204210539';
+  assert.equal(n.checkOutcome({ outcome: 'acted', source_link: 'not a link', proof: 'https://github.com/x/y/pull/1', debrief: { done: 'merged the PR for X', next: 'none', open_concerns: 'none' } }).reason, 'source_link_required');
+  assert.equal(n.checkOutcome({ outcome: 'maybe', source_link: SL }).reason, 'bad_outcome');
+  assert.equal(n.checkOutcome({ outcome: 'acted', source_link: SL, proof: 'done', debrief: { done: 'merged the PR for X', next: 'none', open_concerns: 'none' } }).reason, 'proof_required');
+  assert.equal(n.checkOutcome({ outcome: 'acted', source_link: SL, proof: 'LOOP-1796928392188-BD8Y', debrief: { done: 'short', next: 'none', open_concerns: 'none' } }).reason, 'debrief_incomplete');
+  assert.equal(n.checkOutcome({ outcome: 'acted', source_link: SL, proof: 'LOOP-1796928392188-BD8Y', debrief: { done: 'merged the PR for the nudge store', open_concerns: 'none' } }).reason, 'debrief_incomplete');
+  const acted = n.checkOutcome({ outcome: 'acted', source_link: SL, proof: 'https://github.com/x/y/pull/1', debrief: { done: 'merged the PR for the nudge store', next: 'Destiny to review LOOP-1796928392188-BD8Y', open_concerns: 'none' } });
+  assert.equal(acted.ok, true);
+  assert.equal(acted.outcome, 'acted');
+  assert.equal(n.checkOutcome({ outcome: 'not_acted', source_link: SL, why: 'no time', category: 'no_time' }).reason, 'why_required');
+  assert.equal(n.checkOutcome({ outcome: 'not_acted', source_link: SL, why: 'I did not understand what was being asked of me', category: 'because' }).reason, 'category_required');
+  const notActed = n.checkOutcome({ outcome: 'not_acted', source_link: SL, why: 'I did not understand what was being asked of me', category: 'unclear_ask' });
+  assert.equal(notActed.ok, true);
+  assert.equal(notActed.category, 'unclear_ask');
+  ok('an outcome is the person\'s own stated words with a Slack link: acted needs proof and a full debrief, not_acted needs a reason and a category');
+
+  assert.equal(n.mayState('U0AAAAAAA', 'U0AAAAAAA'), true);
+  assert.equal(n.mayState('U0AEW3TBYH1', 'U0AAAAAAA'), true);
+  assert.equal(n.mayState('U0BBBBBBB', 'U0AAAAAAA'), false);
+  const calls = [];
+  const odb = (status, recipient) => ({ query: async (sql, vals) => { calls.push([sql, vals]); return /SELECT status/.test(sql) ? { rows: status ? [{ status, recipient_slack_id: recipient, outcome: null }] : [], rowCount: status ? 1 : 0 } : { rows: [], rowCount: 1 }; } });
+  assert.equal((await n.recordOutcome({ nudge_id: 'NUD-9', by: 'U0AAAAAAA', checked: acted }, odb(null, 'U0AAAAAAA'))).reason, 'not_found');
+  assert.equal((await n.recordOutcome({ nudge_id: 'NUD-1', by: 'U0AAAAAAA', checked: acted }, odb('closed', 'U0AAAAAAA'))).reason, 'already_closed');
+  assert.equal((await n.recordOutcome({ nudge_id: 'NUD-1', by: 'U0BBBBBBB', checked: acted }, odb('sent', 'U0AAAAAAA'))).reason, 'not_permitted');
+  const rec = await n.recordOutcome({ nudge_id: 'NUD-1', by: 'U0AAAAAAA', checked: acted }, odb('sent', 'U0AAAAAAA'));
+  assert.equal(rec.ok, true);
+  assert.equal(rec.status, 'acked');
+  const upd = calls.filter(([q]) => /UPDATE engine_nudges SET outcome/.test(q)).pop();
+  assert.equal(upd[1][1], 'acted');
+  const recN = await n.recordOutcome({ nudge_id: 'NUD-1', by: 'U0AAAAAAA', checked: notActed }, odb('sent', 'U0AAAAAAA'));
+  assert.equal(recN.status, 'sent');
+  ok('only the person it reached, Destiny or Jason states an outcome; acted moves a nudge to acked, not_acted leaves it open; a closed or unknown nudge is refused');
+
+  const sdb = { query: async (sql) => (/GROUP BY/.test(sql) ? { rows: [{ outcome: 'acted', category: null, n: '3' }, { outcome: 'not_acted', category: 'unclear_ask', n: '2' }, { outcome: null, category: null, n: '5' }] } : { rows: [] }) };
+  const sum = await n.outcomeSummary({ days: 30 }, sdb);
+  assert.equal(sum.nudges, 10);
+  assert.equal(sum.acted, 3);
+  assert.equal(sum.not_acted, 2);
+  assert.equal(sum.no_answer_yet, 5);
+  assert.deepEqual(sum.not_acted_by_category, { unclear_ask: 2 });
+  ok('the summary counts silence apart from acted and not acted');
   console.log(`\n${c} checks passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

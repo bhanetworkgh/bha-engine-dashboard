@@ -186,6 +186,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'read_slack_file', 'share_doc', 'grant_drive_access', 'create_doc', 'send_nudge', 'post_file',
         // 2026-12-04 (Destiny): a nudge on everything a person holds, the complete list built in code.
         'nudge_outstanding',
+        // 2026-12-11 (Destiny; Jason on Genie Builder v1): what happened to a nudge, in the person's own words, and how nudges land.
+        'record_nudge_outcome', 'read_nudge_outcomes',
         'create_client_report_doc', 'get_execution_quota',
         // 2026-10-07: speech to text for a voice note or audio file (834A).
         'transcribe_slack_audio',
