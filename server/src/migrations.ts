@@ -6275,6 +6275,62 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        )`,
     ],
   },
+  {
+    // 12 Dec 2026, Destiny (Jason in C0ASMPYQLG3 1797033067.209039, LOOP-1796928375588-RXRS, doctrine audit 12967): the
+    // Milestone model. One table, five stored statuses, every change a history line that a trigger keeps from being edited.
+    id: 240,
+    name: 'engine_milestones and engine_milestone_history: the Milestone model (12 Dec 2026, Destiny; RXRS)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_milestones (
+         milestone_id    text PRIMARY KEY,
+         name            text NOT NULL,
+         type            text NOT NULL CHECK (type IN ('pilot_gate','external_commitment','runway_deliverable')),
+         gate_id         text CHECK (gate_id IS NULL OR gate_id IN ('STAGE1_PASSED','CHARGE_GATE_OPEN')),
+         target_kind     text NOT NULL CHECK (target_kind IN ('date','window')),
+         target_date     date,
+         window_start    date,
+         window_end      date,
+         owner_slack_id  text NOT NULL,
+         linked_loops    text[] NOT NULL DEFAULT '{}',
+         linked_watches  text[] NOT NULL DEFAULT '{}',
+         status          text NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','at_risk','met','missed','dropped')),
+         status_reason   text,
+         proposed_ns     boolean NOT NULL DEFAULT true,
+         created_by      text NOT NULL,
+         created_at      timestamptz NOT NULL DEFAULT now(),
+         updated_at      timestamptz NOT NULL DEFAULT now(),
+         last_checked_at timestamptz,
+         CHECK ((target_kind = 'date' AND target_date IS NOT NULL AND window_start IS NULL AND window_end IS NULL)
+             OR (target_kind = 'window' AND target_date IS NULL AND window_start IS NOT NULL AND window_end IS NOT NULL AND window_start <= window_end)),
+         CHECK (status NOT IN ('at_risk','dropped','missed') OR length(coalesce(status_reason, '')) >= 15)
+       )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_milestones_name ON engine_milestones (lower(name))`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_milestones_gate ON engine_milestones (gate_id) WHERE gate_id IS NOT NULL AND status <> 'dropped'`,
+      `CREATE INDEX IF NOT EXISTS engine_milestones_status ON engine_milestones (status, target_date)`,
+      `CREATE TABLE IF NOT EXISTS engine_milestone_history (
+         id           bigserial PRIMARY KEY,
+         milestone_id text NOT NULL REFERENCES engine_milestones (milestone_id),
+         at           timestamptz NOT NULL DEFAULT now(),
+         changed_by   text NOT NULL,
+         change       text NOT NULL,
+         from_value   jsonb,
+         to_value     jsonb,
+         reason       text,
+         audit_id     bigint
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_milestone_history_ms ON engine_milestone_history (milestone_id, id)`,
+      `CREATE OR REPLACE FUNCTION engine_milestone_history_immutable() RETURNS trigger AS $$
+       BEGIN RAISE EXCEPTION 'engine_milestone_history is append-only'; END $$ LANGUAGE plpgsql`,
+      `DROP TRIGGER IF EXISTS engine_milestone_history_no_edit ON engine_milestone_history`,
+      `CREATE TRIGGER engine_milestone_history_no_edit BEFORE UPDATE OR DELETE ON engine_milestone_history
+         FOR EACH ROW EXECUTE FUNCTION engine_milestone_history_immutable()`,
+      `CREATE OR REPLACE FUNCTION engine_milestones_no_delete() RETURNS trigger AS $$
+       BEGIN RAISE EXCEPTION 'a milestone is dropped, never deleted'; END $$ LANGUAGE plpgsql`,
+      `DROP TRIGGER IF EXISTS engine_milestones_keep ON engine_milestones`,
+      `CREATE TRIGGER engine_milestones_keep BEFORE DELETE ON engine_milestones
+         FOR EACH ROW EXECUTE FUNCTION engine_milestones_no_delete()`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

@@ -106,6 +106,8 @@ jobs:
       # 12 Dec 2026 (APA3): a loop closes itself once every decision it lists is on record by Jason or Destiny. Pure.
       - run: npm run test:decision-close
       - run: npm run test:nudge-sweep
+      # 12 Dec 2026 (RXRS): the Milestone model's rules and store. Pure.
+      - run: npm run test:milestones
       - run: npm run test:nudge-retry
       - run: npm run test:healing-lanes
       - run: npm run test:reading-offsets
