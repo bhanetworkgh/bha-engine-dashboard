@@ -50,6 +50,19 @@ assert.equal(both.passed, true);
 assert.equal(b.stage1Passed([{ object_id: 'VFS1-1', status: 'passed', loop_ref: null }]).passed, false);
 ok('STAGE1_PASSED only when a real passed record names each of H9KF and L4WA');
 
+{
+  const wc6t = { object_id: 'VFS1-1796112601844-WC6T', status: 'in_progress', loop_ref: 'LOOP-1791587880697-L4WA' };
+  const s1 = b.stage1Passed([wc6t]);
+  const why = b.stage1Reason({ status: 'Open', due: '2026-12-13' }, [wc6t], s1.per_loop);
+  assert.match(why, /^Anchor TU4O v1 \(LOOP-1791428275782-TU4O, Open, due 2026-12-13\): no Stage 1 record filed under it yet\./);
+  assert.match(why, /Before TU4O v1 \(history\): H9KF: no real Stage 1 record names this loop; L4WA: VFS1-1796112601844-WC6T in_progress\.$/);
+  const under = { object_id: 'VFS1-2', status: 'in_progress', loop_ref: 'LOOP-1791428275782-TU4O' };
+  assert.match(b.stage1Reason({ status: 'Open', due: null }, [under, wc6t], b.stage1Passed([under, wc6t]).per_loop), /Open\): VFS1-2 in_progress\./);
+  assert.match(b.stage1Reason(null, [], b.stage1Passed([]).per_loop), /could not be read/);
+  assert.equal(b.stage1Passed([wc6t]).passed, false);
+  ok('STAGE1_PASSED names TU4O v1 as its anchor first, lists WC6T as history, and is still true only on a passed record for each rack');
+}
+
 const items = [item('X', true, 'BLOCKS_PILOT_1'), item('Y', false, 'BLOCKS_PILOT_1'), item('Z', true, 'BLOCKS_PILOT_1', { section: null })];
 const secs = b.bySection(items);
 assert.equal(secs.length, 8);
