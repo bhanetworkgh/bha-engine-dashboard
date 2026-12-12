@@ -11,6 +11,7 @@ import * as knowledge from '../knowledgeCapture';
 import * as mirror from '../mirror';
 import { auditClose, auditOpen } from './writeTools';
 import { pageList } from '../buildGate';
+import { shared } from '../singleFlight';
 import type { ToolDefinition } from './tools';
 
 /**
@@ -61,7 +62,15 @@ export const readIncomeBoard: ToolDefinition = {
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read the Production-Income Board' },
   handler: async (args, deps) => {
     const t0 = Date.now();
-    const [r, all, kc] = await Promise.all([board.read(), board.blockers(), knowledge.read()]);
+    // One build for every caller (12 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1797007208.883139): Genie asked for
+    // several parts at once on 11 Dec, each built the whole board on its own, and three came back "Connection closed"
+    // with blocked_loops at 40 of 91. The page's own keys are used, so parts asked together, and the page, share one
+    // read; a change on the events bus still starts a fresh one.
+    const [r, all, kc] = await Promise.all([
+      shared('income-board', () => board.read()),
+      shared('income-board-blockers', () => board.blockers()),
+      shared('income-board-knowledge', () => knowledge.read()),
+    ]);
     const owner = typeof args.blocked_owner === 'string' && args.blocked_owner.trim() ? args.blocked_owner : null;
     const blocked = args.full === true ? all : owner ? board.ownerBlockers(all, owner) : board.shortBlockers(all);
     // Paging (8 Dec 2026, Jason's v1 refinement plan, C0CMPB01EQN 1796687221.467579): one part at a time, a list part
