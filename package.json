@@ -204,6 +204,7 @@
     "test:dashboard-close": "node server/test/dashboard-close.test.cjs",
     "test:reading-offsets": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/reading-offsets.test.cjs",
     "test:nudge-retry": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudge-retry.test.cjs",
+    "test:milestones": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/milestones.test.cjs",
     "test:nudge-sweep": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudge-sweep.test.cjs",
     "test:genie-approval-close": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-approval-close.test.cjs",
     "test:genie-approval-edit": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-approval-edit.test.cjs",

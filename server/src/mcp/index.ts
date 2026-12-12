@@ -191,6 +191,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'nudge_outstanding',
         // 2026-12-11 (Destiny; Jason on Genie Builder v1): what happened to a nudge, in the person's own words, and how nudges land.
         'record_nudge_outcome', 'read_nudge_outcomes', 'read_nudge_retries',
+        // 2026-12-12 (Destiny; Jason on RXRS, C0ASMPYQLG3 1797033067.209039): the Milestone model.
+        'create_milestone', 'update_milestone', 'link_milestone', 'list_milestones',
         'create_client_report_doc', 'get_execution_quota',
         // 2026-10-07: speech to text for a voice note or audio file (834A).
         'transcribe_slack_audio',

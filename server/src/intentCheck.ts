@@ -288,6 +288,12 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       return `Attach the photos and videos the executor or owner of ${str(args.loop_id)} posted in its threads${Array.isArray(args.threads) && args.threads.length ? ` and in ${args.threads.join(', ')}` : ''} as file records on that loop, each captioned with the poster's own words.`;
     case 'record_nudge_outcome':
       return `Record that ${named(`<@${str(args.requester_user_id)}>`)} ${str(args.outcome) === 'acted' ? 'acted on' : 'did not act on'} nudge ${str(args.nudge_id)}${str(args.outcome) === 'acted' ? `, with proof ${clip(args.proof, 200)} and debrief ${clip(args.debrief, 500)}` : `, because "${clip(args.why, 400)}" (${str(args.category)})`}, from their own message ${str(args.source_link)}.`;
+    case 'create_milestone':
+      return `Create the milestone "${clip(args.name, 200)}" (${str(args.type)}), target ${str(args.target_date) || `${str(args.window_start)} to ${str(args.window_end)}`}, owner ${named(`<@${str(args.owner)}>`)}, linked loops ${clip(args.linked_loops, 300)}, as ${named(`<@${str(args.requester_user_id)}>`)} asked.`;
+    case 'update_milestone':
+      return `Change milestone ${str(args.milestone_id)}${args.status ? ` to ${str(args.status)}` : ''}${args.target_date || args.window_start ? ' with a new target' : ''}${args.reason ? `, because "${clip(args.reason, 400)}"` : ''}, as ${named(`<@${str(args.requester_user_id)}>`)} asked.`;
+    case 'link_milestone':
+      return `${str(args.action) === 'remove' ? 'Take' : 'Add'} ${str(args.id)} ${str(args.action) === 'remove' ? 'off' : 'to'} milestone ${str(args.milestone_id)}${args.reason ? `, because "${clip(args.reason, 300)}"` : ''}.`;
     case 'ack_p1_failure':
       return `Acknowledge Pilot 1 failure ${str(args.failure_id)} as ${named(`<@${str(args.requester_user_id)}>`)}, writing on its loop that they are doing: "${clip(args.action, 600)}".`;
     case 'draft_excused_session':
@@ -321,6 +327,8 @@ export const CHECKED: ReadonlyArray<string> = [
   'ack_p1_failure',
   // 11 Dec 2026: what happened to a nudge, in the person's own words (Genie Builder v1, nudge lane).
   'record_nudge_outcome',
+  // 12 Dec 2026: the Milestone model (RXRS).
+  'create_milestone', 'update_milestone', 'link_milestone',
 ];
 
 /* ------------------------------------------------------------------ the ask */
