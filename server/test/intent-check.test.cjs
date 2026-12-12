@@ -119,6 +119,11 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
     assert.match(got, /LOOP-1795457002058-DGQ6: status In Progress, lane VFARM_HARDWARE, owner jegan/); assert.match(got, /Rexnord REC-22060 R B2 W/); ok('a DM naming DGQ6 by its short code is shown the loop and its decision log (the 11 Dec Rexnord refusal)');
     await query(`DELETE FROM engine_loops WHERE natural_id = 'LOOP-1795457002058-DGQ6'`);
   }
+  // 12 Dec 2026, IC-1797098785163-47C9: an EV Genie had just saved was cited in a decision_log line and refused as "not shown".
+  assert.deepEqual(ic.evidenceIdsIn('Evidence on TLW9. EV-1797098770860-HE2Q: 0.4.7 report; also EV-1796927173241-HL7K and EV-1797098770860-HE2Q again, LOOP-1796930429032-TLW9'), ['EV-1797098770860-HE2Q', 'EV-1796927173241-HL7K']); ok('an EV id in the action is read once, however often it is named');
+  assert.deepEqual(ic.evidenceIdsIn('the HE2Q and TLW9 loops need DONE'), []); ok('a short code or plain words are never taken as an evidence id');
+  const evl = ic.evidenceLines([{ evidence_id: 'EV-1797098770860-HE2Q', name: 'uno-agent-0-4-7-forced-trip', version: 2, title: '0.4.7 forced-trip report', proof_type: 'test_forced', loop_id: 'LOOP-1796930429032-TLW9', test: false, supersedes: 'EV-1796992415390-K2ES', saved_at: '2026-12-12T18:06:10Z', notes: null }]);
+  assert.match(evl, /EV-1797098770860-HE2Q: saved evidence record "0\.4\.7 forced-trip report", name uno-agent-0-4-7-forced-trip, version 2, replaces EV-1796992415390-K2ES, proof type test_forced, on loop LOOP-1796930429032-TLW9, not a test/); ok('a named EV is shown with its name, version, proof type, loop and test flag, so a line that cites it is supported');
   // 28 Nov 2026, INC-BAYS.AGENT-142: Jason's voice-note ask was read as blank.
   const voice = { user: 'U0A9V97949F', text: '', files: [{ id: 'F0VOICE1', mimetype: 'audio/webm', subtype: 'slack_audio' }], genie_transcript: 'Nudge Destiny and tell him what I tried and why it failed.' };
   assert.equal(ic.said(voice), '[voice note, transcribed: "Nudge Destiny and tell him what I tried and why it failed."]'); ok('a voice note is read as its transcript, never as blank');

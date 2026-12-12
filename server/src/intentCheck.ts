@@ -696,9 +696,36 @@ export function loopIdsIn(action: string): { ids: string[]; codes: string[] } {
 export function recordLines(rows: Array<{ natural_id: string; status: string | null; lane: string | null; builder_id: string | null; what: string | null; log?: string | null }>): string {
   return rows.map((r) => `- ${r.natural_id}: status ${r.status || 'not set'}, lane ${r.lane || 'not set'}, owner ${r.builder_id || 'not set'}. What: ${clip((r.what || '').replace(/\s+/g, ' '), 400)}${r.log ? ` Recent decision log: ${clip(r.log.replace(/\s+/g, ' '), 1200)}` : ''}`).join('\n');
 }
+/**
+ * An evidence record named by its id (12 Dec 2026, Destiny; Jason in C0BN30RU3UK 1797099166.289029 on IC-1797098785163-47C9).
+ * The check was shown only loops. A decision_log line citing an EV id that Genie had saved seconds earlier, and that the
+ * thread did not name yet, read as "an id that appears in neither the message nor the listed records", and the write was
+ * refused though the record existed. Each EV the action names is read here, never from Bays, so a fact that matches the
+ * record (its name, version, proof type, loop, whether it is a test) is supported and an invented one is still a miss.
+ */
+export const EVIDENCE_IN_ACTION = /EV-\d{10,}-[A-Z0-9]{4}/g;
+export const evidenceIdsIn = (action: string): string[] => [...new Set((action.match(EVIDENCE_IN_ACTION) ?? []).map((x) => x.toUpperCase()))];
+export function evidenceLines(rows: Array<{ evidence_id: string; name: string; version: number; title: string | null; proof_type: string | null; loop_id: string | null; test: boolean; supersedes: string | null; saved_at: string; notes: string | null }>): string {
+  return rows.map((r) => `- ${r.evidence_id}: saved evidence record "${clip(r.title ?? '', 160)}", name ${r.name}, version ${r.version}${r.supersedes ? `, replaces ${r.supersedes}` : ''}, proof type ${r.proof_type || 'not set'}, on loop ${r.loop_id || 'none'}, ${r.test ? 'a test record' : 'not a test'}, saved ${String(r.saved_at).slice(0, 16)} UTC.${r.notes ? ` Notes: ${clip(r.notes.replace(/\s+/g, ' '), 300)}` : ''}`).join('\n');
+}
+async function evidenceRecordsFor(action: string): Promise<string> {
+  const evs = evidenceIdsIn(action);
+  if (!evs.length) return '';
+  try {
+    const r = await query<{ evidence_id: string; name: string; version: number; title: string | null; proof_type: string | null; loop_id: string | null; test: boolean; supersedes: string | null; saved_at: string; notes: string | null }>(
+      `SELECT evidence_id, name, version, title, proof_type, loop_id, test, supersedes, saved_at::text AS saved_at, notes FROM engine_evidence WHERE evidence_id = ANY($1) ORDER BY saved_at DESC LIMIT 8`,
+      [evs.slice(0, 8)],
+    );
+    return evidenceLines(r.rows);
+  } catch (e) {
+    console.error(`[intent-check] evidence records not read: ${e instanceof Error ? e.message : String(e)}`);
+    return '';
+  }
+}
 export async function recordsFor(action: string): Promise<string> {
   const { ids, codes } = loopIdsIn(action);
-  if (!ids.length && !codes.length) return '';
+  const evidence = await evidenceRecordsFor(action);
+  if (!ids.length && !codes.length) return evidence;
   try {
     const r = await query<{ natural_id: string; status: string | null; lane: string | null; builder_id: string | null; what: string | null; log: string | null }>(
       `SELECT DISTINCT ON (natural_id) natural_id, fields->>'Status' AS status, fields->>'lane_tag' AS lane, builder_id, fields->>'What' AS what,
@@ -709,10 +736,10 @@ export async function recordsFor(action: string): Promise<string> {
         LIMIT 8`,
       [ids.slice(0, 5), codes.slice(0, 5)],
     );
-    return recordLines(r.rows);
+    return [recordLines(r.rows), evidence].filter(Boolean).join('\n');
   } catch (e) {
     console.error(`[intent-check] loop records not read: ${e instanceof Error ? e.message : String(e)}`);
-    return '';
+    return evidence;
   }
 }
 
