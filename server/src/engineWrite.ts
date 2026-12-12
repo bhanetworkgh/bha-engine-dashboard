@@ -24,6 +24,7 @@ import * as builderTrail from './builderTrail';
 import * as confidenceScore from './confidenceScore';
 import * as decisionClose from './decisionClose';
 import * as engineEvents from './engineEvents';
+import * as loopCloseGuard from './loopCloseGuard';
 import { query } from './pg';
 import * as mirror from './mirror';
 import * as store from './store';
@@ -56,6 +57,8 @@ export interface PostResult {
   natural_id: string | null;
   outcome: 'inserted' | 'updated' | 'unchanged';
   matched_on: mirror.MirrorResult['matched_on'];
+  /** OERU: the write closed a loop without its why, evidence and assumptions (warn mode). */
+  warning?: string;
 }
 
 function ms(ctx: WriteCtx): number | undefined {
@@ -162,6 +165,13 @@ export async function postRecord(kind: mirror.MirrorKind, body: mirror.MirrorInp
       const flagged = held || dropped ? null : buildRecordGates.flagFromLog(f);
       if (flagged) { body = { ...body, fields: flagged }; edvuFlagged = loopId; }
     }
+    let closeWarning: string | undefined;
+    if (kind === 'loops' && body.fields && typeof body.fields === 'object' && 'Status' in (body.fields as Record<string, unknown>)) {
+      const f = body.fields as Record<string, unknown>;
+      const loopId = typeof f.loop_id === 'string' ? f.loop_id : '';
+      const heldRow = loopId ? (await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [loopId])).rows[0] : undefined;
+      closeWarning = await closeGate(ctx, heldRow?.fields ?? null, f, loopId || 'new loop');
+    }
     const result = await mirror.upsert(kind, body, 'engine');
     if (edvuFlagged && result.inserted) void buildRecordGates.flaggedEvent(edvuFlagged, body.fields as Record<string, unknown>);
     if (droppedKey && result.inserted) void droppedByRuling.flaggedEvent(droppedLoop, droppedKey);
@@ -197,6 +207,7 @@ export async function postRecord(kind: mirror.MirrorKind, body: mirror.MirrorInp
       natural_id: result.natural_id,
       outcome,
       matched_on: result.matched_on,
+      ...(closeWarning ? { warning: closeWarning } : {}),
     };
   } catch (e) {
     await logRefusal(kind, ctx, e);
@@ -228,7 +239,7 @@ export async function patchRecord(
   fields: Record<string, unknown>,
   ctx: WriteCtx,
   naturalKey: string | null = null,
-): Promise<mirror.PatchResult & { ok: true; decisions?: ReturnType<typeof decisionClose.summary> }> {
+): Promise<mirror.PatchResult & { ok: true; decisions?: ReturnType<typeof decisionClose.summary>; warning?: string }> {
   try {
     if (kind === 'codex') await guardRejected({ rowId }, fields);
     if (kind === 'layer0') await guardVoided({ rowId }, fields);
@@ -239,6 +250,11 @@ export async function patchRecord(
       fields = { ...fields, 'Pay Suggestion': merged['Pay Suggestion'] };
     }
     if (kind === 'commercial' && !(confidenceScore.FIELD in fields)) fields = await withConfidence(fields, await currentCard({ rowId }));
+    let closeWarning: string | undefined;
+    if (kind === 'loops' && 'Status' in fields) {
+      const cur = await mirror.readRow('loops', rowId);
+      closeWarning = await closeGate(ctx, (cur?.fields ?? null) as Record<string, unknown> | null, fields, String(cur?.natural_id ?? rowId));
+    }
     const r = await mirror.patchFields(kind, rowId, fields, 'engine');
     // Same as a POST: the row is stored, and this dates the status it was
     // left in. A patch that sets Status is exactly such a change.
@@ -259,7 +275,7 @@ export async function patchRecord(
       ms: ms(ctx),
     });
     const decisions = kind === 'loops' ? await closeOnDecisions(String(r.id ?? rowId), fields, ctx) : null;
-    return { ok: true, ...r, ...(decisions ? { decisions } : {}) };
+    return { ok: true, ...r, ...(decisions ? { decisions } : {}), ...(closeWarning ? { warning: closeWarning } : {}) };
   } catch (e) {
     await logRefusal(kind, ctx, e);
     throw e;
@@ -297,6 +313,26 @@ async function closeOnDecisions(rowId: string, fields: Record<string, unknown>, 
   } catch (e) {
     return { ...out, closed: false, blocked: `the close write was refused: ${e instanceof Error ? e.message : String(e)}` };
   }
+}
+
+
+/**
+ * OERU on the engine door: a write that closes a loop is checked against the one close rule. In warn mode (the
+ * default) it lands and leaves one event; in refuse mode it is a 422 and nothing is written.
+ */
+async function closeGate(ctx: WriteCtx, before: Record<string, unknown> | null, fields: Record<string, unknown>, id: string): Promise<string | undefined> {
+  const d = loopCloseGuard.decide(ctx.endpoint, before, fields);
+  if (d.action === 'none' || !d.gap) return undefined;
+  if (d.action === 'refuse') throw new mirror.MirrorError(`close_rationale_missing: ${d.gap}`, 422);
+  await engineEvents.record({
+    event_type: 'loop_close_without_rationale',
+    subject_id: id,
+    lane: String((before ?? {}).lane_tag ?? '') || null,
+    actor: 'engine',
+    detail: { via: ctx.endpoint, key: ctx.key_label, gap: d.gap },
+    dedupe_key: `close_without_rationale:${id}:${new Date().toISOString().slice(0, 13)}`,
+  }).catch(() => undefined);
+  return `This write closed the loop without its why, evidence and assumptions. It was allowed because the n8n door is in warn mode; set OERU_N8N_CLOSE_GUARD=refuse to refuse it. ${d.gap}`;
 }
 
 async function logRefusal(kind: string, ctx: WriteCtx, e: unknown, naturalKey?: string): Promise<void> {
