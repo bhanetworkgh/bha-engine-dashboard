@@ -98,6 +98,8 @@ jobs:
       - run: npm run test:simulate-params
       # 5 Dec 2026 (D5): a Genie proposal's words, and only its words, are edited before approving. Pure.
       - run: npm run test:genie-approval-edit
+      # 12 Dec 2026 (OERU): Genie's Approve card carries a loop close's why, evidence and assumptions. Pure.
+      - run: npm run test:genie-approval-close
       - run: npm run test:genie-note-only
       - run: npm run test:nudges
       - run: npm run test:sop-append

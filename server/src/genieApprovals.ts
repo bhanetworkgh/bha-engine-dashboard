@@ -30,6 +30,7 @@ import { isFormerBuilder } from './sources';
 import * as builder from './genieBuilder';
 import * as buildGate from './buildGate';
 import * as sim from './simulateRun';
+import { closeRationaleCheck } from './writeGuards';
 
 export const APPROVERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
 export const APPROVAL_EVENTS = ['genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
@@ -376,6 +377,40 @@ export function gateChoiceFor(plan: Row, askedChoice: string, who: string, why: 
 }
 
 /**
+ * OERU on Genie's Approve card (12 Dec 2026, LOOP-1796991238287-OERU; Jason in C0ASMPYQLG3 1797016737.494369): an
+ * approved call that closes a loop (update_record or update_records with Status Closed, or archive_record on loops)
+ * must carry why, evidence and assumptions, the same rule the write tools enforce (writeGuards.closeRationaleCheck).
+ * What the call already carries is used; what the approver typed in the pop-up fills the rest. Pure.
+ */
+export function closesLoop(server: unknown, tool: unknown, args: unknown): boolean {
+  if (server !== 'dashboard' || !args || typeof args !== 'object') return false;
+  const a = args as Row;
+  if (a.kind !== 'loops' && a.kind !== 'loop') return false;
+  if (tool === 'archive_record') return true;
+  if (tool !== 'update_record' && tool !== 'update_records') return false;
+  const f = a.fields as Row | undefined;
+  return !!f && typeof f === 'object' && String(f.Status ?? '').trim().toLowerCase() === 'closed';
+}
+
+export function withCloseRationale(tool: string, args: Row, given: { why?: string; evidence?: string; assumptions?: string }): { ok: true; args: Row; added: string[] } | { ok: false; message: string } {
+  const f = (args.fields as Row | undefined) ?? {};
+  const have = (k: 'why' | 'evidence' | 'assumptions', field: string) => str(args[k], 4000) || str(f[field], 4000) || (k === 'why' && tool === 'archive_record' ? str(args.reason, 4000) : '');
+  const eff = {
+    why: have('why', 'Close Why') || str(given.why, 4000),
+    evidence: have('evidence', 'Close Evidence') || str(given.evidence, 4000),
+    assumptions: have('assumptions', 'Close Assumptions') || str(given.assumptions, 4000),
+  };
+  const gap = closeRationaleCheck({ Status: 'Open' }, { Status: 'Closed', 'Close Why': eff.why, 'Close Evidence': eff.evidence, 'Close Assumptions': eff.assumptions });
+  if (gap) return { ok: false, message: gap };
+  const out: Row = { ...args };
+  const added: string[] = [];
+  for (const k of ['why', 'evidence', 'assumptions'] as const) {
+    if (!have(k, k === 'why' ? 'Close Why' : k === 'evidence' ? 'Close Evidence' : 'Close Assumptions')) { out[k] = eff[k]; added.push(k); }
+  }
+  return { ok: true, args: out, added };
+}
+
+/**
  * Approve or deny. Only an approver changes anything; the claim is one statement. Approved hands back the stored
  * call (server, tool, args) for Genie to make; Genie reports the result with finish().
  */
@@ -409,6 +444,14 @@ export async function decide(b: Row): Promise<Row> {
   const why = str(b.why, 10000);
   if (row.requires_why && status === 'approved' && why.length < MIN_WHY) {
     return { ok: false, reason: 'why_required', message: `This is a protected record, so approving needs a reason of ${MIN_WHY} characters or more. Nothing was changed.`, row };
+  }
+  // OERU (12 Dec 2026): a close carries its why, evidence and assumptions; the approver supplies what the call lacks.
+  let closeArgs: Row | null = null;
+  let closeAdded: string[] = [];
+  if (status === 'approved' && closesLoop(row.server, row.tool, row.args)) {
+    const c = withCloseRationale(String(row.tool), (row.args as Row) ?? {}, { why: str(b.close_why, 4000), evidence: str(b.close_evidence, 4000), assumptions: str(b.close_assumptions, 4000) });
+    if (!c.ok) return { ok: false, reason: 'close_rationale_required', message: `This approval closes a loop, so it needs its reason on the record (OERU, SOP 8800e110). ${c.message.replace(/ Nothing was written\.$/, '')} Nothing was approved.`, row };
+    if (c.added.length) { closeArgs = c.args; closeAdded = c.added; }
   }
   const plan = (row.plan as Row | null) ?? {};
   const matched = (((plan.reuse as Row | undefined)?.matches as reuse.Match[] | undefined) ?? []).filter((m) => m.kind === 'pattern').map((m) => m.id);
@@ -451,9 +494,10 @@ export async function decide(b: Row): Promise<Row> {
   }
   const claimed = await query<Row>(
     `UPDATE engine_genie_approvals SET status = $2, decided_by = $3, decided_at = now(), choice = $4,
-            plan = jsonb_set(COALESCE(plan, '{}'::jsonb), '{patterns_used}', $5::jsonb), decision_why = $6, run_params = $7::jsonb
+            plan = jsonb_set(COALESCE(plan, '{}'::jsonb), '{patterns_used}', $5::jsonb), decision_why = $6, run_params = $7::jsonb,
+            args = COALESCE($8::jsonb, args)
       WHERE id = $1 AND status = 'pending' RETURNING *`,
-    [id, status, who, choice, JSON.stringify(patternsUsed), why || null, simPlan ? JSON.stringify(simPlan) : null],
+    [id, status, who, choice, JSON.stringify(patternsUsed), why || null, simPlan ? JSON.stringify(simPlan) : null, closeArgs ? JSON.stringify(closeArgs) : null],
   );
   if (!claimed.rows[0]) return { ok: false, reason: 'already_decided', message: 'Someone decided this a moment ago.' };
   let gateAnswer: Row | null = null;
@@ -464,7 +508,7 @@ export async function decide(b: Row): Promise<Row> {
       console.error(`[genie-approvals] ${id} gate ${gateId}: choice not logged: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  await log('genie_approval_decided', id, who, { decision: status, choice, server: row.server, tool: row.tool, summary: row.summary, edited: Array.isArray(row.edits) && (row.edits as unknown[]).length > 0, surface: row.surface ?? 'slack', self_approved: row.surface === 'chat' && who === row.requester, ...(simPlan ? { sim_params: simPlan.params, sim_runs: simPlan.runs.length } : {}), ...(row.requires_why ? { protected: true, held_because: row.held_because, why: why || null } : {}) });
+  await log('genie_approval_decided', id, who, { decision: status, choice, server: row.server, tool: row.tool, summary: row.summary, edited: Array.isArray(row.edits) && (row.edits as unknown[]).length > 0, surface: row.surface ?? 'slack', self_approved: row.surface === 'chat' && who === row.requester, ...(simPlan ? { sim_params: simPlan.params, sim_runs: simPlan.runs.length } : {}), ...(closeAdded.length ? { close_rationale_from_approver: closeAdded } : {}), ...(row.requires_why ? { protected: true, held_because: row.held_because, why: why || null } : {}) });
   const thread = row.thread_ts ? `${String(row.channel_id)}:${String(row.thread_ts)}` : null;
   // With a gate, the gate's choice is the trust vote; without one (a request from before 2 Dec 2026), the old votes.
   if (!gateAnswer) for (const p of matched) {
