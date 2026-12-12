@@ -105,6 +105,20 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.match(ic.SYSTEM, /Self-healing activation log/); assert.match(ic.SYSTEM, /LOOP-1796928360553-VR1E/); assert.match(ic.SYSTEM, /lane D \(drain and hardware fixes\) or lane E/); assert.match(ic.SYSTEM, /any switching of a lane on or off by the assistant, stays a miss/); ok('VR1E activation entries for lanes A to C are allowed to Genie within status, scope, time, runs and evidence; D, E and any switch stay a miss (Jason, 12 Dec 2026)');
   assert.match(ic.SYSTEM, /Work the message puts on a person/); assert.match(ic.SYSTEM, /even when every fact in it is right/); ok('work Jason put on a builder (a DK0O A/B/C map) is a miss when an agent posts it for them (INC-BAYS.AGENT-137)');
   assert.deepEqual('nudge LOOP-1793620799001-3NBE and loop-1793620799001-3nbe'.match(ic.LOOP_IN_ACTION), ['LOOP-1793620799001-3NBE']); ok('loop ids are read from the action');
+  // 12 Dec 2026: the DM naming DGQ6 and its Rexnord fan row was refused as "row does not exist".
+  const named = ic.loopIdsIn('DM Jegan the DGQ6 and X4UM checklist: Rexnord REC-22060 R B2 W row, Pi 15 W supply, USB-C; nudge LOOP-1795457002058-DGQ6');
+  assert.deepEqual(named.ids, ['LOOP-1795457002058-DGQ6']); assert.deepEqual(named.codes, ['X4UM']); ok('a short code is read from the action; one already named by full id is not read twice');
+  assert.deepEqual(ic.loopIdsIn('the BOM and the PSU rows need DONE by FRIDAY').codes, []); ok('plain words and four-letter words with no digit are never taken as a loop');
+  assert.match(ic.recordLines([{ natural_id: 'LOOP-1795457002058-DGQ6', status: 'In Progress', lane: 'VFARM_HARDWARE', builder_id: 'jegan', what: 'Shibu mains BOM', log: '2026-12-10 (Jason): India fan row Rexnord REC-22060 R B2 W' }]), /Recent decision log: .*Rexnord REC-22060 R B2 W/); ok('a named loop is shown with its recent decision log, so a fact on it is supported');
+  assert.match(ic.SYSTEM, /not shown to the check/); assert.match(ic.SYSTEM, /Never write that a row, part, loop or record "does not exist"/); ok('the check never says a record does not exist, only that it was not shown to it');
+  {
+    const { query } = require(path.join(DIST, 'server/src', 'pg.js'));
+    await query(`DELETE FROM engine_loops WHERE natural_id = 'LOOP-1795457002058-DGQ6'`);
+    await query(`INSERT INTO engine_loops (natural_id, builder_id, fields, source, first_seen_at, updated_at) VALUES ('LOOP-1795457002058-DGQ6', 'jegan', $1, 'engine', 'x', 'x')`, [JSON.stringify({ What: 'Shibu mains BOM', Status: 'In Progress', lane_tag: 'VFARM_HARDWARE', decision_log: ['2026-12-07 (Destiny): old entry', '2026-12-10 (Jason): India fan row Rexnord REC-22060 R B2 W'] })]);
+    const got = await ic.recordsFor('DM Jegan the DGQ6 checklist: Rexnord REC-22060 R B2 W row');
+    assert.match(got, /LOOP-1795457002058-DGQ6: status In Progress, lane VFARM_HARDWARE, owner jegan/); assert.match(got, /Rexnord REC-22060 R B2 W/); ok('a DM naming DGQ6 by its short code is shown the loop and its decision log (the 11 Dec Rexnord refusal)');
+    await query(`DELETE FROM engine_loops WHERE natural_id = 'LOOP-1795457002058-DGQ6'`);
+  }
   // 28 Nov 2026, INC-BAYS.AGENT-142: Jason's voice-note ask was read as blank.
   const voice = { user: 'U0A9V97949F', text: '', files: [{ id: 'F0VOICE1', mimetype: 'audio/webm', subtype: 'slack_audio' }], genie_transcript: 'Nudge Destiny and tell him what I tried and why it failed.' };
   assert.equal(ic.said(voice), '[voice note, transcribed: "Nudge Destiny and tell him what I tried and why it failed."]'); ok('a voice note is read as its transcript, never as blank');
