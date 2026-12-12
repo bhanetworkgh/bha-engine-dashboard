@@ -17837,3 +17837,10 @@ Files:      server/src/proofPromotion.ts, server/src/mcp/proofPromotionTools.ts,
 Problem:    Promotion only wrote Engine Accepted At/Rule/By. The Summary and the XJOJ and G3VH notes on 617 were written by hand afterwards, and Genie ran out of budget half way.
 Fix:        A real promotion now also writes the canonical Summary (new required input `scope`) and one engine-authored note per gap loop, each read back and reported under `wrote`. The note's author is the engine, so it can never count as a decision and closes nothing. A pack with no scope is a blocker.
 Decision:   A write-back failure is reported and never undoes the acceptance tag. Proven by tests until a real promotion runs through the published tool; the next real pack is the proof.
+
+## 2026-12-12 17:30 — force_nudge_retry: one forced run through the nudge retry lane (VR1E first proofs)
+Intent:     Jason in #workflow-logs-kavin 1797088175.724999: lanes A to C are on but not proven; run at least one test_forced retry per lane and log it as an EV on VR1E.
+Files:      server/src/mcp/nudgeTools.ts
+Problem:    Lane A (nudge retry) only saves a record when Slack really fails a send_nudge, which had not happened, so no record, replay or trace existed to show.
+Fix:        New person-only tool force_nudge_retry (Destiny or Jason, refused on any agent token): saves one record through nudgeRetry.capture as a ratelimited send_nudge failure would, as agent genie, addressed to the requester only, citing the real Slack message that asked for it. The timer sweep then replays it under the intent check and writes the trace. It sends nothing itself.
+Decision:   Proof type test_forced, said on the record. Not a natural retry: the live_natural EV still waits for a real Slack error.
