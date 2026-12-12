@@ -163,5 +163,41 @@ export const runNudgeRetries: ToolDefinition = {
   },
 };
 
-export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, snoozeNudge, runNudgeSweep, recordNudgeOutcome, runNudgeRetries];
+
+/**
+ * 12 Dec 2026 (Destiny; Jason in #workflow-logs-kavin 1797088175.724999: a lane is on only after one forced or natural run
+ * is logged as an EV on VR1E). A person-only way to put ONE real retry record through the lane without waiting for Slack
+ * to fail on its own: it saves a record exactly as a transient ratelimited send_nudge failure would (same table, same
+ * sweep, same intent check on replay, same trace), addressed to the person asking. The proof type is test_forced, and the
+ * record's error says so. It never sends anything itself: the sweep does, one to two minutes later.
+ */
+export const forceNudgeRetry: ToolDefinition = {
+  name: 'force_nudge_retry',
+  description: 'Put one forced (test_forced) retry record through the nudge retry lane: saves a record as a transient ratelimited send_nudge failure would, addressed to the requester only (Destiny or Jason), citing the real Slack message that asked for it (ask: {channel_id, message_ts}). Nothing is sent now; the timer sweep replays it in about 2 minutes under the intent check and writes the trace, or run run_nudge_retries after the wait. Read the outcome with read_nudge_retries. Destiny or Jason only; refused on any agent token.',
+  inputSchema: { type: 'object', properties: { requester_user_id: { type: 'string' }, ask: { type: 'object', properties: { channel_id: { type: 'string' }, message_ts: { type: 'string' } }, required: ['channel_id', 'message_ts'], additionalProperties: false }, text: { type: 'string' }, thread_link: { type: 'string' } }, required: ['requester_user_id', 'ask'], additionalProperties: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Force one nudge retry (test_forced)' },
+  handler: async (args, deps) => {
+    const who = String(args.requester_user_id ?? '').toUpperCase();
+    if (deps.agent) return { ok: false, reason: 'agent_not_permitted', message: 'A forced retry is a person\'s call, through the connector.' };
+    if (!['U0AEW3TBYH1', 'U0A9V97949F'].includes(who)) return { ok: false, reason: 'not_permitted', message: 'Only Destiny or Jason can force a retry.' };
+    const ask = args.ask as { channel_id?: string; message_ts?: string } | undefined;
+    if (!ask?.channel_id || !ask?.message_ts) return { ok: false, reason: 'ask_required', message: 'Name the Slack message that asked for this (ask.channel_id and ask.message_ts), so the intent check can read it on the replay.' };
+    const audit = await auditOpen({ tool: 'force_nudge_retry', args, access: deps.access, kind: 'nudges', requester: who, dry_run: false });
+    const text = typeof args.text === 'string' && args.text.trim()
+      ? args.text.trim()
+      : 'Forced retry check for the nudge lane (test_forced): this DM was saved as a ratelimited failure and replayed by the retry sweep. Nothing is needed from you.';
+    const sendArgs: Record<string, unknown> = { recipients: [who], text, requester_user_id: who, ask: { channel_id: ask.channel_id, message_ts: ask.message_ts } };
+    if (typeof args.thread_link === 'string' && args.thread_link.trim()) sendArgs.thread_link = args.thread_link.trim();
+    const id = await nudgeRetry.capture({
+      tool: 'send_nudge', agent: 'genie', args: sendArgs, auditId: audit ?? null,
+      answer: { ok: false, reason: 'slack_refused', results: [{ recipient: who, user_id: who, role: 'recipient', ok: false, error: 'ratelimited' }] },
+    });
+    await auditClose(audit, { outcome: id ? 'updated' : 'refused', detail: id ? `forced retry ${id} saved (test_forced)` : 'no record saved', natural_id: id ?? undefined });
+    return id
+      ? { ok: true, retry_record: id, proof_type: 'test_forced', replays_in: 'about 2 minutes (the timer sweeps every minute)', next: 'read_nudge_retries for the trace', audit_id: audit }
+      : { ok: false, reason: 'not_saved', message: 'The retry record could not be saved.', audit_id: audit };
+  },
+};
+
+export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, snoozeNudge, runNudgeSweep, recordNudgeOutcome, runNudgeRetries, forceNudgeRetry];
 export const NUDGE_STORE_READ_TOOLS: ToolDefinition[] = [readNudgeOutcomes, readNudgeRetries];
