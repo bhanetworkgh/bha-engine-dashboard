@@ -11,7 +11,7 @@ const deps = (o = {}) => ({
   ci: async (repo, sha) => ({ verdict: (o.red || []).includes(sha) ? 'red' : 'green', says: (o.red || []).includes(sha) ? 'CI is not green' : 'CI is green' }),
   pr: async (repo, number) => ({ found: !(o.noPr || []).includes(number) }),
 });
-const pack = (x = {}) => ({ submission_id: 'U1_1', evs: ['EV-1', 'EV-2'], ci: [{ repo: 'vfarm-edge', sha: 'a'.repeat(40) }], prs: [{ repo: 'vfarm-edge', number: 79 }], loops: ['LOOP-1796844393745-XJOJ'], proof_types: [{ part: '0.4.7 trips', type: 'test_forced' }, { part: 'live drain', type: 'live_natural' }], contradictions: [], gaps: [{ text: '0.4.8 rack test owed', owner: 'Kavin', loop_id: 'LOOP-1796844393745-XJOJ' }], ...x });
+const pack = (x = {}) => ({ submission_id: 'U1_1', scope: '0.4.7 drain grace 60 s only', evs: ['EV-1', 'EV-2'], ci: [{ repo: 'vfarm-edge', sha: 'a'.repeat(40) }], prs: [{ repo: 'vfarm-edge', number: 79 }], loops: ['LOOP-1796844393745-XJOJ'], proof_types: [{ part: '0.4.7 trips', type: 'test_forced' }, { part: 'live drain', type: 'live_natural' }], contradictions: [], gaps: [{ text: '0.4.8 rack test owed', owner: 'Kavin', loop_id: 'LOOP-1796844393745-XJOJ' }], ...x });
 (async () => {
   await ok('a complete pack with a documented gap is promotable', async () => {
     const r = await pp.evaluate(pack(), deps());
@@ -41,6 +41,19 @@ const pack = (x = {}) => ({ submission_id: 'U1_1', evs: ['EV-1', 'EV-2'], ci: [{
     const r = await pp.evaluate({ submission_id: 'U1_1', evs: [], ci: [], loops: [], proof_types: [{ part: 'x', type: 'hybrid' }] }, deps());
     const codes = r.blockers.map((b) => b.code);
     assert.ok(codes.includes('missing_field')); assert.ok(codes.includes('bad_proof_type'));
+  });
+  await ok('a pack with no scope is blocked, never guessed', async () => {
+    const r = await pp.evaluate(pack({ scope: '' }), deps());
+    assert.equal(r.promotable, false); assert.match(r.blockers[0].detail, /scope/);
+  });
+  await ok('the canonical summary states time, scope, types, evidence and each gap with owner and loop', async () => {
+    const t = pp.canonicalSummary(pack(), '2026-12-12T09:17:05.000Z', 'U0AEW3TBYH1');
+    for (const w of ['Engine-accepted 2026-12-12T09:17:05.000Z', 'Scope: 0.4.7 drain grace 60 s only', 'live drain: live_natural', 'EV-1, EV-2', 'vfarm-edge#79', '0.4.8 rack test owed (owner Kavin, LOOP-1796844393745-XJOJ)', 'Not claimed']) assert.ok(t.includes(w), w);
+  });
+  await ok('a gap note is the engine\'s, names the pack, and cannot be read as a decision', async () => {
+    const note = pp.gapNote('U1_1', pack(), '2026-12-12T09:17:05.000Z', 'LOOP-1796844393745-XJOJ');
+    assert.match(note, /documented gap, non-blocking for pack U1_1/); assert.match(note, /not closed by this entry/);
+    assert.doesNotMatch(note, /DECISION /);
   });
   console.log(n, 'checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });
