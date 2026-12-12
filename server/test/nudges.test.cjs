@@ -17,8 +17,24 @@ assert.equal(n.dedupeKey('U1AAAAAAA', ['LOOP-1-AAAA', 'LOOP-2-BBBB', 'LOOP-1-AAA
 ok('the dedupe key is recipient:loops:checklist, and the same set of loops is the same key');
 
 assert.deepEqual(n.trackedFrom({}), { tracked: null, error: null });
-assert.ok(n.trackedFrom({ loop_ids: ['LOOP-1-AAAA'] }).error, 'loops without a checklist are refused');
-assert.ok(n.trackedFrom({ checklist: 'x' }).error, 'a checklist without loops is refused');
+// 12 Dec 2026 (Jason, C0ASMPYQLG3 1797035591.331469): a valid nudge is never refused over a missing checklist.
+// The 6I43 nudge of 11 Dec (audit 13391) named its loop and no checklist and sent nothing; it now goes, tracked.
+const k = n.trackedFrom({ loop_ids: '["LOOP-1796989712991-6I43"]', text: '6I43 (422 ingest) is now on your table with scope set. Classify the 422s, propose fix+tests, and log an EV showing Twin and dashboard agree again.' });
+assert.equal(k.error, null);
+assert.equal(k.tracked.checklist, '6I43 (422 ingest) is now on your table with scope set');
+assert.equal(k.tracked.checklist_from_text, true);
+assert.deepEqual(k.tracked.loop_ids, ['LOOP-1796989712991-6I43']);
+assert.equal(n.trackedFrom({ loop_ids: ['LOOP-1-AAAA'], checklist: 'x' }).tracked.checklist_from_text, undefined, 'a named checklist is never replaced');
+assert.equal(n.checklistFromText('<@U0BNQGG020Y>, please *close* the loop. Then reply.'), 'please close the loop');
+assert.equal(n.checklistFromText('', ['LOOP-1-AAAA']), 'Nudge on LOOP-1-AAAA');
+assert.ok(n.checklistFromText('word '.repeat(60)).length <= 100);
+const c1 = n.trackedFrom({ checklist: 'Close-out', text: 'Kavin, on LOOP-1796989712991-6I43 please set a date.' });
+assert.deepEqual(c1.tracked.loop_ids, ['LOOP-1796989712991-6I43'], 'a checklist without loop_ids takes the loop the text names');
+const c2 = n.trackedFrom({ checklist: 'x', text: 'no loop here' });
+assert.equal(c2.error, null);
+assert.equal(c2.tracked, null);
+assert.match(c2.note, /Sent untracked/, 'a checklist with no loop anywhere is sent untracked, and the answer says so');
+ok('a missing checklist is read from the text, a missing loop from the text, and neither stops a valid nudge');
 assert.match(n.trackedFrom({ loop_ids: ['not-a-loop'], checklist: 'x' }).error, /Not loop ids/);
 assert.match(n.trackedFrom({ loop_ids: ['LOOP-1-AAAA'], checklist: 'x', due_date: 'someday' }).error, /not a date/);
 const t = n.trackedFrom({ loop_ids: 'LOOP-1796928392188-BD8Y, LOOP-1796928375588-RXRS', checklist: 'Nudge store', due_date: '2026-12-12', owner: 'destiny' }).tracked;

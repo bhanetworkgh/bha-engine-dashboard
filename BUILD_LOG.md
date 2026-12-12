@@ -17769,3 +17769,10 @@ Files:      server/test/mcp-write.test.cjs
 Problem:    Database job, step "test:mcp-write (database)" failed on 405db19 and on 2260edd (the nudge commit): the test's archive_record closed a loop with reason "MCP write test" and no evidence or assumptions, now refused close_rationale_missing; the three database tests after it were skipped.
 Fix:        The test's archive_record carries a reason of 20+ characters, evidence "audit 1" and assumptions "none". The guard is unchanged.
 Decision:   The route n8n uses (PATCH /api/engine/loops) is not covered by the guard, and the test's PATCH close still passes; that gap is already named on OERU.
+
+## 2026-12-12 09:50 — A valid nudge is never refused over a missing checklist, and every refusal says why
+Intent:     Jason in C0ASMPYQLG3 1797035591.331469: fix the nudge friction so a valid nudge sends without anyone hand-fixing a checklist, and Genie either sends or logs a precise error, never a silent refusal.
+Files:      server/src/nudges.ts, server/src/mcp/slackTools.ts, server/test/nudges.test.cjs
+Problem:    On 11 Dec Genie's nudge to Kavin on 6I43 named its loop and no checklist (audit 13391). trackedFrom refused it, nothing was sent, and the audit line read only "bad_tracked_nudge", without the reason. A checklist with no loop_ids was refused the same way.
+Fix:        trackedFrom reads a missing checklist from the first sentence of the text (checklistFromText, pure: mentions and links out, cut at a word near 100 characters) and says checklist_from_text on the answer; a checklist with no loop_ids takes the LOOP- ids the text names, or the nudge goes untracked with tracking_note saying so. Only a malformed loop id or due date is still refused, and the audit detail now carries the reason itself. Dry run shows the checklist and loops it would track.
+Decision:   The intent check is untouched: its refusals already name what was asked and what was wrong, and those are real catches (claims the ask did not make, people it did not name). npm run test:nudges (11 checks), test:nudge-retry, test:nudge-sweep, typecheck pass.

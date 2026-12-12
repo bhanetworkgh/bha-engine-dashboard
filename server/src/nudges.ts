@@ -53,10 +53,36 @@ export function dedupeKey(recipient: string, loopIds: string[], checklist: strin
   return `${recipient.trim()}:${loops}:${checklist.trim().toLowerCase().replace(/\s+/g, '-')}`;
 }
 
-export type TrackedInput = { loop_ids: string[]; checklist: string; due_date: string | null; owner: string | null; thread_link: string | null; escalation_target: string; escalation_after_hours: number };
+export type TrackedInput = { loop_ids: string[]; checklist: string; due_date: string | null; owner: string | null; thread_link: string | null; escalation_target: string; escalation_after_hours: number; checklist_from_text?: boolean };
 
-/** Reads the optional tracking arguments of send_nudge. A nudge is tracked only when it names its checklist and at least one loop. */
-export function trackedFrom(args: Record<string, unknown>): { tracked: TrackedInput | null; error: string | null } {
+/**
+ * A checklist name read from the nudge's own text, for a tracked nudge that named its loops and not its checklist
+ * (12 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1797035591.331469: a valid nudge sends without anyone hand-fixing a
+ * checklist first). The first sentence, mentions taken out, cut at a word near 100 characters. Pure.
+ */
+export function checklistFromText(text: string, loops: string[] = []): string {
+  const plain = String(text || '')
+    .replace(/<@[UW][A-Z0-9]+(\|[^>]*)?>/g, '')
+    .replace(/<(https?:[^|>]+)(\|[^>]*)?>/g, '')
+    .replace(/[*_~`]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,:;.-]+/, '')
+    .trim();
+  const first = (plain.split(/(?<=[.!?])\s|\n/)[0] || '').trim().replace(/[.!?:;,]+$/, '');
+  if (!first) return loops.length ? `Nudge on ${loops.join(', ')}` : 'Nudge';
+  if (first.length <= 100) return first;
+  const cut = first.slice(0, 100);
+  const at = cut.lastIndexOf(' ');
+  return (at > 40 ? cut.slice(0, at) : cut).trim();
+}
+
+/**
+ * Reads the optional tracking arguments of send_nudge. A nudge is tracked when it names at least one loop: a
+ * missing checklist is read from the text (checklist_from_text), and a checklist with no loops takes the LOOP- ids
+ * the text names, or is sent untracked with a note saying so. Only a malformed loop id or due date is refused, and
+ * the refusal says exactly which.
+ */
+export function trackedFrom(args: Record<string, unknown>): { tracked: TrackedInput | null; error: string | null; note?: string } {
   let rawLoops = args.loop_ids;
   // A client may send the list as a JSON-encoded string ('["LOOP-1-AAAA"]'); that is the same list.
   if (typeof rawLoops === 'string') {
@@ -68,9 +94,15 @@ export function trackedFrom(args: Record<string, unknown>): { tracked: TrackedIn
     }
   }
   const loops = (Array.isArray(rawLoops) ? rawLoops : typeof rawLoops === 'string' ? rawLoops.split(/[\s,;]+/) : []).map((x) => String(x).trim()).filter(Boolean);
-  const checklist = typeof args.checklist === 'string' ? args.checklist.trim() : '';
-  if (!loops.length && !checklist) return { tracked: null, error: null };
-  if (!loops.length || !checklist) return { tracked: null, error: 'A tracked nudge names both its loop_ids and its checklist; one of them is missing, so nothing was sent.' };
+  const given = typeof args.checklist === 'string' ? args.checklist.trim() : '';
+  const text = typeof args.text === 'string' ? args.text : '';
+  if (!loops.length && !given) return { tracked: null, error: null };
+  if (!loops.length) {
+    const named = [...new Set(text.match(/LOOP-\d+-[A-Z0-9]{4}/g) ?? [])];
+    if (!named.length) return { tracked: null, error: null, note: `Sent untracked: the checklist "${given}" named no loop, and the text names no LOOP- id, so there is nothing to track it on.` };
+    loops.push(...named);
+  }
+  const checklist = given || checklistFromText(text, loops);
   const bad = loops.filter((l) => !LOOP_RE.test(l));
   if (bad.length) return { tracked: null, error: `Not loop ids: ${bad.join(', ')}. A loop id looks like LOOP-1796928392188-BD8Y.` };
   let due: string | null = null;
@@ -89,6 +121,7 @@ export function trackedFrom(args: Record<string, unknown>): { tracked: TrackedIn
       thread_link: typeof args.thread_link === 'string' && args.thread_link.trim() ? args.thread_link.trim() : null,
       escalation_target: target,
       escalation_after_hours: RULE.escalation_hours,
+      ...(given ? {} : { checklist_from_text: true }),
     },
     error: null,
   };
