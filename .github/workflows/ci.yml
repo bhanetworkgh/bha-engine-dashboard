@@ -103,6 +103,8 @@ jobs:
       - run: npm run test:sop-append
       # 11 Dec 2026 (OERU): a loop closes with its why, evidence and assumptions. Pure.
       - run: npm run test:close-rationale
+      # 12 Dec 2026 (APA3): a loop closes itself once every decision it lists is on record by Jason or Destiny. Pure.
+      - run: npm run test:decision-close
       - run: npm run test:nudge-sweep
       - run: npm run test:nudge-retry
       - run: npm run test:healing-lanes
