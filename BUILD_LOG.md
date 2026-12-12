@@ -17845,6 +17845,13 @@ Problem:    Lane A (nudge retry) only saves a record when Slack really fails a s
 Fix:        New person-only tool force_nudge_retry (Destiny or Jason, refused on any agent token): saves one record through nudgeRetry.capture as a ratelimited send_nudge failure would, as agent genie, addressed to the requester only, citing the real Slack message that asked for it. The timer sweep then replays it under the intent check and writes the trace. It sends nothing itself.
 Decision:   Proof type test_forced, said on the record. Not a natural retry: the live_natural EV still waits for a real Slack error.
 
+## 2026-12-12 19:30 — Intent check now shows the evidence records an action names (IC-1797098785163-47C9)
+Intent:     Jason in C0BN30RU3UK 1797099772.729329: find the cause of the intent_mismatch on attaching EV-1797098770860-HE2Q to TLW9, and make the attach path stable, not luck.
+Files:      server/src/intentCheck.ts (evidenceIdsIn, evidenceLines, recordsFor), server/test/intent-check.test.cjs
+Problem:    recordsFor showed the model only loops (full id or short code). An EV id in a decision_log line was supported only if it sat in the ask or the thread. Genie saved HE2Q at 19:06:10 and its first mention in the thread was 19:06:48; the check ran at 19:06:25, found the id "in neither the message nor the listed records" and refused. The same call passed at 19:10 once the thread named HE2Q. The refusal at 19:00:31 (8JX5) was the same cause, the id was not yet saved or named.
+Fix:        recordsFor also reads each EV id the action names from engine_evidence (name, version, supersedes, proof type, loop, test flag) and lists it under the records the check may rely on. Read by the server, never from Bays, so an id that does not exist is still not supported.
+Decision:   Not changed: the append is still not idempotent (a second append of the same line is written twice), so the caller reads the loop's decision_log first. Proof so far is tests (npm run test:intent-check, 70 checks, the three new pure ones, plus recordsFor read against a real engine_evidence row on a local database). Not proven in production: that needs the merge and a deploy, then a real attach on a second loop and EV pair.
+
 ## 2026-12-12 19:50 — send_nudge intent check: a miss on one recipient is no longer "already done" because another recipient passed
 Intent:     Jason in #bha-coordination 1797099632.223929 (6I43 thread): diagnose why a fresh infra nudge to Destiny got intent_already_done, and stop a stale refs id from killing a legitimate nudge (SELF_IMPROVEMENT loop LOOP-1796999749131-8KZ0).
 Files:      server/src/intentCheck.ts, server/test/intent-miss.test.cjs
