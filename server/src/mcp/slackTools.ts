@@ -141,8 +141,8 @@ export const sendNudge: ToolDefinition = {
       },
       text: { type: 'string', description: 'The message. Slack mrkdwn.' },
       thread_link: { type: 'string', description: 'Optional permalink to the thread this is about; appended after a blank line unless the text already has it.' },
-      loop_ids: { description: 'Tracked nudge (SOP 38e146fc): the LOOP- ids this nudge is about, an array or one string. Give with checklist. A recipient who already has an open nudge on the same checklist for any of these loops is skipped, not sent a second.', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
-      checklist: { type: 'string', description: 'Tracked nudge: the checklist this nudge carries, by name. A tracked nudge always names it.' },
+      loop_ids: { description: 'Tracked nudge (SOP 38e146fc): the LOOP- ids this nudge is about, an array or one string. A checklist left out is read from the first sentence of the text (the answer says checklist_from_text). A recipient who already has an open nudge on the same checklist for any of these loops is skipped, not sent a second.', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
+      checklist: { type: 'string', description: 'Tracked nudge: the checklist this nudge carries, by name. Left out, it is read from the text. Given without loop_ids, the LOOP- ids in the text are used, or the nudge is sent untracked and the answer says so (tracking_note).' },
       due_date: { type: 'string', description: 'Tracked nudge: when the work is due (YYYY-MM-DD or a timestamp with its zone). The 24, 72 and 168 hour cadence counts from it.' },
       owner: { type: 'string', description: 'Tracked nudge: the builder id who owns the work.' },
       escalation_target: { type: 'string', description: 'Tracked nudge: Slack id told if it stays open at 168 hours. Defaults to Jason.' },
@@ -202,7 +202,8 @@ export const sendNudge: ToolDefinition = {
       // checklist for any of those loops, so a second send is skipped and names the open one.
       const trackedIn = nudges.trackedFrom(args);
       if (trackedIn.error) {
-        return { outcome: 'refused', detail: 'bad_tracked_nudge', target: valid.join(','), answer: { ok: false, reason: 'bad_tracked_nudge', sent_count: 0, failed_count: 0, results: invalidLines, summary: trackedIn.error } };
+        // 12 Dec 2026: the audit line carries the reason itself, never the bare code (audit 13391 read only "bad_tracked_nudge").
+        return { outcome: 'refused', detail: `bad_tracked_nudge: ${trackedIn.error}`, target: valid.join(','), answer: { ok: false, reason: 'bad_tracked_nudge', sent_count: 0, failed_count: 0, results: invalidLines, summary: trackedIn.error } };
       }
       const tracked = trackedIn.tracked;
       const openNudges = tracked ? await nudges.openFor(nowToAll, tracked) : new Map<string, { nudge_id: string; status: string; loop_ids: string[] }>();
@@ -224,6 +225,8 @@ export const sendNudge: ToolDefinition = {
             skipped_left_bha: former,
             skipped_open_nudge: skippedOpen,
             tracked: !!tracked,
+            ...(tracked ? { checklist: tracked.checklist, loop_ids: tracked.loop_ids, ...(tracked.checklist_from_text ? { checklist_from_text: true } : {}) } : {}),
+            ...(trackedIn.note ? { tracking_note: trackedIn.note } : {}),
             not_in_builder_profiles: unknown,
             would_wait_for_approval: held.length > 0,
             would_wait_for: held,
@@ -323,7 +326,8 @@ export const sendNudge: ToolDefinition = {
           posted_as: sender,
           ...(former.length ? { skipped_left_bha: former } : {}),
           ...(skippedOpen.length ? { skipped_open_nudge: skippedOpen } : {}),
-          ...(tracked ? { nudges: recorded, ...(recordErrors.length ? { nudge_record_errors: recordErrors, raise: true } : {}) } : {}),
+          ...(tracked ? { nudges: recorded, ...(tracked.checklist_from_text ? { checklist: tracked.checklist, checklist_from_text: true } : {}), ...(recordErrors.length ? { nudge_record_errors: recordErrors, raise: true } : {}) } : {}),
+          ...(trackedIn.note ? { tracking_note: trackedIn.note } : {}),
           ...(movedToCc.length ? { moved_to_cc: movedToCc, note: `${movedToCc.map((u) => `<@${u}>`).join(', ')} asked for this nudge, so they got a marked copy rather than a DM written to someone else.` } : {}),
           results,
           summary,
