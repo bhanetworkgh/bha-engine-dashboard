@@ -136,6 +136,7 @@ import * as acceptanceCheckTools from './mcp/acceptanceCheckTools';
 import * as renewalReminder from './renewalReminder';
 import * as skillWatch from './skillWatch';
 import * as nudgeRetry from './nudgeRetry';
+import * as nudgeSweepJob from './nudgeSweep';
 import { realReplayer as nudgeRealReplayer } from './mcp/nudgeTools';
 import * as codeCheckWatch from './codeCheckWatch';
 import * as sopCheck from './sopCheck';
@@ -4163,6 +4164,21 @@ async function boot(): Promise<void> {
     };
     setTimeout(tick, 90_000).unref();
     setInterval(tick, 60_000).unref();
+  }
+
+  // 12 Dec 2026 (Destiny; Jason, C0ASMPYQLG3 1797023319.782829, the nudge lane is Destiny's inside a safe envelope): the
+  // hourly nudge sweep. Reminders at 24 and 72 hours and the escalation at 168, in the send window, at most 5 DMs a pass,
+  // never to Jegan or Kavin or about H9KF or L4WA. NUDGE_SWEEP=off stops it, =dry only plans. See nudgeSweep.SCHEDULE.
+  {
+    const tick = () => {
+      gateTimers.beat('nudge sweep');
+      void nudgeSweepJob.scheduledPass()
+        .then((r) => { if (r.ran && (r.result.sent.length || r.result.failed.length || r.result.held_by_guardrail.length)) console.log(`  nudge sweep${r.dry_run ? ' (dry)' : ''}: sent ${r.result.sent.map((x) => `${x.nudge_id} ${x.step}`).join(', ') || 'none'}; failed ${r.result.failed.length}; held ${r.result.held_by_guardrail.length}`); })
+        .catch((e: unknown) => console.error(`  nudge sweep failed: ${e instanceof Error ? e.message : String(e)}`));
+    };
+    setTimeout(tick, 240_000).unref();
+    setInterval(tick, nudgeSweepJob.SCHEDULE.every_minutes * 60_000).unref();
+    console.log(`  nudge sweep: every ${nudgeSweepJob.SCHEDULE.every_minutes} minutes, ${nudgeSweepJob.SCHEDULE.window_utc[0]}:00 to ${nudgeSweepJob.SCHEDULE.window_utc[1]}:00 UTC, at most ${nudgeSweepJob.SCHEDULE.max_per_pass} DMs a pass, mode ${process.env.NUDGE_SWEEP || 'on'}`);
   }
 
   server.listen(PORT, () => {

@@ -1,9 +1,11 @@
 /**
  * The nudge sweep (11 Dec 2026, Destiny; SOP 38e146fc, record LOOP-1796928392188-BD8Y).
  *
- * Sends the reminders and the escalation that nudges.cadenceStep says are due. It is a function and nothing else:
- * it is NOT on a timer. The only way to run it is the write tool run_nudge_sweep, which is a dry run unless told
- * otherwise, Destiny or Jason only, refused on any agent token.
+ * Sends the reminders and the escalation that nudges.cadenceStep says are due. `sweep` is a function. It runs two ways:
+ *   - run_nudge_sweep, the write tool: a dry run unless told otherwise, Destiny or Jason only, refused on any agent token.
+ *   - `scheduledPass`, from the hourly timer in index.ts (12 Dec 2026, Destiny; Jason, C0ASMPYQLG3 1797023319.782829:
+ *     the nudge lane is Destiny's to switch on inside a safe envelope). The envelope is SCHEDULE below: a send window,
+ *     a cap per pass, a kill switch and a dry-run switch, all read from the environment so no deploy is needed to stop it.
  *
  * Rules held here (SOP 38e146fc section 6):
  *   - Never an automatic reminder or escalation DM for Jegan or Kavin, never one that names the Stage 1 gate loops
@@ -24,6 +26,15 @@ export const GUARDRAIL = {
   people: ['U0AF011R821', 'U0BNQGG020Y'] as readonly string[],
   /** LOOP-1794856525804-H9KF and LOOP-1791587880697-L4WA, the Stage 1 gate loops. */
   loops: ['LOOP-1794856525804-H9KF', 'LOOP-1791587880697-L4WA'] as readonly string[],
+} as const;
+
+/** The safe envelope of the hourly pass. The guardrail below (Jegan, Kavin, H9KF, L4WA) applies to it unchanged. */
+export const SCHEDULE = {
+  every_minutes: 60,
+  /** Sends only between these UTC hours (inclusive start, exclusive end): daytime for the builders, not 03:00. */
+  window_utc: [6, 17] as readonly [number, number],
+  /** At most this many DMs in one pass; the rest wait for the next hour. */
+  max_per_pass: 5,
 } as const;
 
 export type SweepRow = NudgeRow & { escalation_target: string; thread_link: string | null };
@@ -123,14 +134,15 @@ export type SweepResult = {
 };
 
 /** One pass. dry_run (the default) reads and plans and writes and sends nothing. */
-export async function sweep(opts: { dry_run?: boolean }, deps: SweepDeps = defaultDeps): Promise<SweepResult> {
+export async function sweep(opts: { dry_run?: boolean; max?: number }, deps: SweepDeps = defaultDeps): Promise<SweepResult> {
   const dry = opts.dry_run !== false;
   const rows = await deps.load();
   const byId = new Map(rows.map((r) => [r.nudge_id, r]));
   const p = plan(rows, deps.now());
   const out: SweepResult = { ok: true, dry_run: dry, open_nudges: rows.length, would_send: p.send, held_by_guardrail: p.held, sent: [], failed: [], skipped_claimed: [] };
   if (dry) return out;
-  for (const it of p.send) {
+  const cap = typeof opts.max === 'number' && opts.max > 0 ? Math.trunc(opts.max) : Infinity;
+  for (const it of p.send.slice(0, cap)) {
     const n = byId.get(it.nudge_id) as SweepRow;
     // Claimed on the row before the DM, so two passes never send one step twice; given back if Slack refuses.
     if (!(await deps.claim(n, it.step))) {
@@ -148,4 +160,26 @@ export async function sweep(opts: { dry_run?: boolean }, deps: SweepDeps = defau
     await deps.event(it.step === 'escalate' ? 'nudge_escalated' : 'nudge_reminder_sent', it.nudge_id, { step: it.step, to: it.to, recipient: it.recipient, loop_ids: it.loop_ids });
   }
   return out;
+}
+
+export type ScheduledOutcome =
+  | { ran: false; why: 'switched_off' | 'outside_window'; detail: string }
+  | { ran: true; dry_run: boolean; result: SweepResult };
+
+/**
+ * One timer tick (12 Dec 2026). NUDGE_SWEEP=off is the kill switch, NUDGE_SWEEP=dry plans and records nothing, and a
+ * pass outside the send window does nothing. A pass that sends, fails or holds something leaves one engine event, so
+ * the first runs can be read back as proof; an empty pass leaves none.
+ */
+export async function scheduledPass(env: Record<string, string | undefined> = process.env, deps: SweepDeps = defaultDeps): Promise<ScheduledOutcome> {
+  const mode = String(env.NUDGE_SWEEP || 'on').trim().toLowerCase();
+  if (mode === 'off') return { ran: false, why: 'switched_off', detail: 'NUDGE_SWEEP=off' };
+  const hour = deps.now().getUTCHours();
+  if (hour < SCHEDULE.window_utc[0] || hour >= SCHEDULE.window_utc[1]) return { ran: false, why: 'outside_window', detail: `${hour}:00 UTC is outside ${SCHEDULE.window_utc[0]}:00 to ${SCHEDULE.window_utc[1]}:00 UTC` };
+  const dry = mode === 'dry';
+  const result = await sweep({ dry_run: dry, max: SCHEDULE.max_per_pass }, deps);
+  if (!dry && (result.sent.length || result.failed.length || result.held_by_guardrail.length)) {
+    await deps.event('nudge_sweep_pass', 'nudge-sweep', { sent: result.sent.map((x) => `${x.nudge_id}:${x.step}`), failed: result.failed.map((x) => `${x.nudge_id}:${x.step}:${x.error}`), held: result.held_by_guardrail.map((x) => x.nudge_id), open_nudges: result.open_nudges, cap: SCHEDULE.max_per_pass });
+  }
+  return { ran: true, dry_run: dry, result };
 }
