@@ -567,6 +567,7 @@ Rules:
 - Messages sent for someone (a DM or a post): the recipients must be who the message asked to reach, and the text must say only what the message, the thread or the records listed below support. A message that states facts neither the thread nor a listed record shows is a miss. A fact that matches a listed record (a loop's title, status, lane or owner as the dashboard holds it) is supported, even when the thread does not repeat it.
 - Work the message puts on a person: when the message tells a named person (a builder, Jason, Destiny) to produce something themselves (their own classification or sign-off of their loops and watches, such as a DK0O A/B/C map; their summary, evidence, answer, log or decision), the assistant posting, sending or writing that work for them, or a draft of it, is a miss, even when the message also tags the assistant and even when every fact in it is right. The assistant may read and report what the records hold, flag mismatches, and check proof once the person has labelled their own items, only where the message asks the assistant for that.
 - Self-healing activation log (12 Dec 2026, Jason in #workflow-logs-kavin 1797034841.479829: "Genie can write the VR1E activation log within the lanes we've declared as builder-autonomous, with clear constraints on what it may write"): when Jason or Destiny asked, or the thread shows they asked, for activation entries on LOOP-1796928360553-VR1E for self-healing lane A, B or C, the assistant writing those entries is a match and is not "work the message puts on a person", even when the message also told Destiny to do the activation. It may write only status (enabled or disabled, with a reason when disabled), scope, activation time, first real runs and anomalies, and evidence links, added to VR1E without removing text already there. Any other field or loop, any change to lane D (drain and hardware fixes) or lane E (the charge gate, buyer intake, payment, P1 gating), and any switching of a lane on or off by the assistant, stays a miss.
+- A line of references at the end of a message ("refs", "references", record ids such as IC-, NUD-, LOOP-, EV-, DW-, INC-, audit numbers) points at records. It is metadata, not a claim to prove: an id not shown to you is "not shown to the check" and is not a miss on its own. It is a miss only when the message describes that record as something the records shown to you contradict.
 - SOP edits: the change must be the one the message asked for.
 - A fact you cannot find in the message, the thread or the listed records is "not shown to the check". Never write that a row, part, loop or record "does not exist", "is missing" or "is not on" a loop: you were shown only part of the dashboard, so say only that the fact was not shown to you. Loop records below include the loop's own recent decision log; a fact that matches it is supported.
 - Text marked "as it stands now, before this action" (a loop's status and owner, a watch's owner and what it already owes) is the record before the action, shown for context. It is not part of the change: judge only what the action changes. A watch already owing more than this message names is not a miss when the action does not change what it owes.
@@ -768,11 +769,29 @@ async function priorMisses(agent: string, tool: string, key: string): Promise<nu
   return Number(r.rows[0]?.n ?? 0);
 }
 
-/** The newest check that passed for this ask (agent, tool, ask key) inside the miss window, if any. */
-async function priorMatch(agent: string, tool: string, key: string): Promise<string | null> {
+/**
+ * Who a send_nudge goes to, as the check's own action line states it (12 Dec 2026, Destiny; Jason in C0ASMPYQLG3
+ * 1797099632.223929: a fresh "fix the tooling" nudge to Destiny was refused intent_already_done). One Slack ask
+ * often means several nudges to different people (Jason's one message asked for a DM to Kavin, one to Jegan and one
+ * to Destiny). A miss on the third was labelled "already carried out" because the first two, sent to other people,
+ * had passed under the same ask. The target is the recipients and the marked copy, never the wording. Pure.
+ */
+export function actionTarget(tool: string, action: string): string | null {
+  if (tool !== 'send_nudge') return null;
+  const at = action.indexOf('. The message says:');
+  return at > 0 ? action.slice(0, at) : null;
+}
+
+/**
+ * The newest check that passed for this ask (agent, tool, ask key) inside the miss window, if any. For a
+ * send_nudge it must be a pass to the same recipients (`target`), so a nudge to someone else is never "this ask,
+ * already done".
+ */
+async function priorMatch(agent: string, tool: string, key: string, target: string | null = null): Promise<string | null> {
+  const like = target ? `${target.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
   const r = await query<{ check_id: string }>(
-    `SELECT check_id FROM engine_intent_checks WHERE agent = $1 AND tool = $2 AND ask_key = $3 AND verdict = 'match' AND at > now() - ($4 || ' hours')::interval ORDER BY at DESC LIMIT 1`,
-    [agent, tool, key, String(MISS_WINDOW_HOURS)],
+    `SELECT check_id FROM engine_intent_checks WHERE agent = $1 AND tool = $2 AND ask_key = $3 AND verdict = 'match' AND at > now() - ($4 || ' hours')::interval${like ? ` AND action LIKE $5 ESCAPE '\\'` : ''} ORDER BY at DESC LIMIT 1`,
+    like ? [agent, tool, key, String(MISS_WINDOW_HOURS), like] : [agent, tool, key, String(MISS_WINDOW_HOURS)],
   );
   return r.rows[0]?.check_id ?? null;
 }
@@ -917,7 +936,7 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
   }
 
   const before = await priorMisses(agent, tool, ask.key);
-  const done = await priorMatch(agent, tool, ask.key);
+  const done = await priorMatch(agent, tool, ask.key, actionTarget(tool, action));
   if (missOutcome(before, done !== null) === 'already_done') {
     const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: v.reason, asked: v.asked, provider: v.provider, attempt: before + 1 });
     await engineEvents.record({ event_type: 'intent_check_extra_call_refused', subject_id: ask.key, lane: 'BAYS', actor: 'intent-check', detail: { tool, check_id: id, done_by: done, reason: v.reason }, dedupe_key: `intent_check_extra_call_refused:${id}` }).catch(() => undefined);
