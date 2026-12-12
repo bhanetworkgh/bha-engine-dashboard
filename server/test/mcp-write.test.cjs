@@ -177,6 +177,31 @@ async function call(token, name, args) {
     assert.equal(upd.row.fields.What, WHAT, 'fields not sent are untouched');
     ok('5 update to In Progress', () => true);
 
+    // 5b. decisions close a loop (12 Dec 2026, Jason on APA3): the list goes on, one decision lands and nothing closes,
+    //     the last one lands and the engine closes the loop in the same call, with its reason on the record.
+    const dl = await call(WRITE, 'create_record', { kind: 'loops', requester_user_id: 'U0AEW3TBYH1', confirmed_new: true, fields: { What: `Decision close end to end ${T}: two calls on one fix`, 'Raised By': 'Destiny Arupi', lane_tag: 'BAYS', 'Assignee Slack User ID': 'U0AEW3TBYH1', not_a_build: 'Test loop for the decision close, nothing is built.' } });
+    assert.equal(dl.ok, true, JSON.stringify(dl));
+    const listed = await call(WRITE, 'update_record', { kind: 'loops', natural_id: dl.natural_id, requester_user_id: 'U0AEW3TBYH1', fields: { 'Decisions Needed': ['Fix 1', 'Scope'] } });
+    assert.equal(listed.ok, true, JSON.stringify(listed));
+    assert.deepEqual(listed.decisions.missing, ['Fix 1', 'Scope']);
+    const half = await call(WRITE, 'update_record', { kind: 'loops', natural_id: dl.natural_id, requester_user_id: 'U0A9V97949F', append: { decision_log: '2026-12-12 (Jason): DECISION Fix 1: approved, PR #141 at eb4fe21.' } });
+    assert.equal(half.ok, true, JSON.stringify(half));
+    assert.equal(half.decisions.closed, false);
+    assert.deepEqual(half.decisions.missing, ['Scope']);
+    assert.equal(half.row.fields.Status, 'Open');
+    const done = await call(WRITE, 'update_record', { kind: 'loops', natural_id: dl.natural_id, requester_user_id: 'U0A9V97949F', append: { decision_log: '2026-12-12 (Jason): DECISION Scope: in scope, nothing carried.' } });
+    assert.equal(done.ok, true, JSON.stringify(done));
+    assert.equal(done.decisions.closed, true, JSON.stringify(done.decisions));
+    assert.equal(done.row.fields.Status, 'Closed');
+    assert.match(done.row.fields['Close Why'], /Fix 1 \(Jason/);
+    assert.match(done.row.fields['Close Evidence'], /#141/);
+    assert.match(done.row.fields.decision_log.at(-1), /\(engine, closed on decisions\)/);
+    const ev = await query(`SELECT count(*)::int n FROM engine_events WHERE event_type = 'loop_closed_on_decisions' AND subject_id = $1`, [dl.natural_id]);
+    assert.equal(ev.rows[0].n, 1, 'one loop_closed_on_decisions event');
+    const reopen = await call(WRITE, 'update_record', { kind: 'loops', natural_id: dl.natural_id, requester_user_id: 'U0AEW3TBYH1', fields: { Status: 'Open' } });
+    assert.equal(reopen.row.fields.Status, 'Open', 'a reopen is not closed again by itself');
+    ok('5b decisions close a loop', () => true);
+
     // 6. archive
     const arch = await call(WRITE, 'archive_record', { kind: 'loops', id: String(created.id), requester_user_id: 'U0AEW3TBYH1', reason: 'MCP write test: the loop was made only for this test and its work is done', evidence: 'audit 1', assumptions: 'none' });
     assert.equal(arch.ok, true, JSON.stringify(arch));
