@@ -559,6 +559,7 @@ Rules:
 - Messages sent for someone (a DM or a post): the recipients must be who the message asked to reach, and the text must say only what the message, the thread or the records listed below support. A message that states facts neither the thread nor a listed record shows is a miss. A fact that matches a listed record (a loop's title, status, lane or owner as the dashboard holds it) is supported, even when the thread does not repeat it.
 - Work the message puts on a person: when the message tells a named person (a builder, Jason, Destiny) to produce something themselves (their own classification or sign-off of their loops and watches, such as a DK0O A/B/C map; their summary, evidence, answer, log or decision), the assistant posting, sending or writing that work for them, or a draft of it, is a miss, even when the message also tags the assistant and even when every fact in it is right. The assistant may read and report what the records hold, flag mismatches, and check proof once the person has labelled their own items, only where the message asks the assistant for that.
 - SOP edits: the change must be the one the message asked for.
+- A fact you cannot find in the message, the thread or the listed records is "not shown to the check". Never write that a row, part, loop or record "does not exist", "is missing" or "is not on" a loop: you were shown only part of the dashboard, so say only that the fact was not shown to you. Loop records below include the loop's own recent decision log; a fact that matches it is supported.
 - Text marked "as it stands now, before this action" (a loop's status and owner, a watch's owner and what it already owes) is the record before the action, shown for context. It is not part of the change: judge only what the action changes. A watch already owing more than this message names is not a miss when the action does not change what it owes.
 - Text marked as shortened for the check is sent whole: judge the part shown, and never call it cut off.
 - A voice note is shown as its transcript ("[voice note, transcribed: ...]"): those are the person's own words, as good as typed. A short reply such as "yes" or "nudge him" means what the messages just before it make clear. A voice note that could not be transcribed is not a blank message: judge what the context shows.
@@ -671,17 +672,33 @@ export function prompt(ask: Ask, action: string, tool: string, records = '', att
  * here and never from Bays, so a fact from the record is supported and an invented one is still a miss.
  */
 export const LOOP_IN_ACTION = /LOOP-\d{10,}-[A-Z0-9]{4}/g;
-export function recordLines(rows: Array<{ natural_id: string; status: string | null; lane: string | null; builder_id: string | null; what: string | null }>): string {
-  return rows.map((r) => `- ${r.natural_id}: status ${r.status || 'not set'}, lane ${r.lane || 'not set'}, owner ${r.builder_id || 'not set'}. What: ${clip((r.what || '').replace(/\s+/g, ' '), 400)}`).join('\n');
+/**
+ * A loop named by its four-character short code (DGQ6, X4UM), as people and Genie write it (12 Dec 2026, Destiny;
+ * Jason in C0ASMPYQLG3 1797035128.122739: the DM to Jegan was refused as naming a Rexnord fan row "that does not
+ * exist", though the row is on DGQ6. The check was shown only loops named by their full id, so a DM naming DGQ6 had
+ * no record to be checked against). A short code has a letter and a digit, so a plain word never matches.
+ */
+export const SHORT_CODE_IN_ACTION = /\b(?=[A-Z0-9]{4}\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*[0-9])[A-Z0-9]{4}\b/g;
+export function loopIdsIn(action: string): { ids: string[]; codes: string[] } {
+  const ids = [...new Set((action.match(LOOP_IN_ACTION) ?? []).map((x) => x.toUpperCase()))];
+  const codes = [...new Set((action.match(SHORT_CODE_IN_ACTION) ?? []).map((x) => x.toUpperCase()))].filter((c) => !ids.some((i) => i.endsWith(`-${c}`)));
+  return { ids, codes };
 }
-async function recordsFor(action: string): Promise<string> {
-  const ids = [...new Set((action.match(LOOP_IN_ACTION) ?? []).map((x) => x.toUpperCase()))].slice(0, 5);
-  if (!ids.length) return '';
+export function recordLines(rows: Array<{ natural_id: string; status: string | null; lane: string | null; builder_id: string | null; what: string | null; log?: string | null }>): string {
+  return rows.map((r) => `- ${r.natural_id}: status ${r.status || 'not set'}, lane ${r.lane || 'not set'}, owner ${r.builder_id || 'not set'}. What: ${clip((r.what || '').replace(/\s+/g, ' '), 400)}${r.log ? ` Recent decision log: ${clip(r.log.replace(/\s+/g, ' '), 1200)}` : ''}`).join('\n');
+}
+export async function recordsFor(action: string): Promise<string> {
+  const { ids, codes } = loopIdsIn(action);
+  if (!ids.length && !codes.length) return '';
   try {
-    const r = await query<{ natural_id: string; status: string | null; lane: string | null; builder_id: string | null; what: string | null }>(
-      `SELECT DISTINCT ON (natural_id) natural_id, fields->>'Status' AS status, fields->>'lane_tag' AS lane, builder_id, fields->>'What' AS what
-         FROM engine_loops WHERE natural_id = ANY($1) ORDER BY natural_id, updated_at DESC NULLS LAST, id DESC`,
-      [ids],
+    const r = await query<{ natural_id: string; status: string | null; lane: string | null; builder_id: string | null; what: string | null; log: string | null }>(
+      `SELECT DISTINCT ON (natural_id) natural_id, fields->>'Status' AS status, fields->>'lane_tag' AS lane, builder_id, fields->>'What' AS what,
+              (SELECT string_agg(e, ' | ') FROM (SELECT e FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(fields->'decision_log') = 'array' THEN fields->'decision_log' ELSE '[]'::jsonb END) WITH ORDINALITY AS t(e, n) ORDER BY n DESC LIMIT 4) x) AS log
+         FROM engine_loops
+        WHERE natural_id = ANY($1) OR right(natural_id, 4) = ANY($2)
+        ORDER BY natural_id, updated_at DESC NULLS LAST, id DESC
+        LIMIT 8`,
+      [ids.slice(0, 5), codes.slice(0, 5)],
     );
     return recordLines(r.rows);
   } catch (e) {
@@ -909,7 +926,7 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
     return {
       refusal: {
         ok: false, reason: 'intent_mismatch', written: false, check_id: id,
-        message: `Nothing was written. The check read the ask and found this is not what was asked: ${v.reason} What was asked: ${v.asked || '(see the message)'}. Re-read the message and correct the call once. A second miss on this ask raises an incident.`,
+        message: `Nothing was written. The check read the ask and found this is not what was asked: ${v.reason} What was asked: ${v.asked || '(see the message)'}. Re-read the message and correct the call once. A second miss on this ask raises an incident. Note: the check sees the ask, the thread and the loops named by full id or short code; if it calls a fact missing, that fact may only be not shown to it, so name the loop id that holds it and tell the person what the check could not see.`,
         asked: v.asked, why: v.reason,
       },
       args,
