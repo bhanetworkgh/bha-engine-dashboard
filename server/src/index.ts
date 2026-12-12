@@ -137,6 +137,7 @@ import * as renewalReminder from './renewalReminder';
 import * as skillWatch from './skillWatch';
 import * as nudgeRetry from './nudgeRetry';
 import { realReplayer as nudgeRealReplayer } from './mcp/nudgeTools';
+import * as nudgeSweepMod from './nudgeSweep';
 import * as codeCheckWatch from './codeCheckWatch';
 import * as sopCheck from './sopCheck';
 import * as approvedGaps from './approvedGaps';
@@ -4163,6 +4164,20 @@ async function boot(): Promise<void> {
     };
     setTimeout(tick, 90_000).unref();
     setInterval(tick, 60_000).unref();
+  }
+
+  // 12 Dec 2026 (Jason, C0ASMPYQLG3, 11 Dec 22:14): the nudge reminder/escalation sweep runs hourly inside a safe envelope:
+  // internal DMs only, the Pilot 1 guardrail (Jegan, Kavin, H9KF, L4WA) still holds, at most 5 DMs a pass, off with NUDGE_SWEEP_AUTO=off.
+  if (nudgeSweepMod.autoEnabled()) {
+    void engineEvents.record({ event_type: 'nudge_sweep_auto_started', at: new Date().toISOString(), subject_id: 'nudge-sweep', lane: 'GENIE', actor: 'nudge-sweep', source_ref: null, detail: { every_minutes: nudgeSweepMod.AUTO.every_minutes, max_sends_per_pass: nudgeSweepMod.AUTO.max_sends_per_pass, scope: 'internal DMs only; guardrail people and Stage 1 gate loops held' } }).catch(() => undefined);
+    const tick = () => {
+      gateTimers.beat('nudge sweep');
+      void nudgeSweepMod.sweep({ dry_run: false, max_sends: nudgeSweepMod.AUTO.max_sends_per_pass })
+        .then((r) => { if (r.sent.length || r.failed.length || r.held_by_guardrail.length || r.deferred_by_cap?.length) console.log(`  nudge sweep: sent ${r.sent.map((x) => x.nudge_id).join(', ') || 'none'}, failed ${r.failed.length}, held ${r.held_by_guardrail.length}, deferred ${r.deferred_by_cap?.length || 0}`); })
+        .catch((e: unknown) => console.error(`  nudge sweep failed: ${e instanceof Error ? e.message : String(e)}`));
+    };
+    setTimeout(tick, 240_000).unref();
+    setInterval(tick, nudgeSweepMod.AUTO.every_minutes * 60_000).unref();
   }
 
   server.listen(PORT, () => {

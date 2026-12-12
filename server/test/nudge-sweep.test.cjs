@@ -116,5 +116,20 @@ const row = (o) => ({ nudge_id: 'NUD-1', recipient_slack_id: 'U0AAAAAAA', owner:
   assert.deepEqual(res.skipped_claimed, ['NUD-1']);
   ok('sweep: a step another pass already claimed is not sent again');
 
+  // auto envelope (12 Dec 2026): capped pass and kill switch
+  {
+    const rows = [1, 2, 3, 4].map((k) => row({ nudge_id: 'NUD-C' + k }));
+    const sent = [];
+    const deps = { load: async () => rows, claim: async () => true, unclaim: async () => {}, send: async (to) => { sent.push(to); return { ok: true }; }, event: async () => {}, now: () => NOW };
+    const res = await s.sweep({ dry_run: false, max_sends: 2 }, deps);
+    assert.equal(res.sent.length, 2);
+    assert.equal(sent.length, 2);
+    assert.deepEqual(res.deferred_by_cap, ['NUD-C3', 'NUD-C4']);
+    assert.equal(s.AUTO.max_sends_per_pass, 5);
+    assert.equal(s.autoEnabled({}), true);
+    assert.equal(s.autoEnabled({ NUDGE_SWEEP_AUTO: 'off' }), false);
+    ok('auto: a pass sends at most max_sends and defers the rest; NUDGE_SWEEP_AUTO=off is the kill switch');
+  }
+
   console.log(`\n${c} groups passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

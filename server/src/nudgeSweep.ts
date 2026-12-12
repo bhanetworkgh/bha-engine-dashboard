@@ -2,8 +2,9 @@
  * The nudge sweep (11 Dec 2026, Destiny; SOP 38e146fc, record LOOP-1796928392188-BD8Y).
  *
  * Sends the reminders and the escalation that nudges.cadenceStep says are due. It is a function and nothing else:
- * it is NOT on a timer. The only way to run it is the write tool run_nudge_sweep, which is a dry run unless told
- * otherwise, Destiny or Jason only, refused on any agent token.
+ * it can be run by the write tool run_nudge_sweep (a dry run unless told otherwise, Destiny or Jason only, refused on
+ * any agent token), and since 12 Dec 2026 also by an hourly timer inside a safe envelope (AUTO below, started in
+ * index.ts): off with NUDGE_SWEEP_AUTO=off, at most AUTO.max_sends_per_pass DMs a pass, guardrail people never sent.
  *
  * Rules held here (SOP 38e146fc section 6):
  *   - Never an automatic reminder or escalation DM for Jegan or Kavin, never one that names the Stage 1 gate loops
@@ -25,6 +26,10 @@ export const GUARDRAIL = {
   /** LOOP-1794856525804-H9KF and LOOP-1791587880697-L4WA, the Stage 1 gate loops. */
   loops: ['LOOP-1794856525804-H9KF', 'LOOP-1791587880697-L4WA'] as readonly string[],
 } as const;
+
+/** The envelope of the hourly timer (Jason, 11 Dec 2026: turn it on inside a safe envelope, log, watch, adjust). */
+export const AUTO = { every_minutes: 60, max_sends_per_pass: 5 } as const;
+export const autoEnabled = (env: Record<string, string | undefined> = process.env): boolean => String(env.NUDGE_SWEEP_AUTO || 'on').toLowerCase() !== 'off';
 
 export type SweepRow = NudgeRow & { escalation_target: string; thread_link: string | null };
 
@@ -120,17 +125,23 @@ export type SweepResult = {
   sent: Array<PlanItem & { sent: true }>;
   failed: Array<PlanItem & { error: string }>;
   skipped_claimed: string[];
+  /** Sends left for the next pass because the pass reached max_sends. */
+  deferred_by_cap?: string[];
 };
 
 /** One pass. dry_run (the default) reads and plans and writes and sends nothing. */
-export async function sweep(opts: { dry_run?: boolean }, deps: SweepDeps = defaultDeps): Promise<SweepResult> {
+export async function sweep(opts: { dry_run?: boolean; max_sends?: number }, deps: SweepDeps = defaultDeps): Promise<SweepResult> {
   const dry = opts.dry_run !== false;
   const rows = await deps.load();
   const byId = new Map(rows.map((r) => [r.nudge_id, r]));
   const p = plan(rows, deps.now());
   const out: SweepResult = { ok: true, dry_run: dry, open_nudges: rows.length, would_send: p.send, held_by_guardrail: p.held, sent: [], failed: [], skipped_claimed: [] };
   if (dry) return out;
+  const cap = opts.max_sends && opts.max_sends > 0 ? opts.max_sends : Infinity;
+  let attempted = 0;
   for (const it of p.send) {
+    if (attempted >= cap) { (out.deferred_by_cap ||= []).push(it.nudge_id); continue; }
+    attempted += 1;
     const n = byId.get(it.nudge_id) as SweepRow;
     // Claimed on the row before the DM, so two passes never send one step twice; given back if Slack refuses.
     if (!(await deps.claim(n, it.step))) {

@@ -20,6 +20,7 @@ export interface TimerInfo {
 }
 
 const KNOWN: Array<{ name: string; what: string; every: string }> = [
+  { name: 'nudge sweep', what: 'Sends nudge reminders and escalations that are due (internal DMs, at most 5 a pass, guardrail people held; off with NUDGE_SWEEP_AUTO=off)', every: '1 hour' },
   { name: 'executions poll', what: 'Reads new n8n executions and checks the execution quota', every: '45 seconds' },
   { name: 'incident ledger poll', what: 'Reads open incidents from BHARAG, one lane at a time', every: '3 minutes' },
   { name: 'monitoring twin', what: 'Judges the latest vFarm readings and syncs monitoring incidents', every: '1 minute' },
