@@ -22,6 +22,8 @@ import * as codeReview from './codeReview';
 import * as paySuggest from './paySuggest';
 import * as builderTrail from './builderTrail';
 import * as confidenceScore from './confidenceScore';
+import * as decisionClose from './decisionClose';
+import * as engineEvents from './engineEvents';
 import { query } from './pg';
 import * as mirror from './mirror';
 import * as store from './store';
@@ -226,7 +228,7 @@ export async function patchRecord(
   fields: Record<string, unknown>,
   ctx: WriteCtx,
   naturalKey: string | null = null,
-): Promise<mirror.PatchResult & { ok: true }> {
+): Promise<mirror.PatchResult & { ok: true; decisions?: ReturnType<typeof decisionClose.summary> }> {
   try {
     if (kind === 'codex') await guardRejected({ rowId }, fields);
     if (kind === 'layer0') await guardVoided({ rowId }, fields);
@@ -256,10 +258,44 @@ export async function patchRecord(
       detail: detail(ctx, `merged ${Object.keys(fields).join(', ')} into row ${r.id}${naturalKey === null ? '' : ` (by-natural ${naturalKey})`}`),
       ms: ms(ctx),
     });
-    return { ok: true, ...r };
+    const decisions = kind === 'loops' ? await closeOnDecisions(String(r.id ?? rowId), fields, ctx) : null;
+    return { ok: true, ...r, ...(decisions ? { decisions } : {}) };
   } catch (e) {
     await logRefusal(kind, ctx, e);
     throw e;
+  }
+}
+
+/**
+ * After a loop write that touches its decisions, the loop closes itself once every decision in `Decisions Needed` is
+ * on record (decisionClose.ts; 12 Dec 2026, Jason on APA3). The close is a write of its own through this same path, so
+ * it is dated, logged and announced like any other; one `loop_closed_on_decisions` event. A loop with no Decisions
+ * Needed answers null and is never touched. A close that fails is reported in the answer and never fails the write
+ * that triggered it.
+ */
+async function closeOnDecisions(rowId: string, fields: Record<string, unknown>, ctx: WriteCtx): Promise<ReturnType<typeof decisionClose.summary> | null> {
+  // Only a write that adds a decision or changes the list can close a loop: a reopened loop is not closed again by an
+  // unrelated edit.
+  if (!decisionClose.triggers(fields)) return null;
+  const row = await mirror.readRow('loops', rowId);
+  const f = (row?.fields ?? {}) as Record<string, unknown>;
+  if (!row || !decisionClose.neededOf(f).length) return null;
+  const state = decisionClose.stateOf(f, new Date().toISOString().slice(0, 10));
+  const out = decisionClose.summary(state);
+  if (!state.ready || !state.close) return out;
+  try {
+    await patchRecord('loops', rowId, state.close, { ...ctx, note: `${ctx.note ? `${ctx.note}; ` : ''}closed on decisions` });
+    await engineEvents.record({
+      event_type: 'loop_closed_on_decisions',
+      subject_id: String(row.natural_id ?? rowId),
+      lane: String(f.lane_tag ?? '') || null,
+      actor: 'engine',
+      detail: { decided: out.decided, evidence: state.close['Close Evidence'], via: ctx.endpoint },
+      dedupe_key: `closed_on_decisions:${row.natural_id ?? rowId}`,
+    }).catch(() => undefined);
+    return out;
+  } catch (e) {
+    return { ...out, closed: false, blocked: `the close write was refused: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
 

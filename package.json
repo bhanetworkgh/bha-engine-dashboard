@@ -213,6 +213,7 @@
     "test:record-check": "npm run build:server --silent && node server/test/record-check.test.cjs",
     "test:protected-records": "npm run build:server --silent && node server/test/protected-records.test.cjs",
     "test:intent-miss": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/intent-miss.test.cjs",
+    "test:healing-lanes": "npm run build:server --silent && node server/test/healing-lanes.test.cjs",
     "test:intent-heal": "npm run build:server --silent && node server/test/intent-heal.test.cjs",
     "test:change-record": "npm run build:server --silent && node server/test/change-record.test.cjs",
     "test:vfarm-lane": "npm run build:server --silent && node server/test/vfarm-lane.test.cjs",
@@ -228,7 +229,8 @@
     "test:approved-gaps": "npm run build:server --silent && node server/test/approved-gaps.test.cjs",
     "test:file-assets": "npm run build:server --silent && node server/test/file-assets.test.cjs",
     "test:vfarm-device-name": "npm run build:server --silent && node server/test/vfarm-device-name.test.cjs",
-    "test:close-rationale": "node server/test/close-rationale.test.cjs"
+    "test:close-rationale": "node server/test/close-rationale.test.cjs",
+    "test:decision-close": "node server/test/decision-close.test.cjs"
   },
   "dependencies": {
     "pg": "^8.23.0",
