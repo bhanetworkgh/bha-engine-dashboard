@@ -116,5 +116,28 @@ const row = (o) => ({ nudge_id: 'NUD-1', recipient_slack_id: 'U0AAAAAAA', owner:
   assert.deepEqual(res.skipped_claimed, ['NUD-1']);
   ok('sweep: a step another pass already claimed is not sent again');
 
+  // scheduled pass (12 Dec 2026)
+  const at = (iso) => { const mm = mk([row({}), row({ nudge_id: 'NUD-2', recipient_slack_id: 'U0AF011R821' }), row({ nudge_id: 'NUD-3', recipient_slack_id: 'U0BBBBBBB' })], true); mm.deps.now = () => new Date(iso); return mm; };
+  m = at('2026-12-20T12:00:00Z');
+  let sp = await s.scheduledPass({ NUDGE_SWEEP: 'off' }, m.deps);
+  assert.equal(sp.ran, false); assert.equal(sp.why, 'switched_off'); assert.equal(m.log.sent.length, 0);
+  m = at('2026-12-20T03:00:00Z');
+  sp = await s.scheduledPass({}, m.deps);
+  assert.equal(sp.ran, false); assert.equal(sp.why, 'outside_window'); assert.equal(m.log.sent.length, 0);
+  m = at('2026-12-20T12:00:00Z');
+  sp = await s.scheduledPass({ NUDGE_SWEEP: 'dry' }, m.deps);
+  assert.equal(sp.ran, true); assert.equal(sp.dry_run, true); assert.equal(m.log.sent.length + m.log.events.length, 0);
+  m = at('2026-12-20T12:00:00Z');
+  sp = await s.scheduledPass({}, m.deps);
+  assert.equal(sp.ran, true); assert.deepEqual(m.log.sent.map((x) => x[0]), ['U0AAAAAAA', 'U0BBBBBBB']);
+  assert.ok(m.log.events.some((e) => e[0] === 'nudge_sweep_pass'));
+  assert.ok(!m.log.sent.some((x) => x[0] === 'U0AF011R821'));
+  ok('scheduled pass: off and outside the window do nothing, dry only plans, a live pass sends to builders not on the guardrail and leaves one pass event');
+  const many = []; for (let i = 0; i < 8; i += 1) many.push(row({ nudge_id: 'NUD-X' + i, recipient_slack_id: 'U0CCCCC' + i }));
+  m = mk(many, true); m.deps.now = () => new Date('2026-12-20T12:00:00Z');
+  sp = await s.scheduledPass({}, m.deps);
+  assert.equal(m.log.sent.length, 5);
+  ok('scheduled pass: at most 5 DMs in one pass, the rest wait for the next hour');
+
   console.log(`\n${c} groups passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
