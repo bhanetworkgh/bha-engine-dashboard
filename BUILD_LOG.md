@@ -17905,3 +17905,10 @@ Files:      server/src/decisionWatch.ts (proofPointerText, sweep), server/test/d
 Problem:    Not an event retry. Three open watches (DW-2JA5, DW-84KJ, DW-375E) of one owner sat on the same thread. When the owner posted proof, each watch read the same reply and posted its own "right shape of evidence" pointer, claimed per watch (dw:<watch>:proof_pointer:<ts>), so one message got 2 to 3 replies a few seconds apart (9 Dec 22:17 x2, 11 Dec 21:12 x3).
 Fix:        The claim is now per thread reply (dw:thread:<channel>:<thread>:proof_pointer:<ts>), so only the first watch posts. That post names every other open watch of the same owner on the same thread (proofPointerText takes a list). A single watch reads exactly as before.
 Decision:   Proven by test (npm run test:decision-watch-proof). Live proof: a proof-shaped owner reply in a sandbox thread with several watches gets one answer.
+
+Date:       2026-12-13
+Intent:     Jason (C0ASMPYQLG3 1796909394.829049, 15:56 CET): lock the nudge_sweep_pass event as a contract, add scope, and stop Genie's nudge close-outs bouncing off the intent check.
+Files:      server/src/nudgeSweep.ts (PASS_EVENT_FIELDS, PASS_SCOPE, passEventDetail, assertPassEvent), server/src/intentCheck.ts (SYSTEM), server/test/nudge-sweep.test.cjs, server/test/intent-check.test.cjs
+Problem:    The pass event had no scope field, its shape lived only inside one object literal, and a dropped field would have shipped silently. The 14:57 UTC DM (IC-1797173844390-82C4) was refused because it quoted event 409892, newer than the records the check was shown.
+Fix:        One list of required fields and one builder for the payload; the builder throws naming any field missing or null. scope (internal DMs only, no external clients, the guardrail people and loops) is now on every pass. The intent check's rules say a nudge lane close-out may carry the assistant's own live readings and is a miss only on a conflict with a shown record or a changed owner or step.
+Decision:   Proven by test (npm run test:nudge-sweep, npm run test:intent-check in CI). Live proof: the first nudge_sweep_pass after deploy that carries scope.

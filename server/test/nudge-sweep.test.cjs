@@ -133,6 +133,10 @@ const row = (o) => ({ nudge_id: 'NUD-1', recipient_slack_id: 'U0AAAAAAA', owner:
   assert.ok(m.log.events.some((e) => e[0] === 'nudge_sweep_pass'));
   const pe = m.log.details.nudge_sweep_pass;
   assert.equal(pe.window_utc, '6:00-17:00'); assert.equal(pe.hour_utc, 12); assert.deepEqual(pe.kill_switch, { env: 'NUDGE_SWEEP', state: 'on' }); assert.equal(pe.sent_count, 2); assert.equal(pe.cap, 5);
+  assert.deepEqual(Object.keys(pe).sort().filter((k) => s.PASS_EVENT_FIELDS.includes(k)), [...s.PASS_EVENT_FIELDS].sort());
+  assert.equal(pe.scope.dms, 'internal_only'); assert.equal(pe.scope.external_clients, false);
+  for (const f of s.PASS_EVENT_FIELDS) { const bad = { ...pe }; delete bad[f]; assert.throws(() => s.assertPassEvent(bad), new RegExp(f)); const nul = { ...pe, [f]: null }; assert.throws(() => s.assertPassEvent(nul), new RegExp(f)); }
+  ok('pass event contract: every field present, and dropping or nulling any one throws');
   assert.ok(!m.log.sent.some((x) => x[0] === 'U0AF011R821'));
   ok('scheduled pass: off and outside the window do nothing, dry only plans, a live pass sends to builders not on the guardrail and leaves one pass event');
   const many = []; for (let i = 0; i < 8; i += 1) many.push(row({ nudge_id: 'NUD-X' + i, recipient_slack_id: 'U0CCCCC' + i }));

@@ -162,6 +162,29 @@ export async function sweep(opts: { dry_run?: boolean; max?: number }, deps: Swe
   return out;
 }
 
+/**
+ * The nudge_sweep_pass event is a CONTRACT (13 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1796909394.829049). This is the one
+ * place it is defined; SOP f3b947b3 item 8 lists the same fields. A pass whose payload drops or nulls any of them throws
+ * (a loud failure, never a quietly thinner event), and test:nudge-sweep fails if this list and the payload ever disagree.
+ * A change to the lane (new window, guardrail, escalation) updates the SOP and this contract and the test first, then code.
+ */
+export const PASS_EVENT_FIELDS = ['window_utc', 'hour_utc', 'kill_switch', 'scope', 'cap', 'sent', 'failed', 'held', 'open_nudges', 'sent_count', 'failed_count', 'held_count'] as const;
+
+/** Who and what the lane may reach (SOP f3b947b3 item 7). */
+export const PASS_SCOPE = { dms: 'internal_only', external_clients: false, guardrail_people: GUARDRAIL.people, guardrail_loops: GUARDRAIL.loops } as const;
+
+export function passEventDetail(result: SweepResult, hour: number, mode: string): Record<string, unknown> {
+  const detail = { sent: result.sent.map((x) => `${x.nudge_id}:${x.step}`), failed: result.failed.map((x) => `${x.nudge_id}:${x.step}:${x.error}`), held: result.held_by_guardrail.map((x) => x.nudge_id), open_nudges: result.open_nudges, cap: SCHEDULE.max_per_pass, window_utc: `${SCHEDULE.window_utc[0]}:00-${SCHEDULE.window_utc[1]}:00`, hour_utc: hour, kill_switch: { env: 'NUDGE_SWEEP', state: mode }, scope: PASS_SCOPE, sent_count: result.sent.length, failed_count: result.failed.length, held_count: result.held_by_guardrail.length };
+  assertPassEvent(detail);
+  return detail;
+}
+
+/** Throws, naming every field that is missing or null. */
+export function assertPassEvent(detail: Record<string, unknown>): void {
+  const bad = PASS_EVENT_FIELDS.filter((f) => detail[f] === undefined || detail[f] === null);
+  if (bad.length) throw new Error(`nudge_sweep_pass contract broken: missing or null ${bad.join(', ')}`);
+}
+
 export type ScheduledOutcome =
   | { ran: false; why: 'switched_off' | 'outside_window'; detail: string }
   | { ran: true; dry_run: boolean; result: SweepResult };
@@ -179,7 +202,7 @@ export async function scheduledPass(env: Record<string, string | undefined> = pr
   const dry = mode === 'dry';
   const result = await sweep({ dry_run: dry, max: SCHEDULE.max_per_pass }, deps);
   if (!dry && (result.sent.length || result.failed.length || result.held_by_guardrail.length)) {
-    await deps.event('nudge_sweep_pass', 'nudge-sweep', { sent: result.sent.map((x) => `${x.nudge_id}:${x.step}`), failed: result.failed.map((x) => `${x.nudge_id}:${x.step}:${x.error}`), held: result.held_by_guardrail.map((x) => x.nudge_id), open_nudges: result.open_nudges, cap: SCHEDULE.max_per_pass, window_utc: `${SCHEDULE.window_utc[0]}:00-${SCHEDULE.window_utc[1]}:00`, hour_utc: hour, kill_switch: { env: 'NUDGE_SWEEP', state: mode }, sent_count: result.sent.length, failed_count: result.failed.length, held_count: result.held_by_guardrail.length });
+    await deps.event('nudge_sweep_pass', 'nudge-sweep', passEventDetail(result, hour, mode));
   }
   return { ran: true, dry_run: dry, result };
 }
