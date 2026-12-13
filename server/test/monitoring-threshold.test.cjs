@@ -67,4 +67,14 @@ assert.equal(rc.kindOfId('TH-21dde23e-RACK1_WTEMP-temperature-v1'), 'threshold')
 assert.equal(rc.kindOfId('INC-VFARM.SENSOR-1796653861188-881S'), 'twin_incident');
 ok('the record check reads a TH- id as a threshold record');
 
+const un9d = require(path.join(DIST, 'server/src/mcp/un9dTools.js'));
+const tool = un9d.readMonitoringThresholdTool;
+assert.equal(tool.name, 'read_monitoring_threshold');
+assert.equal(tool.annotations.readOnlyHint, true);
+assert.ok(un9d.UN9D_READ_TOOLS.includes(tool));
+assert.ok(!un9d.UN9D_WRITE_TOOLS.includes(tool), 'a read is not on the write list');
+const idx = require('node:fs').readFileSync(path.join(__dirname, '../src/mcp/index.ts'), 'utf8');
+assert.ok(idx.includes("'read_monitoring_threshold'"), 'in the Bays (and so Genie) scope');
+ok('read_monitoring_threshold is a read-only tool in the read list and Bays scope');
+
 console.log(`\n${passed} checks passed`);

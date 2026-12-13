@@ -322,4 +322,36 @@ export const setMonitoringThresholdTool: ToolDefinition = {
   },
 };
 
+/**
+ * read_monitoring_threshold (13 Dec 2026, Destiny — Jason in C0ASMPYQLG3 1796657547.133819, DW-1796658247253-80B4).
+ * The small read for threshold records. The only other place they showed was read_monitoring_twin, a 299,000
+ * character answer that Genie's run cut, which is how Genie reported "no threshold read" while the record was held.
+ * Read only, both connections, in Bays' and so Genie's scope. By id, or by farm, or every active record.
+ */
+export const readMonitoringThresholdTool: ToolDefinition = {
+  name: 'read_monitoring_threshold',
+  description:
+    'Read Monitoring Twin threshold records: the warning and critical bands a device and metric are judged on, who owns them, the version, whether the record is active or superseded, and the sentence to say about it ("Per threshold record <id>, ..."). By threshold_id (e.g. TH-21dde23e-RACK1_WTEMP-temperature-v1), or farm_id, or neither for every record. A record that is not held answers found:false, never an invented limit. A record being held is not the same as the 8 Dec gate (fan design and alert action path) being passed: say what the record says and what the gate says separately. Small answer; use this instead of read_monitoring_twin for a threshold.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      threshold_id: { type: 'string', description: 'e.g. TH-21dde23e-RACK1_WTEMP-temperature-v1' },
+      farm_id: { type: 'string', description: 'The full farm id.' },
+      active_only: { type: 'boolean', description: 'Leave out superseded versions.' },
+    },
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read monitoring threshold records' },
+  handler: async (args) => {
+    const id = typeof args.threshold_id === 'string' && args.threshold_id.trim() ? args.threshold_id.trim() : undefined;
+    const farm = typeof args.farm_id === 'string' && args.farm_id.trim() ? args.farm_id.trim() : undefined;
+    let rows = await th.list({ threshold_id: id, farm_id: farm });
+    if (args.active_only === true) rows = rows.filter((r) => r.status === 'active');
+    if (id && rows.length === 0) return { ok: true, found: false, threshold_id: id, note: 'No threshold record has this id. Say so; do not quote a limit.' };
+    return { ok: true, found: rows.length > 0, count: rows.length, records: rows };
+  },
+};
+
 export const UN9D_WRITE_TOOLS: ToolDefinition[] = [checkUn9dAcceptanceTool, runStressTestTool, setCropCycleTool, setMonitoringWindowTool, setMonitoringThresholdTool];
+
+export const UN9D_READ_TOOLS: ToolDefinition[] = [readMonitoringThresholdTool];
