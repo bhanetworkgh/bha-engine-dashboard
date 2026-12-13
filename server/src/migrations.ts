@@ -6331,6 +6331,17 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
          FOR EACH ROW EXECUTE FUNCTION engine_milestones_no_delete()`,
     ],
   },
+  {
+    // 13 Dec 2026, Destiny (Jason's 7 Dec lock, C0ASMPYQLG3 1793191543.322189; LOOP-1796714600427-E2BV): the first-flower
+    // milestone on a crop cycle. A milestone inside the rack-day count: transplanted_at never moves. New columns only.
+    id: 241,
+    name: 'engine_monitoring_cycles: first_flower_at, first_flower_by, first_flower_recorded_at (13 Dec 2026, Destiny; E2BV)',
+    statements: [
+      `ALTER TABLE engine_monitoring_cycles ADD COLUMN IF NOT EXISTS first_flower_at timestamptz`,
+      `ALTER TABLE engine_monitoring_cycles ADD COLUMN IF NOT EXISTS first_flower_by text`,
+      `ALTER TABLE engine_monitoring_cycles ADD COLUMN IF NOT EXISTS first_flower_recorded_at timestamptz`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
