@@ -17864,3 +17864,8 @@ Intent:     Jason in #bha-coordination 1797113789.187979 (run-budget thread): co
 Files:      server/src/nudgeSweep.ts, server/test/nudge-sweep.test.cjs
 Fix:        each nudge_sweep_pass event now also carries window_utc ("6:00-17:00"), hour_utc, kill_switch {env: NUDGE_SWEEP, state: on|dry} and sent_count, failed_count, held_count. Existing fields unchanged.
 Decision:   Proven by test only (npm run test:nudge-sweep, typecheck). Live proof is the first nudge_sweep_pass after deploy.
+## 2026-12-13 — send_nudge refuses work dropped by ruling (Genie's nudge path)
+Intent:     Jason in #bha-coordination 1797122635.903209 (WDOE thread): wire the dropped-by-ruling guard into Genie's nudge path, so a nudge about a dropped item is refused with an explicit reason.
+Files:      server/src/droppedByRuling.ts (judgeNudge), server/src/mcp/slackTools.ts (send_nudge), server/test/dropped-by-ruling.test.cjs
+Fix:        send_nudge judges every nudge before anything is sent: a loop_id that is one of a ruling's closed loops, or a text or checklist line matching the item, is refused with reason dropped_by_ruling, nothing sent, the ruling quoted and "Not sent" in the message. Text is judged one line at a time so a long digest cannot match by two unrelated lines. Destiny or Jason can send ruling_override (20+ characters). Covers nudge_outstanding and saved retries, which send through send_nudge's own handler.
+Decision:   Proven by test only (npm run test:dropped-by-ruling, 6 checks) until a live refusal runs after deploy. Matching is still by words.
