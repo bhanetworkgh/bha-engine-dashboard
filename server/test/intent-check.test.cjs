@@ -151,6 +151,7 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.ok(ic.pickAnchor(th, 'newest').idx < 0); ok('anything else is not an anchor');
   assert.match(ic.anchorHints(th), /^1796243000\.000001 .*; 1796242702\.098409 \(Jason/); ok('a refusal names the newest messages from people, with their ts, newest first');
   assert.ok(ic.ASK_PROPERTY.properties.latest_from && /latest:Jason/.test(ic.ASK_PROPERTY.description)); ok('the ask field tells the agent to anchor by name, not by a copied ts');
+  assert.match(ic.SYSTEM, /Nudge lane close-outs/); assert.match(ic.SYSTEM, /8KZ0/); assert.match(ic.SYSTEM, /newer than the thread/); assert.match(ic.SYSTEM, /conflicts with a record shown to you/); ok('a nudge lane close-out DM or note may carry the assistant\'s own live readings; it is a miss only on a conflict with a shown record or a changed owner or step (13 Dec 2026)');
   assert.match(ic.SYSTEM, /Governance relays/); assert.match(ic.SYSTEM, /\[GOVERNANCE\], \[STAGE_1\] or \[MEDIA_TWIN\]/); assert.match(ic.SYSTEM, /does not have to be a near-exact copy/); assert.match(ic.SYSTEM, /adds a fact or a hold the ask, the thread and the listed records do not support/); ok('a governance nudge to Destiny may be reworded and kept short; it is a miss only when it adds an unsupported fact or changes the decision or option (HDVR, 13 Dec 2026)');
   console.log(`intent-check: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
