@@ -20,6 +20,7 @@
  * `engine_mcp_writes`, opened before the first Slack call and closed after the
  * last, like the record and Drive tools.
  */
+import * as droppedByRuling from '../droppedByRuling';
 import * as slack from '../slack';
 import { query } from '../pg';
 import * as approvals from '../approvals';
@@ -150,6 +151,7 @@ export const sendNudge: ToolDefinition = {
         description: 'People to copy, not ask: Slack user ids or <@U…> mentions, an array or one string. Each gets the text under "Copy for you: Bays sent this to …".',
         anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }],
       },
+      ruling_override: { type: 'string', description: 'Destiny or Jason only: why work dropped by ruling may be nudged again (20 characters or more).' },
       ...DRY,
       ...REQUESTER,
     },
@@ -186,6 +188,11 @@ export const sendNudge: ToolDefinition = {
           detail: !body ? 'no_message_text' : `no_valid_recipients (${invalid.length} invalid of ${total})`,
           answer: { ok: false, reason: !body ? 'no_message_text' : 'no_valid_recipients', sent_count: 0, failed_count: invalidLines.length, results: invalidLines, summary },
         };
+      }
+      // 13 Dec 2026 (Jason, C0ASMPYQLG3 1796837098.525319): a nudge about work dropped by ruling is refused, naming the ruling.
+      const dropped = droppedByRuling.judgeNudge({ text: body, loop_ids: args.loop_ids, checklist: args.checklist, ruling_override: args.ruling_override }, requester);
+      if (!dropped.ok) {
+        return { outcome: 'refused', detail: `dropped_by_ruling (${dropped.dropped})`, target: valid.join(','), answer: { ...dropped, sent_count: 0, failed_count: 0, summary: dropped.message } };
       }
       // 27 Nov 2026 (Jason, C0AFR4BH9UH 1795808630.957169: "when I ask you to nudge, just do it"):
       // a nudge that named one person off the team used to hold everyone's DM on one card. Now
