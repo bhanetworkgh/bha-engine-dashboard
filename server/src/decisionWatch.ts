@@ -1003,18 +1003,35 @@ export function looksLikeProof(text: string | undefined | null): boolean {
   return /\bproof[ _-]?type\b|\blive_natural\b|\btest_forced\b|\bevidence\s*:|\bcommit\s+[0-9a-f]{7,40}\b|\b(flash|test)\s+(verified|output|passed)\b/i.test(t);
 }
 
-/** What Genie says when a builder posts proof in a watch thread: Slack alone does not count, and where it goes. */
-export function proofPointerText(w: Pick<WatchRow, 'owner_user_id' | 'decision' | 'next_step' | 'record_id' | 'record_kind' | 'watch_id'>): string {
+type ProofPointerWatch = Pick<WatchRow, 'owner_user_id' | 'decision' | 'next_step' | 'record_id' | 'record_kind' | 'watch_id'>;
+
+function proofWhere(w: ProofPointerWatch): string {
   const target = proofRecordOf(w);
-  const where = target
+  return target
     ? target.kind === 'codex'
       ? `Put it on ${target.label} (<${target.url}|open it>): reply in this thread with a message starting \`proof type:\` (test_forced or live_natural and one line on what proves it), and one starting \`evidence:\` with the commit, PR, EV- record or file links. The watch Supervisor writes both onto that Codex entry as your answer and checks every link.`
       : `Put it on ${target.label}: <${target.url}|open it> and add these links there.`
     : 'Put it on the record it belongs to (its Codex entry, loop, or an evidence document) and add these links there.';
+}
+
+/**
+ * What Genie says when a builder posts proof in a watch thread: Slack alone does not count, and where it goes.
+ * One watch: the original text. Several watches of the same owner on the same thread (13 Dec 2026: three watches
+ * on one #bha-coordination thread gave three near-identical replies to one message): ONE message that names each.
+ */
+export function proofPointerText(w: ProofPointerWatch | ProofPointerWatch[]): string {
+  const list = Array.isArray(w) ? w : [w];
+  const first = list[0];
+  if (list.length === 1) {
+    return [
+      `${mention(first.owner_user_id)}, thanks, this is the right shape of evidence. Slack alone does not count as proof (SOP: Slack Alone Never Counts as Proof), so the watch stays open for now.`,
+      proofWhere(first),
+      `Then post that record's link here and \`${first.watch_id}\` can close.`,
+    ].join('\n');
+  }
   return [
-    `${mention(w.owner_user_id)}, thanks, this is the right shape of evidence. Slack alone does not count as proof (SOP: Slack Alone Never Counts as Proof), so the watch stays open for now.`,
-    where,
-    `Then post that record's link here and \`${w.watch_id}\` can close.`,
+    `${mention(first.owner_user_id)}, thanks, this is the right shape of evidence. Slack alone does not count as proof (SOP: Slack Alone Never Counts as Proof), so these ${list.length} watches stay open for now.`,
+    ...list.map((x) => `• \`${x.watch_id}\`: ${proofWhere(x)} Then post that record's link here and it can close.`),
   ].join('\n');
 }
 
@@ -1487,10 +1504,15 @@ export async function sweep(now = new Date(), opts: { dry?: boolean; only?: stri
           if (opts.dry) would(w, 'the owner posted proof in Slack; Genie would answer that it goes on the record, and where');
           else if (!w.fixture) {
             const claim = await engineEvents
-              .record({ event_type: 'decision_watch_proof_pointer', subject_id: w.watch_id, lane: w.lane ?? 'BAYS', actor: 'decision watch', source_ref: permalink(place.channel, ownerReplyNew.ts as string), detail: { record: proofRecordOf(w)?.id ?? null }, dedupe_key: `dw:${w.watch_id}:proof_pointer:${ownerReplyNew.ts}` })
+              .record({ event_type: 'decision_watch_proof_pointer', subject_id: w.watch_id, lane: w.lane ?? 'BAYS', actor: 'decision watch', source_ref: permalink(place.channel, ownerReplyNew.ts as string), detail: { record: proofRecordOf(w)?.id ?? null }, dedupe_key: `dw:thread:${place.channel}:${place.thread}:proof_pointer:${ownerReplyNew.ts}` })
               .catch((e) => (console.error(`[decision-watch] proof pointer for ${w.watch_id} not claimed: ${e instanceof Error ? e.message : String(e)}`), null));
             if (claim?.recorded) {
-              const p = await post(place.channel, proofPointerText(w), place.thread);
+              // Every other open watch of this owner on this same thread is answered by the same one message.
+              const sibs = await query<WatchRow>(
+                `SELECT * FROM engine_decision_watches WHERE status = 'watching' AND fixture = $4 AND channel_id = $1 AND thread_ts = $2 AND owner_user_id = $3 AND watch_id <> $5 ORDER BY id`,
+                [place.channel, place.thread, w.owner_user_id, !!w.fixture, w.watch_id],
+              ).then((r) => r.rows).catch(() => [] as WatchRow[]);
+              const p = await post(place.channel, proofPointerText([w, ...sibs]), place.thread);
               if (!p.ok) {
                 await query(`DELETE FROM engine_events WHERE id = $1`, [claim.id]);
                 console.error(`[decision-watch] proof pointer for ${w.watch_id} not posted: ${p.error}`);
