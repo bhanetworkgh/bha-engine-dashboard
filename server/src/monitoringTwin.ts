@@ -63,6 +63,7 @@ import { evidenceBlock } from './evidenceRules';
 import * as windows from './monitoringWindows';
 import * as thresholds from './monitoringThresholds';
 import * as drainRules from './drainRules';
+import * as incidentVerify from './incidentVerify';
 
 export class TwinError extends Error {
   constructor(
@@ -874,6 +875,12 @@ async function closeOnHealth(r: LedgerRow, ledgerId: string): Promise<void> {
   }
 }
 
+/** True when the ledger answered that the incident does not exist, which no retry will change. */
+export function notInLedger(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : String(e);
+  return /INCIDENT_NOT_FOUND/.test(msg) || (e instanceof bharag.BharagError && e.status === 404);
+}
+
 let syncing = false;
 
 /**
@@ -930,10 +937,24 @@ export async function syncLedger(): Promise<{ opened: number; closed: number; fa
             [r.incident_id],
           );
           await closeOnHealth(r, ledgerId);
+          // The ledger took the close; ask it what it holds, so the page never calls it closed on this dashboard's word alone.
+          await incidentVerify.verify(ledgerId, LEDGER_LANE);
         }
       } catch (e) {
         failed++;
         const msg = e instanceof Error ? e.message : String(e);
+        // The ledger has no such incident: retrying every minute forever (INC-BAYS.MONITORING-1838 was tried 2,226 times)
+        // changes nothing. Say so on the row, stop retrying, and record it as not in BHARAG.
+        if (state === 'open' && ledgerId && notInLedger(e)) {
+          await query(
+            `UPDATE engine_monitoring_incidents SET ledger_state = 'not_in_bharag', ledger_error = $2, ledger_attempts = ledger_attempts + 1, ledger_synced_at = now() WHERE incident_id = $1`,
+            [r.incident_id, msg.slice(0, 500)],
+          );
+          await closeOnHealth(r, ledgerId);
+          await incidentVerify.verify(ledgerId, LEDGER_LANE);
+          console.error(`[monitoring-twin] ${r.incident_id}: BHARAG has no incident ${ledgerId}; stopped retrying its close and recorded it as not in BHARAG.`);
+          continue;
+        }
         console.error(`[monitoring-twin] BHARAG ${state === 'pending' ? 'open' : 'close'} of ${r.incident_id} failed: ${msg}`);
         await query(`UPDATE engine_monitoring_incidents SET ledger_error = $2, ledger_attempts = ledger_attempts + 1, ledger_synced_at = now() WHERE incident_id = $1`, [r.incident_id, msg.slice(0, 500)]);
       }
