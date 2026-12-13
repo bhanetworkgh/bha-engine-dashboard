@@ -17881,3 +17881,8 @@ Intent:     NR36 (SIT-SELF-READ-RELIABILITY, Jason): a fresh: true read must rea
 Files:      server/src/mcp/northStarTools.ts (readSlack, read_slack schema), server/test/north-star-tools.test.cjs
 Fix:        read_slack accepts fresh (boolean). true skips the cache and reads Slack again; every answer, thread reads too, carries read_at (a cached answer carries the time of the read it repeats) and fresh.
 Decision:   Proven by a build only until Genie (its pass-through of fresh to tools that declare it) is deployed and a real sandbox read shows read_at and no cached flag. The test needs a local database and was not run in this session.
+## 2026-12-13 — intent check lets governance relays to Destiny be reworded (HDVR)
+Intent:     Jason's rule on LOOP-1797092084100-HDVR: a governance nudge to Destiny must not be refused for wording; Genie's first draft (IC-1797091823888-C8EF) and a retry (IC-1797092640083-72F1) were refused intent_mismatch.
+Files:      server/src/intentCheck.ts (SYSTEM), server/test/intent-check.test.cjs
+Fix:        New "Governance relays" rule in the intent check's instructions: a nudge to Destiny passing on a Jason decision (tagged GOVERNANCE, STAGE_1, MEDIA_TWIN or plainly such a relay) matches when it keeps the decision, the A or B option and the doctrine constraints; it may be reworded and need not be a near-exact copy. A miss only when it adds an unsupported fact or hold, or drops or changes the decision or option. Unsupported claims stay a miss.
+Decision:   Proven by test (test:intent-check, prompt assertion, CI). Live proof is the next real governance nudge to Destiny passing first time.
