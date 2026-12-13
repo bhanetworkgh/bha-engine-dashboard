@@ -17905,3 +17905,10 @@ Files:      server/src/decisionWatch.ts (proofPointerText, sweep), server/test/d
 Problem:    Not an event retry. Three open watches (DW-2JA5, DW-84KJ, DW-375E) of one owner sat on the same thread. When the owner posted proof, each watch read the same reply and posted its own "right shape of evidence" pointer, claimed per watch (dw:<watch>:proof_pointer:<ts>), so one message got 2 to 3 replies a few seconds apart (9 Dec 22:17 x2, 11 Dec 21:12 x3).
 Fix:        The claim is now per thread reply (dw:thread:<channel>:<thread>:proof_pointer:<ts>), so only the first watch posts. That post names every other open watch of the same owner on the same thread (proofPointerText takes a list). A single watch reads exactly as before.
 Decision:   Proven by test (npm run test:decision-watch-proof). Live proof: a proof-shaped owner reply in a sandbox thread with several watches gets one answer.
+
+## 2026-12-13 — Intent check: short directive relays
+Intent:     Jason (C0ASMPYQLG3 1797177880.060689): Destiny adjusts the intent rule so a short SOP-aligned note with no watch or reminder is not blocked.
+Files:      server/src/intentCheck.ts (prompt rule)
+Problem:    INC-BAYS.AGENT-259. Bays' DM to Jegan about the canonical Sheet failed twice: attempt 1 sent empty text (correctly a miss), attempt 2 was the right note but was refused for naming "the Shibu Pilot 1 folder", which the loop and SOP records support.
+Fix:        New prompt bullet "Short directive relays": a DM carrying the asked directive and the ids an ask or SOP names matches, may name the place or account those records point at; empty text, or an added deadline, reminder, watch or ask, is still a miss.
+Decision:   Prompt text only, proven by review; live proof is the next real short directive DM passing the check.
