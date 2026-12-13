@@ -17875,6 +17875,12 @@ Intent:     Jason in #bha-coordination 1797122635.903209 (WDOE thread): wire the
 Files:      server/src/droppedByRuling.ts (judgeNudge), server/src/mcp/slackTools.ts (send_nudge), server/test/dropped-by-ruling.test.cjs
 Fix:        send_nudge judges every nudge before anything is sent: a loop_id that is one of a ruling's closed loops, or a text or checklist line matching the item, is refused with reason dropped_by_ruling, nothing sent, the ruling quoted and "Not sent" in the message. Text is judged one line at a time so a long digest cannot match by two unrelated lines. Destiny or Jason can send ruling_override (20+ characters). Covers nudge_outstanding and saved retries, which send through send_nudge's own handler.
 Decision:   Proven by test only (npm run test:dropped-by-ruling, 6 checks) until a live refusal runs after deploy. Matching is still by words.
+
+## 2026-12-13 — read_slack takes fresh: true and says when Slack was read (NR36)
+Intent:     NR36 (SIT-SELF-READ-RELIABILITY, Jason): a fresh: true read must really read again and show a read_at. Genie's override only bypassed its own repeat check; the one-minute cache here still answered (cached: true, no read_at) on 13 Dec in the sandbox thread.
+Files:      server/src/mcp/northStarTools.ts (readSlack, read_slack schema), server/test/north-star-tools.test.cjs
+Fix:        read_slack accepts fresh (boolean). true skips the cache and reads Slack again; every answer, thread reads too, carries read_at (a cached answer carries the time of the read it repeats) and fresh.
+Decision:   Proven by a build only until Genie (its pass-through of fresh to tools that declare it) is deployed and a real sandbox read shows read_at and no cached flag. The test needs a local database and was not run in this session.
 ## 2026-12-13 — Monitoring Twin: flowering stages switch on the observed first flower, not a day count (E2BV)
 Intent:     Jason's 7 Dec lock (C0ASMPYQLG3 1793191543.322189) and LOOP-1796714600427-E2BV: care steps run on days since transplant; flowering-stage targets switch on the observed first flower, a milestone inside the rack-day count.
 Files:      server/src/monitoringTwin.ts (stageAt, recordFirstFlower, the two cycle reads), server/src/migrations.ts (241), server/src/mcp/un9dTools.ts (record_first_flower), server/test/first-flower.test.cjs, package.json, .github/workflows/ci.yml

@@ -214,6 +214,8 @@ export interface ReadSlackArgs {
   slack_channel?: unknown;
   /** How many messages at most; the tool sets 40 when nothing narrows the read. */
   max_messages?: number;
+  /** true skips the one-minute cache (NR36, the logged operator override). */
+  fresh?: boolean;
 }
 
 /* ============================================================ read_slack thread */
@@ -311,9 +313,11 @@ const SLACK_CACHE_MS = (() => {
 const slackCache = new Map<string, { at: number; out: Record<string, unknown> }>();
 
 export async function readSlack(args: ReadSlackArgs): Promise<Record<string, unknown>> {
+  // NR36 (13 Dec 2026): fresh: true skips the one-minute cache (the logged operator override), and every answer
+  // says when Slack was read: read_at is the time of the read itself, also on a cached answer (the original's).
   const key = JSON.stringify([args.since_hours ?? null, args.on_date ?? null, args.keywords ?? null, args.slack_channel ?? null, args.max_messages ?? null]);
   const hit = slackCache.get(key);
-  if (hit && Date.now() - hit.at < SLACK_CACHE_MS) return { ...structuredClone(hit.out), cached: true, cached_seconds_ago: Math.round((Date.now() - hit.at) / 1000) };
+  if (!args.fresh && hit && Date.now() - hit.at < SLACK_CACHE_MS) return { ...structuredClone(hit.out), cached: true, cached_seconds_ago: Math.round((Date.now() - hit.at) / 1000) };
   let out: Record<string, unknown>;
   try {
     out = await readSlackUncached(args);
@@ -321,6 +325,7 @@ export async function readSlack(args: ReadSlackArgs): Promise<Record<string, unk
     if (e instanceof slack.SlackRateLimited) return rateLimited(e);
     throw e;
   }
+  out = { ...out, read_at: new Date().toISOString(), fresh: args.fresh === true };
   if (out.ok) slackCache.set(key, { at: Date.now(), out: structuredClone(out) });
   return out;
 }
@@ -505,6 +510,7 @@ export const readSlackTool: ToolDefinition = {
       on_date: { type: 'string', description: 'Optional. One UTC day, YYYY-MM-DD, up to 60 days back: read only that day (since_hours is ignored). Use it when the question names the day something was posted.' },
       keywords: { type: 'string', description: 'Optional. Any-word match, e.g. "LOOP-" or "vfarm, pilot".' },
       slack_channel: { type: 'string', description: 'Optional. One channel, by name (with or without #) or id.' },
+      fresh: { type: 'boolean', description: 'Optional. true skips the one-minute cache and reads Slack again (the logged operator override). Every answer carries read_at, the time Slack was read; a cached answer carries the time of the read it repeats.' },
       thread: { type: 'string', description: 'Optional. One thread, by its Slack link (or "<channel id> <ts>"): read whole, root and every reply oldest first, each person\'s message in full (no 1,200 cut). Use it to quote or copy a message word for word. since_hours and slack_channel are ignored; keywords keeps only matching messages; max_chars defaults to 40,000 here.' },
       ...MAX_CHARS_ARG,
     },
@@ -517,11 +523,11 @@ export const readSlackTool: ToolDefinition = {
       const tmax = args.max_chars === undefined ? MAX_CHARS_CAP : maxCharsOf(args);
       const th = await readSlackThread(args.thread, tmax, args.keywords);
       await logRead('read_slack', 'slack', deps, th.ok ? `thread ${String(th.channel)} ${String(th.thread_ts)} → ${String(th.messages_returned)} of ${String(th.messages_in_thread)}, ${String(th.result_chars)} chars${th.truncated ? ' (cut)' : ''}` : `refused: ${String(th.reason)} — ${String(th.message)}`, t0);
-      return th;
+      return { ...th, read_at: new Date().toISOString() };
     }
     const max = maxCharsOf(args);
     const narrowed = args.since_hours !== undefined || (typeof args.on_date === 'string' && args.on_date.trim() !== '') || (typeof args.slack_channel === 'string' && args.slack_channel.trim() !== '');
-    const read = await readSlack({ since_hours: args.since_hours, on_date: args.on_date, keywords: args.keywords, slack_channel: args.slack_channel, max_messages: narrowed ? undefined : DEFAULT_MESSAGES });
+    const read = await readSlack({ since_hours: args.since_hours, on_date: args.on_date, keywords: args.keywords, slack_channel: args.slack_channel, max_messages: narrowed ? undefined : DEFAULT_MESSAGES, fresh: args.fresh === true });
     let out = read;
     if (read.ok) {
       const matched = Number(read.messages_matched);

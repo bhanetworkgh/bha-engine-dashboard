@@ -210,6 +210,11 @@ async function call(name, args) {
     assert.deepEqual(kw.messages.map((m) => m.text), ['vfarm pilot update']);
     const one = await call('read_slack', { slack_channel: '#chan-1' });
     assert.equal(one.channels_read, 1);
+    assert.match(String(one.read_at), /^\d{4}-\d\d-\d\dT/, 'every answer says when Slack was read (NR36)');
+    assert.equal(one.fresh, false);
+    const oneFresh = await call('read_slack', { slack_channel: '#chan-1', fresh: true });
+    assert.equal(oneFresh.fresh, true, 'fresh: true is accepted and echoed (NR36)');
+    assert.ok(!oneFresh.cached, 'a fresh read is never served from the cache');
     const none = await call('read_slack', { slack_channel: 'nope' });
     assert.equal(none.ok, false);
     assert.equal(none.message, 'North Star is not a member of a channel matching "nope".');
