@@ -80,6 +80,30 @@ export function judgeCreate(f: Record<string, unknown>, requester: string): { ok
   };
 }
 
+/**
+ * The nudge rail (13 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1796837098.525319, 13 Dec 01:43 CET: "Genie must check the
+ * dropped-by-ruling list before nudging and refuse to push on dropped items, with an explicit refusal reason").
+ * A nudge is judged on its loop ids (a closed loop that came out of a ruling) and on its text, one line at a time,
+ * so a long digest cannot match by two unrelated lines. Pure.
+ */
+export function judgeNudge(a: { text?: unknown; loop_ids?: unknown; checklist?: unknown; ruling_override?: unknown }, requester: string): { ok: true } | Refusal {
+  const ids = (Array.isArray(a.loop_ids) ? a.loop_ids : typeof a.loop_ids === 'string' ? a.loop_ids.split(/[\s,;]+/) : []).map(str).filter(Boolean);
+  const lines = [...str(a.text).split(/\n+/), str(a.checklist)].filter(Boolean);
+  let hit: Dropped | null = null;
+  for (const d of DROPPED) {
+    if (ids.some((i) => d.loops.includes(i))) { hit = d; break; }
+    if (lines.some((l) => d.match.some((g) => g.every((re) => re.test(l))))) { hit = d; break; }
+  }
+  if (!hit || overridden({ ruling_override: a.ruling_override }, requester)) return { ok: true };
+  return {
+    ok: false,
+    reason: 'dropped_by_ruling',
+    dropped: hit.key,
+    ruling: hit.ruling,
+    message: `Not sent: this nudge is about work dropped by ruling (${hit.title}). ${hit.ruling} Nobody is nudged to create, work on or follow up this item. To bring it back, Destiny or Jason send ruling_override with a reason of 20 characters or more.`,
+  };
+}
+
 /** The log door: write the loop Closed and tagged, never active, never nudged. Pure. */
 export function tagFromLog(f: Record<string, unknown>): Record<string, unknown> | null {
   if (str(f.ruling_override)) return null;
