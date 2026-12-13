@@ -6331,6 +6331,21 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
          FOR EACH ROW EXECUTE FUNCTION engine_milestones_no_delete()`,
     ],
   },
+  {
+    // 13 Dec 2026, Destiny (LOOP-1796974122089-OZDG): BHARAG decides an incident is closed. What the ledger itself says
+    // about each incident this dashboard calls closed, read by ledger id (server/src/incidentVerify.ts). Nothing is
+    // rewritten: resolved_at, resolved_by and the ledger's blob stay as the audit trace.
+    id: 241,
+    name: 'engine_incidents.bharag_state: what BHARAG says about an incident this dashboard calls closed (OZDG)',
+    statements: [
+      `ALTER TABLE engine_incidents ADD COLUMN IF NOT EXISTS bharag_state text`,
+      `ALTER TABLE engine_incidents ADD COLUMN IF NOT EXISTS bharag_checked_at timestamptz`,
+      `ALTER TABLE engine_incidents ADD COLUMN IF NOT EXISTS bharag_detail text`,
+      `ALTER TABLE engine_incidents DROP CONSTRAINT IF EXISTS engine_incidents_bharag_state_check`,
+      `ALTER TABLE engine_incidents ADD CONSTRAINT engine_incidents_bharag_state_check CHECK (bharag_state IS NULL OR bharag_state IN ('verified_closed','closed_unverified','not_in_bharag','unknown'))`,
+      `CREATE INDEX IF NOT EXISTS engine_incidents_bharag_due ON engine_incidents (bharag_checked_at NULLS FIRST) WHERE open_now = false AND (bharag_state IS DISTINCT FROM 'verified_closed')`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

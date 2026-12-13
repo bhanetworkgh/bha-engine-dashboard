@@ -215,6 +215,7 @@
     "test:protected-records": "npm run build:server --silent && node server/test/protected-records.test.cjs",
     "test:intent-miss": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/intent-miss.test.cjs",
     "test:healing-lanes": "npm run build:server --silent && node server/test/healing-lanes.test.cjs",
+    "test:incident-verify": "npm run build:server --silent && node server/test/incident-verify.test.cjs",
     "test:intent-heal": "npm run build:server --silent && node server/test/intent-heal.test.cjs",
     "test:change-record": "npm run build:server --silent && node server/test/change-record.test.cjs",
     "test:vfarm-lane": "npm run build:server --silent && node server/test/vfarm-lane.test.cjs",

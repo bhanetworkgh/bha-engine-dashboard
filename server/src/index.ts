@@ -113,6 +113,7 @@ import * as gateTimers from './timers';
 import * as recordCheck from './recordCheck';
 import * as mediaRead from './mediaRead';
 import * as intentHeal from './intentHeal';
+import * as incidentVerify from './incidentVerify';
 import * as layer0Notice from './layer0Notice';
 import * as baysAsks from './baysAsks';
 import * as scheduledRuns from './scheduledRuns';
@@ -4385,6 +4386,7 @@ async function boot(): Promise<void> {
     eodReport.startSweeping();
   heldPayWatch.startSweeping();
     intentHeal.startSweeping();
+    incidentVerify.startSweeping();
     loopConvergence.startSweeping();
     patternTrust.startSweeping();
     genieApprovals.startSweeping();
