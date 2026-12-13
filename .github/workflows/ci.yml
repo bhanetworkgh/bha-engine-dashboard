@@ -240,6 +240,10 @@ jobs:
           npm run test:charge-gate 2>&1 | tee charge-gate.log
           if grep -q 'part 2 skipped' charge-gate.log; then echo "::error::test:charge-gate skipped its database half."; exit 1; fi
           grep -q 'migration 105 holds the decision identity as a unique index' charge-gate.log || { echo "::error::test:charge-gate did not reach its database checks."; exit 1; }
+      - name: test:first-flower (database half must run)
+        run: |
+          npm run test:first-flower 2>&1 | tee first-flower.log
+          grep -q 'one event per change' first-flower.log || { echo "::error::test:first-flower did not reach its database checks."; exit 1; }
       - name: test:evidence (database half must run)
         run: |
           npm run test:evidence 2>&1 | tee evidence.log
