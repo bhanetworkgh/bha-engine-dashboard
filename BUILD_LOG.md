@@ -17880,3 +17880,9 @@ Intent:     Jason's rule on LOOP-1797092084100-HDVR: a governance nudge to Desti
 Files:      server/src/intentCheck.ts (SYSTEM), server/test/intent-check.test.cjs
 Fix:        New "Governance relays" rule in the intent check's instructions: a nudge to Destiny passing on a Jason decision (tagged GOVERNANCE, STAGE_1, MEDIA_TWIN or plainly such a relay) matches when it keeps the decision, the A or B option and the doctrine constraints; it may be reworded and need not be a near-exact copy. A miss only when it adds an unsupported fact or hold, or drops or changes the decision or option. Unsupported claims stay a miss.
 Decision:   Proven by test (test:intent-check, prompt assertion, CI). Live proof is the next real governance nudge to Destiny passing first time.
+## 2026-12-13 — Decision Watch proof pointer: one reply per thread message, not one per watch
+Intent:     Destiny: why did Genie answer three times to one message in the #bha-coordination loops thread (1796393685.084539)? Fix it and delete the duplicates.
+Files:      server/src/decisionWatch.ts (proofPointerText, sweep), server/test/decision-watch-proof.test.cjs
+Problem:    Not an event retry. Three open watches (DW-2JA5, DW-84KJ, DW-375E) of one owner sat on the same thread. When the owner posted proof, each watch read the same reply and posted its own "right shape of evidence" pointer, claimed per watch (dw:<watch>:proof_pointer:<ts>), so one message got 2 to 3 replies a few seconds apart (9 Dec 22:17 x2, 11 Dec 21:12 x3).
+Fix:        The claim is now per thread reply (dw:thread:<channel>:<thread>:proof_pointer:<ts>), so only the first watch posts. That post names every other open watch of the same owner on the same thread (proofPointerText takes a list). A single watch reads exactly as before.
+Decision:   Proven by test (npm run test:decision-watch-proof). Live proof: a proof-shaped owner reply in a sandbox thread with several watches gets one answer.
