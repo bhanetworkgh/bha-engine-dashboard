@@ -58,5 +58,16 @@ const AHAD = 'U0AC6RFNP3P';
   assert.ok(out.items[0].closed_loops.includes('LOOP-1796849949823-RPF4'));
   ok('the read tool lists the item with its ruling and its three closed loops');
 
+  const n1 = d.judgeNudge({ text: 'Please create the helper that binds supertest to 127.0.0.1' }, AHAD);
+  assert.equal(n1.ok, false);
+  assert.equal(n1.reason, 'dropped_by_ruling');
+  assert.match(n1.message, /Not sent/);
+  assert.equal(d.judgeNudge({ text: 'Status on your loop', loop_ids: ['LOOP-1796850927616-MTSR'] }, AHAD).ok, false);
+  assert.equal(d.judgeNudge({ text: 'Reply to Shibu', loop_ids: 'LOOP-1111-ABCD' }, AHAD).ok, true);
+  assert.equal(d.judgeNudge({ text: 'Open the feed on 127.0.0.1 port 8080\nand a helper script for the kiosk' }, AHAD).ok, true);
+  assert.equal(d.judgeNudge({ text: 'bind supertest to 127.0.0.1 helper', ruling_override: 'Jason re-commissioned this on 14 Dec under a new loop id' }, DESTINY).ok, true);
+  assert.equal(d.judgeNudge({ text: 'bind supertest to 127.0.0.1 helper', ruling_override: 'Jason re-commissioned this on 14 Dec under a new loop id' }, AHAD).ok, false);
+  ok('the nudge rail refuses dropped work by text or closed loop id, judges lines separately, and honours only Destiny or Jason overrides');
+
   console.log(`${passed} dropped-by-ruling checks passed.`);
 })().catch((e) => { console.error(e); process.exit(1); });
