@@ -17864,6 +17864,12 @@ Intent:     Jason in #bha-coordination 1797113789.187979 (run-budget thread): co
 Files:      server/src/nudgeSweep.ts, server/test/nudge-sweep.test.cjs
 Fix:        each nudge_sweep_pass event now also carries window_utc ("6:00-17:00"), hour_utc, kill_switch {env: NUDGE_SWEEP, state: on|dry} and sent_count, failed_count, held_count. Existing fields unchanged.
 Decision:   Proven by test only (npm run test:nudge-sweep, typecheck). Live proof is the first nudge_sweep_pass after deploy.
+## 2026-12-13 12:30 — read_monitoring_threshold: a small read for threshold records, in Genie's scope
+Intent:     Jason in C0ASMPYQLG3 1796657547.133819 (DW-1796658247253-80B4): build the threshold create/read path and cite TH-21dde23e-RACK1_WTEMP-temperature-v1 by id.
+Files:      server/src/mcp/un9dTools.ts (readMonitoringThresholdTool, UN9D_READ_TOOLS), server/src/mcp/tools.ts, server/src/mcp/index.ts (Bays scope), server/test/monitoring-threshold.test.cjs
+Problem:    The create path (set_monitoring_threshold, migration 233) and the record (engine_monitoring_thresholds, v1 active, 26.0/28.0, owner Jason, set 8 Dec 08:17 UTC) already exist. The only read was read_monitoring_twin, a ~299,000 character answer, and find_records has no threshold kind, so Genie reported no read and no record.
+Fix:        New read tool read_monitoring_threshold (threshold_id, farm_id, active_only), read only, both connections, Bays and so Genie's scope. A missing id answers found:false. No table, no write path and no alert logic changed. The 8 Dec gate (DGQ6) is not touched and stays NOT PASSED.
+Decision:   Proven by test only (npm run test:monitoring-threshold, typecheck). Genie sees it after its 10-minute tool refresh following deploy; a real read through Genie is still owed.
 ## 2026-12-13 — send_nudge refuses work dropped by ruling (Genie's nudge path)
 Intent:     Jason in #bha-coordination 1797122635.903209 (WDOE thread): wire the dropped-by-ruling guard into Genie's nudge path, so a nudge about a dropped item is refused with an explicit reason.
 Files:      server/src/droppedByRuling.ts (judgeNudge), server/src/mcp/slackTools.ts (send_nudge), server/test/dropped-by-ruling.test.cjs

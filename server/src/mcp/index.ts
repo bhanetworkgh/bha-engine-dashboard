@@ -276,6 +276,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'submit_code_check_draft',
         // Reads the check needs beside the five above.
         'read_open_loops', 'read_monitoring_twin', 'read_vfarm_history',
+        // 2026-12-13: threshold records by id, a small read (DW-1796658247253-80B4).
+        'read_monitoring_threshold',
         // 2026-10-30: "Bays, register this tool in the dashboard" from Slack (Destiny). Reads and writes
         // the System Registry's services, endpoints and workflows; no secret is ever written (held on the
         // server), and remove and restore are Destiny's or Jason's.

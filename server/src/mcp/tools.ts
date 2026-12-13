@@ -58,7 +58,7 @@ import { CODEX_WRITE_TOOLS } from './codexTools';
 import { LAYER0_WRITE_TOOLS } from './layer0Tools';
 import { INTAKE2_WRITE_TOOLS } from './intake2Tools';
 import { LEAD_MOVE_WRITE_TOOLS } from './leadMoveTools';
-import { UN9D_WRITE_TOOLS } from './un9dTools';
+import { UN9D_WRITE_TOOLS, UN9D_READ_TOOLS } from './un9dTools';
 import { DRAFT_EVAL_WRITE_TOOLS } from './draftEvalTools';
 import { SOP_READ_TOOLS, SOP_WRITE_TOOLS } from './sopTools';
 import { DOCTRINE_DRILL_WRITE_TOOLS } from './doctrineDrillTools';
@@ -1149,6 +1149,8 @@ export const TOOLS: ToolDefinition[] = [
   readDoctrineGapSummary,
   // 2026-10-01: the Monitoring Twin's judgement of every vFarm farm.
   readMonitoringTwin,
+  // 2026-12-13: the small read for threshold records.
+  ...UN9D_READ_TOOLS,
   // 2026-10-24: everything else vFarm records, as rows (D5, migration 91).
   readVfarmHistory,
   // 2026-09-24: what the Bays agent read through n8n tools of its own.
