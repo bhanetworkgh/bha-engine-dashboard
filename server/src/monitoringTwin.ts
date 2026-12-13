@@ -46,6 +46,7 @@
  * last refusal word for word; a send that fails is retried on the next pass
  * and is never folded into success.
  */
+import * as engineEvents from './engineEvents';
 import * as readingOffsets from './readingOffsets';
 import { hostname } from 'node:os';
 import * as vfarmHistory from './vfarmHistory';
@@ -228,6 +229,40 @@ export async function storeCycle(body: Obj) {
   });
 }
 
+/**
+ * Record (or clear) the first-flower milestone on a farm's cycle (13 Dec 2026, Destiny; LOOP-1796714600427-E2BV).
+ * It is a milestone inside the rack-day count: transplanted_at and crop_day are never touched. Pass `first_flower_at`
+ * null to clear a wrong entry. Not in the future, not before transplant. The caller (tool or route) has already
+ * decided who may ask.
+ */
+export async function recordFirstFlower(body: { farm_id: string; first_flower_at: string | null; by: string; note?: string | null }) {
+  const farmId = str(body.farm_id);
+  if (!farmId) throw new TwinError(422, 'farm_id is required.');
+  let at: string | null = null;
+  if (body.first_flower_at !== null) {
+    const t = Date.parse(String(body.first_flower_at));
+    if (Number.isNaN(t)) throw new TwinError(422, 'first_flower_at must be an ISO 8601 time (the day the first flower showed), or null to clear it.');
+    if (t > Date.now() + 60_000) throw new TwinError(422, 'first_flower_at is in the future. Record a first flower on the day it shows.');
+    at = new Date(t).toISOString();
+  }
+  return withTransaction(async (db) => {
+    const c = await db.query<{ transplanted_at: string; profile_id: string; profile_version: number; first_flower_at: string | null; synthetic: boolean }>(
+      `SELECT ${ISO('transplanted_at')} AS transplanted_at, profile_id, profile_version, ${ISO('first_flower_at')} AS first_flower_at, synthetic FROM engine_monitoring_cycles WHERE farm_id = $1 FOR UPDATE`,
+      [farmId],
+    );
+    const cur = c.rows[0];
+    if (!cur) throw new TwinError(404, `No crop cycle is set for farm ${farmId}. Set one first (set_crop_cycle).`);
+    if (at !== null && Date.parse(at) < Date.parse(cur.transplanted_at)) throw new TwinError(422, `first_flower_at ${at} is before transplant (${cur.transplanted_at}).`);
+    await db.query(
+      `UPDATE engine_monitoring_cycles SET first_flower_at = $2, first_flower_by = $3, first_flower_recorded_at = CASE WHEN $2::timestamptz IS NULL THEN NULL ELSE now() END, updated_at = now() WHERE farm_id = $1`,
+      [farmId, at, at === null ? null : body.by],
+    );
+    await engineEvents.record({ event_type: 'monitoring_first_flower_recorded', subject_id: farmId, lane: 'VFARM_HARDWARE', actor: body.by, detail: { farm_id: farmId, first_flower_at: at, previous: cur.first_flower_at, note: body.note ?? null } }, db);
+    events.changed('monitoring_twin', null, db);
+    return { farm_id: farmId, first_flower_at: at, previous: cur.first_flower_at, profile_id: cur.profile_id, profile_version: cur.profile_version, synthetic: cur.synthetic };
+  });
+}
+
 /* ------------------------------------------------------------- judgement */
 
 /**
@@ -284,12 +319,33 @@ export function freshness(
   return { state: 'OFFLINE', age_s: age };
 }
 
-/** The crop day and stage now, from the cycle. Null stage before day 0 or after the last stage. */
-export function stageAt(stages: Stage[], transplantedAt: string, timeScale: number, now = Date.now()) {
+/**
+ * The crop day and stage now, from the cycle. Null stage before day 0 or after the last stage.
+ *
+ * First-flower milestone (13 Dec 2026, Destiny; LOOP-1796714600427-E2BV, Jason's 7 Dec lock): on a profile
+ * that counts from transplant and has a `flowering` stage, the fixed day count no longer decides the
+ * flowering and later stages. Until a first flower is recorded the cycle holds the stage before flowering
+ * (day 0 is not restarted and crop_day keeps counting rack days); once it is, flowering, fruit set and
+ * harvest run from that date, each for the length the profile gives it.
+ */
+export function stageAt(stages: Stage[], transplantedAt: string, timeScale: number, now = Date.now(), firstFlowerAt: string | null = null, day0: string | null = null) {
   const day = ((now - Date.parse(transplantedAt)) * timeScale) / 86_400_000;
-  const stage = stages.find((s) => day >= s.from_day && day < s.to_day + 1) ?? null;
   const last = stages[stages.length - 1];
-  return { crop_day: Math.round(day * 10) / 10, stage, before_start: day < 0, after_end: !!last && day >= last.to_day + 1 };
+  const anchor = (day0 ?? 'transplant') === 'transplant' ? stages.find((s) => s.stage === 'flowering') ?? null : null;
+  let lookup = day;
+  let milestone: 'not_recorded' | 'recorded' | null = null;
+  if (anchor) {
+    const ff = firstFlowerAt ? Date.parse(firstFlowerAt) : NaN;
+    if (!Number.isNaN(ff) && ff <= now) {
+      lookup = anchor.from_day + ((now - ff) * timeScale) / 86_400_000;
+      milestone = 'recorded';
+    } else {
+      lookup = Math.min(day, anchor.from_day - 0.001);
+      milestone = 'not_recorded';
+    }
+  }
+  const stage = stages.find((s) => lookup >= s.from_day && lookup < s.to_day + 1) ?? null;
+  return { crop_day: Math.round(day * 10) / 10, stage, before_start: day < 0, after_end: !!last && lookup >= last.to_day + 1, first_flower: milestone };
 }
 
 /** A reading's value as vFarm sends it: `{ value, unit, status }` or a bare number. */
@@ -562,8 +618,8 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
               to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_seen_at, status, latest, gone_at IS NOT NULL AS gone
          FROM engine_vfarm_devices`,
     );
-    const cycles = await db.query<{ farm_id: string; transplanted_at: string; time_scale: number; content: { stages: Stage[] } }>(
-      `SELECT c.farm_id, to_char(c.transplanted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS transplanted_at, c.time_scale::float8 AS time_scale, p.content
+    const cycles = await db.query<{ farm_id: string; transplanted_at: string; first_flower_at: string | null; time_scale: number; content: { stages: Stage[]; day0?: string } }>(
+      `SELECT c.farm_id, to_char(c.transplanted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS transplanted_at, to_char(c.first_flower_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS first_flower_at, c.time_scale::float8 AS time_scale, p.content
          FROM engine_monitoring_cycles c JOIN engine_monitoring_profiles p ON p.profile_id = c.profile_id AND p.version = c.profile_version`,
     );
   const cycleOf = new Map(cycles.rows.map((c) => [c.farm_id, c]));
@@ -611,7 +667,7 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
         faults.push({ farm_id: f.farm_id, device_id: null, kind: 'feed_silent', metric: null, severity: 'critical', detail: `No snapshot from vFarm for ${Math.round(feedAge / 60)} min (the job runs every 3). Nothing about this farm is known until one arrives.`, value: feedAge, min: null, max: THRESHOLDS.feed_silent_s, stage: null, synthetic: false });
       }
       const cyc = cycleOf.get(f.farm_id);
-      const st = cyc ? stageAt(cyc.content.stages, cyc.transplanted_at, cyc.time_scale, now) : null;
+      const st = cyc ? stageAt(cyc.content.stages, cyc.transplanted_at, cyc.time_scale, now, cyc.first_flower_at, cyc.content.day0 ?? null) : null;
       for (const d of devices.rows.filter((x) => x.farm_id === f.farm_id)) {
         judged++;
         let state: DeviceState;
@@ -1153,8 +1209,8 @@ export async function monitoringData(db: Queryable = { query }) {
          FROM engine_vfarm_devices d LEFT JOIN engine_monitoring_device_state s ON s.farm_id = d.farm_id AND s.device_id = d.device_id
         ORDER BY d.farm_id, d.device_id`,
     ),
-    db.query<{ farm_id: string; profile_id: string; profile_version: number; transplanted_at: string; time_scale: number; synthetic: boolean; note: string | null; content: { crop: string; stages: Stage[]; day0?: string; reference_only_stages?: Array<{ stage: string; where: string; note: string | null }> } }>(
-      `SELECT c.farm_id, c.profile_id, c.profile_version, ${ISO('c.transplanted_at')} AS transplanted_at, c.time_scale::float8 AS time_scale, c.synthetic, c.note, p.content
+    db.query<{ farm_id: string; profile_id: string; profile_version: number; transplanted_at: string; first_flower_at: string | null; first_flower_by: string | null; time_scale: number; synthetic: boolean; note: string | null; content: { crop: string; stages: Stage[]; day0?: string; reference_only_stages?: Array<{ stage: string; where: string; note: string | null }> } }>(
+      `SELECT c.farm_id, c.profile_id, c.profile_version, ${ISO('c.transplanted_at')} AS transplanted_at, ${ISO('c.first_flower_at')} AS first_flower_at, c.first_flower_by, c.time_scale::float8 AS time_scale, c.synthetic, c.note, p.content
          FROM engine_monitoring_cycles c JOIN engine_monitoring_profiles p ON p.profile_id = c.profile_id AND p.version = c.profile_version`,
     ),
     db.query<{ profile_id: string; version: number; previous_version: number | null; crop: string; reason: string; changed_by: string | null; created_at: string; content: { stages: Stage[]; sources?: unknown[]; day0?: string; reference_only_stages?: unknown[] } }>(
@@ -1227,7 +1283,7 @@ export async function monitoringData(db: Queryable = { query }) {
   const farmsOut = farms.rows.map((f) => {
     const feedAge = Math.round((now - Date.parse(f.snapshot_at)) / 1000);
     const cyc = cycleOf.get(f.farm_id) ?? null;
-    const st = cyc ? stageAt(cyc.content.stages, cyc.transplanted_at, cyc.time_scale, now) : null;
+    const st = cyc ? stageAt(cyc.content.stages, cyc.transplanted_at, cyc.time_scale, now, cyc.first_flower_at, cyc.content.day0 ?? null) : null;
     const devs = devices.rows.filter((d) => d.farm_id === f.farm_id);
     const inc = incidents.rows.filter((i) => i.farm_id === f.farm_id);
     const w = watchOf.get(f.farm_id);
@@ -1271,6 +1327,9 @@ export async function monitoringData(db: Queryable = { query }) {
             profile_version: cyc.profile_version,
             crop: cyc.content.crop,
             transplanted_at: cyc.transplanted_at,
+            first_flower_at: cyc.first_flower_at,
+            first_flower_by: cyc.first_flower_by,
+            first_flower_milestone: st?.first_flower ?? null,
             time_scale: cyc.time_scale,
             note: cyc.note,
             crop_day: st?.crop_day ?? null,

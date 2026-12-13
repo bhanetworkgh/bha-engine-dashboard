@@ -122,6 +122,7 @@
     "test:logstream": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/logstream.test.cjs",
     "test:vfarm-lead-dedup": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/vfarm-lead-dedup.test.cjs",
     "test:vfarm-customers": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/vfarm-customers.test.cjs",
+    "test:first-flower": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/first-flower.test.cjs",
     "test:twin-envelope": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/twin-envelope.test.cjs",
     "test:research-signals": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/research-signals.test.cjs",
     "test:model-spend": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/model-spend.test.cjs",

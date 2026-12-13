@@ -6332,10 +6332,21 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     ],
   },
   {
+    // 13 Dec 2026, Destiny (Jason's 7 Dec lock, C0ASMPYQLG3 1793191543.322189; LOOP-1796714600427-E2BV): the first-flower
+    // milestone on a crop cycle. A milestone inside the rack-day count: transplanted_at never moves. New columns only.
+    id: 241,
+    name: 'engine_monitoring_cycles: first_flower_at, first_flower_by, first_flower_recorded_at (13 Dec 2026, Destiny; E2BV)',
+    statements: [
+      `ALTER TABLE engine_monitoring_cycles ADD COLUMN IF NOT EXISTS first_flower_at timestamptz`,
+      `ALTER TABLE engine_monitoring_cycles ADD COLUMN IF NOT EXISTS first_flower_by text`,
+      `ALTER TABLE engine_monitoring_cycles ADD COLUMN IF NOT EXISTS first_flower_recorded_at timestamptz`,
+    ],
+  },
+  {
     // 13 Dec 2026, Destiny (LOOP-1796974122089-OZDG): BHARAG decides an incident is closed. What the ledger itself says
     // about each incident this dashboard calls closed, read by ledger id (server/src/incidentVerify.ts). Nothing is
     // rewritten: resolved_at, resolved_by and the ledger's blob stay as the audit trace.
-    id: 241,
+    id: 242,
     name: 'engine_incidents.bharag_state: what BHARAG says about an incident this dashboard calls closed (OZDG)',
     statements: [
       `ALTER TABLE engine_incidents ADD COLUMN IF NOT EXISTS bharag_state text`,

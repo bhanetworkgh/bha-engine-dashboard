@@ -101,6 +101,9 @@ export const runStressTestTool: ToolDefinition = {
  * refused on any agent token, Destiny or Jason, a reason, dry_run. Audited on engine_mcp_writes,
  * kind `vfarm`, with the cycle it replaced.
  */
+/** Slack id of the builder who watches the real rack (Jegan), allowed to record a first flower. */
+const FIRST_FLOWER_RECORDERS = { jegan: 'U0AF011R821' };
+
 export const setCropCycleTool: ToolDefinition = {
   name: 'set_crop_cycle',
   description:
@@ -157,6 +160,71 @@ export const setCropCycleTool: ToolDefinition = {
       const r = await twin.storeCycle({ farm_id: farmId, profile_id: profileId, profile_version: version, transplanted_at: at, synthetic, note: s(args.note) || null });
       await auditClose(audit, { outcome: 'applied', detail: `${farmId}: ${profileId} v${version} from ${r.transplanted_at} (day ${today.crop_day}, ${would.stage_today ?? 'no stage'}). ${reason}`, natural_id: farmId, before, after: { ...r, crop_day_today: today.crop_day, stage_today: would.stage_today } });
       return { ok: true, set: { ...r, crop_day_today: today.crop_day, stage_today: would.stage_today }, before, audit_id: audit };
+    } catch (e) {
+      if (e instanceof twin.TwinError) return refuse('bad_request', e.message);
+      await auditClose(audit, { outcome: 'error', detail: e instanceof Error ? e.message : String(e) });
+      throw e;
+    }
+  },
+};
+
+/**
+ * record_first_flower (13 Dec 2026, Destiny; LOOP-1796714600427-E2BV, Jason's 7 Dec lock). Records the day the first flower
+ * showed on a farm's cycle. The Monitoring Twin holds the stage before flowering until this is set, then runs flowering,
+ * fruit set and harvest from that date. Day 0 and the rack-day count are untouched. Jegan (who watches the rack), Destiny or
+ * Jason; write connection, refused on any agent token, a reason, dry_run, audited on engine_mcp_writes kind `vfarm`.
+ */
+export const recordFirstFlowerTool: ToolDefinition = {
+  name: 'record_first_flower',
+  description:
+    "Record the day the first flower showed on a vFarm farm's crop cycle (a milestone inside the rack-day count, never a new day 0). Until it is recorded, the Monitoring Twin holds the stage before flowering (vegetative on tomato-dwarf-determinate v1), whatever the rack day; once it is, flowering, fruit set and harvest run from that date for the length the profile gives each. Pass first_flower_at null to clear a wrong entry. Not in the future, not before transplant. Jegan, Destiny or Jason only, refused on any agent token, a reason of 3 to 1,000 characters (say what was seen and where it is logged). dry_run shows today's stage with and without the milestone and writes nothing.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      farm_id: { type: 'string', description: 'The farm id as vFarm sends it (the real rack is 21dde23e-f7f6-46bc-9b54-e97fabaaafd7).' },
+      first_flower_at: { type: ['string', 'null'], description: 'ISO 8601 time the first flower showed, or null to clear.' },
+      note: { type: 'string', description: 'Where it was logged (growth log, photo, EV id).' },
+      reason: { type: 'string', description: 'Why, 3 to 1,000 characters.' },
+      requester_user_id: { type: 'string', description: 'Slack id of the person asking: Jegan, Destiny or Jason.' },
+      dry_run: { type: 'boolean', description: 'Show the effect, write nothing.' },
+    },
+    required: ['farm_id', 'first_flower_at', 'reason', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Record first flower' },
+  handler: async (args, deps) => {
+    const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const farmId = s(args.farm_id);
+    const requester = s(args.requester_user_id);
+    const reason = s(args.reason);
+    const dry = args.dry_run === true;
+    const audit = await auditOpen({ tool: 'record_first_flower', args, access: deps.access, kind: 'vfarm', requester: requester || null, dry_run: dry });
+    const refuse = async (why: string, message: string) => {
+      await auditClose(audit, { outcome: 'refused', detail: message });
+      return { ok: false, reason: why, message, audit_id: audit };
+    };
+    if (deps.agent) return refuse('not_permitted', 'A first flower is recorded by a person on the connector, never on an agent token.');
+    if (!requester || ![...ADMIN_IDS, FIRST_FLOWER_RECORDERS.jegan].includes(requester)) return refuse('not_permitted', 'Only Jegan, Destiny or Jason can record a first flower.');
+    if (reason.length < 3 || reason.length > 1000) return refuse('bad_request', 'reason is required, 3 to 1,000 characters.');
+    if (args.first_flower_at !== null && typeof args.first_flower_at !== 'string') return refuse('bad_request', 'first_flower_at is an ISO 8601 time, or null to clear it.');
+    try {
+      const cyc = (await query<{ transplanted_at: string; time_scale: number; first_flower_at: string | null; content: { stages: twin.Stage[]; day0?: string } }>(
+        `SELECT to_char(c.transplanted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS transplanted_at, c.time_scale::float8 AS time_scale,
+                to_char(c.first_flower_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS first_flower_at, p.content
+           FROM engine_monitoring_cycles c JOIN engine_monitoring_profiles p ON p.profile_id = c.profile_id AND p.version = c.profile_version WHERE c.farm_id = $1`, [farmId])).rows[0];
+      if (!cyc) return refuse('cycle_not_set', `No crop cycle is set for farm ${farmId}. Set one first (set_crop_cycle).`);
+      const at = args.first_flower_at === null ? null : s(args.first_flower_at);
+      const stageOf = (ff: string | null) => twin.stageAt(cyc.content.stages, cyc.transplanted_at, cyc.time_scale, Date.now(), ff, cyc.content.day0 ?? null);
+      const now = stageOf(cyc.first_flower_at);
+      const would = stageOf(at && !Number.isNaN(Date.parse(at)) ? new Date(Date.parse(at)).toISOString() : null);
+      const view = { farm_id: farmId, first_flower_at: at, crop_day_today: would.crop_day, stage_now: now.stage?.stage ?? null, stage_after: would.stage?.stage ?? null };
+      if (dry) {
+        await auditClose(audit, { outcome: 'dry_run', detail: `${farmId}: first flower ${at ?? 'cleared'}: stage ${view.stage_now} -> ${view.stage_after}`, natural_id: farmId, before: { first_flower_at: cyc.first_flower_at }, after: view });
+        return { ok: true, dry_run: true, would_set: view, audit_id: audit };
+      }
+      const r = await twin.recordFirstFlower({ farm_id: farmId, first_flower_at: at, by: requester, note: s(args.note) || null });
+      await auditClose(audit, { outcome: 'applied', detail: `${farmId}: first flower ${r.first_flower_at ?? 'cleared'} (was ${r.previous ?? 'not recorded'}); stage ${view.stage_now} -> ${view.stage_after}. ${reason}`, natural_id: farmId, before: { first_flower_at: r.previous }, after: view });
+      return { ok: true, set: r, view, audit_id: audit };
     } catch (e) {
       if (e instanceof twin.TwinError) return refuse('bad_request', e.message);
       await auditClose(audit, { outcome: 'error', detail: e instanceof Error ? e.message : String(e) });
@@ -352,6 +420,6 @@ export const readMonitoringThresholdTool: ToolDefinition = {
   },
 };
 
-export const UN9D_WRITE_TOOLS: ToolDefinition[] = [checkUn9dAcceptanceTool, runStressTestTool, setCropCycleTool, setMonitoringWindowTool, setMonitoringThresholdTool];
+export const UN9D_WRITE_TOOLS: ToolDefinition[] = [checkUn9dAcceptanceTool, runStressTestTool, setCropCycleTool, recordFirstFlowerTool, setMonitoringWindowTool, setMonitoringThresholdTool];
 
 export const UN9D_READ_TOOLS: ToolDefinition[] = [readMonitoringThresholdTool];

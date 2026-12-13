@@ -44,3 +44,12 @@ assert.match(rem, /A reply from you in this thread restarts the wait\./);
 assert.match(rem, /Slack alone does not count as proof: the watch closes once what is owed is shown done on the Codex entry for submission/);
 assert.doesNotMatch(rem, /post the link or result here/);
 console.log('ok - the reminder no longer tells a builder the thread is the proof');
+
+// 13 Dec 2026: three watches of one owner on one thread must get ONE reply naming all three, not three replies.
+const three = ['DW-A', 'DW-B', 'DW-C'].map((id, i) => ({ ...base, watch_id: id, decision: 'd', record_id: `LOOP-${i}-ABCD`, record_kind: 'loops' }));
+const one = dw.proofPointerText(three);
+assert.equal((one.match(/Slack alone does not count/g) || []).length, 1, 'one message, said once');
+for (const id of ['DW-A', 'DW-B', 'DW-C']) assert.match(one, new RegExp('`' + id + '`'));
+assert.match(one, /these 3 watches/);
+assert.equal(dw.proofPointerText([kavin]), dw.proofPointerText(kavin), 'a single watch reads as before');
+console.log('ok - several watches on one thread are answered by one message');
