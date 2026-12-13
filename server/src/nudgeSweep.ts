@@ -179,7 +179,7 @@ export async function scheduledPass(env: Record<string, string | undefined> = pr
   const dry = mode === 'dry';
   const result = await sweep({ dry_run: dry, max: SCHEDULE.max_per_pass }, deps);
   if (!dry && (result.sent.length || result.failed.length || result.held_by_guardrail.length)) {
-    await deps.event('nudge_sweep_pass', 'nudge-sweep', { sent: result.sent.map((x) => `${x.nudge_id}:${x.step}`), failed: result.failed.map((x) => `${x.nudge_id}:${x.step}:${x.error}`), held: result.held_by_guardrail.map((x) => x.nudge_id), open_nudges: result.open_nudges, cap: SCHEDULE.max_per_pass });
+    await deps.event('nudge_sweep_pass', 'nudge-sweep', { sent: result.sent.map((x) => `${x.nudge_id}:${x.step}`), failed: result.failed.map((x) => `${x.nudge_id}:${x.step}:${x.error}`), held: result.held_by_guardrail.map((x) => x.nudge_id), open_nudges: result.open_nudges, cap: SCHEDULE.max_per_pass, window_utc: `${SCHEDULE.window_utc[0]}:00-${SCHEDULE.window_utc[1]}:00`, hour_utc: hour, kill_switch: { env: 'NUDGE_SWEEP', state: mode }, sent_count: result.sent.length, failed_count: result.failed.length, held_count: result.held_by_guardrail.length });
   }
   return { ran: true, dry_run: dry, result };
 }

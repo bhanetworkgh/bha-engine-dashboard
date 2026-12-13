@@ -17858,3 +17858,9 @@ Files:      server/src/intentCheck.ts, server/test/intent-miss.test.cjs
 Problem:    IC-1797099393793-C2F1 was a plain model miss (its refs line described IC-1797098084017-727A in words the records did not show). priorMatch() then found IC-1797099389129-C68E, a pass to Jegan under the same Slack ask, and relabelled the miss intent_already_done, telling Genie the ask was carried out and not to retry. One ask often means several nudges to different people, so the label was wrong, not a content duplicate.
 Fix:        priorMatch takes the nudge's target (recipients and marked copy, actionTarget) and only a pass to the same recipients counts as "already done"; a miss on anyone else is a normal first miss (one correction) or a repeated one (incident). The check prompt now says a refs line of record ids is metadata and an id not shown to it is not a miss on its own; a described fact the records contradict still is. Content duplicates to the same recipients are still blocked.
 Decision:   Proven by test only (npm run test:intent-miss, typecheck): the DB branch of priorMatch needs a live send after deploy. Other tools keep the old behaviour.
+
+## 13 Dec 2026 — nudge_sweep_pass carries window and kill-switch state
+Intent:     Jason in #bha-coordination 1797113789.187979 (run-budget thread): confirm every sweep is logged as a nudge_sweep_pass event with window, count and kill-switch state. Genie's read (1797113846.801489) found the payload held cap, sent, failed, held and open_nudges but no window or kill-switch state.
+Files:      server/src/nudgeSweep.ts, server/test/nudge-sweep.test.cjs
+Fix:        each nudge_sweep_pass event now also carries window_utc ("6:00-17:00"), hour_utc, kill_switch {env: NUDGE_SWEEP, state: on|dry} and sent_count, failed_count, held_count. Existing fields unchanged.
+Decision:   Proven by test only (npm run test:nudge-sweep, typecheck). Live proof is the first nudge_sweep_pass after deploy.

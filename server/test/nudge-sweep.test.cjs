@@ -80,7 +80,7 @@ const row = (o) => ({ nudge_id: 'NUD-1', recipient_slack_id: 'U0AAAAAAA', owner:
       claim: async (r, st) => { log.claimed.push([r.nudge_id, st]); return true; },
       unclaim: async (r, st) => { log.unclaimed.push([r.nudge_id, st]); },
       send: async (to, text) => { log.sent.push([to, text]); return sendOk ? { ok: true } : { ok: false, error: 'channel_not_found' }; },
-      event: async (t, id) => { log.events.push([t, id]); },
+      event: async (t, id, d) => { log.events.push([t, id]); (log.details = log.details || {})[t] = d; },
       now: () => NOW,
     } };
   };
@@ -131,6 +131,8 @@ const row = (o) => ({ nudge_id: 'NUD-1', recipient_slack_id: 'U0AAAAAAA', owner:
   sp = await s.scheduledPass({}, m.deps);
   assert.equal(sp.ran, true); assert.deepEqual(m.log.sent.map((x) => x[0]), ['U0AAAAAAA', 'U0BBBBBBB']);
   assert.ok(m.log.events.some((e) => e[0] === 'nudge_sweep_pass'));
+  const pe = m.log.details.nudge_sweep_pass;
+  assert.equal(pe.window_utc, '6:00-17:00'); assert.equal(pe.hour_utc, 12); assert.deepEqual(pe.kill_switch, { env: 'NUDGE_SWEEP', state: 'on' }); assert.equal(pe.sent_count, 2); assert.equal(pe.cap, 5);
   assert.ok(!m.log.sent.some((x) => x[0] === 'U0AF011R821'));
   ok('scheduled pass: off and outside the window do nothing, dry only plans, a live pass sends to builders not on the guardrail and leaves one pass event');
   const many = []; for (let i = 0; i < 8; i += 1) many.push(row({ nudge_id: 'NUD-X' + i, recipient_slack_id: 'U0CCCCC' + i }));
