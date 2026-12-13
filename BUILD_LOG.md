@@ -17912,3 +17912,9 @@ Files:      server/src/nudgeSweep.ts (PASS_EVENT_FIELDS, PASS_SCOPE, passEventDe
 Problem:    The pass event had no scope field, its shape lived only inside one object literal, and a dropped field would have shipped silently. The 14:57 UTC DM (IC-1797173844390-82C4) was refused because it quoted event 409892, newer than the records the check was shown.
 Fix:        One list of required fields and one builder for the payload; the builder throws naming any field missing or null. scope (internal DMs only, no external clients, the guardrail people and loops) is now on every pass. The intent check's rules say a nudge lane close-out may carry the assistant's own live readings and is a miss only on a conflict with a shown record or a changed owner or step.
 Decision:   Proven by test (npm run test:nudge-sweep, npm run test:intent-check in CI). Live proof: the first nudge_sweep_pass after deploy that carries scope.
+## 2026-12-13 — Intent check: short directive relays
+Intent:     Jason (C0ASMPYQLG3 1797177880.060689): Destiny adjusts the intent rule so a short SOP-aligned note with no watch or reminder is not blocked.
+Files:      server/src/intentCheck.ts (prompt rule)
+Problem:    INC-BAYS.AGENT-259. Bays' DM to Jegan about the canonical Sheet failed twice: attempt 1 sent empty text (correctly a miss), attempt 2 was the right note but was refused for naming "the Shibu Pilot 1 folder", which the loop and SOP records support.
+Fix:        New prompt bullet "Short directive relays": a DM carrying the asked directive and the ids an ask or SOP names matches, may name the place or account those records point at; empty text, or an added deadline, reminder, watch or ask, is still a miss.
+Decision:   Prompt text only, proven by review; live proof is the next real short directive DM passing the check.
