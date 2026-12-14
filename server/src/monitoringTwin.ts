@@ -1186,6 +1186,40 @@ export async function farmForStatus(ref: string, db: Queryable = { query }) {
   }];
 }
 
+/**
+ * Which farm holds which cabinet, read lean for vFarm Assist's rack check (L2KX, SOP 64a268b0): every farm
+ * with its evidence class, whether vFarm still lists it, its feed age and the cabinet id its snapshot
+ * carries, in the same field names and from the same row `monitoringData` reads, so both give the same
+ * answer. One query on one table. None of the device, incident, history, uptime or rover reads: on
+ * 14 Dec 2026 the whole twin read took 4.9 to 41 s from outside, against the call line's 8 s.
+ */
+export async function cabinetFarms(db: Queryable = { query }) {
+  const now = Date.now();
+  const farms = await db.query<{ farm_id: string; name: string | null; code: string | null; snapshot_at: string; synthetic: boolean; fields: unknown; unlisted_at: string | null }>(
+    `SELECT farm_id, name, code, ${ISO('snapshot_at')} AS snapshot_at, coalesce((fields->>'synthetic')::boolean, false) AS synthetic, fields, ${ISO('unlisted_at')} AS unlisted_at
+       FROM engine_vfarm_farms ORDER BY farm_id`,
+  );
+  return {
+    schema: 'monitoring.cabinet-farms.v1',
+    as_of: new Date(now).toISOString(),
+    farms: farms.rows.map((f) => {
+      const feedAge = Math.round((now - Date.parse(f.snapshot_at)) / 1000);
+      const identity = identityOf(f.fields);
+      return {
+        farm_id: f.farm_id,
+        evidence_class: f.synthetic ? 'simulated' : 'cabinet_telemetry',
+        name: f.name ?? f.code ?? f.farm_id,
+        code: f.code,
+        synthetic: f.synthetic,
+        listed: !f.unlisted_at,
+        unlisted_since: f.unlisted_at,
+        feed: { last_snapshot_at: f.snapshot_at, age_s: feedAge, silent: !f.unlisted_at && feedAge > THRESHOLDS.feed_silent_s },
+        envelope: { farm_id: f.farm_id, cabinet_id: identity.cabinet_id, sources: { cabinet_id: identity.sources.cabinet_id } },
+      };
+    }),
+  };
+}
+
 export async function monitoringData(db: Queryable = { query }) {
   const now = Date.now();
   // Reading history (migration 87): how much each farm has, and from when. Read on its own so a

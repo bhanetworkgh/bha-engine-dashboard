@@ -1813,8 +1813,16 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
      * cycle a farm is running, and a check on demand. Same key, same log.
      */
     if (p === '/api/engine/monitoring-twin' && method === 'GET') {
-      const r = await monitoringTwin.monitoringData();
+      // Shared with the signed-in page's read (14 Dec 2026): callers that arrive while one read is running
+      // join it. Two of these at once took 14 and 16 s each on 14 Dec, against 6 s for one.
+      const r = await shared('monitoring-twin', () => monitoringTwin.monitoringData());
       await mirror.logWrite({ endpoint, kind: 'monitoring_twin', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: 'read', detail: `${r.farms.length} farm(s), ${r.counts.open_incidents} open incident(s)`, ms: Date.now() - t0 });
+      return send(res, 200, { ok: true, ...r });
+    }
+    // Which farm holds which cabinet, lean, for vFarm Assist's rack check (14 Dec 2026, L2KX).
+    if (p === '/api/engine/cabinet-farms' && method === 'GET') {
+      const r = await monitoringTwin.cabinetFarms();
+      await mirror.logWrite({ endpoint, kind: 'monitoring_twin', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: 'read', detail: `cabinet ids for ${r.farms.length} farm(s): ${r.farms.filter((f) => f.envelope.cabinet_id).length} carry one`, ms: Date.now() - t0 });
       return send(res, 200, { ok: true, ...r });
     }
     // Each rover's rover_state verdict on one farm, for CST's topology (3 Dec 2026, APA3).
@@ -3008,7 +3016,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       }
       /** The Monitoring Twin's judgement of every farm vFarm sends (2026-10-01). */
       case '/api/monitoring-twin':
-        return send(res, 200, await monitoringTwin.monitoringData());
+        return send(res, 200, await shared('monitoring-twin', () => monitoringTwin.monitoringData()));
       /** The Halloween hero bay, P1.0 Tray A, every field classed REAL / SIMULATED / NOT_VERIFIED (FOCB, 2026-10-30). Reads only. */
       case '/api/vfarm-hero-bay':
         return send(res, 200, await heroBay.heroBayData());
