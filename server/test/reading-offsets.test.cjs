@@ -29,9 +29,13 @@ assert.equal(ro.qualify(check, 'F2', 'ph_a', mapped).calibration, undefined);
 assert.equal(ro.qualify({ ...check, metric: 'ec' }, 'F1', 'ph_a', mapped).calibration, undefined);
 ok('another device, another farm, or another metric is never qualified');
 
-assert.equal(ro.MAPPED.length, 0);
-assert.equal(ro.qualify(check, 'F1', 'ph_a').calibration, undefined);
-ok('until Kavin names the farm and device, nothing is qualified in production (MAPPED is empty)');
+assert.equal(ro.MAPPED.length, 1);
+assert.equal(ro.MAPPED[0].farm_id, '21dde23e-f7f6-46bc-9b54-e97fabaaafd7');
+assert.equal(ro.MAPPED[0].device_id, 'rack1_ph');
+assert.equal(ro.qualify(check, '21dde23e-f7f6-46bc-9b54-e97fabaaafd7', 'rack1_ph').calibration.offset_id, 'PH4502C-2026-12-10');
+assert.equal(ro.qualify(check, '21dde23e-f7f6-46bc-9b54-e97fabaaafd7', 'rack1_soil').calibration, undefined);
+assert.equal(ro.qualify(check, 'F1', 'rack1_ph').calibration, undefined);
+ok('production MAPPED holds only farm 21dde23e device rack1_ph; that device is qualified, its neighbours and other farms are not');
 
 assert.equal(ro.PH_4502C_10DEC.offset, 0.25);
 assert.match(ro.PH_4502C_10DEC.checked_at_4, /not measured above pH 7/);

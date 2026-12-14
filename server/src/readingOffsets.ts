@@ -9,8 +9,7 @@
  *
  * What this module does: when a pH check belongs to a device in MAPPED, the check carries a `calibration` note saying so, and
  * the reading itself is never changed (the stored value is what the sensor sent). What it does not do: it does not move
- * a range, a band or an incident, and it is not applied to any device until Kavin names which farm and device carries that board:
- * the dashboard does not know it. Adding the mapping is one line in MAPPED.
+ * a range, a band or an incident, and it is applied only to the devices in MAPPED: farm 21dde23e-f7f6-46bc-9b54-e97fabaaafd7, device rack1_ph (named by Kavin, 14 Dec 2026).
  */
 export interface Offset {
   id: string;
@@ -37,8 +36,10 @@ export const PH_4502C_10DEC: Offset = {
   sources: ['LOOP-1796137546803-G3VH', 'EV-1796984792803-THZ8'],
 };
 
-/** Devices that carry the offset. Empty until Kavin names the farm and device of the PH-4502C board. */
-export const MAPPED: ReadonlyArray<{ farm_id: string; device_id: string; offset: Offset }> = [];
+/** Devices that carry the offset. Kavin named the board on 14 Dec 2026 (Slack C0ASMPYQLG3 1797246170.120679): farm v-farm, device rack1_ph (Ph_01), fitted 10 Dec. */
+export const MAPPED: ReadonlyArray<{ farm_id: string; device_id: string; offset: Offset }> = [
+  { farm_id: '21dde23e-f7f6-46bc-9b54-e97fabaaafd7', device_id: 'rack1_ph', offset: PH_4502C_10DEC },
+];
 
 export interface Calibration {
   offset_id: string;
