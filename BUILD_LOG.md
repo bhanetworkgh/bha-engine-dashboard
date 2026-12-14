@@ -17940,3 +17940,11 @@ Files:      server/src/readingOffsets.ts (MAPPED), server/test/reading-offsets.t
 Problem:    MAPPED was empty, so no Monitoring Twin read carried the +0.25 pH calibration note and Genie could not quote it from data.
 Fix:        One line in MAPPED. The reading is never changed; no range, band or incident moves.
 Decision:   Proven by test (npm run test:reading-offsets). NOT yet live: not merged or deployed. Live proof after deploy: read_monitoring_twin shows `calibration` on rack1_ph's pH check, saved as an EV on G3VH.
+
+## 2026-12-14 — L2KX: shared Twin read and lean cabinet-farms route (HTTP paths only)
+Date:       2026-12-14
+Intent:     Ahad's patch (C0ASMPYQLG3 1797264724.979189, file F0CSJK963NY), lean route approved by Jason for the two HTTP paths only (same thread, 17:51 CET). Destiny applies it.
+Files:      server/src/index.ts, server/src/monitoringTwin.ts (cabinetFarms), server/test/cabinet-farms.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    The whole Twin read runs 25+ queries; on 14 Dec 4 of 15 single reads from outside took over the 8 s a call allows, two at once took 14 and 16 s. PR #129 in bha_cst needs a cabinet lookup inside that budget.
+Fix:        /api/engine/monitoring-twin and /api/monitoring-twin share one read (shared('monitoring-twin')). New GET /api/engine/cabinet-farms: one query on engine_vfarm_farms, same field names and identityOf reader. un9d.check, vfarmGateAuto.sweep and vfarmGateAuto.scoreboard are NOT changed and keep their own monitoringData() read (Jason, 14 Dec). CI now runs test:cabinet-farms.
+Decision:   Proven by test (npm run test:cabinet-farms 8 of 8, test:single-flight 6 of 6). NOT yet live: not merged or deployed. Live proof after deploy: GET /api/engine/cabinet-farms returns VFARM-CAB-001 on farm 21dde23e; then Ahad pushes PR #129's one-line change.
