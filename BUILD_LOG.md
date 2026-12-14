@@ -17932,3 +17932,11 @@ Files:      server/src/evidence.ts (save), server/test/evidence.test.cjs
 Problem:    The name lookup in save() is per test flag. PX9C is a test record named "evidence"; every attempt to supersede it (audits 13899, 13905, 13906, 13917, 13924, 13943, 13945, 13947) was saved with test false, so the lookup found no record and answered supersedes_unknown. Dry run on 14 Dec: with test true the same call passes (audit 14737), without it is refused (audit 14738).
 Fix:        When supersedes is an EV id that exists under the same name, the new version takes that record's test flag. A wrong name is still supersedes_unknown.
 Decision:   Proven by test (npm run test:evidence, 25 checks, local Postgres). Live proof: after deploy, a dry run of the same call without test true on PX9C passes, then a real new version of PX9C.
+
+## 2026-12-14 — pH offset note mapped to the real board (rack1_ph)
+Date:       2026-12-14
+Intent:     Jason's "stable but offset" doctrine on G3VH (11 Dec); Kavin named the PH-4502C board on 14 Dec (C0ASMPYQLG3 1797246170.120679): farm 21dde23e-f7f6-46bc-9b54-e97fabaaafd7, device rack1_ph (Ph_01), fitted 10 Dec. Both ids read against engine_vfarm_readings (rack1_ph, 23,127 readings).
+Files:      server/src/readingOffsets.ts (MAPPED), server/test/reading-offsets.test.cjs
+Problem:    MAPPED was empty, so no Monitoring Twin read carried the +0.25 pH calibration note and Genie could not quote it from data.
+Fix:        One line in MAPPED. The reading is never changed; no range, band or incident moves.
+Decision:   Proven by test (npm run test:reading-offsets). NOT yet live: not merged or deployed. Live proof after deploy: read_monitoring_twin shows `calibration` on rack1_ph's pH check, saved as an EV on G3VH.
