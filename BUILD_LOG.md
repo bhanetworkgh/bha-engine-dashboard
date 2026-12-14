@@ -17918,3 +17918,11 @@ Files:      server/src/intentCheck.ts (prompt rule)
 Problem:    INC-BAYS.AGENT-259. Bays' DM to Jegan about the canonical Sheet failed twice: attempt 1 sent empty text (correctly a miss), attempt 2 was the right note but was refused for naming "the Shibu Pilot 1 folder", which the loop and SOP records support.
 Fix:        New prompt bullet "Short directive relays": a DM carrying the asked directive and the ids an ask or SOP names matches, may name the place or account those records point at; empty text, or an added deadline, reminder, watch or ask, is still a miss.
 Decision:   Prompt text only, proven by review; live proof is the next real short directive DM passing the check.
+
+## 2026-12-14 — save_evidence: a new version keeps its predecessor's test flag (K84X / PX9C supersedes_unknown)
+Date:       2026-12-14
+Intent:     Jason (C0BN30RU3UK 1796930429.232239, K84X): the supersedes_unknown write-path failure on EV-1797073803987-PX9C needs its own proof pack.
+Files:      server/src/evidence.ts (save), server/test/evidence.test.cjs
+Problem:    The name lookup in save() is per test flag. PX9C is a test record named "evidence"; every attempt to supersede it (audits 13899, 13905, 13906, 13917, 13924, 13943, 13945, 13947) was saved with test false, so the lookup found no record and answered supersedes_unknown. Dry run on 14 Dec: with test true the same call passes (audit 14737), without it is refused (audit 14738).
+Fix:        When supersedes is an EV id that exists under the same name, the new version takes that record's test flag. A wrong name is still supersedes_unknown.
+Decision:   Proven by test (npm run test:evidence, 25 checks, local Postgres). Live proof: after deploy, a dry run of the same call without test true on PX9C passes, then a real new version of PX9C.
