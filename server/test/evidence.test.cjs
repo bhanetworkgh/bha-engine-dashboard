@@ -94,6 +94,14 @@ const reason = async (p, r) => assert.rejects(p, (x) => { assert.equal(x.reason,
     const b = await ev.save({ ...base, name: 'stripe-live-1usd-e01', text: E01 + '\nCorrected.', file_name: 'E01.md', supersedes: a.record.evidence_id }, { via: 'test' });
     assert.equal(b.record.version, 2);
     await reason(ev.save({ ...base, name: 'stripe-live-1usd-e01', text: E01 + '\nAgain.', supersedes: a.record.evidence_id }, { via: 'test' }), 'supersedes_not_latest');
+    // A new version keeps its predecessor's test flag (PX9C: a test record superseded without test: true read as supersedes_unknown).
+    const t1 = await ev.save({ ...base, name: 'supersede-test-flag', text: 'A test record, version one.', test: true }, { via: 'test' });
+    assert.equal(t1.record.test, true);
+    const t2 = await ev.save({ ...base, name: 'supersede-test-flag', text: 'Version two, sent without the test flag.', supersedes: t1.record.evidence_id }, { via: 'test' });
+    assert.equal(t2.record.version, 2);
+    assert.equal(t2.record.test, true);
+    await reason(ev.save({ ...base, name: 'no-such-name-here', text: 'Nothing to replace.', supersedes: t1.record.evidence_id }, { via: 'test' }), 'supersedes_unknown');
+    ok('a new version keeps its predecessor\'s test flag, and a wrong name is still supersedes_unknown');
     const old = await ev.get(a.record.evidence_id);
     assert.equal(old.superseded_by, b.record.evidence_id);
     assert.equal((await ev.get('stripe-live-1usd-e01')).evidence_id, b.record.evidence_id);

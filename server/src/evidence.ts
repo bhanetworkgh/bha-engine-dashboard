@@ -391,7 +391,14 @@ export async function save(input: SaveInput, opts: { via: string; dry_run?: bool
   if (!name || name.length < 3) throw new EvidenceError('name_required', 'Give the record a name of at least 3 letters (lower case and hyphens), e.g. stripe-acceptance-bundle.');
   const title = clean(input.title, RULE.title_max) || f.file_name;
   const file_sha256 = sha(f.bytes);
-  const test = input.test === true;
+  // A new version keeps its predecessor's test flag (14 Dec 2026, Jason on K84X / PX9C): the name lookup below is
+  // per test flag, so a real save superseding a test record, or the other way round, read as supersedes_unknown.
+  const supersedesId = clean(input.supersedes, 40) || null;
+  let test = input.test === true;
+  if (supersedesId && EV_ID.test(supersedesId)) {
+    const pred = await query<{ name: string; test: boolean }>(`SELECT name, test FROM engine_evidence WHERE evidence_id = $1`, [supersedesId]);
+    if (pred.rows[0] && pred.rows[0].name === name) test = pred.rows[0].test === true;
+  }
 
   // A rover or Monitoring Twin record follows the X6W2 template (Jason, 6 Dec 2026, SOP X6W2).
   const mon = checkMonitoringEvidence({ name, gate, text });
