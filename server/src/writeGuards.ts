@@ -26,6 +26,7 @@
  * n8n's POST and PATCH go through.
  */
 import * as proofRule from './proofRule';
+import * as sopRules from './sopRules';
 import { query } from './pg';
 import * as mirror from './mirror';
 import { CODEX_JASON_STATUS, JOB_STATUSES, SLACK_TO_BUILDER } from './sources';
@@ -316,7 +317,7 @@ export interface Check {
 
 export interface Refusal {
   ok: false;
-  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required';
+  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused';
   message: string;
   detail?: Record<string, unknown>;
   checks: Check[];
@@ -333,6 +334,8 @@ export interface UpdatePlan {
   ok: true;
   fields: Record<string, unknown>;
   checks: Check[];
+  /** A compiled SOP rule that ruled on this write (NV64), for the event that proves it. */
+  sop_rule?: sopRules.RuleVerdict;
 }
 
 export interface CreateOptions {
@@ -779,6 +782,7 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
   }
   const fields = cleanFields(rawFields);
   checks.push({ guard: 'control_characters', result: 'applied' });
+  let sopPass: sopRules.RuleVerdict | undefined;
 
   // The key cannot change under an update: it is what every lookup matches on.
   const naturalField = mirror.KINDS[spec.kind].naturalField;
@@ -802,6 +806,24 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
       }
       fields.lane_tag = lane;
       checks.push({ guard: 'lane_validation', result: 'pass' });
+    }
+    /*
+     * NV64, the first compiled SOP rule (14 Dec 2026): an agent changes a loop's scope, owner, lane or date only on a
+     * decision Jason or Destiny made, named in `decision_ref`. See sopRules.ts.
+     */
+    const sopVerdict = sopRules.checkLoopMutation(opts.agent, row.fields, fields);
+    if (sopVerdict.applies && !sopVerdict.allowed) {
+      checks.push({ guard: sopRules.SOP_RULE_ID, result: 'fail', note: `changed ${sopVerdict.changed.join(', ')} with no decision named` });
+      return refuse('sop_rule_refused', sopVerdict.message ?? 'Refused by a compiled SOP rule.', checks, { sop_rule: sopVerdict });
+    }
+    if (sopVerdict.applies) {
+      checks.push({ guard: sopRules.SOP_RULE_ID, result: 'pass', note: `decision named: ${sopVerdict.decision_ref}` });
+      sopPass = sopVerdict;
+    }
+    if ('decision_ref' in fields) {
+      const ref = str(fields.decision_ref).trim();
+      delete fields.decision_ref;
+      if (ref) fields['Last Decision Ref'] = ref;
     }
     const rationaleGap = closeRationaleCheck(row.fields, fields);
     if (rationaleGap) {
@@ -857,5 +879,5 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
 
   const bad = checkSelects(spec, fields, checks);
   if (bad) return bad;
-  return { ok: true, fields, checks };
+  return { ok: true, fields, checks, ...(sopPass ? { sop_rule: sopPass } : {}) };
 }

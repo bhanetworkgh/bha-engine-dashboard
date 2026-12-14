@@ -30,6 +30,8 @@ import * as engineWrite from '../engineWrite';
 import * as bharag from '../bharag';
 import * as google from '../google';
 import * as guards from '../writeGuards';
+import * as sopRules from '../sopRules';
+import * as engineEvents from '../engineEvents';
 import * as approvals from '../approvals';
 import * as protectedRecords from '../protectedRecords';
 import * as genieApprovals from '../genieApprovals';
@@ -824,6 +826,26 @@ const createRecord: ToolDefinition = {
   },
 };
 
+
+/**
+ * One engine event per ruling of a compiled SOP rule (NV64), allowed or refused, carrying the rule name, its SOP ids,
+ * the loop, the fields it ruled on, the audit id and the decision named. This is the record the first enforcement EV
+ * is read from. Never able to undo or fail the write.
+ */
+async function recordSopRule(outcome: 'allowed' | 'refused', v: sopRules.RuleVerdict | undefined, row: { id: unknown; natural_id?: unknown }, requester: string | null | undefined, agent: string | null, audit: unknown): Promise<void> {
+  if (!v || !v.applies) return;
+  await engineEvents
+    .record({
+      event_type: outcome === 'allowed' ? 'sop_rule_allowed' : 'sop_rule_refused',
+      subject_id: String(row.natural_id ?? row.id),
+      lane: 'GENIE',
+      actor: agent || requester || 'unknown',
+      source_ref: `mcp:update_record audit ${String(audit)}`,
+      detail: { rule: v.rule, sop_ids: v.sop_ids, changed: v.changed, decision_ref: v.decision_ref, outcome, audit_id: audit, requester: requester ?? null, agent },
+    })
+    .catch((e) => console.error(`[sopRules] could not record the ruling: ${e instanceof Error ? e.message : e}`));
+}
+
 const updateRecord: ToolDefinition = {
   name: 'update_record',
   description:
@@ -909,6 +931,7 @@ const updateRecord: ToolDefinition = {
     const plan = await guards.planUpdate(spec.kind, row, fields, requester, { registerPath: deps.internal === 'register_path', agent: deps.agent ?? null });
     if (!plan.ok) {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan });
+      if (!dry) await recordSopRule('refused', plan.detail?.sop_rule as sopRules.RuleVerdict | undefined, row, requester, deps.agent ?? null, audit);
       return refused(plan, { id: row.id, natural_id: row.natural_id, audit_id: audit });
     }
     if (deps.internal !== 'register_path') {
@@ -953,6 +976,7 @@ const updateRecord: ToolDefinition = {
       // never able to undo it, and reported apart from it.
       const reingest = spec.kind === 'patterns' && r.changed && touchesPatternText(plan.fields) ? await reingestPattern(row.id, `mcp:update_record`, deps) : null;
       const after = await mirror.readRow(spec.kind, row.id);
+      if (r.changed) await recordSopRule('allowed', plan.sop_rule, row, requester, deps.agent ?? null, audit);
       await auditClose(audit, {
         outcome: r.changed ? 'updated' : 'unchanged',
         detail: reingest ? `bharag: ${reingest.detail}` : null,
