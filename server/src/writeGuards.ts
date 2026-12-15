@@ -25,6 +25,7 @@
  * written, and the caller writes it through `engineWrite`, the same function
  * n8n's POST and PATCH go through.
  */
+import * as safetyEvidence from './safetyEvidence';
 import * as proofRule from './proofRule';
 import * as sopRules from './sopRules';
 import { query } from './pg';
@@ -317,7 +318,7 @@ export interface Check {
 
 export interface Refusal {
   ok: false;
-  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused';
+  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused' | 'safety_evidence_missing';
   message: string;
   detail?: Record<string, unknown>;
   checks: Check[];
@@ -831,6 +832,12 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
       return refuse('close_rationale_missing', rationaleGap, checks);
     }
     if (str(fields.Status).toLowerCase() === 'closed' && str(fields['Close Why'])) checks.push({ guard: 'close_rationale', result: 'pass' });
+    const safetyGap = safetyEvidence.gap(row.fields, fields, requester);
+    if (safetyGap) {
+      checks.push({ guard: 'safety_evidence', result: 'fail' });
+      return refuse('safety_evidence_missing', safetyGap, checks);
+    }
+    if (safetyEvidence.check(row.fields, fields, requester).applies) checks.push({ guard: 'safety_evidence', result: 'pass' });
     const barGap = closureBarCheck(row.fields, fields);
     if (barGap) {
       checks.push({ guard: 'closure_bar', result: 'fail' });

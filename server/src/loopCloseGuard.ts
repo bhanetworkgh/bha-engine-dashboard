@@ -9,6 +9,7 @@
  * The MCP door (`mcp:*`) is already strict in `planUpdate` and is never asked twice.
  */
 import { closeRationaleCheck } from './writeGuards';
+import { gap as safetyGap } from './safetyEvidence';
 
 export type GuardMode = 'warn' | 'refuse';
 
@@ -29,7 +30,7 @@ export function decide(
   m: GuardMode = mode(),
 ): { action: 'none' | 'warn' | 'refuse'; gap: string | null } {
   if (!isEngineDoor(endpoint)) return { action: 'none', gap: null };
-  const gap = closeRationaleCheck(before ?? {}, fields);
+  const gap = closeRationaleCheck(before ?? {}, fields) ?? safetyGap(before ?? {}, fields, null);
   if (!gap) return { action: 'none', gap: null };
   return { action: m, gap };
 }
