@@ -6357,6 +6357,17 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE INDEX IF NOT EXISTS engine_incidents_bharag_due ON engine_incidents (bharag_checked_at NULLS FIRST) WHERE open_now = false AND (bharag_state IS DISTINCT FROM 'verified_closed')`,
     ],
   },
+  {
+    // 15 Dec 2026 (Destiny; coordinator: no plan upgrade). The 0.1-CPU database pegged at 12:02 UTC while the
+    // executions sync, the quota scan and the engine-health reads ran over ~127k execution rows. The quota scan
+    // filters on started_at alone and had no index to use; the executions page and the sync read the newest rows
+    // by started_at too. Indexes only: nothing is changed or dropped.
+    id: 243,
+    name: 'engine_execution_runs started_at index for the quota scan and recent-window reads',
+    statements: [
+      `CREATE INDEX IF NOT EXISTS engine_execution_runs_started ON engine_execution_runs (started_at DESC)`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
