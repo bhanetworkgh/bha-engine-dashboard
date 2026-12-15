@@ -40,6 +40,14 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
 
   assert.equal(await ic.describe('update_record', { kind: 'patterns', fields: {} }), null); ok('a write to another kind is not checked');
   assert.equal(await ic.describe('create_record', { kind: 'loops', fields: { What: 'x' }, dry_run: true }), null); ok('a dry run is not checked');
+  { const d = await ic.describe('update_record', { kind: 'loops', fields: { Status: 'Closed' }, why: 'Merged PR 66 and proved it live', evidence: 'PR #66 commit 66c19f8', assumptions: 'none' });
+    assert.match(d, /Close reason: "Merged PR 66 and proved it live"/); assert.match(d, /Evidence: "PR #66 commit 66c19f8"/); assert.match(d, /Assumptions: "none"/);
+    const f = await ic.describe('update_record', { kind: 'loops', fields: { Status: 'Closed', 'Close Why': 'Decided and shipped' } });
+    assert.match(f, /Close reason: "Decided and shipped"/);
+    const m = await ic.describe('update_records', { natural_ids: [], fields: { Status: 'Closed' }, close_why: 'All done and proven' });
+    assert.match(m, /Close reason: "All done and proven"/);
+    assert.ok(!/Close reason/.test(await ic.describe('update_record', { kind: 'loops', fields: { What: 'x' } })));
+    ok('a close shows its why, evidence and assumptions to the checker, on update_record and update_records (INC-BAYS.AGENT-278)'); }
   const nudge = await ic.describe('send_nudge', { recipients: ['U0AEW3TBYH1'], text: 'Is the summary broken?', cc: 'U0A9V97949F' });
   assert.match(nudge, /Destiny/); assert.match(nudge, /Jason/); assert.match(nudge, /Is the summary broken\?/); ok('a nudge is described by who it goes to and what it says');
   const long = 'Adding one more layer. '.repeat(120);

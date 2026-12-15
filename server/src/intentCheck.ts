@@ -177,6 +177,26 @@ const watchLine = (w: { decision: string; owner: string } | null): string =>
   w ? ` (as it stands now, before this action: owner ${person(w.owner)}, already owes "${clip(w.decision, 400)}")` : ' (not found)';
 
 /**
+ * The close arguments a loop update carries (15 Dec 2026, INC-BAYS.AGENT-278: describe() showed only fields and
+ * append, so a close's why, evidence and assumptions never reached the checker). They arrive as the tools' own
+ * `why`, `evidence` and `assumptions` (writeTools.rationaleFields), as `close_why` style aliases, or already
+ * inside `fields` as "Close Why" and so on; each is shown whole up to 3,000 characters.
+ */
+export function closeLine(args: Args): string {
+  const f = (args.fields && typeof args.fields === 'object' ? args.fields : {}) as Args;
+  const pick = (a: string, b: string, c: string) => str(args[a]) || str(args[b]) || str(f[c]);
+  const why = pick('why', 'close_why', 'Close Why');
+  const evidence = pick('evidence', 'close_evidence', 'Close Evidence');
+  const assumptions = pick('assumptions', 'close_assumptions', 'Close Assumptions');
+  const parts = [
+    why ? `Close reason: "${shown(why, 3000)}".` : '',
+    evidence ? `Evidence: "${shown(evidence, 3000)}".` : '',
+    assumptions ? `Assumptions: "${shown(assumptions, 3000)}".` : '',
+  ].filter(Boolean);
+  return parts.join(' ');
+}
+
+/**
  * The action a call would take, in plain words, or null when the call is not one this check covers
  * (another kind, a dry run). Each tool's own arguments, plus what the dashboard holds for the target,
  * so a loop named only by id is still checked by what it is.
@@ -195,7 +215,7 @@ export async function describe(tool: string, args: Args): Promise<string | null>
         ? Object.entries(ap).map(([k, v]) => `${k} gains, below everything it holds now (which stays word for word): ${shown(v, 3000)}`).join('; ')
         : '';
       const set = Object.keys(f).length ? `Fields set: ${clip(fieldChanges(l ? l.fields : null, f), 2400)}.` : '';
-      return `${verb} ${loopLine(l, str(args.natural_id) || str(args.id))}. ${[set, adds ? `Adds: ${adds}.` : ''].filter(Boolean).join(' ')}`;
+      return `${verb} ${loopLine(l, str(args.natural_id) || str(args.id))}. ${[set, adds ? `Adds: ${adds}.` : '', closeLine(args)].filter(Boolean).join(' ')}`;
     }
     case 'update_records': {
       const list = Array.isArray(args.natural_ids) ? (args.natural_ids as unknown[]).map(String) : [];
@@ -204,7 +224,7 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       const ap = args.append && typeof args.append === 'object' ? (args.append as Args) : null;
       const adds = ap ? Object.entries(ap).map(([k, v]) => `${k} gains, below everything it holds now (which stays word for word): ${shown(v, 3000)}`).join('; ') : '';
       const set = Object.keys(f).length ? `Fields set on each: ${clip(JSON.stringify(f), 2400)}.` : '';
-      return `Make the same change on ${list.length} loops: ${lines.join('; ')}. ${[set, adds ? `Adds to each: ${adds}.` : ''].filter(Boolean).join(' ')}`;
+      return `Make the same change on ${list.length} loops: ${lines.join('; ')}. ${[set, adds ? `Adds to each: ${adds}.` : '', closeLine(args)].filter(Boolean).join(' ')}`;
     }
     case 'create_record': {
       if (args.kind !== 'loops') return null;

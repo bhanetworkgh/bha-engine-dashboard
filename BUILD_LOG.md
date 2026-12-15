@@ -17949,6 +17949,12 @@ Problem:    The whole Twin read runs 25+ queries; on 14 Dec 4 of 15 single reads
 Fix:        /api/engine/monitoring-twin and /api/monitoring-twin share one read (shared('monitoring-twin')). New GET /api/engine/cabinet-farms: one query on engine_vfarm_farms, same field names and identityOf reader. un9d.check, vfarmGateAuto.sweep and vfarmGateAuto.scoreboard are NOT changed and keep their own monitoringData() read (Jason, 14 Dec). CI now runs test:cabinet-farms.
 Decision:   Proven by test (npm run test:cabinet-farms 8 of 8, test:single-flight 6 of 6). NOT yet live: not merged or deployed. Live proof after deploy: GET /api/engine/cabinet-farms returns VFARM-CAB-001 on farm 21dde23e; then Ahad pushes PR #129's one-line change.
 
+## 2026-12-15 — Safety evidence fields and close guard; intent check shows close reasons
+Intent:     Jason's SOP 4925cbc3 (gate BG-1797340054088-HEPT): six structured evidence fields on safety loops and a close guard; and INC-BAYS.AGENT-278: the intent checker never saw a close's why, evidence and assumptions.
+Files:      server/src/safetyEvidence.ts (new, pure), server/src/writeGuards.ts, server/src/loopCloseGuard.ts, server/src/intentCheck.ts, server/test/safety-evidence.test.cjs, server/test/intent-check.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    `describe()` rendered only `fields` and `append`, so a close's reason never reached the checker. Safety loops had no structured evidence and could close on prose alone.
+Fix:        `closeLine()` adds the close why, evidence and assumptions to the checker's view for update_record and update_records. `safetyEvidence.check` refuses closing a safety loop unless sop_ids and primary_evidence_id are set, the primary is in evidence_ids and named by Jason or the close rule, sign-off is recorded and the builder closes. Wired into planUpdate (MCP) and the engine door (follows OERU_N8N_CLOSE_GUARD). Fields live in the loop `fields` JSON: no migration, no field renamed, existing proof untouched.
+Decision:   Whether UI closes run the same check is Jason's open question and is not decided here.
 ## 2026-12-15 15:30 — lighter executions sync and engine-health reads (no plan upgrade)
 Intent:     The 0.1-CPU bha-engine-db pegged at 12:01 and 12:03 UTC; /api/engine-health took 7.5 s, /metrics 6.9 s, open-loops about 5.5 s. Money is tight, so make the reads cheaper instead of upgrading the plan.
 Files:      server/src/executions.ts, server/src/singleFlight.ts, server/src/index.ts, server/src/migrations.ts (243), server/test/single-flight.test.cjs
