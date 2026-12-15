@@ -6384,6 +6384,16 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE INDEX IF NOT EXISTS engine_vfarm_snapshots_synthetic_taken ON engine_vfarm_snapshots (synthetic, taken_at DESC)`,
     ],
   },
+  {
+    // 15 Dec 2026, Jason (C0AFR4BH9UH 1797365088.499029): a media record's tags and loop links are structured fields,
+    // the governance note only the audit backup. New columns, nothing changed or dropped.
+    id: 245,
+    name: 'engine_media_posts.tags and loop_links',
+    statements: [
+      `ALTER TABLE engine_media_posts ADD COLUMN IF NOT EXISTS tags jsonb NOT NULL DEFAULT '[]'::jsonb`,
+      `ALTER TABLE engine_media_posts ADD COLUMN IF NOT EXISTS loop_links jsonb NOT NULL DEFAULT '[]'::jsonb`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
