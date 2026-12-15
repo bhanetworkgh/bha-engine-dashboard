@@ -174,6 +174,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'note_media_post',
         // 2026-12-05 (Jason, C0AFR4BH9UH 1796415930.613339): a draft's clip and still, Jason or Destiny as requester.
         'set_media_post_media',
+        // 2026-12-15 (Jason, C0AFR4BH9UH 1797365088.499029): a draft's structured tags and loop links.
+        'set_media_post_links',
         // 2026-11-30: one change to several loops, preflighted, with a report per loop (SOP 29477df9, Jason 1795594306.198129).
         'update_records',
         // 2026-12-07 (Jason, C0CPX8TMR1B 1796655595.458059): reject an engine approval card with a reason, when Destiny or Jason asks.

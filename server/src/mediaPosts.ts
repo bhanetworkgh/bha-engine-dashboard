@@ -506,6 +506,9 @@ export interface MediaPost {
   doctrine?: DoctrineRecord | null;
   /** Why a draft was allowed to stand or held, in Jason's or Destiny's words (1 Dec 2026). Append-only. */
   governance_notes?: GovernanceNote[];
+  /** Structured tags and the loops this post is tied to (15 Dec 2026, Jason). The governance note is only the backup. */
+  tags?: string[];
+  loop_links?: string[];
   /** The clip and still with their generation record, the narrative and the asset chosen to ship (5 Dec 2026). */
   media?: MediaBlock | null;
   drafted_by: string;
@@ -560,7 +563,7 @@ export function tagPlatform(p: PlatformDraft, platform: string, postId: string, 
 }
 
 const COLS = `post_id, run_date, occasion, occasion_label, angle, revision, parent_post_id, pattern_ref, status, card, images, platforms,
-  claim_check_status, sources, doctrine, governance_notes, media, drafted_by, slack_channel, slack_ts, test, created_at, updated_at`;
+  claim_check_status, sources, doctrine, governance_notes, tags, loop_links, media, drafted_by, slack_channel, slack_ts, test, created_at, updated_at`;
 
 function show(r: Record<string, unknown>): MediaPost {
   const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
@@ -1137,6 +1140,43 @@ export async function addGovernanceNote(postId: string, input: { note?: unknown;
     await record({ event_type: 'media_post_governance_noted', subject_id: postId, lane: 'MEDIA', actor: by!, source_ref: link ?? row!.slack_ts, detail: { schema: SCHEMA, note: note!.slice(0, 600) } }, db);
     events.changed('media_posts', postId, db);
     return { ok: true, written: true, post_id: postId, governance_notes: notes };
+  });
+}
+
+/* ----------------------------------------------------------------- tags and loop links */
+
+/**
+ * Structured tags and loop links on a draft (15 Dec 2026, Jason in C0AFR4BH9UH 1797365088.499029: they must be fields
+ * on the record, the governance note only the audit backup). Jason or Destiny only. Additive and idempotent: tags are
+ * lower-risk labels (letters, digits, underscore, hyphen, at most 40 characters, at most 20 a post), loop links must be
+ * LOOP- ids this database holds. Nothing is removed here. Changes no text, decision or post. One
+ * media_post_links_set event. dry_run writes nothing.
+ */
+export async function setLinks(postId: string, input: { add_tags?: unknown; add_loop_links?: unknown; by?: unknown; dry_run?: unknown }) {
+  const by = bare(s(input.by, 40));
+  if (!by || !OWNERS[by]) refuse('not_permitted', `Only Jason or Destiny set a draft's tags and loop links${by ? `; ${by} is not one of them` : ''}.`, 403);
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v : typeof v === 'string' && v ? v.split(/[,\s]+/) : []).map((x) => String(x).trim()).filter(Boolean);
+  const tags = list(input.add_tags);
+  const loops = list(input.add_loop_links);
+  if (!tags.length && !loops.length) refuse('nothing_to_set', 'Send add_tags, add_loop_links or both.');
+  for (const t of tags) if (!/^[A-Za-z0-9_-]{1,40}$/.test(t)) refuse('bad_value', `Tag "${t}" must be letters, digits, underscore or hyphen, 40 characters at most.`);
+  for (const l of loops) if (!/^LOOP-[0-9]+-[A-Z0-9]{4}$/.test(l)) refuse('bad_value', `"${l}" is not a loop id (LOOP-<ms>-<4>).`);
+  return withTransaction(async (db) => {
+    const row = await one(db, postId, true);
+    if (!row) refuse('not_found', `No Media Twin post ${postId}.`, 404);
+    for (const l of loops) {
+      const held = (await db.query(`SELECT 1 FROM engine_loops WHERE natural_id = $1 LIMIT 1`, [l])).rows.length;
+      if (!held) refuse('loop_not_found', `${l} is not a loop this dashboard holds.`, 404);
+    }
+    const merge = (have: unknown, add: string[]) => [...new Set([...(Array.isArray(have) ? (have as string[]) : []), ...add])];
+    const nextTags = merge(row!.tags, tags);
+    if (nextTags.length > 20) refuse('too_many', 'At most 20 tags on a post.');
+    const nextLoops = merge(row!.loop_links, loops);
+    if (input.dry_run === true) return { ok: true, dry_run: true, written: false, post_id: postId, tags: nextTags, loop_links: nextLoops };
+    await db.query(`UPDATE engine_media_posts SET tags = $2::jsonb, loop_links = $3::jsonb, updated_at = now() WHERE post_id = $1`, [postId, JSON.stringify(nextTags), JSON.stringify(nextLoops)]);
+    await record({ event_type: 'media_post_links_set', subject_id: postId, lane: 'MEDIA', actor: by!, source_ref: row!.slack_ts, detail: { schema: SCHEMA, tags: nextTags, loop_links: nextLoops } }, db);
+    events.changed('media_posts', postId, db);
+    return { ok: true, written: true, post_id: postId, tags: nextTags, loop_links: nextLoops };
   });
 }
 

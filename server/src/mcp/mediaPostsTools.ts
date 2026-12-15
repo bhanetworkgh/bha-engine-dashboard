@@ -370,5 +370,41 @@ export const setMediaPostMedia: ToolDefinition = {
   },
 };
 
+export const setMediaPostLinks: ToolDefinition = {
+  name: 'set_media_post_links',
+  description:
+    "Set a Media Twin draft's structured tags and loop links (15 Dec 2026, Jason: the record carries them as fields, the governance note is only the backup). add_tags (letters, digits, underscore, hyphen, 40 characters at most, 20 a post) and add_loop_links (LOOP- ids this dashboard holds) are added to what is there, never replaced, each once. HELD HERE: requester_user_id is Jason or Destiny (not_permitted). It changes no text, decision or post. One media_post_links_set event. dry_run writes nothing. Audited on engine_mcp_writes. read_media_posts shows both as tags and loop_links.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      post_id: { type: 'string' },
+      add_tags: { type: 'array', items: { type: 'string' } },
+      add_loop_links: { type: 'array', items: { type: 'string' } },
+      requester_user_id: { type: 'string' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['post_id', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: "Set a Media Twin draft's tags and loop links" },
+  handler: async (args, deps) => {
+    const dry = args.dry_run === true;
+    const requester = str(args, 'requester_user_id');
+    const audit = await auditOpen({ tool: 'set_media_post_links', args, access: deps.access, kind: 'media_posts', requester, dry_run: dry });
+    try {
+      const out = await posts.setLinks(str(args, 'post_id'), { add_tags: args.add_tags, add_loop_links: args.add_loop_links, by: requester, dry_run: dry });
+      await auditClose(audit, { outcome: dry ? 'dry_run' : 'written', natural_id: str(args, 'post_id') });
+      return { ...out, audit_id: audit };
+    } catch (e) {
+      if (e instanceof posts.MediaPostError) {
+        await auditClose(audit, { outcome: 'refused', detail: e.reason, natural_id: str(args, 'post_id') });
+        return { ok: false, reason: e.reason, message: e.message, audit_id: audit };
+      }
+      await auditClose(audit, { outcome: 'failed', detail: String(e), natural_id: str(args, 'post_id') });
+      throw e;
+    }
+  },
+};
+
 export const MEDIA_POSTS_READ_TOOLS: ToolDefinition[] = [readMediaPosts];
-export const MEDIA_POSTS_WRITE_TOOLS: ToolDefinition[] = [editMediaPost, approveMediaPost, recordMediaPostLink, markMediaPattern, setMediaPostPattern, noteMediaPost, setMediaPostMedia];
+export const MEDIA_POSTS_WRITE_TOOLS: ToolDefinition[] = [editMediaPost, approveMediaPost, recordMediaPostLink, markMediaPattern, setMediaPostPattern, noteMediaPost, setMediaPostMedia, setMediaPostLinks];

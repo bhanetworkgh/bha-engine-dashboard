@@ -17968,3 +17968,10 @@ Files:      server/src/migrations.ts, BUILD_LOG.md
 Problem:    Codex key lookups on `fields->>'Builder User ID'`, `'Codex Entry ID'`, `'Submission ID'` and the SOP Conflict sweep scanned every Codex row (whole transcripts); the model-usage scan anti-join and the newest-snapshot `DISTINCT ON (synthetic)` had no index.
 Fix:        Migration 244, indexes only (expression indexes on the three Codex keys, a partial index on SOP_CONFLICT, a partial index on unscanned executions, and (synthetic, taken_at DESC) on vFarm snapshots). Applied twice against a local Postgres: clean and idempotent.
 Decision:   Nothing dropped or changed. No index for the Missing After Approval boolean cast (needs an immutability check); revisit if it still shows.
+
+## 2026-12-15 21:30 — Structured tags and loop links on Media Twin posts
+Intent:     Jason (C0AFR4BH9UH 1797365088.499029): O1NH's tags and loop links must be fields on the record, the governance note only backup. Media posts had no such field, and no tool could set one (LOOP-1797365198289-WW0G).
+Files:      server/src/migrations.ts (245), server/src/mediaPosts.ts (setLinks, tags and loop_links in COLS), server/src/mcp/mediaPostsTools.ts (set_media_post_links), server/src/mcp/index.ts (Genie/Bays scope)
+Problem:    note_media_post only appends a note; set_media_post_media only sets clip and still.
+Fix:        Two jsonb columns, tags and loop_links. set_media_post_links adds to them (additive, deduped), Jason or Destiny only, loop ids must be held, one media_post_links_set event, audited. read_media_posts returns both.
+Decision:   Additive only, no removal path yet; tags are free labels, loop links are checked against engine_loops.
