@@ -52,6 +52,29 @@ export function shared<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return flight.promise as Promise<T>;
 }
 
+const kept = new Map<string, { at: number; value: unknown }>();
+
+/**
+ * shared(), plus a short memory (15 Dec 2026, the 0.1-CPU database pegged at 12:02 UTC with
+ * /api/engine-health at 7.5 s). For aggregates over whole tables that only need to be a few
+ * seconds fresh: a finished answer under `ttlMs` old is served again, without waiting for a
+ * change on the events bus. A failed read is never kept. Open pages that re-read on a change
+ * see an answer at most ttlMs old, which the engine-health pages already state as a poll.
+ */
+export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+  const hit = kept.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
+  const value = await shared(`cached:${key}`, fn);
+  kept.set(key, { at: Date.now(), value });
+  return value;
+}
+
+/** Forget a kept answer (a write that must show at once). Everything when no key is given. */
+export function forget(key?: string): void {
+  if (key) kept.delete(key);
+  else kept.clear();
+}
+
 /** For get_health and the tests: how often callers shared a read. */
 export function stats(): { started: number; joined: number; running: number; generation: number } {
   return { started, joined, running: flights.size, generation };

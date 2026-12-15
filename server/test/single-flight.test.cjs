@@ -6,7 +6,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
-const { shared, stats } = require(path.join(DIST, 'server/src/singleFlight'));
+const { shared, stats, cached, forget } = require(path.join(DIST, 'server/src/singleFlight'));
 const events = require(path.join(DIST, 'server/src/events'));
 let n = 0;
 const ok = (m) => { n += 1; console.log('  ok  ' + m); };
@@ -41,5 +41,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.equal(failed, 2); assert.equal(await shared('err', slow('ok')), 'ok'); ok('a failed read fails every joiner and does not stick');
 
   assert.equal(stats().running, 0); ok('nothing is left running');
+  runs = 0;
+  await cached('c', 50, slow('x')); await cached('c', 50, slow('x'));
+  assert.equal(runs, 1); ok('cached(): a second read inside the ttl is served without running');
+  await wait(60); await cached('c', 50, slow('x'));
+  assert.equal(runs, 2); ok('cached(): a read after the ttl runs again');
+  forget('c'); await cached('c', 5000, slow('x'));
+  assert.equal(runs, 3); ok('forget() drops a kept answer');
+  await assert.rejects(cached('bad', 5000, async () => { throw new Error('no'); }));
+  await cached('bad', 5000, slow('y'));
+  assert.equal(runs, 4); ok('a failed read is never kept');
+
   console.log(`single-flight: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

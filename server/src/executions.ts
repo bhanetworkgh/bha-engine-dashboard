@@ -39,6 +39,7 @@
  */
 import { getMeta, nowIso, setMeta } from './db';
 import { query } from './pg';
+import { cached } from './singleFlight';
 import * as events from './events';
 import { delta, movement } from './delta';
 import * as n8n from './n8n';
@@ -127,6 +128,9 @@ export interface SyncResult {
   warning: string | null;
 }
 
+/** Whole-table totals, counted in full at most this often (see sync). */
+const TOTALS_EVERY_MS = 10 * 60_000;
+let totals: { at: number; live: number; held: number; workflows: number; failed: number } | null = null;
 let names: { at: number; byId: Map<string, string> } = { at: 0, byId: new Map() };
 
 /** Workflow names, for rows whose workflow the registry does not carry. Cached; ids are what matter. */
@@ -292,16 +296,32 @@ export async function sync(full = false): Promise<SyncResult> {
     }
   }
 
-  const after = await query<{ open: string; highest: string | null; lowest: string | null; live: string; held: string; workflows: string; failed: string }>(
-    `SELECT count(*) FILTER (WHERE status NOT IN ('success','error','crashed','canceled','unknown'))::text AS open,
-            max(execution_id) FILTER (WHERE id_epoch = 0)::text AS highest,
-            min(execution_id) FILTER (WHERE id_epoch = 0)::text AS lowest,
-            count(*) FILTER (WHERE id_epoch = 0)::text AS live,
-            count(*)::text AS held,
-            count(DISTINCT workflow_id)::text AS workflows,
-            count(*) FILTER (WHERE status IN ('error','crashed'))::text AS failed
-       FROM engine_execution_runs`,
+  // Cheap every pass: the open count rides the partial index and the highest and
+  // lowest ids ride the primary key. The whole-table totals (held, distinct
+  // workflows, failed) cost a full scan of ~127k rows, which on the small
+  // database was most of its CPU, so they are re-counted at most every
+  // TOTALS_EVERY_MS (or on a full pass) and in between the held and live counts
+  // move by what this pass inserted.
+  const cheap = await query<{ open: string; highest: string | null; lowest: string | null }>(
+    `SELECT (SELECT count(*) FROM engine_execution_runs
+              WHERE status NOT IN ('success','error','crashed','canceled') AND status <> 'unknown')::text AS open,
+            (SELECT max(execution_id) FROM engine_execution_runs WHERE id_epoch = 0)::text AS highest,
+            (SELECT min(execution_id) FROM engine_execution_runs WHERE id_epoch = 0)::text AS lowest`,
   );
+  if (full || !totals || Date.now() - totals.at > TOTALS_EVERY_MS) {
+    const t = await query<{ live: string; held: string; workflows: string; failed: string }>(
+      `SELECT count(*) FILTER (WHERE id_epoch = 0)::text AS live,
+              count(*)::text AS held,
+              count(DISTINCT workflow_id)::text AS workflows,
+              count(*) FILTER (WHERE status IN ('error','crashed'))::text AS failed
+         FROM engine_execution_runs`,
+    );
+    totals = { at: Date.now(), live: Number(t.rows[0]?.live ?? 0), held: Number(t.rows[0]?.held ?? 0), workflows: Number(t.rows[0]?.workflows ?? 0), failed: Number(t.rows[0]?.failed ?? 0) };
+  } else {
+    totals.live += inserted;
+    totals.held += inserted;
+  }
+  const after = { rows: [{ open: cheap.rows[0]?.open, highest: cheap.rows[0]?.highest, lowest: cheap.rows[0]?.lowest, live: String(totals.live), held: String(totals.held), workflows: String(totals.workflows), failed: String(totals.failed) }] };
   const open = Number(after.rows[0]?.open ?? 0);
   const highest = after.rows[0]?.highest ? Number(after.rows[0].highest) : null;
   const lowest = after.rows[0]?.lowest ? Number(after.rows[0].lowest) : null;
@@ -732,6 +752,10 @@ interface Held {
 }
 
 async function held(): Promise<Held> {
+  return cached('executions:held', 15_000, heldNow);
+}
+
+async function heldNow(): Promise<Held> {
   const r = await query<{ rows: string; oldest: string | null; newest: string | null; highest: string | null }>(
     `SELECT count(*)::text AS rows, min(day) AS oldest, max(day) AS newest, max(execution_id) FILTER (WHERE id_epoch = 0)::text AS highest FROM engine_execution_runs`,
   );

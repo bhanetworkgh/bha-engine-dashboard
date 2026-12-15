@@ -39,7 +39,10 @@ import * as mirror from './mirror';
 import * as confidenceScore from './confidenceScore';
 import * as engineWrite from './engineWrite';
 import * as events from './events';
-import { shared } from './singleFlight';
+import { shared, cached, forget } from './singleFlight';
+
+/** How old an engine-health read may be before it is read again (15 Dec 2026). */
+const EH_TTL_MS = 15_000;
 import * as paySync from './paySync';
 import * as sameDay from './sameDay';
 import * as executions from './executions';
@@ -2867,9 +2870,9 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
        * sharing its prefix is how one of them eventually shadows the other.
        */
       case '/api/engine-health':
-        return send(res, 200, await health.data());
+        return send(res, 200, await cached('eh:data', EH_TTL_MS, () => health.data()));
       case '/api/engine-health/retries':
-        return send(res, 200, await health.retryMetrics());
+        return send(res, 200, await cached('eh:retries', EH_TTL_MS, () => health.retryMetrics()));
       /** The recovery watcher: what waits on a dependency, the last probe, the last batch. */
       case '/api/engine-health/recovery':
         return send(res, 200, await recovery.data());
@@ -3034,10 +3037,16 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       /** One lane, or all three when `lane` is absent. */
       /** The self-healing scorecard (19 Oct 2026, D2.5). The tab and read_self_healing share it. */
       case '/api/engine-health/self-healing':
-        return send(res, 200, await selfHealing.scorecard({ weeks: Number(url.searchParams.get('weeks')) || undefined }));
+        {
+          const weeks = Number(url.searchParams.get('weeks')) || undefined;
+          return send(res, 200, await cached(`eh:sh:${weeks ?? ''}`, EH_TTL_MS, () => selfHealing.scorecard({ weeks })));
+        }
       /** Engine strain and what each audience is told (27 Oct 2026, 7RZT). The page and read_engine_strain share it. */
       case '/api/engine-health/strain':
-        return send(res, 200, await engineStrain.read(Number(url.searchParams.get('hours')) || 24));
+        {
+          const hours = Number(url.searchParams.get('hours')) || 24;
+          return send(res, 200, await cached(`eh:strain:${hours}`, EH_TTL_MS, () => engineStrain.read(hours)));
+        }
       /** Which AI provider each part runs on (8 Nov 2026). The page route and read_providers share providers.read. */
       /** BHARAG2's database state (30 Nov 2026, V957). The page's line and get_health share bharagDbWatch.read. */
       case '/api/engine-health/bharag-db':
@@ -3047,7 +3056,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       case '/api/engine-health/metrics': {
         const lane = url.searchParams.get('lane');
         if (lane && !health.LANE_KEYS.includes(lane)) throw new HttpError(404, `"${lane}" is not a lane this engine reports on. One of: ${health.LANE_KEYS.join(', ')}.`);
-        return send(res, 200, await health.metrics(lane || null));
+        return send(res, 200, await cached(`eh:metrics:${lane ?? ''}`, EH_TTL_MS, () => health.metrics(lane || null)));
       }
       case '/api/clients':
         return send(res, 200, await engine.getClients());
@@ -3617,6 +3626,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       return send(res, 200, await pay.resync(sessionInfo(req).email));
     }
     if (p === '/api/engine-health/resync') {
+    forget();
       return send(res, 200, await health.resync(sessionInfo(req).email));
     }
     /**
@@ -3626,6 +3636,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
      * refusal comes back per incident with BHARAG's own reason.
      */
     if (p === '/api/engine-health/incidents/close') {
+    forget();
       const body = await readJson(req);
       const ids = Array.isArray(body.ids) ? body.ids.filter((v): v is string => typeof v === 'string' && v.trim() !== '').map((v) => v.trim()) : [];
       if (!ids.length) throw new HttpError(400, 'Send `ids`: the incident ids to close, as the page lists them.');
@@ -3742,6 +3753,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
     /** One manual retry. The same path the 5-minute schedule takes. */
     const retryNow = p.match(/^\/api\/engine-health\/retry\/(.+)$/);
     if (retryNow) {
+      forget();
       return send(res, 200, await health.retryNow(decodeURIComponent(retryNow[1]), sessionInfo(req).email));
     }
     /**
