@@ -6368,6 +6368,22 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE INDEX IF NOT EXISTS engine_execution_runs_started ON engine_execution_runs (started_at DESC)`,
     ],
   },
+  {
+    // 15 Dec 2026, Destiny: no plan upgrade. After PR #74 the 0.1 CPU database was still pegged, and
+    // pg_stat_statements named the sweeps that scan whole tables: the model-usage anti-join (8.6 s a call),
+    // five Codex sweeps that filter on a key inside the fields blob (1.4 to 14 s a call, the blob holding whole
+    // transcripts) and the vFarm snapshot DISTINCT ON. Indexes only: nothing is changed or dropped.
+    id: 244,
+    name: 'indexes for the Codex key lookups, the model-usage scan and the newest vFarm snapshot',
+    statements: [
+      `CREATE INDEX IF NOT EXISTS engine_codex_builder_user ON engine_codex_submissions ((fields->>'Builder User ID'))`,
+      `CREATE INDEX IF NOT EXISTS engine_codex_entry_id ON engine_codex_submissions ((fields->>'Codex Entry ID'))`,
+      `CREATE INDEX IF NOT EXISTS engine_codex_submission_id ON engine_codex_submissions ((fields->>'Submission ID'))`,
+      `CREATE INDEX IF NOT EXISTS engine_codex_sop_conflict ON engine_codex_submissions (id) WHERE fields->>'SOP Conflict' = 'SOP_CONFLICT'`,
+      `CREATE INDEX IF NOT EXISTS engine_execution_runs_unscanned ON engine_execution_runs (execution_id) WHERE id_epoch = 0 AND status IN ('success','error','crashed','canceled')`,
+      `CREATE INDEX IF NOT EXISTS engine_vfarm_snapshots_synthetic_taken ON engine_vfarm_snapshots (synthetic, taken_at DESC)`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
