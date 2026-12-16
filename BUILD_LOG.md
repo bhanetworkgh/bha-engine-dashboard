@@ -18041,6 +18041,12 @@ Files:      server/src/closedEvidence.ts
 Problem:    First live tick failed: `[closed-evidence] sweep failed: operator does not exist: text > timestamp with time zone` (engine_loops.updated_at is text, the pure tests never hit SQL).
 Fix:        Cast `updated_at::timestamptz` in the DISTINCT ON ordering, the window filter and the final ORDER BY.
 Decision:   Cast in the query rather than a migration; no field or column changes.
+## 2026-12-16 17:30 — NV64: WFJO relay rule and LK9C Builder Access rule compiled
+Intent:     Compile the next two rules of the first SOP set (GENIE_BUILDER_V1 / NV64) beside SOP-8800e110, each citing its source.
+Files:      server/src/sopRules.ts, server/src/sopRuleEvents.ts (new), server/src/mcp/slackTools.ts, server/src/mcp/docTools.ts, server/test/sop-rules.test.cjs
+Problem:    WFJO existed only as a prompt line for the intent-check model (PR 68, commit 68ffc4c); LK9C was enforced by isBhaEmail with no ruling event and no rule id.
+Fix:        checkDirectiveRelay (SOP-WFJO-PR68.SHORT_DIRECTIVE_RELAY_AS_WRITTEN): on an agent token, send_nudge with relay_of refuses an empty relay, an added deadline/reminder/watch, or a dropped LOOP-/DW-/TASK-/EV-/INC- id. checkBuilderAccess (SOP-LK9C.BUILDER_ACCESS_ORG_ADDRESS_ONLY): grant_drive_access names the rule. Both write one sop_rule_allowed / sop_rule_refused event (lane GENIE) on a real call, none on a dry run. npm run test:sop-rules: 16 checks.
+Decision:   WFJO is opt-in through relay_of (an agent that relays without it is still covered only by the intent check); not claimed as full enforcement. LK9C has no SOP uuid, so its loop id is the source. No live_natural EV until a real agent call hits each after deploy.
 
 ## 2026-12-16 17:30 — Codex self-heal replay passes builder_id (LOOP-1797426292773-4BEE)
 Intent:     Finish the real K2 replay proof.
@@ -18055,3 +18061,10 @@ Files:      server/src/intentCheck.ts, server/test/intent-check.test.cjs, BUILD_
 Problem:    The model check read pattern-loop notes against the thread and refused them; the structural validator only covers closes.
 Fix:        `patternLoopExemption` (pure) in gate(): a new GENIE/BAYS loop whose What begins "PATTERN:", or a note-style update (append, Progress Note and the like) on an existing GENIE/BAYS loop that is a pattern loop (What begins "PATTERN:", or a person set the new field `Pattern Loop`). Recorded as a match with ask_source pattern_loop_exemption.
 Decision:   Scoped, not a bypass: status, lane, title, owner, the marker, every close and the write guards still apply, so Genie still cannot invent owners or close on a narrative. An agent cannot mark its own loop (create with Pattern Loop is checked).
+
+## 2026-12-16 18:00 — Codex self-heal hook: rebuild the Codex fields from the failed Submit Actions run
+Intent:     LOOP-1797426292773-4BEE: let Bays — Error Handler start the K1/K2 runner by itself for a failed Codex save.
+Files:      server/src/codexRunFields.ts, server/src/index.ts (POST /api/engine/codex-self-heal-prepare), server/test/codex-run-fields.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    The Error Handler's payload carries the execution id only, not the review output the write was built from.
+Fix:        The new route reads the failed run (bounded 24 MB) and ports the write node's body expression over the run's recorded node outputs; it answers the runner's input, or matches:false for any other failure. Reads only.
+Decision:   Extraction lives on the dashboard so the production Submit Actions workflow is not edited. Restore point for the Error Handler: version ccd4439c-aeac-47a3-aedf-c2de260a7976.
