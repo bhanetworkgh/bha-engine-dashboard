@@ -32,6 +32,7 @@ const summary = (r: ev.Evidence) => ({
   saved_by: r.saved_by_name ?? r.saved_by,
   file_name: r.file_name,
   file_size: r.file_size,
+  file_sha256: r.file_sha256,
   text_chars: r.text_chars,
   supersedes: r.supersedes,
   proof_type: r.proof_type ?? 'not_stated',
@@ -39,6 +40,15 @@ const summary = (r: ev.Evidence) => ({
   test: r.test,
   url: ev.pageUrl(r.evidence_id),
 });
+
+/** Compare a hash someone declared with the stored one. Pure. Anything unreadable is not verified. */
+export function hashCheck(stored: string | null | undefined, declared: unknown): { result: 'verified' | 'mismatch' | 'no_declared_hash' | 'no_stored_hash'; stored: string | null; declared: string | null } {
+  const d = typeof declared === 'string' ? declared.trim().toLowerCase() : '';
+  const s = typeof stored === 'string' && stored ? stored.trim().toLowerCase() : null;
+  if (!d) return { result: 'no_declared_hash', stored: s, declared: null };
+  if (!s) return { result: 'no_stored_hash', stored: null, declared: d };
+  return { result: s === d ? 'verified' : 'mismatch', stored: s, declared: d };
+}
 
 export const readEvidence: ToolDefinition = {
   name: 'read_evidence',
@@ -52,6 +62,7 @@ export const readEvidence: ToolDefinition = {
       gate: { type: 'string', description: 'List the documents for one gate, e.g. charge_gate.' },
       loop_id: { type: 'string', description: 'List the documents for one loop, LOOP-…' },
       search: { type: 'string', description: 'List the documents whose title, name, proves line or text contain these words.' },
+      declared_sha256: { type: 'string', description: 'One document: a file hash someone declared. The answer carries hash_check: verified, mismatch, or no hash held. Only verified lets a close rest on the hash.' },
       all_versions: { type: 'boolean', description: 'List every version, not only the newest of each name.' },
       offset: { type: 'number', description: 'One document: start the text at this character. Default 0.' },
       max_chars: { type: 'number', description: `One document: at most this much text. Default ${TEXT_DEFAULT}, at most ${TEXT_MAX}.` },
@@ -88,6 +99,7 @@ export const readEvidence: ToolDefinition = {
           notes: rec.notes,
           source_ref: rec.source_ref,
           file_url: ev.fileUrl(rec.evidence_id),
+          ...(str(args, 'declared_sha256') ? { hash_check: hashCheck(rec.file_sha256, str(args, 'declared_sha256')) } : {}),
           versions: versions.map((v) => ({ evidence_id: v.evidence_id, version: v.version, saved_at: v.saved_at })),
           text,
           text_offset: offset,
