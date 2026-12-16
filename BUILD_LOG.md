@@ -18055,6 +18055,13 @@ Problem:    Execution 161691: replay refused with `"builder_id" is required for 
 Fix:        The replay write now sends builder_id from builder_user_id, else the row's Builder User ID.
 Decision:   No other change.
 
+## 2026-12-16 18:10 — Intent check: scoped exemption for pattern loops in GENIE/BAYS (INC-BAYS.AGENT-294)
+Intent:     Jason: "Intent rules must never block pattern loops in GENIE/BAYS" (C0ASMPYQLG3 1797414785.787649). Genie's notes on D5RE and Q34J were refused twice and opened INC-BAYS.AGENT-294.
+Files:      server/src/intentCheck.ts, server/test/intent-check.test.cjs, BUILD_LOG.md
+Problem:    The model check read pattern-loop notes against the thread and refused them; the structural validator only covers closes.
+Fix:        `patternLoopExemption` (pure) in gate(): a new GENIE/BAYS loop whose What begins "PATTERN:", or a note-style update (append, Progress Note and the like) on an existing GENIE/BAYS loop that is a pattern loop (What begins "PATTERN:", or a person set the new field `Pattern Loop`). Recorded as a match with ask_source pattern_loop_exemption.
+Decision:   Scoped, not a bypass: status, lane, title, owner, the marker, every close and the write guards still apply, so Genie still cannot invent owners or close on a narrative. An agent cannot mark its own loop (create with Pattern Loop is checked).
+
 ## 2026-12-16 18:00 — Codex self-heal hook: rebuild the Codex fields from the failed Submit Actions run
 Intent:     LOOP-1797426292773-4BEE: let Bays — Error Handler start the K1/K2 runner by itself for a failed Codex save.
 Files:      server/src/codexRunFields.ts, server/src/index.ts (POST /api/engine/codex-self-heal-prepare), server/test/codex-run-fields.test.cjs, package.json, .github/workflows/ci.yml
