@@ -34,6 +34,7 @@ import * as un9d from './un9d';
 import * as codexReject from './codexReject';
 import * as layer0Void from './layer0Void';
 import * as codexSelfHeal from './codexSelfHeal';
+import * as codexRunFields from './codexRunFields';
 import * as writeTools from './mcp/writeTools';
 import * as loops from './loops';
 import * as mirror from './mirror';
@@ -2135,6 +2136,36 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       });
       await mirror.logWrite({ endpoint, kind: 'codex', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: sub, outcome: r.ok ? (r.outcome === 'dry_run' ? 'read' : 'updated') : 'rejected', detail: `self-heal ${r.klass ?? 'unclassified'}: ${r.outcome} ${r.code ?? ''}`.slice(0, 400), ms: Date.now() - t0 });
       return send(res, 200, r);
+    }
+    /**
+     * Codex self-heal, the hook (16 Dec 2026, codexRunFields.ts): Bays — Error Handler gives the failed execution's id;
+     * this reads that run (bounded), and answers the payload the runner's webhook takes: the Codex fields rebuilt from
+     * the run's recorded review output, and the failure the write node recorded. `matches: false` says why the run is
+     * not a Codex save failure (another workflow, another node), so the handler does nothing with it. Reads only.
+     */
+    if (p === '/api/engine/codex-self-heal-prepare') {
+      if (method !== 'POST') throw new HttpError(405, 'POST { execution_id }.');
+      const b = (await readJson(req, 16 * 1024)) as Record<string, unknown>;
+      const id = String(b.execution_id ?? '').trim();
+      if (!/^\d+$/.test(id)) throw new HttpError(422, 'execution_id (the failed n8n execution id) is required.');
+      const d = await n8n.executionDetailBounded(id, 24 * 1024 * 1024);
+      let out: Record<string, unknown>;
+      if (d.status !== 'ok') out = { ok: true, matches: false, reason: d.status === 'gone' ? 'n8n no longer holds that execution.' : `The execution is too large to read (${d.bytes} bytes).` };
+      else {
+        const ex = d.execution as unknown as { workflowData?: { name?: string }; data?: { resultData?: { runData?: Record<string, unknown>; error?: unknown } } };
+        const runData = ex.data?.resultData?.runData ?? {};
+        const wfName = ex.workflowData?.name ?? '';
+        const wrote = (runData[codexRunFields.WRITE_NODE] as Array<{ error?: unknown }> | undefined)?.[0];
+        if (wfName !== codexRunFields.WORKFLOW_NAME || !wrote || !wrote.error) out = { ok: true, matches: false, reason: `Not a failed Codex save (workflow "${wfName}", write node ${wrote ? 'ran without an error' : 'did not run'}).` };
+        else {
+          const rb = codexRunFields.rebuild(runData, new Date().toISOString());
+          out = rb.ok
+            ? { ok: true, matches: true, submission_id: rb.submission_id, builder_user_id: rb.builder_user_id, fields: rb.fields, failure: codexRunFields.failureOf(runData, ex.data?.resultData?.error), review_at: rb.review_at, transcript_at: rb.transcript_at, failed_run: id }
+            : { ok: true, matches: true, rebuilt: false, reason: rb.reason, failure: codexRunFields.failureOf(runData, ex.data?.resultData?.error), failed_run: id, raise: true };
+        }
+      }
+      await mirror.logWrite({ endpoint, kind: 'codex', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: id, outcome: 'read', detail: `self-heal prepare: matches ${String(out.matches)}${out.reason ? ` — ${String(out.reason).slice(0, 200)}` : ''}`, ms: Date.now() - t0 });
+      return send(res, 200, out);
     }
     /**
      * Void a parked log from n8n (2026-10-25, layer0Void.ts): the Void this log

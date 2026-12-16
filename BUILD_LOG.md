@@ -18054,3 +18054,10 @@ Files:      server/src/codexSelfHeal.ts
 Problem:    Execution 161691: replay refused with `"builder_id" is required for codex`.
 Fix:        The replay write now sends builder_id from builder_user_id, else the row's Builder User ID.
 Decision:   No other change.
+
+## 2026-12-16 18:00 — Codex self-heal hook: rebuild the Codex fields from the failed Submit Actions run
+Intent:     LOOP-1797426292773-4BEE: let Bays — Error Handler start the K1/K2 runner by itself for a failed Codex save.
+Files:      server/src/codexRunFields.ts, server/src/index.ts (POST /api/engine/codex-self-heal-prepare), server/test/codex-run-fields.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    The Error Handler's payload carries the execution id only, not the review output the write was built from.
+Fix:        The new route reads the failed run (bounded 24 MB) and ports the write node's body expression over the run's recorded node outputs; it answers the runner's input, or matches:false for any other failure. Reads only.
+Decision:   Extraction lives on the dashboard so the production Submit Actions workflow is not edited. Restore point for the Error Handler: version ccd4439c-aeac-47a3-aedf-c2de260a7976.
