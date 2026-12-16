@@ -107,6 +107,7 @@ import * as paySuggest from './paySuggest';
 import * as logPrecheck from './logPrecheck';
 import * as intentCheck from './intentCheck';
 import * as loopConvergence from './loopConvergence';
+import * as closedEvidence from './closedEvidence';
 import * as patternTrust from './patternTrust';
 import * as reuseCheck from './reuseCheck';
 import * as builderTrailBoot from './builderTrail';
@@ -4408,6 +4409,7 @@ async function boot(): Promise<void> {
     intentHeal.startSweeping();
     incidentVerify.startSweeping();
     loopConvergence.startSweeping();
+    closedEvidence.startSweeping();
     patternTrust.startSweeping();
     genieApprovals.startSweeping();
     // 22 Nov 2026: changes Genie made before the build record kept itself current go onto their builds once.
