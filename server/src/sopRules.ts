@@ -11,8 +11,19 @@
  *     "DECISION ... (Jason)" / "(Destiny)". A person on the connector is not asked. A write that changes none of
  *     those fields is never asked.
  *
- * Not compiled yet, and not claimed: the WFJO short-directive relay rule and the Builder Access rule (LK9C), and the
- * DM-intent and milestone/NS levels. They stay in the NV64 decision log as the rest of the first set.
+ * Two more compiled 16 Dec 2026 (NV64 items 2 and 3):
+ *
+ *   SOP-WFJO-PR68.SHORT_DIRECTIVE_RELAY_AS_WRITTEN
+ *     source: dashboard PR 68 (68ffc4c), Jason's WFJO ruling. A short directive of Jason's is relayed as written and never
+ *     expanded into work he did not ask for: an agent DM that says it relays a directive (`relay_of` on send_nudge) may
+ *     not add a deadline, a reminder or a watch the directive lacks, may not be empty, and must keep every LOOP-, DW-,
+ *     TASK-, EV- and INC- id the directive names. Opt-in by `relay_of`; the intent check still reads every other DM.
+ *
+ *   SOP-LK9C.BUILDER_ACCESS_ORG_ADDRESS_ONLY
+ *     source: loop LOOP-1797030413501-LK9C (no SOP id). Builder access is granted to an organisation address, never a
+ *     personal one, and every grant or refusal is a logged event. Enforced in grant_drive_access.
+ *
+ * Not compiled yet, and not claimed: the DM-intent and milestone/NS levels. They stay in the NV64 decision log.
  *
  * Pure: no database and no network. Every verdict names the rule and its SOP id, so an event can cite both.
  */
@@ -64,4 +75,89 @@ export function checkLoopMutation(agent: string | null | undefined, before: Reco
     `and an agent may only do that on a decision Jason or Destiny made. Add "decision_ref" to the write: the Slack link to their message ` +
     `(https://bayshorizonnetwork.slack.com/archives/<channel>/p<ts>) or a line like "DECISION <name>: <what> (Jason)". Nothing was written.`;
   return { ...base, applies: true, allowed: false, changed, decision_ref: ref, message };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// WFJO: a short directive is relayed as written.
+// ---------------------------------------------------------------------------------------------------------------
+
+export const WFJO_RULE_ID = 'SOP-WFJO-PR68.SHORT_DIRECTIVE_RELAY_AS_WRITTEN';
+export const WFJO_SOURCE = ['dashboard PR 68 (commit 68ffc4c)', 'loop LOOP-1796999749131-WFJO'];
+
+export interface RelayVerdict {
+  applies: boolean;
+  allowed: boolean;
+  rule: string;
+  sources: string[];
+  added: string[];
+  dropped_ids: string[];
+  message: string | null;
+}
+
+const ID_RE = /\b(?:LOOP-\d{10,}-[A-Z0-9]{4}|DW-\d{10,}-[A-Z0-9]{4}|TASK-[A-Za-z0-9-]+|EV-\d{10,}-[A-Z0-9]{4}|INC-[A-Z]+\.[A-Z]+-\d+-[A-Z0-9]{4}|INC-[A-Z]+\.[A-Z]+-\d+)\b/g;
+const ADDED_TERMS: Array<[string, RegExp]> = [
+  ['a deadline', /\b(?:deadline|due (?:by|on|date)|by (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|eod|end of (?:day|week)|\d{1,2}(?:st|nd|rd|th)?\b|\d{4}-\d{2}-\d{2}))/i],
+  ['a reminder', /\bremind(?:er|s|ing)?\b/i],
+  ['a watch or follow-up', /\b(?:i(?:'|’)ll watch|i will watch|decision watch|follow(?:ing)? up|keep (?:an eye|watching)|check back)\b/i],
+];
+
+const ids = (t: string): string[] => [...new Set((t.match(ID_RE) || []).map((x) => x.toUpperCase()))];
+
+/**
+ * The verdict on one relay of a directive. `agent` is the token's agent (null for a person, who is never asked);
+ * `source` is the directive as written; `relay` is the text the agent is about to send.
+ */
+export function checkDirectiveRelay(agent: string | null | undefined, source: unknown, relay: unknown): RelayVerdict {
+  const base = { rule: WFJO_RULE_ID, sources: WFJO_SOURCE };
+  const src = str(source).trim();
+  const out = str(relay).trim();
+  if (!agent || !src) return { ...base, applies: false, allowed: true, added: [], dropped_ids: [], message: null };
+  const added = ADDED_TERMS.filter(([, re]) => re.test(out) && !re.test(src)).map(([n]) => n);
+  const dropped = ids(src).filter((i) => !ids(out).includes(i));
+  const empty = !out;
+  if (!empty && !added.length && !dropped.length) return { ...base, applies: true, allowed: true, added, dropped_ids: dropped, message: null };
+  const why = [
+    empty ? 'the relay is empty' : '',
+    added.length ? `it adds ${added.join(' and ')} the directive does not carry` : '',
+    dropped.length ? `it drops ${dropped.join(', ')} that the directive names` : '',
+  ].filter(Boolean).join('; ');
+  return {
+    ...base,
+    applies: true,
+    allowed: false,
+    added,
+    dropped_ids: dropped,
+    message: `Rule ${WFJO_RULE_ID} (dashboard PR 68): a short directive is relayed as written and never expanded into new work. Refused because ${why}. Send the directive as Jason wrote it, with its ids, or drop relay_of. Nothing was sent.`,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// LK9C: builder access goes to an organisation address.
+// ---------------------------------------------------------------------------------------------------------------
+
+export const LK9C_RULE_ID = 'SOP-LK9C.BUILDER_ACCESS_ORG_ADDRESS_ONLY';
+export const LK9C_SOURCE = ['loop LOOP-1797030413501-LK9C'];
+
+export interface AccessVerdict {
+  applies: true;
+  allowed: boolean;
+  rule: string;
+  sources: string[];
+  email: string;
+  message: string | null;
+}
+
+/** Access is for an address at exactly `domain`: no personal Gmail, no look-alike, no sub-domain. */
+export function checkBuilderAccess(email: unknown, domain: string): AccessVerdict {
+  const e = str(email).trim().toLowerCase();
+  const m = /^[^@\s]+@([^@\s]+)$/.exec(e);
+  const ok = !!m && m[1] === domain.toLowerCase();
+  return {
+    applies: true,
+    allowed: ok,
+    rule: LK9C_RULE_ID,
+    sources: LK9C_SOURCE,
+    email: e,
+    message: ok ? null : `Rule ${LK9C_RULE_ID}: builder access goes to an @${domain} address, never a personal one, and an allow-list change is a logged admin action. Nothing was shared.`,
+  };
 }
