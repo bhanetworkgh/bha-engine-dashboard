@@ -18003,6 +18003,13 @@ Problem:    The owner of R-DRAIN-2 lived only in people's heads, so a nudge was 
 Fix:        `OWNERS` (Destiny for R-DRAIN-1 to 5) and the pure `ownerNudge(ruleId, rule)`: an open rule answers routed with the owner as the only recipient and a text that says only what the rule says; a rule with no owner answers `no_owner` and names Destiny and Jason to escalate to, never a guess; a closed rule sends nothing. Each of R-DRAIN-2 and R-DRAIN-5 now carries `owner` on `drain_rules`. Check 5 in test:drain-rules.
 Decision:   Nothing sends yet. Jason's rule (8 Dec) keeps these rules non-operational until program fdbc4719 is enabled and several days show no false alarm, so the sender stays unwired; wiring `ownerNudge` to send_nudge is the step once they go operational. No baseline changed: the 173 s baseline waits on Jegan (LOOP-1797431226263-Q34J).
 
+## 2026-12-16 16:30 — Codex self-heal K1/K2 (LOOP-1797426292773-4BEE)
+Intent:     SOP d4db78f8: replay a Codex save that failed after AI review for a known infra reason (K1 401/403 or key missing, K2 transient 5xx or timeout) with no human, 3-attempt budget, EV with self_healed true, escalate ambiguous cases with the trace.
+Files:      server/src/codexSelfHeal.ts (new), server/src/index.ts (POST /api/engine/codex-self-heal), server/test/codex-self-heal.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    The n8n healer already resumes a failed run, but nothing classified K1/K2, probed the key, checked idempotency, kept a budget, or wrote the EV.
+Fix:        classify/contentHash/decide are pure and tested; run() replays only the Codex row through engineWrite.postRecord, reads back one row with Day Date, saves an EV (self_healed true) and records codex_self_healed, and on any safety stop records codex_self_heal_stopped, DMs Destiny and answers raise:true.
+Decision:   The attempt budget is counted server-side from codex_self_heal_attempt events per Submission ID. The three probe passes 60 s apart are spaced by the caller (n8n Wait nodes); the server requires all three for K1. Rule A1 (stuck-in-review sweep) is not in this change.
+
 ## 2026-12-16 16:10 — drain owner nudge sends by itself once operational (LOOP-1797431247466-K8U0)
 Intent:     wire ownerNudge to a sender, per Destiny's "up to you" on K8U0.
 Files:      server/src/drainNudge.ts, server/src/index.ts, server/test/drain-rules.test.cjs

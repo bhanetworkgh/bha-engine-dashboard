@@ -33,6 +33,7 @@ import * as codex from './codex';
 import * as un9d from './un9d';
 import * as codexReject from './codexReject';
 import * as layer0Void from './layer0Void';
+import * as codexSelfHeal from './codexSelfHeal';
 import * as writeTools from './mcp/writeTools';
 import * as loops from './loops';
 import * as mirror from './mirror';
@@ -2108,6 +2109,32 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       const handed = a.handed_over === true || (a.ok === true && a.dry_run === true);
       await mirror.logWrite({ endpoint, kind: 'genie', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: `${String(b.channel_id ?? '')}/${String(b.thread_ts ?? '')}`, outcome: handed ? (b.dry_run === true ? 'read' : 'inserted') : 'rejected', detail: handed ? `handed to Genie${b.dry_run === true ? ' (dry run)' : ''}` : `not handed over: ${String(a.reason ?? '')} ${String(a.message ?? '')}`.slice(0, 400), ms: Date.now() - t0 });
       return send(res, 200, { ...a, handed_over: a.handed_over === true, raise: !handed });
+    }
+    /**
+     * Codex self-heal, K1 and K2 (16 Dec 2026, codexSelfHeal.ts, SOP d4db78f8): n8n's Error Handler posts a failed
+     * Codex save with the review output it preserved. A 200 with ok:false is a business answer; `raise: true` means a
+     * person must look (a safety stop or a spent budget).
+     */
+    if (p === '/api/engine/codex-self-heal') {
+      if (method !== 'POST') throw new HttpError(405, 'POST { submission_id, fields, failure: {status, message}, review_at, transcript_at?, probe?, failed_run?, builder_user_id?, dry_run? }.');
+      const b = (await readJson(req, 1024 * 1024)) as Record<string, unknown>;
+      const fields = b.fields && typeof b.fields === 'object' && !Array.isArray(b.fields) ? (b.fields as Record<string, unknown>) : null;
+      const sub = typeof b.submission_id === 'string' ? b.submission_id.trim() : '';
+      if (!sub || !fields) throw new HttpError(422, 'submission_id and fields (the preserved Codex fields) are required.');
+      const f = (b.failure && typeof b.failure === 'object' ? b.failure : {}) as Record<string, unknown>;
+      const r = await codexSelfHeal.run({
+        submission_id: sub, fields,
+        failure: { status: typeof f.status === 'number' ? f.status : null, message: typeof f.message === 'string' ? f.message : null },
+        failed_run: typeof b.failed_run === 'string' ? b.failed_run : null,
+        review_at: typeof b.review_at === 'string' ? b.review_at : null,
+        transcript_at: typeof b.transcript_at === 'string' ? b.transcript_at : null,
+        probe: Array.isArray(b.probe) ? b.probe.map((x) => x === true) : null,
+        builder_user_id: typeof b.builder_user_id === 'string' ? b.builder_user_id : null,
+        loop_id: typeof b.loop_id === 'string' ? b.loop_id : null,
+        dry_run: b.dry_run === true,
+      });
+      await mirror.logWrite({ endpoint, kind: 'codex', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: sub, outcome: r.ok ? (r.outcome === 'dry_run' ? 'read' : 'updated') : 'rejected', detail: `self-heal ${r.klass ?? 'unclassified'}: ${r.outcome} ${r.code ?? ''}`.slice(0, 400), ms: Date.now() - t0 });
+      return send(res, 200, r);
     }
     /**
      * Void a parked log from n8n (2026-10-25, layer0Void.ts): the Void this log
