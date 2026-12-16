@@ -76,3 +76,30 @@ export function validateClose(claim: CloseClaim, reads: Reads): Verdict {
     ? { action: 'refuse_escalate', structural, warnings }
     : { action: 'auto_approve', warnings };
 }
+
+/* ---------------------------------------------------------------- claim extraction (pure) */
+
+const PR_URL = /github\.com\/bhanetworkgh\/([A-Za-z0-9._-]+)\/pull\/(\d+)/i;
+const EV_ID = /\bEV-\d{6,}-[A-Z0-9]{3,6}\b/g;
+const LOOP_ID = /\bLOOP-\d+-[A-Z0-9]{4}\b/g;
+
+export interface ParsedClaim { claim: CloseClaim; repo?: string; prNumber?: string }
+
+/**
+ * Reads a close's own text (why, evidence, assumptions) into a claim. Only things a machine can check are
+ * taken: a full PR link (repo and number), EV ids and LOOP ids other than the closing loop. A bare "PR 90"
+ * names no repository, so it is not a structural reference and is left to the intent check.
+ */
+export function claimFromText(loopId: string, text: string): ParsedClaim {
+  const pr = PR_URL.exec(text);
+  const evIds = [...new Set(text.match(EV_ID) ?? [])];
+  const sourceLoopIds = [...new Set(text.match(LOOP_ID) ?? [])].filter((l) => l !== loopId);
+  return {
+    claim: { loopId, prId: pr ? pr[2] : undefined, evIds, sourceLoopIds },
+    repo: pr ? pr[1] : undefined,
+    prNumber: pr ? pr[2] : undefined,
+  };
+}
+
+/** A claim carries enough structure to be judged only when it names at least one PR or EV record. */
+export const hasStructure = (c: CloseClaim): boolean => !!c.prId || c.evIds.length > 0;
