@@ -132,6 +132,7 @@ import * as patternCapture from './patternCapture';
 import * as codexGap from './codexGap';
 import * as changeAnnounce from './changeAnnounce';
 import * as blockerAlerts from './blockerAlerts';
+import * as drainNudge from './drainNudge';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
 import * as proofWatch from './proofWatch';
@@ -4403,6 +4404,7 @@ async function boot(): Promise<void> {
     watchPenalty.startSweeping();
     changeAnnounce.startSweeping();
     blockerAlerts.startSweeping();
+    drainNudge.startSweeping();
     eodReport.startSweeping();
   heldPayWatch.startSweeping();
     intentHeal.startSweeping();

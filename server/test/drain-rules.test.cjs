@@ -99,4 +99,12 @@ assert.equal(nn.routed, false); assert.equal(nn.reason, 'no_owner'); assert.deep
 assert.deepEqual(en.trays[0].rules['R-DRAIN-2'].owner, { user_id: 'U0AEW3TBYH1', name: 'Destiny' });
 ok('every drain rule carries a recorded owner; an open rule is routed to it, no owner escalates, closed sends nothing');
 
+// 6: the sender (K8U0) picks only operational trays' open rules; today none is operational, so nothing is sent.
+const dn = require(path.join(DIST, 'server/src', 'drainNudge.js'));
+const fake = (operational) => ({ trays: [{ operational, rules: { 'R-DRAIN-2': { open: true, owner: dr.OWNERS['R-DRAIN-2'], open_since: '2026-12-14' }, 'R-DRAIN-5': { open: false } } }] });
+assert.equal(dn.pending(fake(false)).length, 0);
+const pd = dn.pending(fake(true));
+assert.equal(pd.length, 1); assert.equal(pd[0].rule, 'R-DRAIN-2'); assert.equal(pd[0].nudge.routed, true);
+ok('the sender sends nothing while no tray is operational, and routes an open rule to its owner once one is');
+
 console.log(`\n${n} checks passed`);

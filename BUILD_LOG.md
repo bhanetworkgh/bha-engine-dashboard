@@ -18002,3 +18002,10 @@ Files:      server/src/drainRules.ts, server/test/drain-rules.test.cjs
 Problem:    The owner of R-DRAIN-2 lived only in people's heads, so a nudge was routed by hand.
 Fix:        `OWNERS` (Destiny for R-DRAIN-1 to 5) and the pure `ownerNudge(ruleId, rule)`: an open rule answers routed with the owner as the only recipient and a text that says only what the rule says; a rule with no owner answers `no_owner` and names Destiny and Jason to escalate to, never a guess; a closed rule sends nothing. Each of R-DRAIN-2 and R-DRAIN-5 now carries `owner` on `drain_rules`. Check 5 in test:drain-rules.
 Decision:   Nothing sends yet. Jason's rule (8 Dec) keeps these rules non-operational until program fdbc4719 is enabled and several days show no false alarm, so the sender stays unwired; wiring `ownerNudge` to send_nudge is the step once they go operational. No baseline changed: the 173 s baseline waits on Jegan (LOOP-1797431226263-Q34J).
+
+## 2026-12-16 16:10 — drain owner nudge sends by itself once operational (LOOP-1797431247466-K8U0)
+Intent:     wire ownerNudge to a sender, per Destiny's "up to you" on K8U0.
+Files:      server/src/drainNudge.ts, server/src/index.ts, server/test/drain-rules.test.cjs
+Problem:    PR 81 only computed the nudge; nothing sent it.
+Fix:        a 15-minute sweep reads the drain rules and DMs each open rule's recorded owner as Bays, once per rule per UTC day (claimed by a drain_nudge_sent event, given back if Slack refuses). No owner escalates to Destiny and Jason.
+Decision:   it sends only for a tray marked operational, which stays false in code until program fdbc4719 is enabled and several days show no false alarm (Jason, 8 Dec), so today it sends nothing. The intent-rule change for GENIE/BAYS pattern loops is NOT made here: the loop says it needs Jason's go-ahead.
