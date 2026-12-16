@@ -18009,3 +18009,10 @@ Files:      server/src/codexSelfHeal.ts (new), server/src/index.ts (POST /api/en
 Problem:    The n8n healer already resumes a failed run, but nothing classified K1/K2, probed the key, checked idempotency, kept a budget, or wrote the EV.
 Fix:        classify/contentHash/decide are pure and tested; run() replays only the Codex row through engineWrite.postRecord, reads back one row with Day Date, saves an EV (self_healed true) and records codex_self_healed, and on any safety stop records codex_self_heal_stopped, DMs Destiny and answers raise:true.
 Decision:   The attempt budget is counted server-side from codex_self_heal_attempt events per Submission ID. The three probe passes 60 s apart are spaced by the caller (n8n Wait nodes); the server requires all three for K1. Rule A1 (stuck-in-review sweep) is not in this change.
+
+## 2026-12-16 15:45 — THKU: Closed loops without evidence are found, linked or raised (HYQL class)
+Intent:     LOOP-1797426903240-THKU. A loop Closed without its required evidence must need no hand close: each case is linked or on an incident, and Genie can read why a close was refused.
+Files:      server/src/closedEvidence.ts, server/src/mcp/closedEvidenceTools.ts, server/src/mcp/tools.ts, server/src/mcp/index.ts, server/src/index.ts, server/test/closed-evidence.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    HYQL was Closed with no usable Close Evidence and nothing noticed; Genie could not read a refusal's reason by audit id.
+Fix:        A 30-minute sweep reads Closed loops (14 days), assesses them with the existing close fields and EV store (pure `assess`), links the one held non-test EV when exactly one exists (`closed_evidence_linked`, new field `Close Evidence Linked By`), otherwise records `closed_evidence_gap` once and opens one Bays-lane incident (class CLOSE_EVIDENCE). `read_closed_evidence` (read, both connections, Bays and Genie scopes) returns gaps and refusals by audit id from engine_mcp_writes. No new tables or dependencies.
+Decision:   Existing fields and stores only; ambiguous matches (two EVs, test-only, none) are never guessed. `npm run test:closed-evidence`.
