@@ -33,6 +33,7 @@ const summary = (r: ev.Evidence) => ({
   file_name: r.file_name,
   file_size: r.file_size,
   file_sha256: r.file_sha256,
+  text_sha256: r.text_sha256,
   text_chars: r.text_chars,
   supersedes: r.supersedes,
   proof_type: r.proof_type ?? 'not_stated',
