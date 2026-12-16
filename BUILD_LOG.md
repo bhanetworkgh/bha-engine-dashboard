@@ -17982,3 +17982,9 @@ Files:      server/src/mcp/evidenceTools.ts
 Problem:    read_evidence carried no file_sha256, so Genie could not verify a declared hash and escalated.
 Fix:        file_sha256 added to the evidence summary (read only); new `declared_sha256` argument returns hash_check verified / mismatch / no_declared_hash / no_stored_hash via the pure hashCheck.
 Decision:   No hash is ever filled in by the caller; unreadable is not verified. Reaches Genie after the tool refresh. Step 3 (the close rule inside Genie) and K8U0 / Q34J (owner, DM routing, 173 s baseline) are not built.
+## 2026-12-16 12:30 — Bays gets read_slack (loop 8XCU)
+Intent:     The Workspace Digest read the channel archive docs Destiny retired on 23 Nov 2026, so it failed on 12, 13 and 14 Dec. It reads Slack directly now.
+Files:      server/src/mcp/index.ts (BAYS_TOOLS), BUILD_LOG.md
+Problem:    Bays' scope had no tool that reads Slack by time window; read_slack was North Star's, Media Twin's and Genie's only.
+Fix:        Added read_slack to BAYS_TOOLS. It reads as North Star's bot, the same read, so no new secret.
+Decision:   Destiny chose this on the decision card (16 Dec 2026). The n8n digest task is rewritten after this deploys.
