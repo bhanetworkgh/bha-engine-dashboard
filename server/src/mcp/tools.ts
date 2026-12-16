@@ -45,6 +45,7 @@ import { RESEARCH_TWIN_WRITE_TOOLS } from './researchTwinTools';
 import { CANDIDATE_WRITE_TOOLS } from './candidateTools';
 import { LANE_READ_TOOLS, LANE_WRITE_TOOLS } from './laneTools';
 import { LOGSTREAM_READ_TOOLS } from './logstreamTools';
+import { CLOSED_EVIDENCE_READ_TOOLS } from './closedEvidenceTools';
 import { SPEND_READ_TOOLS } from './spendTools';
 import { STRAIN_READ_TOOLS } from './strainTools';
 import { BHARAG_DB_READ_TOOLS } from './bharagDbTools';
@@ -1168,6 +1169,7 @@ export const TOOLS: ToolDefinition[] = [
   // 2026-09-28: the weighted lane ranking North Star reads (Jason, #bha-north-star-twin).
   ...LANE_READ_TOOLS,
   ...LOGSTREAM_READ_TOOLS,
+  ...CLOSED_EVIDENCE_READ_TOOLS,
   // 2026-10-10: tokens and tool calls per agent, from the ask ledgers.
   ...SPEND_READ_TOOLS,
   // 2026-10-09: the vFarm stage gates and 5-rack offer (7S0O).

@@ -167,6 +167,7 @@ export const saveEvidence: ToolDefinition = {
       delete (args as Record<string, unknown>).text_b64;
     }
     const audit = await auditOpen({ tool: 'save_evidence', args: { ...args, text: typeof args.text === 'string' ? `${(args.text as string).length} characters` : undefined }, access: deps.access, kind: 'evidence', requester, dry_run: dry });
+    let saved: Awaited<ReturnType<typeof ev.save>> | null = null;
     try {
       const r = await ev.save(
         {
@@ -191,6 +192,7 @@ export const saveEvidence: ToolDefinition = {
         },
         { via: deps.agent ? `mcp:${deps.agent}` : `mcp:${deps.access}`, dry_run: dry },
       );
+      saved = r;
       await auditClose(audit, { outcome: dry ? 'dry_run' : 'created', detail: r.message, natural_id: r.record.evidence_id, after: { ...summary(r.record), file_sha256: r.record.file_sha256 } });
       return { ...r, record: summary(r.record), audit_id: audit };
     } catch (e) {
@@ -199,6 +201,13 @@ export const saveEvidence: ToolDefinition = {
         return { ok: false, written: false, reason: e.reason, message: `${e.message} Nothing was saved.`, ...e.extra, audit_id: audit };
       }
       const message = e instanceof Error ? e.message : String(e);
+      // LOOP-1797285382349-DBPE (audit 14747): the row had committed and only closing the audit line timed out
+      // on the pool, yet the answer said "Nothing was saved". A save that landed is never reported as failed.
+      if (saved) {
+        const rec = saved.record;
+        try { await auditClose(audit, { outcome: dry ? 'dry_run' : 'created', detail: `${saved.message} (audit close retried after: ${message})`, natural_id: rec.evidence_id }); } catch { /* the record is saved; the audit line stays pending */ }
+        return { ...saved, record: summary(rec), audit_id: audit, warning: `The record was saved. Closing its audit line failed: ${message}.` };
+      }
       await auditClose(audit, { outcome: 'failed', detail: message });
       return { ok: false, written: false, reason: 'error', message: `${message} Nothing was saved.`, raise: true, audit_id: audit };
     }

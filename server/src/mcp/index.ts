@@ -217,6 +217,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'unshare_doc',
         // 2026-10-10: Jason's go-time notice: every agent reads Logstream and engine.event.v1.
         'read_logstream', 'read_engine_events', 'read_change_record',
+        // 2026-12-16 (THKU): Closed loops without evidence, and why a close was refused.
+        'read_closed_evidence',
         // 2026-10-11: Decision Watch (5YQA). Bays opens, lists and closes; running the pass stays with a person.
         'open_decision_watch', 'list_decision_watches', 'close_decision_watch',
         // 2026-11-26: the closure SOP check over every watch (Jason, C0ASMPYQLG3 1795642017.292079).
@@ -467,6 +469,8 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         // 2026-11-17 (Genie rebuild 7 and 8): one shared memory, and what every part of the engine is doing.
         'read_shared_memory', 'read_engine_activity',
         'read_logstream', 'read_engine_events', 'read_change_record',
+        // 2026-12-16 (THKU): Closed loops without evidence, and why a close was refused.
+        'read_closed_evidence',
         // 2026-10-14: EG4N (LOOP-1791557096136-EG4N). "Are we ready?" and "can we say X?" are
         // answered from the T0NO claim and the current VRFK decision for surface genie_ns, the
         // same resolver Media Twin and the three agents read, never from raw engine_events rows.

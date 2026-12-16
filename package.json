@@ -175,6 +175,7 @@
     "test:agent-descriptions": "node server/test/agent-descriptions.test.cjs",
     "test:find-records-builder": "npm run build:server --silent && node server/test/find-records-builder.test.cjs",
     "test:layer0-notice": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/layer0-notice.test.cjs",
+    "test:closed-evidence": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/closed-evidence.test.cjs",
     "test:loop-close-validator": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/loop-close-validator.test.cjs",
     "test:intent-check": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/intent-check.test.cjs",
     "test:watch-classify": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/watch-classify.test.cjs",
