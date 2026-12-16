@@ -18041,3 +18041,10 @@ Files:      server/src/closedEvidence.ts
 Problem:    First live tick failed: `[closed-evidence] sweep failed: operator does not exist: text > timestamp with time zone` (engine_loops.updated_at is text, the pure tests never hit SQL).
 Fix:        Cast `updated_at::timestamptz` in the DISTINCT ON ordering, the window filter and the final ORDER BY.
 Decision:   Cast in the query rather than a migration; no field or column changes.
+
+## 2026-12-16 17:30 — Codex self-heal replay passes builder_id (LOOP-1797426292773-4BEE)
+Intent:     Finish the real K2 replay proof.
+Files:      server/src/codexSelfHeal.ts
+Problem:    Execution 161691: replay refused with `"builder_id" is required for codex`.
+Fix:        The replay write now sends builder_id from builder_user_id, else the row's Builder User ID.
+Decision:   No other change.
