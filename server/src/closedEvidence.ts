@@ -83,9 +83,9 @@ export async function closedLoops(days: number = RULE.window_days, loopId?: stri
   const r = await query<{ id: string; natural_id: string; fields: Row }>(
     `SELECT id::text AS id, natural_id, fields FROM (
        SELECT DISTINCT ON (natural_id) id, natural_id, fields, updated_at FROM engine_loops
-        WHERE natural_id IS NOT NULL AND ($2::text IS NULL OR natural_id = $2) ORDER BY natural_id, updated_at DESC
-     ) l WHERE lower(fields->>'Status') = 'closed' AND ($2::text IS NOT NULL OR updated_at > now() - ($1 || ' days')::interval)
-     ORDER BY updated_at DESC LIMIT 500`,
+        WHERE natural_id IS NOT NULL AND ($2::text IS NULL OR natural_id = $2) ORDER BY natural_id, updated_at::timestamptz DESC
+     ) l WHERE lower(fields->>'Status') = 'closed' AND ($2::text IS NOT NULL OR updated_at::timestamptz > now() - ($1 || ' days')::interval)
+     ORDER BY updated_at::timestamptz DESC LIMIT 500`,
     [String(days), loopId ?? null],
   );
   return r.rows.map((x) => ({ id: x.id, loop_id: x.natural_id, fields: x.fields }));

@@ -18016,3 +18016,9 @@ Files:      server/src/mcp/evidenceTools.ts
 Problem:    `text_sha256` is a stored NOT NULL column on engine_evidence but the summary did not carry it.
 Fix:        summary() now includes `text_sha256` beside `file_sha256`. Read only; the file endpoint keeps its auth (401 unauthenticated, checked 16 Dec).
 Decision:   No change to hash_check: it compares the declared hash with the stored file hash only.
+## 2026-12-16 16:15 — THKU: closed-evidence sweep cast for text updated_at
+Intent:     Make the closed-evidence sweep run on production data.
+Files:      server/src/closedEvidence.ts
+Problem:    First live tick failed: `[closed-evidence] sweep failed: operator does not exist: text > timestamp with time zone` (engine_loops.updated_at is text, the pure tests never hit SQL).
+Fix:        Cast `updated_at::timestamptz` in the DISTINCT ON ordering, the window filter and the final ORDER BY.
+Decision:   Cast in the query rather than a migration; no field or column changes.
