@@ -28,7 +28,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { query } from './db';
 import * as slack from './slack';
 import { readThreadAsGenie } from './genieSlack';
-import { structuralVerdict } from './loopCloseStructural';
+import { closesLoop, structuralVerdict } from './loopCloseStructural';
 import * as bharag from './bharag';
 import * as mirror from './mirror';
 import * as events from './events';
@@ -958,6 +958,40 @@ async function alert(text: string, dedupe: string): Promise<void> {
   }
 }
 
+/**
+ * Pattern loops are never held up by the model check (16 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1797414785.787649:
+ * "Intent rules must never block pattern loops in GENIE/BAYS", after INC-BAYS.AGENT-294, where Genie's notes on
+ * D5RE and Q34J were refused twice). A scoped exemption, not a bypass: it covers only (a) a new loop in GENIE or
+ * BAYS whose What begins "PATTERN:", and (b) a note-style update to an existing GENIE or BAYS loop that is a pattern
+ * loop (What begins "PATTERN:", or a person set the loop's `Pattern Loop` field, a new field name an agent cannot
+ * use to exempt a loop for itself). Anything that changes who owns a loop, its lane, its title, its status or the
+ * pattern marker, and every close, still goes through the check. Each exempted call is recorded as a match with ask
+ * source `pattern_loop_exemption`. The write guards (duplicate gate, permissions, protected records, closure bar)
+ * are not touched, and the structural close validator still runs on closes.
+ */
+export const PATTERN_EXEMPT_LANES = new Set(['GENIE', 'BAYS']);
+/** Fields an exempted update may not set: ownership, lane, title, status and the marker itself. */
+const PATTERN_LOCKED_FIELDS = new Set(['Status', 'lane_tag', 'What', 'Assignee Slack User ID', 'Assignee', 'Pattern Loop', 'working_builder', 'confirmed_assignee']);
+const isPatternWhat = (w: string): boolean => /^\s*PATTERN\b\s*[:\-]/i.test(w);
+const patternMarked = (v: unknown): boolean => v === true || /^(true|yes|1)$/i.test(String(v ?? '').trim());
+
+export function patternLoopExemption(tool: string, args: Args, current: Record<string, unknown> | null): string | null {
+  if (args.kind !== 'loops') return null;
+  const fields = (args.fields && typeof args.fields === 'object' ? args.fields : {}) as Args;
+  const lane = (v: unknown): string => str(v).toUpperCase();
+  if (tool === 'create_record') {
+    return PATTERN_EXEMPT_LANES.has(lane(fields.lane_tag ?? args.lane_tag)) && isPatternWhat(str(fields.What ?? args.what)) && !patternMarked(fields['Pattern Loop'])
+      ? 'new loop in GENIE or BAYS whose What begins "PATTERN:"' : null;
+  }
+  if (tool !== 'update_record' || !current) return null;
+  if (!PATTERN_EXEMPT_LANES.has(lane(current.lane_tag))) return null;
+  if (!(isPatternWhat(str(current.What)) || patternMarked(current['Pattern Loop']))) return null;
+  if (closesLoop(tool, args)) return null;
+  if (Object.keys(fields).some((k) => PATTERN_LOCKED_FIELDS.has(k))) return null;
+  if (['status', 'lane_tag', 'assignee', 'what'].some((k) => args[k] !== undefined)) return null;
+  return 'note-style update to an existing GENIE or BAYS pattern loop';
+}
+
 export async function gate(agent: string, tool: string, rawArgs: Args): Promise<GateResult> {
   const { ask: _ask, ...args } = rawArgs;
   void _ask;
@@ -972,6 +1006,15 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
     const sv = await structuralVerdict(tool, args);
     if (sv && sv.action === 'auto_approve') {
       await record({ agent, tool, ask_key: null, ask_source: 'structural', ask_excerpt: null, action, verdict: 'match', reason: `structural close validator: PR, EV and source loops line up${sv.warnings.length ? ` (warnings: ${sv.warnings.join('; ')})` : ''}`, asked: null, provider: null, attempt: 0 });
+      return { refusal: null, args };
+    }
+  }
+
+  if (tool === 'update_record' || tool === 'create_record') {
+    const cur = tool === 'update_record' ? await loopRow(args) : null;
+    const why = patternLoopExemption(tool, args, cur ? cur.fields : null);
+    if (why) {
+      await record({ agent, tool, ask_key: null, ask_source: 'pattern_loop_exemption', ask_excerpt: null, action, verdict: 'match', reason: `pattern loop exemption (Jason, 16 Dec 2026): ${why}; ownership, lane, title, status, closes and the write guards are unchanged`, asked: null, provider: null, attempt: 0 });
       return { refusal: null, args };
     }
   }

@@ -161,5 +161,25 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.ok(ic.ASK_PROPERTY.properties.latest_from && /latest:Jason/.test(ic.ASK_PROPERTY.description)); ok('the ask field tells the agent to anchor by name, not by a copied ts');
   assert.match(ic.SYSTEM, /Nudge lane close-outs/); assert.match(ic.SYSTEM, /8KZ0/); assert.match(ic.SYSTEM, /newer than the thread/); assert.match(ic.SYSTEM, /conflicts with a record shown to you/); ok('a nudge lane close-out DM or note may carry the assistant\'s own live readings; it is a miss only on a conflict with a shown record or a changed owner or step (13 Dec 2026)');
   assert.match(ic.SYSTEM, /Governance relays/); assert.match(ic.SYSTEM, /\[GOVERNANCE\], \[STAGE_1\] or \[MEDIA_TWIN\]/); assert.match(ic.SYSTEM, /does not have to be a near-exact copy/); assert.match(ic.SYSTEM, /adds a fact or a hold the ask, the thread and the listed records do not support/); ok('a governance nudge to Destiny may be reworded and kept short; it is a miss only when it adds an unsupported fact or changes the decision or option (HDVR, 13 Dec 2026)');
+  {
+    const ex = ic.patternLoopExemption;
+    const pat = { What: 'PATTERN: EV checksum verification on close', lane_tag: 'GENIE', Status: 'Open' };
+    const note = { kind: 'loops', natural_id: 'LOOP-1-AAAA', append: { decision_log: '2026-12-16 (Genie): checksum status' } };
+    assert.ok(ex('update_record', note, pat)); ok('a decision_log note on a GENIE pattern loop is exempt (INC-BAYS.AGENT-294)');
+    assert.ok(ex('update_record', { ...note, fields: { 'Progress Note': 'x' } }, { ...pat, lane_tag: 'BAYS' })); ok('a Progress Note on a BAYS pattern loop is exempt');
+    assert.ok(ex('update_record', note, { What: 'R-DRAIN-2 baseline', lane_tag: 'GENIE', 'Pattern Loop': true })); ok('a loop a person marked Pattern Loop is exempt');
+    assert.equal(ex('update_record', note, { What: 'R-DRAIN-2 baseline', lane_tag: 'GENIE' }), null); ok('an unmarked loop is not exempt');
+    assert.equal(ex('update_record', note, { ...pat, lane_tag: 'CST' }), null); ok('a pattern loop outside GENIE and BAYS is not exempt');
+    for (const f of ['Status', 'lane_tag', 'What', 'Assignee Slack User ID', 'Pattern Loop']) assert.equal(ex('update_record', { ...note, fields: { [f]: 'x' } }, pat), null, f);
+    ok('status, lane, title, owner and the marker can never change under the exemption');
+    assert.equal(ex('update_record', { ...note, fields: { 'Close Why': 'x' } , why: 'closing'}, pat) === null, false); ok('a note that only mentions closing is still a note');
+    assert.equal(ex('archive_record', { kind: 'loops', natural_id: 'LOOP-1-AAAA' }, pat), null); ok('archive (a close) is never exempt');
+    assert.equal(ex('update_record', { kind: 'loops', natural_id: 'LOOP-1-AAAA', fields: { Status: 'Closed' } }, pat), null); ok('a close is never exempt');
+    assert.equal(ex('update_record', { ...note, kind: 'patterns' }, pat), null); ok('only loops are covered');
+    assert.ok(ex('create_record', { kind: 'loops', fields: { What: 'PATTERN: x', lane_tag: 'GENIE' } }, null)); ok('a new PATTERN loop in GENIE is exempt');
+    assert.equal(ex('create_record', { kind: 'loops', fields: { What: 'PATTERN: x', lane_tag: 'GENIE', 'Pattern Loop': true } }, null), null); ok('a create cannot mark itself');
+    assert.equal(ex('create_record', { kind: 'loops', fields: { What: 'ordinary loop', lane_tag: 'GENIE' } }, null), null); ok('an ordinary new loop is checked');
+    assert.equal(ex('update_record', note, null), null); ok('a loop that is not held is not exempt');
+  }
   console.log(`intent-check: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
