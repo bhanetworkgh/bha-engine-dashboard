@@ -18002,3 +18002,10 @@ Files:      server/src/drainRules.ts, server/test/drain-rules.test.cjs
 Problem:    The owner of R-DRAIN-2 lived only in people's heads, so a nudge was routed by hand.
 Fix:        `OWNERS` (Destiny for R-DRAIN-1 to 5) and the pure `ownerNudge(ruleId, rule)`: an open rule answers routed with the owner as the only recipient and a text that says only what the rule says; a rule with no owner answers `no_owner` and names Destiny and Jason to escalate to, never a guess; a closed rule sends nothing. Each of R-DRAIN-2 and R-DRAIN-5 now carries `owner` on `drain_rules`. Check 5 in test:drain-rules.
 Decision:   Nothing sends yet. Jason's rule (8 Dec) keeps these rules non-operational until program fdbc4719 is enabled and several days show no false alarm, so the sender stays unwired; wiring `ownerNudge` to send_nudge is the step once they go operational. No baseline changed: the 173 s baseline waits on Jegan (LOOP-1797431226263-Q34J).
+
+## 2026-12-16 16:00 — Stranded-log and Codex-save alerting (LOOP-1797432590288-AOGZ)
+Intent:     Build SOP d4db78f8's alerting rules A1 (log stuck over 30 minutes) and A2 (K1/K2 Codex save failure), so Destiny and the failing builder are told at once.
+Files:      server/src/codexAlerting.ts, server/test/codex-alerting.test.cjs, server/src/index.ts, package.json, .github/workflows/ci.yml
+Problem:    No code anywhere watched a Submit Actions run left unfinished or matched K1/K2 save errors to a person; the loop had nothing built.
+Fix:        `codexAlerting.ts`: pure `classifyError` (K1 401/403/key, K2 5xx/timeout, anything else unmatched) and `detect`; a five-minute sweep that claims each alert once on engine_events (dedupe key), opens a Bays-lane incident for A1, DMs Destiny and the builder (read from the run or incident, never guessed) as Genie then Bays, and writes a dated line on the loop. Changes and retries nothing.
+Decision:   Dashboard module, not an edit to a production n8n workflow (that needs Destiny's go and a restore point). No migration.
