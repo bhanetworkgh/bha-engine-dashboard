@@ -64,5 +64,42 @@ ok('notes, status moves and a write that changes nothing governed are never aske
   assert.equal(plan.ok, true); assert.equal(plan.sop_rule, undefined);
   ok('planUpdate leaves a person alone');
 
+
+  // --- 16 Dec 2026: WFJO relay rule and LK9C Builder Access rule ---
+  const DIR = 'Please close out LOOP-1797197147091-NV64 and send me the proof.';
+  let rv = sop.checkDirectiveRelay('genie', DIR, DIR);
+  assert.equal(rv.applies, true); assert.equal(rv.allowed, true); assert.equal(rv.rule, 'SOP-WFJO-PR68.SHORT_DIRECTIVE_RELAY_AS_WRITTEN');
+  ok('WFJO: a directive relayed as written is allowed, naming the rule');
+
+  rv = sop.checkDirectiveRelay('genie', DIR, DIR + ' I will remind you on Friday.');
+  assert.equal(rv.allowed, false); assert.ok(rv.added.includes('a reminder')); assert.match(rv.message, /relayed as written/);
+  rv = sop.checkDirectiveRelay('bays', DIR, DIR + ' Due by Friday.');
+  assert.equal(rv.allowed, false); assert.ok(rv.added.includes('a deadline'));
+  ok('WFJO: a relay that adds a reminder or a deadline is refused');
+
+  rv = sop.checkDirectiveRelay('genie', 'Chase this (due Friday) and remind Jegan.', 'Chase this (due Friday) and remind Jegan.');
+  assert.equal(rv.allowed, true);
+  ok('WFJO: a deadline or reminder the directive itself carries is not an addition');
+
+  rv = sop.checkDirectiveRelay('genie', DIR, 'Please close it out and send me the proof.');
+  assert.equal(rv.allowed, false); assert.deepEqual(rv.dropped_ids, ['LOOP-1797197147091-NV64']);
+  rv = sop.checkDirectiveRelay('genie', DIR, '  ');
+  assert.equal(rv.allowed, false);
+  ok('WFJO: a relay that drops a named id, or is empty, is refused');
+
+  rv = sop.checkDirectiveRelay(null, DIR, DIR + ' remind me by Friday');
+  assert.equal(rv.applies, false); assert.equal(rv.allowed, true);
+  rv = sop.checkDirectiveRelay('genie', '', 'anything');
+  assert.equal(rv.applies, false);
+  ok('WFJO: a person is never asked, and no directive means the rule does not apply');
+
+  let av = sop.checkBuilderAccess('Jegan@BHANetwork.org', 'bhanetwork.org');
+  assert.equal(av.allowed, true); assert.equal(av.rule, 'SOP-LK9C.BUILDER_ACCESS_ORG_ADDRESS_ONLY');
+  for (const bad of ['jegan@gmail.com', 'x@sub.bhanetwork.org', 'x@evil-bhanetwork.org', 'a@b@bhanetwork.org', 'nobody', '']) {
+    av = sop.checkBuilderAccess(bad, 'bhanetwork.org');
+    assert.equal(av.allowed, false, bad); assert.match(av.message, /LK9C/);
+  }
+  ok('LK9C: only an address at exactly the organisation domain is allowed; personal, look-alike and sub-domain addresses are refused');
+
   console.log(`${passed} sop-rules checks passed.`);
 })().catch((e) => { console.error(e); process.exit(1); });

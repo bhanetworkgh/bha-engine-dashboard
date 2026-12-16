@@ -26,6 +26,8 @@ import { query } from '../pg';
 import * as approvals from '../approvals';
 import { isFormerBuilder } from '../sources';
 import * as nudges from '../nudges';
+import * as sopRules from '../sopRules';
+import { recordRuling } from '../sopRuleEvents';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition, ToolDeps } from './tools';
 
@@ -151,6 +153,7 @@ export const sendNudge: ToolDefinition = {
         description: 'People to copy, not ask: Slack user ids or <@U…> mentions, an array or one string. Each gets the text under "Copy for you: Bays sent this to …".',
         anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }],
       },
+      relay_of: { type: 'string', description: 'Set when this DM relays a short directive of Jason\'s or Destiny\'s: the directive as written (or its Slack link text). On an agent token the text must then carry the directive as written, with its ids, and add no deadline, reminder or watch it lacks (SOP-WFJO-PR68).' },
       ruling_override: { type: 'string', description: 'Destiny or Jason only: why work dropped by ruling may be nudged again (20 characters or more).' },
       ...DRY,
       ...REQUESTER,
@@ -188,6 +191,16 @@ export const sendNudge: ToolDefinition = {
           detail: !body ? 'no_message_text' : `no_valid_recipients (${invalid.length} invalid of ${total})`,
           answer: { ok: false, reason: !body ? 'no_message_text' : 'no_valid_recipients', sent_count: 0, failed_count: invalidLines.length, results: invalidLines, summary },
         };
+      }
+      // 16 Dec 2026 (NV64, WFJO): a relayed directive goes as written. Opt-in by relay_of; agents only.
+      if (typeof args.relay_of === 'string' && args.relay_of.trim()) {
+        const rv = sopRules.checkDirectiveRelay(deps.agent ?? null, args.relay_of, body);
+        if (rv.applies && args.dry_run !== true) {
+          await recordRuling({ outcome: rv.allowed ? 'allowed' : 'refused', rule: rv.rule, sources: rv.sources, subject: valid.join(','), tool: 'send_nudge', agent: deps.agent, requester, detail: { added: rv.added, dropped_ids: rv.dropped_ids } });
+        }
+        if (!rv.allowed) {
+          return { outcome: 'refused', detail: `sop_rule_refused ${rv.rule}`, target: valid.join(','), answer: { ok: false, reason: 'sop_rule_refused', rule: rv.rule, added: rv.added, dropped_ids: rv.dropped_ids, message: rv.message, sent_count: 0, failed_count: 0, summary: rv.message } };
+        }
       }
       // 13 Dec 2026 (Jason, C0ASMPYQLG3 1796837098.525319): a nudge about work dropped by ruling is refused, naming the ruling.
       const dropped = droppedByRuling.judgeNudge({ text: body, loop_ids: args.loop_ids, checklist: args.checklist, ruling_override: args.ruling_override }, requester);
