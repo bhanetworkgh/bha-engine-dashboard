@@ -89,4 +89,14 @@ assert.equal(en.trays[0].rules['R-DRAIN-1'].arm_condition, 'program enabled');
 assert.equal(en.trays[1].rules, undefined, 'Tray B has no rules');
 ok('R-DRAIN-1, 3 and 4 are dormant while the program is disabled or unsent, and read once it is enabled');
 
+// 5: owner routing (K8U0): an open rule goes to its recorded owner; no owner escalates, never guessed; closed sends nothing.
+const open2 = { open: true, open_since: '2026-12-10', open_when: 'x', close_when: 'y' };
+const r2 = dr.ownerNudge('R-DRAIN-2', open2);
+assert.equal(r2.routed, true); assert.deepEqual(r2.recipients, ['U0AEW3TBYH1']); assert.match(r2.text, /R-DRAIN-2 is open since 2026-12-10/);
+assert.equal(dr.ownerNudge('R-DRAIN-2', { open: false }).routed, false);
+const nn = dr.ownerNudge('R-DRAIN-9', open2);
+assert.equal(nn.routed, false); assert.equal(nn.reason, 'no_owner'); assert.deepEqual(nn.escalate_to, ['U0AEW3TBYH1', 'U0A9V97949F']);
+assert.deepEqual(en.trays[0].rules['R-DRAIN-2'].owner, { user_id: 'U0AEW3TBYH1', name: 'Destiny' });
+ok('every drain rule carries a recorded owner; an open rule is routed to it, no owner escalates, closed sends nothing');
+
 console.log(`\n${n} checks passed`);

@@ -50,6 +50,35 @@ export const RULE = {
   arm_condition: 'program enabled',
 } as const;
 
+/**
+ * LOOP-1797431247466-K8U0 (16 Dec 2026): who owns each drain rule, as a record and not as a name in a message.
+ * Destiny owns every drain-class rule (scope on the loop's decision_log). A rule with no owner here is never
+ * nudged to a guess: `ownerNudge` answers `no_owner` and the caller escalates to Destiny and Jason.
+ */
+export const OWNERS: Record<string, { user_id: string; name: string }> = {
+  'R-DRAIN-1': { user_id: 'U0AEW3TBYH1', name: 'Destiny' },
+  'R-DRAIN-2': { user_id: 'U0AEW3TBYH1', name: 'Destiny' },
+  'R-DRAIN-3': { user_id: 'U0AEW3TBYH1', name: 'Destiny' },
+  'R-DRAIN-4': { user_id: 'U0AEW3TBYH1', name: 'Destiny' },
+  'R-DRAIN-5': { user_id: 'U0AEW3TBYH1', name: 'Destiny' },
+};
+const ESCALATE = ['U0AEW3TBYH1', 'U0A9V97949F'];
+
+/** The one nudge for an open rule: routed to its recorded owner, only what the rule itself says, no manual override. */
+export function ownerNudge(ruleId: string, rule: { open?: boolean; open_since?: string | null; open_when?: string; close_when?: string } | null | undefined) {
+  const owner = OWNERS[ruleId];
+  if (!owner) return { routed: false as const, reason: 'no_owner' as const, escalate_to: ESCALATE, text: `${ruleId} is open and has no owner on record. Someone needs to be named as its owner.` };
+  if (!rule || !rule.open) return { routed: false as const, reason: 'not_open' as const, owner_user_id: owner.user_id };
+  const since = rule.open_since ? ` since ${rule.open_since}` : '';
+  return {
+    routed: true as const,
+    reason: 'open' as const,
+    owner_user_id: owner.user_id,
+    recipients: [owner.user_id],
+    text: `${ruleId} is open${since}. It opened because ${rule.open_when ?? 'its rule was met'}. It closes when ${rule.close_when ?? 'its rule clears'}.`,
+  };
+}
+
 export interface DrainRow { at: string; tray: string | null; status: string | null; actual_duration_ms: number | null; opened_at: string | null; failure_reason?: string | null; safety_timer_tripped?: boolean | null; relay_confirmed?: boolean | null }
 export type ProgramState = { state: 'not_sent' } | { state: 'enabled' | 'disabled'; program_id: string; read_at: string | null };
 
@@ -201,9 +230,10 @@ export function evaluate(rows: DrainRow[], program: ProgramState, now: number) {
       last_drain_at: lastAt === null ? null : new Date(lastAt).toISOString(),
       rules: {
         ...armedRules(mine, program, now),
-        'R-DRAIN-2': { name: 'Slow drain', baseline_ms: t.baseline_ms, window_ms: t.window_ms, ...slowDrain(mine, t.baseline_ms, tz, now) },
+        'R-DRAIN-2': { name: 'Slow drain', owner: OWNERS['R-DRAIN-2'], baseline_ms: t.baseline_ms, window_ms: t.window_ms, ...slowDrain(mine, t.baseline_ms, tz, now) },
         'R-DRAIN-5': {
           name: 'Missed drain',
+          owner: OWNERS['R-DRAIN-5'],
           schedule: `${t.schedule} ${tz}, every ${t.interval_h} h`,
           late_when: `no drain_cycle row by ${t.schedule} + the program's run (${t.program_run_ms / 1000} s) + the window (${t.window_ms / 1000} s)`,
           armed: program.state === 'enabled',
