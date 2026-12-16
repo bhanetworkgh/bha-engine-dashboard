@@ -18010,9 +18010,34 @@ Problem:    The n8n healer already resumes a failed run, but nothing classified 
 Fix:        classify/contentHash/decide are pure and tested; run() replays only the Codex row through engineWrite.postRecord, reads back one row with Day Date, saves an EV (self_healed true) and records codex_self_healed, and on any safety stop records codex_self_heal_stopped, DMs Destiny and answers raise:true.
 Decision:   The attempt budget is counted server-side from codex_self_heal_attempt events per Submission ID. The three probe passes 60 s apart are spaced by the caller (n8n Wait nodes); the server requires all three for K1. Rule A1 (stuck-in-review sweep) is not in this change.
 
+## 2026-12-16 16:10 — drain owner nudge sends by itself once operational (LOOP-1797431247466-K8U0)
+Intent:     wire ownerNudge to a sender, per Destiny's "up to you" on K8U0.
+Files:      server/src/drainNudge.ts, server/src/index.ts, server/test/drain-rules.test.cjs
+Problem:    PR 81 only computed the nudge; nothing sent it.
+Fix:        a 15-minute sweep reads the drain rules and DMs each open rule's recorded owner as Bays, once per rule per UTC day (claimed by a drain_nudge_sent event, given back if Slack refuses). No owner escalates to Destiny and Jason.
+Decision:   it sends only for a tray marked operational, which stays false in code until program fdbc4719 is enabled and several days show no false alarm (Jason, 8 Dec), so today it sends nothing. The intent-rule change for GENIE/BAYS pattern loops is NOT made here: the loop says it needs Jason's go-ahead.
+## 2026-12-16 16:00 — Stranded-log and Codex-save alerting (LOOP-1797432590288-AOGZ)
+Intent:     Build SOP d4db78f8's alerting rules A1 (log stuck over 30 minutes) and A2 (K1/K2 Codex save failure), so Destiny and the failing builder are told at once.
+Files:      server/src/codexAlerting.ts, server/test/codex-alerting.test.cjs, server/src/index.ts, package.json, .github/workflows/ci.yml
+Problem:    No code anywhere watched a Submit Actions run left unfinished or matched K1/K2 save errors to a person; the loop had nothing built.
+Fix:        `codexAlerting.ts`: pure `classifyError` (K1 401/403/key, K2 5xx/timeout, anything else unmatched) and `detect`; a five-minute sweep that claims each alert once on engine_events (dedupe key), opens a Bays-lane incident for A1, DMs Destiny and the builder (read from the run or incident, never guessed) as Genie then Bays, and writes a dated line on the loop. Changes and retries nothing.
+Decision:   Dashboard module, not an edit to a production n8n workflow (that needs Destiny's go and a restore point). No migration.
 ## 2026-12-16 15:45 — THKU: Closed loops without evidence are found, linked or raised (HYQL class)
 Intent:     LOOP-1797426903240-THKU. A loop Closed without its required evidence must need no hand close: each case is linked or on an incident, and Genie can read why a close was refused.
 Files:      server/src/closedEvidence.ts, server/src/mcp/closedEvidenceTools.ts, server/src/mcp/tools.ts, server/src/mcp/index.ts, server/src/index.ts, server/test/closed-evidence.test.cjs, package.json, .github/workflows/ci.yml
 Problem:    HYQL was Closed with no usable Close Evidence and nothing noticed; Genie could not read a refusal's reason by audit id.
 Fix:        A 30-minute sweep reads Closed loops (14 days), assesses them with the existing close fields and EV store (pure `assess`), links the one held non-test EV when exactly one exists (`closed_evidence_linked`, new field `Close Evidence Linked By`), otherwise records `closed_evidence_gap` once and opens one Bays-lane incident (class CLOSE_EVIDENCE). `read_closed_evidence` (read, both connections, Bays and Genie scopes) returns gaps and refusals by audit id from engine_mcp_writes. No new tables or dependencies.
 Decision:   Existing fields and stores only; ambiguous matches (two EVs, test-only, none) are never guessed. `npm run test:closed-evidence`.
+
+## 2026-12-16 17:00 — read_evidence also returns the stored text_sha256 (LOOP-1797428106642-D5RE)
+Intent:     D5RE part 1 asks for file_sha256 and text_sha256 per EV; PR 79 shipped file_sha256 only.
+Files:      server/src/mcp/evidenceTools.ts
+Problem:    `text_sha256` is a stored NOT NULL column on engine_evidence but the summary did not carry it.
+Fix:        summary() now includes `text_sha256` beside `file_sha256`. Read only; the file endpoint keeps its auth (401 unauthenticated, checked 16 Dec).
+Decision:   No change to hash_check: it compares the declared hash with the stored file hash only.
+## 2026-12-16 16:15 — THKU: closed-evidence sweep cast for text updated_at
+Intent:     Make the closed-evidence sweep run on production data.
+Files:      server/src/closedEvidence.ts
+Problem:    First live tick failed: `[closed-evidence] sweep failed: operator does not exist: text > timestamp with time zone` (engine_loops.updated_at is text, the pure tests never hit SQL).
+Fix:        Cast `updated_at::timestamptz` in the DISTINCT ON ordering, the window filter and the final ORDER BY.
+Decision:   Cast in the query rather than a migration; no field or column changes.
