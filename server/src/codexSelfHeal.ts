@@ -173,7 +173,7 @@ export async function run(input: RunInput): Promise<RunResult> {
     await engineEvents.record({ event_type: 'codex_self_heal_attempt', subject_id: submission, lane: 'BAYS', actor: 'codex-self-heal', source_ref: input.failed_run ?? null, detail: { ...trace, attempt: used + 1 }, dedupe_key: `codex_self_heal_attempt:${submission}:${used + 1}` });
     try {
       const fields = { ...input.fields, 'Self Healed': true, 'Self Heal Attempts': used + 1 };
-      const w = await engineWrite.postRecord('codex', { fields }, { endpoint: '/api/engine/codex-self-heal', method: 'POST', key_label: 'DASHBOARD_INBOUND_KEY', note: `self-heal ${klass} attempt ${used + 1}` });
+      const w = await engineWrite.postRecord('codex', { fields, builder_id: input.builder_user_id ?? (typeof (input.fields as any)?.['Builder User ID'] === 'string' ? (input.fields as any)['Builder User ID'] : null) }, { endpoint: '/api/engine/codex-self-heal', method: 'POST', key_label: 'DASHBOARD_INBOUND_KEY', note: `self-heal ${klass} attempt ${used + 1}` });
       rowId = w.id; outcome = 'replayed';
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
