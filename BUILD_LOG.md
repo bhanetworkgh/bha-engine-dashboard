@@ -17976,6 +17976,12 @@ Problem:    note_media_post only appends a note; set_media_post_media only sets 
 Fix:        Two jsonb columns, tags and loop_links. set_media_post_links adds to them (additive, deduped), Jason or Destiny only, loop ids must be held, one media_post_links_set event, audited. read_media_posts returns both.
 Decision:   Additive only, no removal path yet; tags are free labels, loop links are checked against engine_loops.
 
+## 2026-12-16 16:00 — read_evidence exposes the stored file hash (LOOP-1797428106642-D5RE step 1 and 2)
+Intent:     Jason (C0ASMPYQLG3 1797431203.482329): Genie must read the stored file sha256 and verify a declared hash before closing a loop, never claim it.
+Files:      server/src/mcp/evidenceTools.ts
+Problem:    read_evidence carried no file_sha256, so Genie could not verify a declared hash and escalated.
+Fix:        file_sha256 added to the evidence summary (read only); new `declared_sha256` argument returns hash_check verified / mismatch / no_declared_hash / no_stored_hash via the pure hashCheck.
+Decision:   No hash is ever filled in by the caller; unreadable is not verified. Reaches Genie after the tool refresh. Step 3 (the close rule inside Genie) and K8U0 / Q34J (owner, DM routing, 173 s baseline) are not built.
 ## 2026-12-16 12:30 — Bays gets read_slack (loop 8XCU)
 Intent:     The Workspace Digest read the channel archive docs Destiny retired on 23 Nov 2026, so it failed on 12, 13 and 14 Dec. It reads Slack directly now.
 Files:      server/src/mcp/index.ts (BAYS_TOOLS), BUILD_LOG.md
