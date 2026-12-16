@@ -18041,3 +18041,9 @@ Files:      server/src/closedEvidence.ts
 Problem:    First live tick failed: `[closed-evidence] sweep failed: operator does not exist: text > timestamp with time zone` (engine_loops.updated_at is text, the pure tests never hit SQL).
 Fix:        Cast `updated_at::timestamptz` in the DISTINCT ON ordering, the window filter and the final ORDER BY.
 Decision:   Cast in the query rather than a migration; no field or column changes.
+## 2026-12-16 17:30 — NV64: WFJO relay rule and LK9C Builder Access rule compiled
+Intent:     Compile the next two rules of the first SOP set (GENIE_BUILDER_V1 / NV64) beside SOP-8800e110, each citing its source.
+Files:      server/src/sopRules.ts, server/src/sopRuleEvents.ts (new), server/src/mcp/slackTools.ts, server/src/mcp/docTools.ts, server/test/sop-rules.test.cjs
+Problem:    WFJO existed only as a prompt line for the intent-check model (PR 68, commit 68ffc4c); LK9C was enforced by isBhaEmail with no ruling event and no rule id.
+Fix:        checkDirectiveRelay (SOP-WFJO-PR68.SHORT_DIRECTIVE_RELAY_AS_WRITTEN): on an agent token, send_nudge with relay_of refuses an empty relay, an added deadline/reminder/watch, or a dropped LOOP-/DW-/TASK-/EV-/INC- id. checkBuilderAccess (SOP-LK9C.BUILDER_ACCESS_ORG_ADDRESS_ONLY): grant_drive_access names the rule. Both write one sop_rule_allowed / sop_rule_refused event (lane GENIE) on a real call, none on a dry run. npm run test:sop-rules: 16 checks.
+Decision:   WFJO is opt-in through relay_of (an agent that relays without it is still covered only by the intent check); not claimed as full enforcement. LK9C has no SOP uuid, so its loop id is the source. No live_natural EV until a real agent call hits each after deploy.

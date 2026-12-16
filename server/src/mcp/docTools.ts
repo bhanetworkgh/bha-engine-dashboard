@@ -33,6 +33,8 @@ import * as mirror from '../mirror';
 import * as approvals from '../approvals';
 import { extractPdfText } from '../pdf';
 import { extractDocxText, isZip, zipNames } from '../docx';
+import * as sopRules from '../sopRules';
+import { recordRuling } from '../sopRuleEvents';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition, ToolDeps } from './tools';
 
@@ -398,6 +400,8 @@ export const grantDriveAccess: ToolDefinition = {
       const role = (str(args, 'role') || 'reader') as Role;
       if (!fileId || !email) return { outcome: 'refused', detail: 'missing file_id or email', answer: { ok: false, reason: 'bad_argument', message: '"file_id" and "email" are both required.' } };
       if (!ROLES.includes(role)) return { outcome: 'refused', detail: `bad role ${role}`, target: fileId, answer: { ok: false, reason: 'bad_argument', message: `"role" must be one of ${ROLES.join(', ')}.` } };
+      const access = sopRules.checkBuilderAccess(email, ALLOWED_DOMAIN);
+      if (args.dry_run !== true) await recordRuling({ outcome: access.allowed ? 'allowed' : 'refused', rule: access.rule, sources: access.sources, subject: fileId, tool: 'grant_drive_access', agent: deps.agent, requester: str(args, 'requester_user_id') || null, detail: { email_domain: email.split('@')[1] ?? null, role } });
       if (!isBhaEmail(email)) {
         // The hard rule. Nothing is shared; Destiny is told, whether or not
         // this is a dry run, because somebody asked for it either way.
