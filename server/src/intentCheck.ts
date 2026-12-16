@@ -28,6 +28,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { query } from './db';
 import * as slack from './slack';
 import { readThreadAsGenie } from './genieSlack';
+import { structuralVerdict } from './loopCloseStructural';
 import * as bharag from './bharag';
 import * as mirror from './mirror';
 import * as events from './events';
@@ -963,6 +964,17 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
   if (!CHECKED_AGENTS.has(agent) || !CHECKED.includes(tool)) return { refusal: null, args };
   const action = await describe(tool, args);
   if (!action) return { refusal: null, args };
+
+  // 16 Dec 2026 (Jason, SOP feff61e9): a close whose PR is merged, EV records are held with a proof type and source loops
+  // are all Closed is proven by those records, not by the narrative. The model is not asked; a textual difference only warns.
+  // Anything it cannot prove falls through to the check below, exactly as before.
+  if (tool === 'update_record' || tool === 'archive_record') {
+    const sv = await structuralVerdict(tool, args);
+    if (sv && sv.action === 'auto_approve') {
+      await record({ agent, tool, ask_key: null, ask_source: 'structural', ask_excerpt: null, action, verdict: 'match', reason: `structural close validator: PR, EV and source loops line up${sv.warnings.length ? ` (warnings: ${sv.warnings.join('; ')})` : ''}`, asked: null, provider: null, attempt: 0 });
+      return { refusal: null, args };
+    }
+  }
 
   const resolved = await resolveAsk(tool, rawArgs, agent);
   if (!resolved.ok) {
