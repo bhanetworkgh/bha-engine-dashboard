@@ -18009,3 +18009,10 @@ Files:      server/src/closedEvidence.ts, server/src/mcp/closedEvidenceTools.ts,
 Problem:    HYQL was Closed with no usable Close Evidence and nothing noticed; Genie could not read a refusal's reason by audit id.
 Fix:        A 30-minute sweep reads Closed loops (14 days), assesses them with the existing close fields and EV store (pure `assess`), links the one held non-test EV when exactly one exists (`closed_evidence_linked`, new field `Close Evidence Linked By`), otherwise records `closed_evidence_gap` once and opens one Bays-lane incident (class CLOSE_EVIDENCE). `read_closed_evidence` (read, both connections, Bays and Genie scopes) returns gaps and refusals by audit id from engine_mcp_writes. No new tables or dependencies.
 Decision:   Existing fields and stores only; ambiguous matches (two EVs, test-only, none) are never guessed. `npm run test:closed-evidence`.
+
+## 2026-12-16 17:00 — read_evidence also returns the stored text_sha256 (LOOP-1797428106642-D5RE)
+Intent:     D5RE part 1 asks for file_sha256 and text_sha256 per EV; PR 79 shipped file_sha256 only.
+Files:      server/src/mcp/evidenceTools.ts
+Problem:    `text_sha256` is a stored NOT NULL column on engine_evidence but the summary did not carry it.
+Fix:        summary() now includes `text_sha256` beside `file_sha256`. Read only; the file endpoint keeps its auth (401 unauthenticated, checked 16 Dec).
+Decision:   No change to hash_check: it compares the declared hash with the stored file hash only.
