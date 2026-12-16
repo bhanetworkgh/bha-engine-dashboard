@@ -17988,3 +17988,10 @@ Files:      server/src/mcp/index.ts (BAYS_TOOLS), BUILD_LOG.md
 Problem:    Bays' scope had no tool that reads Slack by time window; read_slack was North Star's, Media Twin's and Genie's only.
 Fix:        Added read_slack to BAYS_TOOLS. It reads as North Star's bot, the same read, so no new secret.
 Decision:   Destiny chose this on the decision card (16 Dec 2026). The n8n digest task is rewritten after this deploys.
+
+## 2026-12-16 15:30 — Loop close validator wired into the intent check
+Intent:     Jason (C0BN30RU3UK 1797426327.400399): a close with strong structural proof (PR merged, commit, EV ids with proof type, source loops Closed) must not be blocked by narrative text; a structural mismatch still refuses and escalates.
+Files:      server/src/loopCloseValidator.ts (Genie's pure validator, plus claimFromText/hasStructure), server/src/loopCloseStructural.ts (reads PR via GitHub, EV rows, loop statuses), server/src/intentCheck.ts (gate auto-approves a structural pass before the model check), server/test/loop-close-validator.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    Genie's close of V0UG was refused by the model intent check on PDF size and page count wording.
+Fix:        gate() asks structuralVerdict first for update_record/archive_record closes; auto_approve is recorded as a match (ask_source structural). Anything else falls through to the unchanged intent check.
+Decision:   Unreadable PR, missing or test-only EV, Open source loop or wrong loop is never proof, so it refuses as before. Test EVs do not count.
