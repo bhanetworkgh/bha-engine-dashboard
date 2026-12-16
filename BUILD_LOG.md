@@ -17995,3 +17995,10 @@ Files:      server/src/loopCloseValidator.ts (Genie's pure validator, plus claim
 Problem:    Genie's close of V0UG was refused by the model intent check on PDF size and page count wording.
 Fix:        gate() asks structuralVerdict first for update_record/archive_record closes; auto_approve is recorded as a match (ask_source structural). Anything else falls through to the unchanged intent check.
 Decision:   Unreadable PR, missing or test-only EV, Open source loop or wrong loop is never proof, so it refuses as before. Test EVs do not count.
+
+## 2026-12-16 16:20 — drain rules carry a recorded owner and an owner-routed nudge (LOOP-1797431247466-K8U0)
+Intent:     Make the owner of each drain-class rule a record, and give an open rule one nudge routed to that owner with no manual override.
+Files:      server/src/drainRules.ts, server/test/drain-rules.test.cjs
+Problem:    The owner of R-DRAIN-2 lived only in people's heads, so a nudge was routed by hand.
+Fix:        `OWNERS` (Destiny for R-DRAIN-1 to 5) and the pure `ownerNudge(ruleId, rule)`: an open rule answers routed with the owner as the only recipient and a text that says only what the rule says; a rule with no owner answers `no_owner` and names Destiny and Jason to escalate to, never a guess; a closed rule sends nothing. Each of R-DRAIN-2 and R-DRAIN-5 now carries `owner` on `drain_rules`. Check 5 in test:drain-rules.
+Decision:   Nothing sends yet. Jason's rule (8 Dec) keeps these rules non-operational until program fdbc4719 is enabled and several days show no false alarm, so the sender stays unwired; wiring `ownerNudge` to send_nudge is the step once they go operational. No baseline changed: the 173 s baseline waits on Jegan (LOOP-1797431226263-Q34J).
