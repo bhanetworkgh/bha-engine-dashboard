@@ -17975,3 +17975,10 @@ Files:      server/src/migrations.ts (245), server/src/mediaPosts.ts (setLinks, 
 Problem:    note_media_post only appends a note; set_media_post_media only sets clip and still.
 Fix:        Two jsonb columns, tags and loop_links. set_media_post_links adds to them (additive, deduped), Jason or Destiny only, loop ids must be held, one media_post_links_set event, audited. read_media_posts returns both.
 Decision:   Additive only, no removal path yet; tags are free labels, loop links are checked against engine_loops.
+
+## 2026-12-16 12:30 — Bays gets read_slack (loop 8XCU)
+Intent:     The Workspace Digest read the channel archive docs Destiny retired on 23 Nov 2026, so it failed on 12, 13 and 14 Dec. It reads Slack directly now.
+Files:      server/src/mcp/index.ts (BAYS_TOOLS), BUILD_LOG.md
+Problem:    Bays' scope had no tool that reads Slack by time window; read_slack was North Star's, Media Twin's and Genie's only.
+Fix:        Added read_slack to BAYS_TOOLS. It reads as North Star's bot, the same read, so no new secret.
+Decision:   Destiny chose this on the decision card (16 Dec 2026). The n8n digest task is rewritten after this deploys.

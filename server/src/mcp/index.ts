@@ -188,6 +188,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'attach_loop_proof',
         'list_writable_kinds', 'find_records', 'create_record', 'update_record', 'archive_record', 'delete_record',
         'get_page_data', 'get_health', 'get_recovery_status', 'list_n8n_workflows', 'get_n8n_workflow',
+        // 2026-12-16 (Destiny, loop 8XCU): the channel archives were retired on 23 Nov, so the Workspace Digest reads Slack itself.
+        'read_slack',
         'read_slack_file', 'share_doc', 'grant_drive_access', 'create_doc', 'send_nudge', 'post_file',
         // 2026-12-04 (Destiny): a nudge on everything a person holds, the complete list built in code.
         'nudge_outstanding',
