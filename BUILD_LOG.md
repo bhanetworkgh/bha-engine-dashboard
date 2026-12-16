@@ -17982,3 +17982,10 @@ Files:      server/src/mcp/index.ts (BAYS_TOOLS), BUILD_LOG.md
 Problem:    Bays' scope had no tool that reads Slack by time window; read_slack was North Star's, Media Twin's and Genie's only.
 Fix:        Added read_slack to BAYS_TOOLS. It reads as North Star's bot, the same read, so no new secret.
 Decision:   Destiny chose this on the decision card (16 Dec 2026). The n8n digest task is rewritten after this deploys.
+
+## 2026-12-16 15:50 — 8XCU closed: Workspace Digest proven on the real path
+Intent:     Prove the digest runs with read_slack and close LOOP-1797285382348-8XCU.
+Files:      none in this repo (changes are in n8n and the data table); this entry only.
+Problem:    The first Watch re-run (ask 6671, exec 161024) posted a digest with no read_slack and no Doc, because the backup agent lacked the permission and the Watch read the oldest objective row.
+Fix:        Watch published 10c8b803 (was fb2f4238) to take the newest objective row; data-table row id 7 holds the read_slack objective; backup Bays agent PjKGbV4ZnH4YOfri given read_slack (restore point fb50be50, published 2ad1fc3a, draft eval DRAFT-202612161526-KJCE 20/20, inventory audit 16265). Corrected re-run: ask 6675 completed, Slack ts 1797435558.379969, Doc 1cbRGETId8I1EbiUSRfU38vazBlcDjdGLe4gDcQRDhCw. Evidence EV-1797435964986-B7Y5.
+Decision:   Destiny asked for no Slack reports per loop; none drafted.
