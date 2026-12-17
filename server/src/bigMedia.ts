@@ -407,6 +407,38 @@ export interface FromSlackInput {
   /** The Slack file id (F...). */
   slack_file: string;
   requester_user_id: string;
+  /** Set only by the agent door (Genie). Then asset_id and loop_id are required and the limits below hold. */
+  by_agent?: boolean;
+  asset_id?: string;
+  loop_id?: string;
+}
+
+/**
+ * The limits on an agent's copy (17 Dec 2026, Destiny: "Genie moves the video to the dashboard"). Genie may copy a Slack
+ * file only into a file record that already exists for that very file, sits on a loop that was named, and has no bucket
+ * copy yet; the file must have been posted by the person asking (or Destiny or Jason asking) in a Slack channel.
+ */
+async function agentChecks(input: FromSlackInput, f: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  const asset_id = (input.asset_id ?? '').trim();
+  const loop_id = (input.loop_id ?? '').trim();
+  if (!asset_id || !loop_id) throw new BigMediaError('agent_needs_record', 'An agent copies a Slack file only into an existing file record: pass asset_id (FA-...) and loop_id (LOOP-...). Register the file on its loop first (register_asset or attach_loop_proof).', 422);
+  const a = await fileAssets.get(asset_id);
+  if (!a) throw new BigMediaError('asset_not_found', `No file record ${asset_id}.`, 404);
+  if (a.source_kind !== 'slack_file' || a.source_ref !== input.slack_file) throw new BigMediaError('asset_mismatch', `${asset_id} is not the file record of Slack file ${input.slack_file}.`, 409);
+  if (!(a.loop_ids ?? []).includes(loop_id)) throw new BigMediaError('loop_mismatch', `${asset_id} is not on ${loop_id}.`, 409);
+  const isBoss = input.requester_user_id === fileAssets.DESTINY || input.requester_user_id === fileAssets.JASON;
+  if (!isBoss && String(f.user ?? '') !== input.requester_user_id) throw new BigMediaError('not_the_poster', 'Only the person who posted the file, Destiny or Jason can have it copied.', 403);
+  const shares = f.shares as Record<string, unknown> | undefined;
+  const shared = shares && typeof shares === 'object' && (Object.keys((shares.public as object) ?? {}).length || Object.keys((shares.private as object) ?? {}).length);
+  if (!shared) throw new BigMediaError('not_shared', 'The Slack file is not shared in a channel; only a file posted in a channel is copied.', 403);
+  const had = await query(`SELECT bucket_object_id FROM engine_file_assets WHERE asset_id = $1`, [asset_id]);
+  if (had.rows[0]?.bucket_object_id) {
+    const o = await get(String(had.rows[0].bucket_object_id));
+    return { ok: true, already: true, object: o, note: `${asset_id} already has its bucket copy.` };
+  }
+  const dup = await query(`SELECT object_id FROM engine_media_objects WHERE file_name = $1 AND size_bytes = $2 AND status IN ('uploaded','linked') ORDER BY created_at DESC LIMIT 1`, [String(f.name ?? input.slack_file), Number(f.size)]);
+  if (dup.rows[0]) return { ok: true, already: true, object: await get(String(dup.rows[0].object_id)), note: 'The same file (name and size) is already in the bucket; nothing was copied again.' };
+  return null;
 }
 
 /**
@@ -422,6 +454,10 @@ export async function fromSlack(input: FromSlackInput): Promise<Record<string, u
   const f = info.file as Record<string, unknown>;
   const url = String(f.url_private_download ?? f.url_private ?? '');
   const size = Number(f.size);
+  if (input.by_agent) {
+    const earlier = await agentChecks(input, f);
+    if (earlier) return earlier;
+  }
   const refusal = sizeRefusal(size);
   if (refusal) throw refusal;
   const dl = await slack.downloadStream(url);
@@ -490,6 +526,8 @@ export interface LinkInput {
   object_id: string;
   asset_id: string;
   requester_user_id: string;
+  /** Agent door: only the file record's own uploader (or Destiny or Jason) may have it linked. */
+  by_agent?: boolean;
 }
 
 /**
@@ -506,6 +544,9 @@ export async function link(input: LinkInput): Promise<Record<string, unknown>> {
   if (o.status !== 'uploaded') throw new BigMediaError('not_uploaded', `${o.object_id} is ${o.status}; only an uploaded, verified object can be linked.`, 409);
   const a = await fileAssets.get(input.asset_id);
   if (!a) throw new BigMediaError('asset_not_found', `No file record ${input.asset_id}.`, 404);
+  if (input.by_agent && input.requester_user_id !== a.uploader_id && input.requester_user_id !== fileAssets.DESTINY && input.requester_user_id !== fileAssets.JASON) {
+    throw new BigMediaError('not_the_uploader', 'Only the uploader of the file record, Destiny or Jason can have it linked.', 403);
+  }
   const problems: string[] = [];
   if ((a.caption ?? '').trim().length < RULE.caption_min) problems.push(`the file record needs the uploader's caption (${RULE.caption_min}+ characters) saying what it shows`);
   if (!a.mirror_evidence_id) problems.push('the file record needs a mirror EV- record holding its text');

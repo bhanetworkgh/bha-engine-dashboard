@@ -3,10 +3,10 @@
  * ../bigMedia.ts holds the rules: bytes over 25 MB and up to 500 MB live in a private bucket, Postgres stays the record.
  *
  *   read_big_media         read, both connections: one object by id, or the newest, with status and what it is linked to.
- *   big_media_from_slack   write, a person's: streams a Slack file into the bucket server-side, nobody uploads by hand.
- *   link_big_media         write, a person's: ties an uploaded object to its file record (caption + EV needed), then immutable.
+ *   big_media_from_slack   write, a person's, or Genie under limits (asset_id, loop_id, poster, shared, one copy): streams a Slack file into the bucket server-side, nobody uploads by hand.
+ *   link_big_media         write, a person's, or Genie for the uploader: ties an uploaded object to its file record (caption + EV needed), then immutable.
  *   big_media_signed_link  write, a person's: a read link that lasts 5 minutes at most.
- * Every write is audited on engine_mcp_writes (kind file_assets) and refused on any agent token.
+ * Every write is audited on engine_mcp_writes (kind file_assets); the signed link is refused on any agent token.
  */
 import * as bm from '../bigMedia';
 import { auditClose, auditOpen } from './writeTools';
@@ -15,12 +15,15 @@ import type { ToolDefinition } from './tools';
 
 const str = (args: Record<string, unknown>, k: string): string => (typeof args[k] === 'string' ? (args[k] as string).trim() : '');
 
-async function guarded(tool: string, args: Record<string, unknown>, deps: { access: string; agent?: string | null }, run: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
+/** The two tools an agent (Genie) may use under limits (17 Dec 2026); the signed link stays a person's. */
+const AGENT_OK = new Set(['big_media_from_slack', 'link_big_media']);
+
+async function guarded(tool: string, args: Record<string, unknown>, deps: { access: string; agent?: string | null }, run: (byAgent: boolean) => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
   const agent = deps.agent ?? currentAgent() ?? null;
-  if (agent) return { ok: false, reason: 'not_permitted', message: `${tool} is a person's tool (Destiny or Jason) and is refused on an agent token.` };
+  if (agent && !AGENT_OK.has(tool)) return { ok: false, reason: 'not_permitted', message: `${tool} is a person's tool (Destiny or Jason) and is refused on an agent token.` };
   const audit = await auditOpen({ tool, args, access: deps.access as never, kind: 'file_assets', requester: str(args, 'requester_user_id') || null, dry_run: false });
   try {
-    const r = await run();
+    const r = await run(Boolean(agent));
     await auditClose(audit, { outcome: 'applied', detail: JSON.stringify(r).slice(0, 400), natural_id: str(args, 'object_id') || null });
     return { ...r, audit_id: audit };
   } catch (e) {
@@ -52,18 +55,18 @@ export const readBigMedia: ToolDefinition = {
 
 export const bigMediaFromSlack: ToolDefinition = {
   name: 'big_media_from_slack',
-  description: 'Stream a Slack file (F...) over 25 MB into the private bucket on the server, a part at a time, hashing as it goes, then verify size and checksum. Returns the object (MO-...). Link it to its file record with link_big_media. Destiny or Jason only; refused on an agent token. Over 500 MB is refused with the reason.',
-  inputSchema: { type: 'object', properties: { slack_file: { type: 'string' }, ...who }, required: ['slack_file', 'requester_user_id'], additionalProperties: false },
+  description: 'Stream a Slack file (F...) over 25 MB into the private bucket on the server, a part at a time, hashing as it goes, then verify size and checksum. Returns the object (MO-...). Link it to its file record with link_big_media. Destiny or Jason, or an agent for a person who posted the file: then asset_id and loop_id are required, the file must be shared in a channel, one copy per file. Over 500 MB is refused with the reason.',
+  inputSchema: { type: 'object', properties: { slack_file: { type: 'string' }, asset_id: { type: 'string', description: 'Required for an agent: the file record (FA-...) of this Slack file.' }, loop_id: { type: 'string', description: 'Required for an agent: the loop the file record is on.' }, channel_id: { type: 'string' }, thread_ts: { type: 'string' }, ...who }, required: ['slack_file', 'requester_user_id'], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true, title: 'Copy a Slack file into big media' },
-  handler: (args, deps) => guarded('big_media_from_slack', args, deps, () => bm.fromSlack({ slack_file: str(args, 'slack_file'), requester_user_id: str(args, 'requester_user_id') })),
+  handler: (args, deps) => guarded('big_media_from_slack', args, deps, (by_agent) => bm.fromSlack({ slack_file: str(args, 'slack_file'), requester_user_id: str(args, 'requester_user_id'), by_agent, asset_id: str(args, 'asset_id') || undefined, loop_id: str(args, 'loop_id') || undefined })),
 };
 
 export const linkBigMedia: ToolDefinition = {
   name: 'link_big_media',
-  description: 'Tie an uploaded big-media object (MO-...) to its file record (FA-...). Refused (not_proof) unless that record carries the uploader\'s own caption (20+ characters) and a mirror EV- text record. From then on the object is immutable. Destiny or Jason only; refused on an agent token.',
+  description: 'Tie an uploaded big-media object (MO-...) to its file record (FA-...). Refused (not_proof) unless that record carries the uploader\'s own caption (20+ characters) and a mirror EV- text record. From then on the object is immutable. An agent may link only for the record\'s uploader, Destiny or Jason.',
   inputSchema: { type: 'object', properties: { object_id: { type: 'string' }, asset_id: { type: 'string' }, ...who }, required: ['object_id', 'asset_id', 'requester_user_id'], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Link big media to its file record' },
-  handler: (args, deps) => guarded('link_big_media', args, deps, () => bm.link({ object_id: str(args, 'object_id'), asset_id: str(args, 'asset_id'), requester_user_id: str(args, 'requester_user_id') })),
+  handler: (args, deps) => guarded('link_big_media', args, deps, (by_agent) => bm.link({ object_id: str(args, 'object_id'), asset_id: str(args, 'asset_id'), requester_user_id: str(args, 'requester_user_id'), by_agent })),
 };
 
 export const bigMediaSignedLink: ToolDefinition = {
