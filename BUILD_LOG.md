@@ -18102,3 +18102,10 @@ Files:      services/media-render/server.mjs
 Problem:    synchronous POST /render returned 502 after ~116 s and the instance restarted; with async jobs the instance still restarted ~80 s into a render ("Instance ... restarted", no app error), so the container is being killed under memory pressure
 Fix:        POST /render now answers 202 with a job id and GET /jobs/<id> is polled; ffmpeg upscale is async and niced; render scale lowered to 0.35 (frames upscaled by ffmpeg to 1080 wide)
 Decision:   try smaller render before asking for a bigger Render plan; plan upgrade is the fallback
+
+## 2026-12-17 12:10 — Media Twin videos wired in; Media Twin sandbox cards can be deleted
+Intent:     Make the Remotion render service part of the Media Twin daily draft, and let delete_slack_messages remove Media Twin test cards in #bha-builder-sandbox only.
+Files:      server/src/slackDelete.ts (Media Twin route), n8n only: Media Twin — Daily Draft (jUy6631k7aH24LP2), Media Twin — Sandbox Card Delete (UYRgjN9xAE3rnQbP)
+Problem:    delete_slack_messages found 0 Media Twin cards: the Media Twin bot token is held by n8n (credential "Media Twin"), not by this server.
+Fix:        slackDelete asks n8n's webhook /webhook/media-twin-sandbox-delete (x-dashboard-key, the existing inbound key) to delete the post. The workflow refuses any channel but C0ATTFED35E. No new secret or dependency.
+Decision:   Daily Draft restore point: version 2afeda62-3ef6-41e5-91ad-0a9c74309736; new active version f3d1f115-1e08-415a-b64c-8a79c128f319 (group "Make the video"). Render service bha-media-render (srv-dchs64ijnfac73bv11dg) rendered a real 8 s 1080x1920 clip in about 190 s. Delete workflow run 162878 deleted 2 test cards, 2 were already gone.
