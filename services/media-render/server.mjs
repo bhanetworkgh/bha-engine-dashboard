@@ -37,9 +37,9 @@ async function render(p) {
   const composition = await selectComposition({ serveUrl, id: format, inputProps, browserExecutable, chromiumOptions });
   const file = path.join(OUT, id + ".mp4");
   const t0 = Date.now();
-  // low-memory render (512 MB plan): half-size jpeg frames, then upscale to full size with ffmpeg
+  // low-memory render (512 MB plan): 35% size jpeg frames, then upscale to full size with ffmpeg
   const small = file + ".small.mp4";
-  await renderMedia({ composition, serveUrl, codec: "h264", outputLocation: small, inputProps, browserExecutable, chromiumOptions, concurrency: 1, scale: 0.5, imageFormat: "jpeg", jpegQuality: 85 });
+  await renderMedia({ composition, serveUrl, codec: "h264", outputLocation: small, inputProps, browserExecutable, chromiumOptions, concurrency: 1, scale: 0.35, imageFormat: "jpeg", jpegQuality: 85, offthreadVideoCacheSizeInBytes: 32 * 1024 * 1024 });
   await new Promise((ok, no) => execFile("nice", ["-n", "5", "ffmpeg", "-y", "-i", small, "-vf", `scale=${composition.width}:${composition.height}:flags=lanczos`, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-crf", "22", "-movflags", "+faststart", file], (e) => (e ? no(e) : ok())));
   fs.rmSync(small, { force: true });
   return { id, format, ms: Date.now() - t0, bytes: fs.statSync(file).size, path: `/files/${id}.mp4` };

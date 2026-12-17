@@ -18095,3 +18095,10 @@ Files:      services/media-render/prebundle.mjs, server.mjs, Dockerfile, .docker
 Problem:    "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" while bundling Remotion at startup on the 512 MB plan; Render answered 502.
 Fix:        Bundle once at image build (NODE_OPTIONS=--max-old-space-size=3000 node prebundle.mjs); the server uses ./bundle when present and only bundles at runtime as a fallback.
 Decision:   Stay on the starter plan unless the render itself runs out of memory.
+
+## 2026-12-17 11:45 — Media render: async jobs, 35% render
+Intent:     make the Remotion render service finish on Render's 512 MB / 0.5 CPU starter plan
+Files:      services/media-render/server.mjs
+Problem:    synchronous POST /render returned 502 after ~116 s and the instance restarted; with async jobs the instance still restarted ~80 s into a render ("Instance ... restarted", no app error), so the container is being killed under memory pressure
+Fix:        POST /render now answers 202 with a job id and GET /jobs/<id> is polled; ffmpeg upscale is async and niced; render scale lowered to 0.35 (frames upscaled by ffmpeg to 1080 wide)
+Decision:   try smaller render before asking for a bigger Render plan; plan upgrade is the fallback
