@@ -6394,6 +6394,53 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_media_posts ADD COLUMN IF NOT EXISTS loop_links jsonb NOT NULL DEFAULT '[]'::jsonb`,
     ],
   },
+  {
+    // 17 Dec 2026, Jason (Slack 1797361923.016159, DW-1797354599510-7AJX): media over 25 MB lives in a private bucket
+    // (bytes only); this table is the record of each object. A linked object is immutable, nothing is ever deleted
+    // from the table. New table and one new column, nothing changed or dropped.
+    id: 246,
+    name: 'engine_media_objects (big media in a private bucket)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_media_objects (
+         object_id       text PRIMARY KEY,
+         provider        text NOT NULL CHECK (provider IN ('r2','b2','test')),
+         bucket          text NOT NULL,
+         object_key      text NOT NULL UNIQUE,
+         file_name       text NOT NULL,
+         content_type    text NOT NULL,
+         size_bytes      bigint NOT NULL CHECK (size_bytes > 0),
+         declared_sha256 text,
+         verified_sha256 text,
+         upload_id       text,
+         part_size       integer NOT NULL,
+         status          text NOT NULL CHECK (status IN ('pending','uploaded','linked','expired','rejected')),
+         uploader_id     text NOT NULL,
+         asset_id        text REFERENCES engine_file_assets(asset_id),
+         evidence_id     text,
+         created_at      timestamptz NOT NULL DEFAULT now(),
+         uploaded_at     timestamptz,
+         linked_at       timestamptz,
+         linked_by       text,
+         expired_at      timestamptz,
+         reject_reason   text
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_media_objects_status ON engine_media_objects (status, created_at)`,
+      `CREATE OR REPLACE FUNCTION engine_media_objects_guard() RETURNS trigger AS $$
+       BEGIN
+         IF TG_OP = 'DELETE' THEN
+           RAISE EXCEPTION 'engine_media_objects rows are never deleted';
+         END IF;
+         IF OLD.status = 'linked' THEN
+           RAISE EXCEPTION 'a linked media object is immutable';
+         END IF;
+         RETURN NEW;
+       END $$ LANGUAGE plpgsql`,
+      `DROP TRIGGER IF EXISTS engine_media_objects_guard ON engine_media_objects`,
+      `CREATE TRIGGER engine_media_objects_guard BEFORE UPDATE OR DELETE ON engine_media_objects
+         FOR EACH ROW EXECUTE FUNCTION engine_media_objects_guard()`,
+      `ALTER TABLE engine_file_assets ADD COLUMN IF NOT EXISTS bucket_object_id text`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

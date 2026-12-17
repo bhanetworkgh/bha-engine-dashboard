@@ -265,6 +265,13 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:file-assets failed."; exit 1; }
           if grep -q 'part 2 skipped' file-assets.log; then echo "::error::test:file-assets skipped its database half."; exit 1; fi
           grep -q '13. registering, linking and labelling an EV- record leaves the evidence record exactly as it was' file-assets.log || { echo "::error::test:file-assets did not reach its database checks."; exit 1; }
+      # Big media (17 Dec 2026, Jason's design of 15 Dec, LOOP-1797355179007-NUX1): T1 to T4 against an in-process S3 stand-in.
+      - name: test:big-media (database half must run)
+        run: |
+          npm run test:big-media 2>&1 | tee big-media.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:big-media failed."; exit 1; }
+          if grep -q 'part 2 skipped' big-media.log; then echo "::error::test:big-media skipped its database half."; exit 1; fi
+          grep -q 'T4 at 29 days' big-media.log || { echo "::error::test:big-media did not reach T4."; exit 1; }
       # BEFG point 1 (6 Dec 2026, Jason's NNNO ruling, DW-1796484756083-375E): the Stripe to ledger rail, a repeat
       # answered as a duplicate and a forged or stale signature refused, runs on every push against the job's database.
       - name: test:stripe-ledger (database)

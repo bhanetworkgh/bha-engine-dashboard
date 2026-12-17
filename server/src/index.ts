@@ -151,6 +151,7 @@ import * as codeCheckWatch from './codeCheckWatch';
 import * as sopCheck from './sopCheck';
 import * as approvedGaps from './approvedGaps';
 import * as fileAssets from './fileAssets';
+import * as bigMedia from './bigMedia';
 import * as watchSupervisor from './watchSupervisor';
 import * as codeCheckTools from './mcp/codeCheckTools';
 import * as codeCheckDraft from './codeCheckDraft';
@@ -229,6 +230,17 @@ async function assetCall(run: () => Promise<{ written: boolean; message: string 
     return { ...r, inserted: 0, updated: r.written ? 1 : 0, unchanged: r.written ? 0 : 1 };
   } catch (e) {
     if (e instanceof fileAssets.AssetError) throw new systemFeeds.FeedError(e.status, `${e.reason}: ${e.message}`);
+    throw e;
+  }
+}
+
+/** A big-media call on an engine route: a refusal is the status its rule names, with nothing written. */
+async function bigMediaCall(run: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
+  try {
+    const r = await run();
+    return { ...r, inserted: 0, updated: 1, unchanged: 0 };
+  } catch (e) {
+    if (e instanceof bigMedia.BigMediaError) throw new systemFeeds.FeedError(e.status, `${e.reason}: ${e.message}`);
     throw e;
   }
 }
@@ -1363,6 +1375,49 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         store: async (b) => assetCall(() => fileAssets.register(b as unknown as fileAssets.RegisterInput, { via: 'engine:/api/engine/assets', dry_run: b.dry_run === true })),
         describe: (r) => String(r.message ?? '').slice(0, 400),
         hint: 'POST { slack_file | drive_file | evidence_id, loop_ids, uploader_id, requester_user_id, rack_id?, plant_ids?, vantage?, captured_on?, note?, caption?, mirror_evidence_id?, label_message_link?, dry_run? }.',
+      },
+      /** Big media above the evidence store's 25 MB, in a private bucket (bigMedia.ts, 17 Dec 2026). */
+      '/api/engine/media-upload/begin': {
+        kind: 'file_assets',
+        store: async (b) => bigMediaCall(() => bigMedia.begin(b as unknown as bigMedia.BeginInput)),
+        describe: (r) => String(r.message ?? r.status ?? '').slice(0, 400),
+        hint: 'POST { file_name, content_type?, size_bytes, sha256?, requester_user_id }. 25 MB to 500 MB; answers a presigned URL per part.',
+      },
+      '/api/engine/media-upload/resume': {
+        kind: 'file_assets',
+        store: async (b) => bigMediaCall(() => bigMedia.resume(String(b.object_id))),
+        describe: (r) => String(r.message ?? r.status ?? '').slice(0, 400),
+        hint: 'POST { object_id }. Fresh part URLs for the parts the bucket does not hold yet.',
+      },
+      '/api/engine/media-upload/complete': {
+        kind: 'file_assets',
+        store: async (b) => bigMediaCall(() => bigMedia.complete(String(b.object_id))),
+        describe: (r) => String(r.message ?? r.status ?? '').slice(0, 400),
+        hint: 'POST { object_id }. Joins the parts, reads the object back and checks the checksum.',
+      },
+      '/api/engine/media-upload/from-slack': {
+        kind: 'file_assets',
+        store: async (b) => bigMediaCall(() => bigMedia.fromSlack(b as unknown as bigMedia.FromSlackInput)),
+        describe: (r) => String(r.message ?? r.status ?? '').slice(0, 400),
+        hint: 'POST { slack_file, requester_user_id }. Streams a Slack file into the bucket server-side.',
+      },
+      '/api/engine/media-upload/link': {
+        kind: 'file_assets',
+        store: async (b) => bigMediaCall(() => bigMedia.link(b as unknown as bigMedia.LinkInput)),
+        describe: (r) => String(r.message ?? r.status ?? '').slice(0, 400),
+        hint: 'POST { object_id, asset_id, requester_user_id }. Needs the asset caption and its text EV; immutable after.',
+      },
+      '/api/engine/media-upload/signed-link': {
+        kind: 'file_assets',
+        store: async (b) => bigMediaCall(() => bigMedia.signedLink(String(b.object_id), b.ttl_s === undefined ? undefined : Number(b.ttl_s))),
+        describe: (r) => String(r.message ?? r.status ?? '').slice(0, 400),
+        hint: 'POST { object_id, ttl_s? }. A read link, 5 minutes at most.',
+      },
+      '/api/engine/media-upload/list': {
+        kind: 'file_assets',
+        store: async (b) => bigMediaCall(() => bigMedia.list(typeof b.status === 'string' ? b.status : undefined).then((rows) => ({ objects: rows, message: `${rows.length} objects` }))),
+        describe: (r) => String(r.message ?? r.status ?? '').slice(0, 400),
+        hint: 'POST { status? }. The records, never the bytes.',
       },
       '/api/engine/assets/drive-folder': {
         kind: 'file_assets',
@@ -4234,6 +4289,17 @@ async function boot(): Promise<void> {
     };
     setTimeout(tick, 180_000).unref();
     setInterval(tick, 60 * 60_000).unref();
+  }
+
+  {
+    const tick = () => {
+      gateTimers.beat('big media sweep');
+      void bigMedia.sweep()
+        .then((r) => { if (r.expired.length || r.failed.length) console.log(`  big media: expired ${r.expired.length}, failed ${r.failed.length}`); })
+        .catch((e: unknown) => console.error(`  big media: sweep failed: ${e instanceof Error ? e.message : String(e)}`));
+    };
+    setTimeout(tick, 240_000).unref();
+    setInterval(tick, 6 * 60 * 60_000).unref();
   }
 
   // 11 Dec 2026 (VR1E): the nudge-lane retry sweep. A scheduled check, not a promise: it replays only saved records.
