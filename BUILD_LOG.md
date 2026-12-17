@@ -18121,3 +18121,10 @@ Files:      server/src/mediaIntake.ts (new), server/src/bigMedia.ts (intake flag
 Problem:    big media refused files under 25 MB (use_evidence_store), and a file with no named loop had no home. Slack events carry no dashboard key, and this server has no Slack signing secret.
 Fix:        An intake flag (never on the agent door) lets small files into the bucket; a file naming no loop goes on catch-all loop LOOP-1797511169586-S2ZV. Migration 247 adds slack_file, slack_channel and intake to engine_media_objects, a unique index so one Slack file is stored once, and engine_media_intake_channels (the watch list is a row, not a deploy). Stored objects stay uploaded, never linked: approved for posts still needs a caption and text EV. Slack signature stays checked in n8n Bays — Front Door, which forwards to the new x-dashboard-key route.
 Decision:   Watched = builder log channels (read from Codex logs), channels in the table (vFarm, Media) and the sandbox. Image and video only, from a person with a profile. test:media-intake 10 checks, big-media and big-media-agent still pass.
+
+## 2026-12-17 14:20 — Media Twin video posting: state at close of session
+Intent:     add a video path (Reels, Stories, X, LinkedIn) to n8n "Media Twin — Post Approved Draft" (LrGUp6yfln0R8clK)
+Files:      none in this repo; n8n draft only
+Problem:    none yet; the Meta, X and LinkedIn video nodes are not proven and the clip has no permanent public link
+Fix:        not built. Draft (unpublished) holds the earlier Instagram Reel nodes plus a new "Check Meta Permissions" node. Its "Account check" node group was dropped by the update and needs restoring
+Decision:   restore point is the published version 627fe431-1ce9-4be2-9899-23cd7e1e243f, which is unchanged. Meta permissions confirmed on the system-user credential (instagram_content_publish, pages_manage_posts and others), check-mode run 162925 on TEST draft MTP-1797508428517-6W41, nothing posted. Next: copy clips to R2 (needs a dashboard from-URL ingest route), then Reels and Stories, X chunked upload, LinkedIn video, one real test after Approve.
