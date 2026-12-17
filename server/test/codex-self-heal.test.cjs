@@ -47,4 +47,9 @@ assert.equal(h.decide({ ...base(), review_at: '2026-12-15T09:00:00Z' }).code, 'r
 assert.equal(h.decide({ ...base(), log_pending: false }).code, 'log_not_pending');
 assert.equal(h.decide({ ...base(), attempts_used: 3 }).code, 'budget_spent');
 ok('every safety stop is named: outside class, review missing or older than the transcript, log no longer pending, budget spent');
+
+const et = h.escalationText('K1', { reason: 'The key is still wrong.', submission: 'SUB-1', code: 'probe_failing', trace: { failed_run: '161000' } });
+assert.match(et, /needs the architect/); assert.match(et, /SUB-1/); assert.match(et, /probe_failing/); assert.match(et, /161000/);
+assert.match(h.escalationText(null, { reason: 'x', submission: 'S2' }), /outside K1\/K2/);
+ok('a stop is escalated to Genie with the trace (class, stop code, reason, failed run)');
 console.log(`${n} checks passed`);
