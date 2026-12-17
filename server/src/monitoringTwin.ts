@@ -566,6 +566,54 @@ export function roverVerdict(row: RoverStateRow | null | undefined, now: number)
 }
 
 /**
+ * Rover pass failure thresholds (17 Dec 2026, Destiny: Kavin's 10 Nov thresholds "wired as written",
+ * TH2G / DW-1795727234970-X1EN). Read from a rover's own finished passes (`rover_passes`), whatever
+ * their age, newest last once sorted. A failed pass is one vFarm marks `status: 'failed'` (stalled,
+ * aborted or no_movement end it); a pass still running is not judged.
+ *   - 1 failed pass (the newest): an advisory shown on the twin, never an incident;
+ *   - 2 failed in a row, or 3 or more failed of the last 8, or `needs_manual_check` still set on the
+ *     next pass (the newest two passes both carry it): an incident;
+ *   - an open one clears only after 2 clean passes in a row (complete, no manual check).
+ * Replayed pass by pass from the oldest, so "still open" is a fact of the history and not stored state.
+ * Pure: no database, no network.
+ */
+export const ROVER_PASS_RULE = { advisory_failed: 1, incident_in_a_row: 2, incident_of_last: 3, window: 8, clear_clean_in_a_row: 2 } as const;
+export type RoverPassRow = { id?: unknown; status?: unknown; started_at?: unknown; ended_at?: unknown; needs_manual_check?: unknown };
+export type RoverPassVerdict = { state: 'none' | 'advisory' | 'incident'; fault: { metric: string; detail: string; value: number | null } | null; advisory: string | null; why: string };
+export function roverPassVerdict(passes: RoverPassRow[] | null | undefined): RoverPassVerdict {
+  const t = (p: RoverPassRow) => Date.parse(String(p.started_at ?? p.ended_at ?? ''));
+  const done = (passes ?? [])
+    .filter((p) => (p.status === 'complete' || p.status === 'failed') && Number.isFinite(t(p)))
+    .sort((a, b) => t(a) - t(b));
+  if (!done.length) return { state: 'none', fault: null, advisory: null, why: 'no finished rover pass is held' };
+  const R = ROVER_PASS_RULE;
+  const failed = (p: RoverPassRow) => p.status === 'failed';
+  const manual = (p: RoverPassRow) => p.needs_manual_check === true;
+  let open: string | null = null;
+  let clean = 0;
+  for (let i = 0; i < done.length; i++) {
+    const win = done.slice(Math.max(0, i + 1 - R.window), i + 1);
+    const p = done[i];
+    let trigger: string | null = null;
+    const lastN = done.slice(Math.max(0, i + 1 - R.incident_in_a_row), i + 1);
+    if (lastN.length === R.incident_in_a_row && lastN.every(failed)) trigger = `${R.incident_in_a_row} failed passes in a row`;
+    else if (win.filter(failed).length >= R.incident_of_last) trigger = `${win.filter(failed).length} failed passes in the last ${win.length}`;
+    else if (i > 0 && manual(done[i - 1]) && manual(p)) trigger = 'needs_manual_check still set at the next pass';
+    if (trigger) { open = trigger; clean = 0; continue; }
+    if (open) {
+      if (!failed(p) && !manual(p)) { clean++; if (clean >= R.clear_clean_in_a_row) { open = null; clean = 0; } } else clean = 0;
+    }
+  }
+  const newest = done[done.length - 1];
+  if (open) {
+    const win = done.slice(-R.window);
+    return { state: 'incident', fault: { metric: 'pass_failures', detail: `${open} (${win.filter(failed).length} failed of the last ${win.length}); clears after ${R.clear_clean_in_a_row} clean passes in a row.`, value: win.filter(failed).length }, advisory: null, why: open };
+  }
+  if (failed(newest)) return { state: 'advisory', fault: null, advisory: 'The newest rover pass failed. One failed pass is an advisory; 2 in a row opens an incident.', why: '1 failed pass' };
+  return { state: 'none', fault: null, advisory: null, why: 'no rover pass threshold is crossed' };
+}
+
+/**
  * Each rover's newest rover_state row on one farm with the verdict the twin judges it by (3 Dec 2026, APA3:
  * CST's topology read the sleeping rover as offline). `GET /api/engine/rover-state?farm_id=` serves it, so
  * CST asks this one rule instead of keeping a second copy of it.
@@ -648,6 +696,25 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
       await db.query('ROLLBACK TO SAVEPOINT rover_state');
       console.log(`[monitoring-twin] rover_state not read: ${(e as Error).message}`);
     }
+    // Each rover's finished passes, for the failure thresholds (17 Dec 2026). Read on its own too.
+    const roverPasses = new Map<string, RoverPassRow[]>();
+    await db.query('SAVEPOINT rover_passes');
+    try {
+      const ps = await db.query<{ farm_id: string; device_id: string; row: RoverPassRow }>(
+        `SELECT farm_id, coalesce(row->>'device_id', device_id, source_id) AS device_id, row FROM (
+           SELECT farm_id, device_id, source_id, row, row_number() OVER (PARTITION BY farm_id, coalesce(row->>'device_id', device_id) ORDER BY row->>'started_at' DESC) AS rn
+             FROM engine_vfarm_history WHERE section = 'rover_passes' AND gone_at IS NULL AND farm_id IS NOT NULL) x
+          WHERE rn <= 30`,
+      );
+      for (const r of ps.rows) {
+        const k = `${r.farm_id}|${r.device_id}`;
+        (roverPasses.get(k) ?? roverPasses.set(k, []).get(k)!).push(r.row);
+      }
+      await db.query('RELEASE SAVEPOINT rover_passes');
+    } catch (e) {
+      await db.query('ROLLBACK TO SAVEPOINT rover_passes');
+      console.log(`[monitoring-twin] rover_passes not read: ${(e as Error).message}`);
+    }
     const faults: Fault[] = [];
     const unlistedFarms = new Set<string>();
     const goneDevices = new Set<string>();
@@ -688,6 +755,10 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
         const rover = d.gone || f.unlisted || feedSilent ? null : roverState.has(`${f.farm_id}|${d.device_id}`) ? roverVerdict(roverState.get(`${f.farm_id}|${d.device_id}`), now) : null;
         if (rover?.fault) {
           faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'rover_pass', metric: rover.fault.metric, severity: 'warning', detail: rover.fault.detail, value: rover.fault.value, min: null, max: null, stage: st?.stage?.stage ?? null, synthetic: f.synthetic });
+        }
+        const passV = d.gone || f.unlisted || feedSilent ? null : roverPassVerdict(roverPasses.get(`${f.farm_id}|${d.device_id}`));
+        if (passV?.fault) {
+          faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'rover_pass', metric: passV.fault.metric, severity: 'warning', detail: passV.fault.detail, value: passV.fault.value, min: null, max: null, stage: st?.stage?.stage ?? null, synthetic: f.synthetic });
         }
         if (state === 'OFFLINE' && !rover?.decides) {
           faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'offline', metric: null, severity: 'warning', detail: (d.status ?? '').trim().toLowerCase() === 'offline' ? `vFarm reports it offline${age !== null ? ` (last seen ${Math.round(age / 60)} min before vFarm looked)` : ''}.` : `No reading for ${Math.round((age ?? 0) / 60)} min when vFarm last looked (offline after ${THRESHOLDS.offline_s / 60} min).`, value: age, min: null, max: THRESHOLDS.offline_s, stage: st?.stage?.stage ?? null, synthetic: f.synthetic });
