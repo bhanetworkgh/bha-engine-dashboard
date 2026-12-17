@@ -17,6 +17,7 @@ import * as engineEvents from './engineEvents';
 import * as engineWrite from './engineWrite';
 import * as evidence from './evidence';
 import * as slack from './slack';
+import * as genieSlack from './genieSlack';
 
 export const RULE = {
   /** SOP: retry budget 3 attempts. */
@@ -25,6 +26,8 @@ export const RULE = {
   probe_passes: 3,
   probe_gap_s: 60,
   destiny: 'U0AEW3TBYH1',
+  /** Where ambiguous cases go for the architect (Genie), with the trace. */
+  escalation_channel: process.env.SELF_HEALING_CHANNEL || 'C0C3AGDQWDS',
 } as const;
 
 export type Class = 'K1' | 'K2';
@@ -129,13 +132,36 @@ async function existingRow(submission: string): Promise<{ id: number; fields: Re
   return r.rows.map((x) => ({ id: Number(x.id), fields: x.fields }));
 }
 
-async function notify(klass: Class | null, r: { outcome: string; reason: string; submission: string; builder?: string | null; code?: string }): Promise<void> {
+async function notify(klass: Class | null, r: { outcome: string; reason: string; submission: string; builder?: string | null; code?: string; trace?: unknown }): Promise<void> {
   const text = r.outcome === 'replayed' || r.outcome === 'noop_success'
     ? `Codex self-heal: the save for log ${r.submission} failed on a ${klass} infrastructure error and was replayed on its own. The row is in and the log is still pending Jason's approval. Nothing for you to do.`
     : `Codex self-heal stopped on log ${r.submission} (${r.code ?? r.outcome}): ${r.reason} A person needs to look.`;
   const to = new Set<string>([RULE.destiny]);
   if (r.builder && /^[UW][A-Z0-9]{6,}$/.test(r.builder) && (r.outcome === 'replayed' || r.outcome === 'noop_success')) to.add(r.builder);
   await Promise.all([...to].map((u) => slack.dm(u, text).catch(() => null)));
+  if (r.outcome === 'stopped') await escalateToGenie(klass, r).catch(() => null);
+}
+
+/** Pure: the escalation text, with the trace the SOP asks the architect to receive. */
+export function escalationText(klass: Class | null, r: { reason: string; submission: string; code?: string; trace?: unknown }): string {
+  return [
+    `*Codex self-heal needs the architect* — log \`${r.submission}\``,
+    `Class: ${klass ?? 'outside K1/K2'} · stop: ${r.code ?? 'unknown'}`,
+    r.reason,
+    r.trace ? `Trace: \`${JSON.stringify(r.trace).slice(0, 1500)}\`` : '',
+    'Nothing was replayed or changed beyond what the trace shows. The log stays pending. SOP d4db78f8.',
+  ].filter(Boolean).join('\n');
+}
+
+/** SOP: a safety stop is escalated to the architect with the trace. Never able to fail the stop itself. */
+async function escalateToGenie(klass: Class | null, r: { reason: string; submission: string; code?: string; trace?: unknown }): Promise<void> {
+  const text = escalationText(klass, r);
+  const res = await genieSlack.postAsGenie(RULE.escalation_channel, text, [{ type: 'section', text: { type: 'mrkdwn', text } }], undefined, { guarded: true });
+  await engineEvents.record({
+    event_type: res.ok ? 'codex_self_heal_escalated' : 'codex_self_heal_escalation_failed', subject_id: r.submission, lane: 'BAYS', actor: 'codex-self-heal',
+    detail: { code: r.code ?? null, klass, channel: RULE.escalation_channel, ...(res.ok ? { ts: res.ts } : { error: res.error }) },
+    dedupe_key: `codex_self_heal_escalated:${r.submission}:${r.code ?? 'x'}:${Date.now()}`,
+  }).catch(() => null);
 }
 
 export async function run(input: RunInput): Promise<RunResult> {
@@ -162,7 +188,7 @@ export async function run(input: RunInput): Promise<RunResult> {
 
   if (decision.action === 'stop') {
     await engineEvents.record({ event_type: 'codex_self_heal_stopped', subject_id: submission, lane: 'BAYS', actor: 'codex-self-heal', source_ref: input.failed_run ?? null, detail: { ...trace, code: decision.code }, dedupe_key: `codex_self_heal_stopped:${submission}:${decision.code}:${used}` });
-    await notify(klass, { outcome: 'stopped', reason: decision.reason, submission, code: decision.code });
+    await notify(klass, { outcome: 'stopped', reason: decision.reason, submission, code: decision.code, trace });
     return { ok: false, outcome: 'stopped', klass, attempts: used, reason: decision.reason, code: decision.code, decision, raise: true, message: `Not replayed (${decision.code}): ${decision.reason} Escalated with the trace.` };
   }
 
@@ -179,7 +205,7 @@ export async function run(input: RunInput): Promise<RunResult> {
       const msg = e instanceof Error ? e.message : String(e);
       await engineEvents.record({ event_type: 'codex_self_heal_stopped', subject_id: submission, lane: 'BAYS', actor: 'codex-self-heal', detail: { ...trace, code: 'replay_failed', error: msg.slice(0, 400), attempt: used + 1 }, dedupe_key: `codex_self_heal_stopped:${submission}:replay_failed:${used + 1}` });
       const left = RULE.max_attempts - (used + 1);
-      if (left <= 0) await notify(klass, { outcome: 'stopped', reason: `The replay failed ${RULE.max_attempts} times; last error: ${msg.slice(0, 200)}`, submission, code: 'budget_spent' });
+      if (left <= 0) await notify(klass, { outcome: 'stopped', reason: `The replay failed ${RULE.max_attempts} times; last error: ${msg.slice(0, 200)}`, submission, code: 'budget_spent', trace });
       return { ok: false, outcome: 'replay_failed', klass, attempts: used + 1, reason: msg.slice(0, 400), code: 'replay_failed', decision, raise: left <= 0, message: `Replay attempt ${used + 1} failed: ${msg.slice(0, 200)}. ${left > 0 ? `${left} attempt(s) left; call again after the backoff.` : 'Budget spent; escalated.'}` };
     }
   }
@@ -191,7 +217,7 @@ export async function run(input: RunInput): Promise<RunResult> {
   if (after.length !== 1) {
     const reason = `Read-back found ${after.length} rows for ${submission}; expected exactly one.`;
     await engineEvents.record({ event_type: 'codex_self_heal_stopped', subject_id: submission, lane: 'BAYS', actor: 'codex-self-heal', detail: { ...trace, code: 'readback_failed', rows: after.length }, dedupe_key: `codex_self_heal_stopped:${submission}:readback:${used}` });
-    await notify(klass, { outcome: 'stopped', reason, submission, code: 'readback_failed' });
+    await notify(klass, { outcome: 'stopped', reason, submission, code: 'readback_failed', trace });
     return { ok: false, outcome: 'stopped', klass, attempts: used + 1, reason, code: 'readback_failed', decision, row_id: rowId, raise: true, message: reason };
   }
 
