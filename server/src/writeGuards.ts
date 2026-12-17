@@ -188,7 +188,7 @@ export const WRITABLE: Record<string, WritableKind> = {
       { name: 'assignee_default', applies_to: 'create', does: `A blank assignee, or Bays (${BAYS_ID}), falls to the lane owner; only a lane with no owner falls to Destiny. Bays is never an assignee.` },
       { name: 'lane_owner_gate', applies_to: 'create', does: 'A loop is assigned to its lane owner. An assignee who is not the lane owner becomes the working_builder (unless working_builder is already set) and the lane owner becomes the assignee (Jason, 2 Dec 2026). confirmed_assignee: true keeps the named assignee instead, for an explicit override.' },
       { name: 'duplicate_gate', applies_to: 'create', does: `The new What is scored against the assignee’s open loops — tokens over 2 characters less stopwords, the higher of Jaccard and containment; a candidate counts when the score is at least ${DUPLICATE_THRESHOLD} and it shares at least ${DUPLICATE_MIN_SHARED} meaningful words or scores at least ${DUPLICATE_STRONG_SCORE}; top ${DUPLICATE_MAX}. Any survivor is refused (possible_duplicate) unless confirmed_new is true. Nothing is written.` },
-      { name: 'update_permission', applies_to: 'create and update', does: `requester_user_id is required on update, archive and delete. ${ADMIN_IDS.join(' and ')} may change any loop; anyone else only a loop assigned to them, or an unassigned one.` },
+      { name: 'update_permission', applies_to: 'create and update', does: `requester_user_id is required on update, archive and delete. ${ADMIN_IDS.join(' and ')} may change any loop; anyone else only a loop assigned to them, one where they are the working_builder, or an unassigned one.` },
       { name: 'loop_id_shape', applies_to: 'create', does: 'loop_id is minted LOOP-<ms>-<4> when absent, and a supplied one must have that shape.' },
     ],
   },
@@ -717,15 +717,18 @@ export function loopPermission(row: mirror.LookupRow, requester: string | null |
     return refuse('not_permitted', '"requester_user_id" is required to change a loop: the Slack id of the person asking, so the Tools Router’s permission rule can be applied. Nothing was written.', checks);
   }
   const assignee = str(row.fields['Assignee Slack User ID']);
-  const ok = ADMIN_IDS.includes(who) || !assignee || assignee === who;
+  // 17 Dec 2026, Jason on 6XOM: the loop's working builder (set by the lane-owner rule) may update it too, so a
+  // builder doing the work is not refused because the lane owner is the assignee.
+  const working = str(row.fields.working_builder);
+  const ok = ADMIN_IDS.includes(who) || !assignee || assignee === who || working === who;
   if (!ok) {
     checks.push({ guard: 'update_permission', result: 'fail', note: `${who} is not an admin and the loop is ${assignee}’s` });
-    return refuse('not_permitted', `${who} may not change ${str(row.fields.loop_id) || `row ${row.id}`}: it is assigned to ${assignee}, and only the assignee or an admin (${ADMIN_IDS.join(', ')}) can change it. Nothing was written.`, checks, {
+    return refuse('not_permitted', `${who} may not change ${str(row.fields.loop_id) || `row ${row.id}`}: it is assigned to ${assignee}, and only the assignee, the working builder or an admin (${ADMIN_IDS.join(', ')}) can change it. Nothing was written.`, checks, {
       assignee_user_id: assignee,
       requester_user_id: who,
     });
   }
-  checks.push({ guard: 'update_permission', result: 'pass', note: ADMIN_IDS.includes(who) ? 'admin' : assignee ? 'assignee' : 'unassigned loop' });
+  checks.push({ guard: 'update_permission', result: 'pass', note: ADMIN_IDS.includes(who) ? 'admin' : assignee === who ? 'assignee' : working === who ? 'working builder' : 'unassigned loop' });
   return null;
 }
 
