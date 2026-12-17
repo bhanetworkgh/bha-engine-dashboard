@@ -18129,6 +18129,12 @@ Problem:    The 4BEE forced self-heal replay (run 162750) wrote Codex row 636, S
 Fix:        Row 636 deleted with delete_codex_log (audit 16712, no pay rows); row 637's day fields set to 1 of 1 and Log Class rewritten so paySuggest.annotate ran again: Full day (100%). sameDay.dayKey now returns null for a test row (Submission ID or Session Url TEST-…, test or Fixture true), so a test row never owns a day. refresh_review_card takes not_extra: the extra-log header and banner come off and the review's verdict, reason, red flags, improvement prompt and action required go back on, with verdict_note as a correction note (reviewCard.notExtraCard, reviewSections, pure). same-day test added to CI's unit job.
 Decision:   The card is repaired in place from the Codex row's own Layer 1 text, never rewritten from memory. Local build could not run (no node_modules, registry blocked); CI is the gate.
 
+## 2026-12-17 20:00 — clearer proof-type card, nudge and after-approval ask
+Intent:     Jason (#bha-log-reviews) asked whether the proof-type card and nudge are clear to a builder; Destiny said to name the session and a fixed answer shape in both.
+Files:      server/src/proofWatch.ts, server/src/approvedGaps.ts, server/test/approved-gaps.test.cjs
+Problem:    The card named the missing parts with no answer format, and the nudge never named the session or asked for earlier work (new or relog).
+Fix:        Card, channel nudge, DM pointer and the after-approval ask now name the Codex id and session date and give one shape: `proof type: live_natural|test_forced` plus the EV- or PR id per claim; earlier work as `new` or `relog` with the earlier Codex id. Reply parser unchanged.
+Decision:   Wording only, no field or flow changes.
 ## 2026-12-17 18:00 — A loop's working builder may update it
 Intent:     Jason on 6XOM (C0ASMPYQLG3 thread 1790075827.081689, reply 1797517548.039069): loop owner and Genie must be able to update_record without the "assigned to Jegan" refusal. Kavin (working builder) was refused on 6XOM on 17 Dec.
 Files:      server/src/writeGuards.ts (loopPermission), server/test/loop-permission.test.cjs, package.json, .github/workflows/ci.yml

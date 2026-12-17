@@ -76,7 +76,7 @@ export function markCard(blocks: Block[], rowId: string, proofType: string | nul
   const note = nudged ? ` Nudged by ${payNote.DECIDERS[nudged.by] ?? nudged.by} at ${nudged.at.slice(0, 16).replace('T', ' ')} UTC; the builder's reply in their log channel is written onto the log.` : '';
   return [
     ...base,
-    { type: 'section', block_id: MISSING_ID, text: { type: 'mrkdwn', text: `*Proof type missing for this log.* It names neither test_forced nor live_natural on the record.${note}` } },
+    { type: 'section', block_id: MISSING_ID, text: { type: 'mrkdwn', text: `*Proof type missing for this log.* It names neither test_forced nor live_natural on the record. Answer shape asked of the builder: \`proof type: live_natural\` or \`proof type: test_forced\`, plus the EV- or PR id that backs it. Earlier work (new or relog, and the earlier Codex id) is asked separately.${note}` } },
     { type: 'actions', block_id: NUDGE_ID, elements: [{ type: 'button', action_id: 'engine_approval_approve', text: { type: 'plain_text', text: nudged ? 'Nudge again' : 'Nudge for proof type' }, value: `${PREFIX}${rowId}` }] },
   ];
 }
@@ -156,12 +156,18 @@ export async function cardSweep(opts: { dry?: boolean } = {}): Promise<CardPass>
 
 /* ------------------------------------------------------------- the nudge */
 
+export function sessionLabel(f: Obj): string {
+  const d = str(f['Timestamp']) || str(f['Processed At']);
+  return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : 'date not recorded';
+}
+
 export function nudgeText(builder: string, f: Obj): string {
   const id = str(f['Codex Entry ID']) || str(f['Submission ID']);
   return [
-    `<@${builder}> Jason is reviewing your log ${id} (${logUrl(f)}) and it has no proof type on the record yet.`,
-    'Reply in this thread with `proof type: live_natural` or `proof type: test_forced`, and the proof beside it (a link, an execution or commit id, an EV- or INC- id). Bays writes your answer onto the log.',
-    'live_natural is a real run on the production path; test_forced is a test you set up. Not sure which? Say what you ran and where.',
+    `<@${builder}> Jason is reviewing your log ${id} (${logUrl(f)}) for the session on ${sessionLabel(f)}, and it has no proof type on the record yet.`,
+    `Reply in this thread in this shape: \`proof type for ${id} (session ${sessionLabel(f)}): live_natural\` or \`test_forced\`, then the EV- or PR id that backs it. If the log has several claims, give one line per claim.`,
+    'live_natural is a real run on the production path; test_forced is a test you set up. Not sure which? Say what you ran and where. Bays writes your answer onto the log.',
+    `Earlier work is asked separately: say \`new\` or \`relog\`, and for a relog the earlier Codex id.`,
   ].join('\n\n');
 }
 
@@ -206,7 +212,7 @@ export async function decide(input: { id: string; decision: 'approve' | 'deny'; 
     return { status: 200, body: { ok: false, reason: 'slack_refused', raise: true, message: `Post refused: ${String(post.error)}` } };
   }
   const link = permalink(channel, String(post.ts));
-  const dm = await slack.dm(builder, `Jason needs the proof type on your log ${id}. Answer here, in your log channel's thread: ${link}`);
+  const dm = await slack.dm(builder, `Jason needs the proof type on your log ${id} (session ${sessionLabel(f)}): live_natural or test_forced plus the EV- or PR id. Answer in your log channel's thread: ${link}`);
   await query(`UPDATE engine_events SET detail = detail || $2::jsonb, source_ref = $3 WHERE id = $1`, [claim.id, JSON.stringify({ ts: String(post.ts), dm: dm.ok ? 'sent' : dm.detail }), link]);
   // Redraw the card so Jason sees the nudge went.
   const ts = str(f['Review Card TS']);
