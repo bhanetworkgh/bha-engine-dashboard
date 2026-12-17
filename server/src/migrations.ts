@@ -6441,6 +6441,26 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_file_assets ADD COLUMN IF NOT EXISTS bucket_object_id text`,
     ],
   },
+  {
+    id: 247,
+    name: 'media intake: every builder image and video goes to the bucket',
+    statements: [
+      // Where a stored object came from. A Slack file is stored once, whatever number of events name it.
+      `ALTER TABLE engine_media_objects ADD COLUMN IF NOT EXISTS slack_file text`,
+      `ALTER TABLE engine_media_objects ADD COLUMN IF NOT EXISTS slack_channel text`,
+      `ALTER TABLE engine_media_objects ADD COLUMN IF NOT EXISTS intake boolean NOT NULL DEFAULT false`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_media_objects_slack_file ON engine_media_objects (slack_file) WHERE slack_file IS NOT NULL AND status IN ('pending','uploaded','linked')`,
+      // The channels the listener watches: a row, never a deploy.
+      `CREATE TABLE IF NOT EXISTS engine_media_intake_channels (
+         channel_id text PRIMARY KEY,
+         label      text,
+         kind       text NOT NULL DEFAULT 'builder_log' CHECK (kind IN ('builder_log','vfarm','media','sandbox','other')),
+         active     boolean NOT NULL DEFAULT true,
+         added_by   text,
+         added_at   timestamptz NOT NULL DEFAULT now()
+       )`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
