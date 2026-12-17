@@ -110,4 +110,29 @@ ok('shares read as percentages of a day, redrawn from the numbers so an old stor
   assert.deepEqual(c.closedHoldMissing(['proof_type'], ['proof_type', ' ']), ['proof_type'], 'no repeats, no blanks');
   ok('a log whose Layer 0 row is already closed completes from what its Codex row lists and the answers given');
 }
+{
+  const extra = [
+    { type: 'header', text: { type: 'plain_text', text: ':clipboard: Extra log of the day: review' } },
+    sec(':calendar: *Extra log: log 2 of 2 today by <@U1>* (2026-12-17, UTC date). It is paid 0% of its own.'),
+    sec('*Session:*\nSelf-heal'),
+    sec('*Architecture Fit*\nfit'),
+    sec('*Suggested pay* (from this review, you decide on Approve)\nold'),
+    { type: 'actions', elements: [] },
+  ];
+  const f = { 'Layer1 Review ': 'Session Type\nBuild\n\nVerdict\nAligned & Moving the Needle\n\nReason\nAll four met.\n\nRed Flags\nNone.\n\nImprovement Prompt\nKeep going.\n\nAction Required\nJASON_SPOTCHECK\n\nPay Eligible: Yes' };
+  assert.equal(c.reviewSections(f['Layer1 Review ']).Verdict, 'Aligned & Moving the Needle');
+  const o = c.notExtraCard(extra, f, 'Not an extra log: a test row took the day.');
+  const j = JSON.stringify(o);
+  assert.ok(!/Extra log/.test(j), 'no extra-log header or banner is left');
+  assert.equal(o[0].text.text, '📋 Builder log review');
+  const at = o.findIndex((k) => /\*Verdict: Aligned/.test(String(k.text?.text ?? '')));
+  const fit = o.findIndex((k) => /Architecture Fit/.test(String(k.text?.text ?? '')));
+  assert.ok(at > 0 && at < fit, 'verdict sits before Architecture Fit');
+  assert.ok(j.includes('Completeness note') && j.includes('All four met.'));
+  const pay = o.findIndex((k) => /Suggested pay/.test(String(k.text?.text ?? '')));
+  const act = o.findIndex((k) => /Action Required: JASON_SPOTCHECK/.test(String(k.text?.text ?? '')));
+  assert.ok(act > fit && act < pay, 'red flags, prompt and action go back above the pay');
+  assert.throws(() => c.notExtraCard(card, f, ''), /not_extra_card|does not read as an extra log/);
+  ok('an extra-log card on the day\'s own log gets its normal header, verdict, reason and review sections back');
+}
 console.log(`review-card: ${n} passed`);

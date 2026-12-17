@@ -63,6 +63,11 @@ export function isMerged(fields: Obj | null | undefined): boolean {
 /** SQL for the Submission IDs of every merged log, for leaving their pay notes out of anything owed. */
 export const MERGED_SUBMISSIONS_SQL = `SELECT fields->>'Submission ID' FROM engine_codex_submissions WHERE fields->>'Merged Into Day' = 'true'`;
 
+/** A test row: its Submission ID or Session Url says TEST. Pure. */
+export function isTestRow(fields: Obj): boolean {
+  return /^TEST-/i.test(s(fields['Submission ID'])) || /\/TEST-/i.test(s(fields['Session Url'])) || fields.test === true || fields.Fixture === true;
+}
+
 /** The builder and date a log belongs to, or null when it is not in any day (no builder, no time, before the cutover, a report). */
 export function dayKey(fields: Obj | null | undefined): { builder: string; date: string } | null {
   if (!fields) return null;
@@ -70,6 +75,9 @@ export function dayKey(fields: Obj | null | undefined): { builder: string; date:
   const date = utcDate(fields.Timestamp) ?? utcDate(fields['Processed At']);
   if (!builder || !date || date < CUTOVER) return null;
   if (s(fields['Log Kind']).toLowerCase() === 'report') return null;
+  // A test row (a forced self-heal replay, TEST-…) never owns a day (17 Dec 2026, Destiny: TEST-4BEE-FORCED-K2-0,
+  // written under his id with the real date, made his real log an extra log at 0%).
+  if (isTestRow(fields)) return null;
   return { builder, date };
 }
 

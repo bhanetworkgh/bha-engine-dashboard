@@ -169,6 +169,7 @@ jobs:
       - run: npm run test:proof-promotion
       - run: npm run test:media-assets
       - run: npm run test:review-card
+      - run: node server/test/same-day.test.cjs
       - run: npm run test:monitoring-notify
       - run: npm run test:media-doctrine
       - run: npm run test:media-rewrite-sources

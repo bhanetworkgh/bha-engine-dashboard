@@ -279,10 +279,13 @@ export async function refreshPay(b: Obj): Promise<Obj> {
   // then the flags and the held text are cut short, then only the one line and a pointer to the dashboard remain.
   const shape = (x: Block[]) => x.map((k) => `${k.type}:${JSON.stringify(k).length}:${String(k.text?.text ?? '').slice(0, 40)}`);
   if (b.dry_run === true && b.shape === true) return { ok: true, dry_run: true, submission_id: id, size: JSON.stringify(m.blocks).length, shape: shape(m.blocks), rebuilt: shape(rebuild(m.blocks, sug, why)) };
-  let blocks = fitCard(m.blocks, sug, why, id);
+  // A card first drawn as an extra log of the day, on a log that is the day's own (17 Dec 2026, Destiny: a test row
+  // under his id took the day slot). The header and banner come off and the review's verdict and reason go back on.
+  const base = b.not_extra === true ? notExtraCard(m.blocks, f, String(b.verdict_note ?? '').trim()) : m.blocks;
+  let blocks = fitCard(base, sug, why, id);
   if (!blocks) throw new CardError('too_long', 'The rewritten card would be past Slack\'s size limit even with the shortest pay part; nothing was sent.');
   const verdict = String(b.verdict ?? '').trim();
-  if (verdict) blocks = withVerdict(blocks, verdict, String(b.verdict_note ?? '').trim());
+  if (verdict && b.not_extra !== true) blocks = withVerdict(blocks, verdict, String(b.verdict_note ?? '').trim());
   const line = sug && !sug.none ? paySuggest.lineFor(sug) : null;
   if (b.dry_run === true) return { ok: true, dry_run: true, submission_id: id, channel, ts, line, blocks_before: m.blocks.length, blocks_after: blocks.length };
   // The fallback text read back from Slack is rebuilt from the blocks and can pass Slack's limit (msg_too_long on
@@ -308,6 +311,49 @@ export function withVerdict(blocks: Block[], verdict: string, note: string): Blo
   const old = out.findIndex((k) => k.type === 'section' && typeof k.text?.text === 'string' && /^\*Completeness note\*/.test(k.text.text));
   if (old !== -1) out.splice(old, 1);
   if (note) out.splice(at + 1, 0, section(cap(`*Completeness note*\n${note}`, 2900)));
+  return out;
+}
+
+/** The review's own sections, by heading ("Verdict", "Reason", "Red Flags"...), from the Layer 1 text. Pure. */
+export function reviewSections(review: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of String(review ?? '').split(/\n\n(?=[A-Z][A-Za-z &/-]{2,40}\n)/)) {
+    const nl = part.indexOf('\n');
+    if (nl === -1) continue;
+    out[part.slice(0, nl).trim()] = part.slice(nl + 1).trim();
+  }
+  return out;
+}
+
+/**
+ * An extra-log card turned back into the day's own card (17 Dec 2026): the "Extra log of the day" header and banner
+ * are replaced by the normal header, the review's verdict and reason, and a correction note; the review's red flags,
+ * improvement prompt and action required go back above the suggested pay. Everything else is kept. Pure.
+ */
+export function notExtraCard(blocks: Block[], f: Obj, note: string): Block[] {
+  const out = blocks.map((k) => JSON.parse(JSON.stringify(k)) as Block);
+  const isExtra = (k: Block) => /Extra log/.test(String(k.text?.text ?? ''));
+  const head = out.findIndex((k) => k.type === 'header' && isExtra(k));
+  const banner = out.findIndex((k) => k.type === 'section' && isExtra(k));
+  if (head === -1 && banner === -1) throw new CardError('not_extra_card', 'The card does not read as an extra log, so there is nothing to undo; nothing was sent.');
+  const r = reviewSections(String(f['Layer1 Review '] ?? ''));
+  const verdict = r.Verdict || 'not stated';
+  const aligned = /^aligned/i.test(verdict);
+  const short = (t: string) => (t.length > 600 ? t.slice(0, 599) + '… _(shortened, full text in the Codex row)_' : t);
+  if (head !== -1) out[head] = { type: 'header', text: { type: 'plain_text', text: '📋 Builder log review' } };
+  const top: Block[] = [section(`${aligned ? ':white_check_mark:' : ':warning:'} *Verdict: ${cap(verdict, 200)}*`)];
+  if (note) top.push(section(cap(`*Completeness note*\n${note}`, 2900)));
+  if (r.Reason) top.push(section(cap(`*Reason*\n${short(r.Reason)}`, 2900)));
+  if (banner !== -1) out.splice(banner, 1);
+  // Verdict and reason sit where the normal card has them: after the session line, before Architecture Fit.
+  const fit = out.findIndex((k) => /^\*Architecture Fit\*/.test(String(k.text?.text ?? '')));
+  out.splice(fit === -1 ? Math.max(banner, 0) : fit, 0, ...top);
+  const tail: Block[] = [];
+  if (r['Red Flags']) tail.push(section(cap(`*Red Flags*\n${short(r['Red Flags'])}`, 2900)));
+  if (r['Improvement Prompt']) tail.push(section(cap(`:bulb: *Improvement Prompt*\n${short(r['Improvement Prompt'])}`, 2900)));
+  if (r['Action Required']) tail.push(section(`:large_yellow_circle: *Action Required: ${cap(r['Action Required'].split('\n')[0], 120)}*`));
+  const pay = out.findIndex((k) => /Suggested pay/.test(String(k.text?.text ?? '')));
+  if (tail.length) out.splice(pay === -1 ? out.length : pay, 0, ...tail);
   return out;
 }
 

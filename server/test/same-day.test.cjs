@@ -22,6 +22,7 @@ ok('nothing before the cutover is in a day', () => {
   assert.equal(sd.dayKey({ 'Builder User ID': 'U1', Timestamp: '2026-11-11T12:00:00Z' }), null);
   assert.deepEqual(sd.dayKey({ 'Builder User ID': 'U1', Timestamp: '2026-11-12T12:00:00Z' }), { builder: 'U1', date: '2026-11-12' });
   assert.equal(sd.dayKey({ 'Builder User ID': 'U1', Timestamp: '2026-11-12T12:00:00Z', 'Log Kind': 'Report' }), null);
+  assert.equal(sd.dayKey({ 'Builder User ID': 'U1', Timestamp: '2026-12-17T10:00:00Z', 'Submission ID': 'TEST-4BEE-FORCED-K2-0' }), null, 'a test row never owns a day');
 });
 
 ok("Ahad's 12 Nov: the paid log owns the day, the later one is merged, the sent-back one is in the day", () => {
