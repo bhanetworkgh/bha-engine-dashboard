@@ -186,6 +186,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'read_big_media', 'find_assets', 'register_asset', 'register_drive_folder', 'label_asset', 'link_asset', 'unlink_asset',
         // 2026-12-09 (SOP 3e688a7e, 97UU): a loop's proof files attached from its threads.
         'attach_loop_proof',
+        'big_media_from_slack',
+        'link_big_media',
         'list_writable_kinds', 'find_records', 'create_record', 'update_record', 'archive_record', 'delete_record',
         'get_page_data', 'get_health', 'get_recovery_status', 'list_n8n_workflows', 'get_n8n_workflow',
         // 2026-12-16 (Destiny, loop 8XCU): the channel archives were retired on 23 Nov, so the Workspace Digest reads Slack itself.

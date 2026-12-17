@@ -307,6 +307,10 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       return `Take loop ${str(args.loop_id)} off file record ${str(args.asset_id)}. Reason: "${clip(args.reason, 300)}".`;
     case 'attach_loop_proof':
       return `Attach the photos and videos the executor or owner of ${str(args.loop_id)} posted in its threads${Array.isArray(args.threads) && args.threads.length ? ` and in ${args.threads.join(', ')}` : ''} as file records on that loop, each captioned with the poster's own words.`;
+    case 'big_media_from_slack':
+      return `Copy Slack file ${str(args.slack_file)} into the private big-media bucket for file record ${str(args.asset_id)} on ${str(args.loop_id)}, for ${named(`<@${str(args.requester_user_id)}>`)} who asked for it.`;
+    case 'link_big_media':
+      return `Link big-media object ${str(args.object_id)} to file record ${str(args.asset_id)}, for ${named(`<@${str(args.requester_user_id)}>`)} who asked for it.`;
     case 'record_nudge_outcome':
       return `Record that ${named(`<@${str(args.requester_user_id)}>`)} ${str(args.outcome) === 'acted' ? 'acted on' : 'did not act on'} nudge ${str(args.nudge_id)}${str(args.outcome) === 'acted' ? `, with proof ${clip(args.proof, 200)} and debrief ${clip(args.debrief, 500)}` : `, because "${clip(args.why, 400)}" (${str(args.category)})`}, from their own message ${str(args.source_link)}.`;
     case 'create_milestone':
@@ -344,6 +348,8 @@ export const CHECKED: ReadonlyArray<string> = [
   'register_asset', 'register_drive_folder', 'label_asset', 'link_asset', 'unlink_asset',
   // 9 Dec 2026: a loop's proof files attached from its threads (SOP 3e688a7e).
   'attach_loop_proof',
+  'big_media_from_slack',
+  'link_big_media',
   // 8 Dec 2026: a Pilot 1 failure acknowledged for the person it reached, in their words.
   'ack_p1_failure',
   // 11 Dec 2026: what happened to a nudge, in the person's own words (Genie Builder v1, nudge lane).

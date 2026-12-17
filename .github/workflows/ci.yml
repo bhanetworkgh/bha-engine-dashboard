@@ -272,6 +272,12 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:big-media failed."; exit 1; }
           if grep -q 'part 2 skipped' big-media.log; then echo "::error::test:big-media skipped its database half."; exit 1; fi
           grep -q 'T4 at 29 days' big-media.log || { echo "::error::test:big-media did not reach T4."; exit 1; }
+      # Big media, the agent step (17 Dec 2026): Genie may copy and link only under the poster, record and loop limits.
+      - name: test:big-media-agent (database half must run)
+        run: |
+          npm run test:big-media-agent 2>&1 | tee big-media-agent.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:big-media-agent failed."; exit 1; }
+          if grep -q 'part 2 skipped' big-media-agent.log; then echo "::error::test:big-media-agent skipped its database half."; exit 1; fi
       # BEFG point 1 (6 Dec 2026, Jason's NNNO ruling, DW-1796484756083-375E): the Stripe to ledger rail, a repeat
       # answered as a duplicate and a forged or stale signature refused, runs on every push against the job's database.
       - name: test:stripe-ledger (database)
