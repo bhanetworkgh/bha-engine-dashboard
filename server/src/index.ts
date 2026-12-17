@@ -152,6 +152,7 @@ import * as sopCheck from './sopCheck';
 import * as approvedGaps from './approvedGaps';
 import * as fileAssets from './fileAssets';
 import * as bigMedia from './bigMedia';
+import * as mediaIntake from './mediaIntake';
 import * as watchSupervisor from './watchSupervisor';
 import * as codeCheckTools from './mcp/codeCheckTools';
 import * as codeCheckDraft from './codeCheckDraft';
@@ -1418,6 +1419,18 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         store: async (b) => bigMediaCall(() => bigMedia.list(typeof b.status === 'string' ? b.status : undefined).then((rows) => ({ objects: rows, message: `${rows.length} objects` }))),
         describe: (r) => String(r.message ?? r.status ?? '').slice(0, 400),
         hint: 'POST { status? }. The records, never the bytes.',
+      },
+      '/api/engine/media-intake': {
+        kind: 'file_assets',
+        store: async (b) => bigMediaCall(() => mediaIntake.ingest(b as unknown as mediaIntake.IntakeInput) as unknown as Promise<Record<string, unknown>>),
+        describe: (r) => String(r.message ?? r.skipped ?? r.status ?? '').slice(0, 400),
+        hint: 'POST { slack_file, channel, user, text?, ts?, dry_run? }. A Slack image or video in a watched channel goes to the bucket (stored, not approved for posts).',
+      },
+      '/api/engine/media-intake/channels': {
+        kind: 'file_assets',
+        store: async (b) => bigMediaCall(() => (b.channel_id ? mediaIntake.setChannel(b as never) : mediaIntake.channels()) as unknown as Promise<Record<string, unknown>>),
+        describe: (r) => String(r.message ?? '').slice(0, 400),
+        hint: 'POST {} lists the watched channels; POST { channel_id, kind, label?, active?, requester_user_id } sets one (Destiny or Jason).',
       },
       '/api/engine/assets/drive-folder': {
         kind: 'file_assets',

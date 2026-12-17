@@ -300,9 +300,10 @@ async function must_get(objectId: string): Promise<MediaObject> {
 const safeName = (n: string): string => n.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '').slice(0, 120) || 'file';
 const newId = (): string => `MO-${Date.now()}-${randomBytes(2).toString('hex').toUpperCase()}`;
 
-export function sizeRefusal(size: number): BigMediaError | null {
+export function sizeRefusal(size: number, intake = false): BigMediaError | null {
   if (!Number.isFinite(size) || size <= 0) return new BigMediaError('bad_size', 'size_bytes must be a positive number.');
-  if (size <= RULE.evidence_store_max_bytes) {
+  // Automatic intake (mediaIntake.ts) stores every builder photo and video, small ones included.
+  if (!intake && size <= RULE.evidence_store_max_bytes) {
     return new BigMediaError('use_evidence_store', `${size} bytes is within the 25 MB the evidence store takes (save_evidence, or register the Slack file). The bucket is for files over 25 MB.`, 422, { max_for_evidence_store: RULE.evidence_store_max_bytes });
   }
   if (size > RULE.max_bytes) {
@@ -319,6 +320,8 @@ export interface BeginInput {
   size_bytes: number;
   sha256?: string;
   requester_user_id: string;
+  /** Set only by automatic intake: a file under 25 MB is accepted too. */
+  intake?: boolean;
 }
 
 const partCount = (size: number, part: number): number => Math.ceil(size / part);
@@ -337,7 +340,7 @@ function partUrls(p: Provider, o: { object_key: string; upload_id: string | null
 
 /** Start a resumable upload: a pending record, and a presigned URL per part the client PUTs straight to the bucket. */
 export async function begin(input: BeginInput): Promise<Record<string, unknown>> {
-  const refusal = sizeRefusal(Number(input.size_bytes));
+  const refusal = sizeRefusal(Number(input.size_bytes), input.intake === true);
   if (refusal) throw refusal;
   if (!input.file_name?.trim()) throw new BigMediaError('file_name_required', 'file_name is required.');
   if (input.sha256 && !/^[0-9a-f]{64}$/i.test(input.sha256)) throw new BigMediaError('bad_sha256', 'sha256 must be 64 hex characters.');
@@ -411,6 +414,8 @@ export interface FromSlackInput {
   by_agent?: boolean;
   asset_id?: string;
   loop_id?: string;
+  /** Set only by automatic intake (mediaIntake.ts): a file under 25 MB is copied too. Never by the agent door. */
+  intake?: boolean;
 }
 
 /**
@@ -458,11 +463,11 @@ export async function fromSlack(input: FromSlackInput): Promise<Record<string, u
     const earlier = await agentChecks(input, f);
     if (earlier) return earlier;
   }
-  const refusal = sizeRefusal(size);
+  const refusal = sizeRefusal(size, input.intake === true && !input.by_agent);
   if (refusal) throw refusal;
   const dl = await slack.downloadStream(url);
   if (!dl.ok) throw new BigMediaError(dl.outcome, dl.message, 502);
-  const started = await begin({ file_name: String(f.name ?? input.slack_file), content_type: String(f.mimetype ?? dl.content_type ?? 'application/octet-stream'), size_bytes: size, requester_user_id: input.requester_user_id });
+  const started = await begin({ file_name: String(f.name ?? input.slack_file), content_type: String(f.mimetype ?? dl.content_type ?? 'application/octet-stream'), size_bytes: size, requester_user_id: input.requester_user_id, intake: input.intake === true && !input.by_agent });
   const o = started.object as MediaObject;
   const p = providerFor(o.provider);
   const hash = createHash('sha256');

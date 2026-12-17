@@ -278,6 +278,12 @@ jobs:
           npm run test:big-media-agent 2>&1 | tee big-media-agent.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:big-media-agent failed."; exit 1; }
           if grep -q 'part 2 skipped' big-media-agent.log; then echo "::error::test:big-media-agent skipped its database half."; exit 1; fi
+      # Auto-store builder media (17 Dec 2026, LOOP-1797511169586-S2ZV): the Slack file listener stores watched images and videos once each, never approved.
+      - name: test:media-intake (database half must run)
+        run: |
+          npm run test:media-intake 2>&1 | tee media-intake.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:media-intake failed."; exit 1; }
+          grep -q 'each stored file is one media_intake_stored event' media-intake.log || { echo "::error::test:media-intake did not reach its last check."; exit 1; }
       # BEFG point 1 (6 Dec 2026, Jason's NNNO ruling, DW-1796484756083-375E): the Stripe to ledger rail, a repeat
       # answered as a duplicate and a forged or stale signature refused, runs on every push against the job's database.
       - name: test:stripe-ledger (database)
