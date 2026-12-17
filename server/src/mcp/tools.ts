@@ -1067,7 +1067,7 @@ const HISTORY_LIMIT_MAX = 500;
 const readVfarmHistory: ToolDefinition = {
   name: 'read_vfarm_history',
   description:
-    'The rows vFarm sends beyond current state, as the dashboard holds them from 24 Oct 2026 (migration 91), one section at a time: readings (every sensor reading, one row per device, metric and reading time), rover_passes (each scheduled rover pass as vFarm summarises it: stops done and planned, distance, photos taken and sent, failed stops, where it ended, needs_manual_check), rover_runs, rover_stops, rover_detections, rover_videos, vision_frames (camera frames: who, where, when; never the image), automation_events (relay, drain and other automation steps), device_commands, device_events, alert_changes (alerts opened and cleared), alert_firings, and the setup sent whole every tick: layout_zones, layout_locations, layout_sublocations (room, cabinet, tray/rail/reservoir), rover_schedules, rover_settings, rover_rail_map. Each row is vFarm\'s own row as sent, with farm_id, device_id and at. farm_id is a farm\'s id, code or name ("vFarm_01" finds Vfarm_01); without it, every real (not simulated) farm. since/until bound `at` (ISO). Newest first, `limit` 50 by default and at most 500; `matched` is every row that matched, so a capped answer says how many there are. A section with no rows means vFarm has sent none for it yet, not that nothing happened before 24 Oct: nothing earlier was kept. Simulated farms are only included when named. Read only.',
+    'The rows vFarm sends beyond current state, as the dashboard holds them from 24 Oct 2026 (migration 91), one section at a time: readings (every sensor reading, one row per device, metric and reading time), rover_passes (each scheduled rover pass as vFarm summarises it: stops done and planned, distance, photos taken and sent, failed stops, where it ended, needs_manual_check), rover_runs, rover_stops, rover_detections, rover_videos, vision_frames (camera frames: who, where, when; never the image), automation_events (relay, drain and other automation steps), device_commands, device_events, hw_events (hardware events by relay event id, from the vFarm backend), log_excerpts (short API request and nginx error lines, each with its request id), alert_changes (alerts opened and cleared), alert_firings, and the setup sent whole every tick: layout_zones, layout_locations, layout_sublocations (room, cabinet, tray/rail/reservoir), rover_schedules, rover_settings, rover_rail_map. Each row is vFarm\'s own row as sent, with farm_id, device_id and at. farm_id is a farm\'s id, code or name ("vFarm_01" finds Vfarm_01); without it, every real (not simulated) farm. since/until bound `at` (ISO). Newest first, `limit` 50 by default and at most 500; `matched` is every row that matched, so a capped answer says how many there are. A section with no rows means vFarm has sent none for it yet, not that nothing happened before 24 Oct: nothing earlier was kept. Simulated farms are only included when named. Read only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -1079,6 +1079,8 @@ const readVfarmHistory: ToolDefinition = {
       metric: { type: 'string', description: 'readings only: one metric, e.g. temperature.' },
       limit: { type: 'number', description: 'Rows to return, newest first. Default 50, at most 500.' },
       include_gone: { type: 'boolean', description: 'Setup sections: include items vFarm stopped sending (marked gone). Default false.' },
+      row_id: { type: 'string', description: 'One row by its own key, e.g. a relay event id (d272cd45-...) in hw_events, or a hw_events row id.' },
+      contains: { type: 'string', description: 'Rows whose text holds this (case-insensitive), e.g. a request id c693ee05 or "413" in log_excerpts.' },
     },
     required: ['section'],
     additionalProperties: false,
@@ -1108,7 +1110,7 @@ const readVfarmHistory: ToolDefinition = {
     const opts = { farm_ids: farmIds, since: iso(args.since), until: iso(args.until), device_id: null, device_ids: device ? device.ids : null, limit };
     const res = section === 'readings'
       ? await vfarmHistory.readReadings({ ...opts, metric: typeof args.metric === 'string' ? args.metric : null })
-      : await vfarmHistory.readRows({ ...opts, section, include_gone: args.include_gone === true });
+      : await vfarmHistory.readRows({ ...opts, section, include_gone: args.include_gone === true, row_id: typeof args.row_id === 'string' && args.row_id.trim() ? args.row_id.trim() : null, contains: typeof args.contains === 'string' && args.contains.trim() ? args.contains.trim().slice(0, 200) : null });
     return {
       ok: true,
       section,

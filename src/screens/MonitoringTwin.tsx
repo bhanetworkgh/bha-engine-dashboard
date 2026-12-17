@@ -701,6 +701,8 @@ const SECTION_LABEL: Record<string, string> = {
   rover_videos: 'Run videos',
   vision_frames: 'Camera frames',
   automation_events: 'Automation (relay, drain)',
+  hw_events: 'Hardware events (relay)',
+  log_excerpts: 'API and nginx log lines',
   device_commands: 'Commands',
   device_events: 'Device events',
   alert_changes: 'Alerts opened and cleared',
