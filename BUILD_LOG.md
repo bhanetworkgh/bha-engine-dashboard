@@ -18068,3 +18068,10 @@ Files:      server/src/codexRunFields.ts, server/src/index.ts (POST /api/engine/
 Problem:    The Error Handler's payload carries the execution id only, not the review output the write was built from.
 Fix:        The new route reads the failed run (bounded 24 MB) and ports the write node's body expression over the run's recorded node outputs; it answers the runner's input, or matches:false for any other failure. Reads only.
 Decision:   Extraction lives on the dashboard so the production Submit Actions workflow is not edited. Restore point for the Error Handler: version ccd4439c-aeac-47a3-aedf-c2de260a7976.
+
+## 2026-12-17 09:00 — Rover pass failure thresholds wired as Kavin wrote them
+Intent:     Kavin (workflow-logs-kavin, 17 Dec 04:28): "Destiny, please wire them as they are. Done today, 17 Dec." Jason (16 Dec): treat TH2G as execution work, Monitoring Twin behaviour in place. DW-1795727234970-X1EN item 3.
+Files:      server/src/monitoringTwin.ts (roverPassVerdict, ROVER_PASS_RULE, rover_passes read in evaluate), server/src/vfarmHistory.ts (thresholds note), server/test/monitoring-rover-state.test.cjs
+Problem:    Passes were only displayed ("None set yet"); only the single rover_state row could open a rover_pass incident.
+Fix:        Pure `roverPassVerdict` replays a rover's finished passes oldest to newest: 1 failed pass = advisory; 2 failed in a row, 3 or more failed of the last 8, or needs_manual_check set on two consecutive passes = rover_pass incident (metric pass_failures); an open one clears only after 2 clean passes in a row. Failed means vFarm status 'failed'. Evaluate adds the fault beside the rover_state one; the last 30 passes per rover are read regardless of age.
+Decision:   Stateless replay of the history, so "still open" needs no new table or migration. `npm run test:monitoring-rover` 13 checks pass; typecheck clean. test:rover-ledger fails to load on a payNote import cycle with or without this change (pre-existing, untouched).

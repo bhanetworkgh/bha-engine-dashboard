@@ -67,4 +67,36 @@ assert.equal(body.payload.error_class, 'ROVER_PASS_FAULT');
 assert.match(body.summary, /farm-1 \/ vfarm-rover-01: rover missed pass$/);
 ok('the ledger is sent ROVER_PASS_FAULT with the state in words');
 
+
+// Rover pass failure thresholds (17 Dec 2026, Kavin's 10 Nov spec wired as written).
+let day = 0;
+const P = (status, manual = false) => ({ id: `p${++day}`, status, started_at: new Date(Date.UTC(2026, 11, 1, 0, day)).toISOString(), needs_manual_check: manual });
+const run = (...xs) => { day = 0; return mt.roverPassVerdict(xs.map((x) => (typeof x === 'string' ? P(x) : P(x[0], x[1])))); };
+assert.equal(run().state, 'none');
+assert.equal(run('complete', 'complete').state, 'none');
+let pv = run('complete', 'failed');
+assert.equal(pv.state, 'advisory'); assert.equal(pv.fault, null); assert.ok(pv.advisory);
+ok('t1. one failed pass is an advisory, never an incident');
+pv = run('complete', 'failed', 'failed');
+assert.equal(pv.state, 'incident'); assert.equal(pv.fault.metric, 'pass_failures'); assert.match(pv.why, /2 failed passes in a row/);
+ok('t2. two failed passes in a row is an incident');
+pv = run('failed', 'complete', 'failed', 'complete', 'failed');
+assert.equal(pv.state, 'incident'); assert.match(pv.why, /3 failed passes in the last 5/);
+pv = run('failed', 'complete', 'failed', 'complete', 'complete', 'complete', 'complete', 'complete', 'complete', 'failed');
+assert.notEqual(pv.state, 'incident', 'the first failure fell out of the last 8');
+ok('t3. three or more failed of the last 8 is an incident');
+pv = run(['complete', true], ['complete', true]);
+assert.equal(pv.state, 'incident'); assert.match(pv.why, /needs_manual_check/);
+assert.equal(run(['complete', true], 'complete').state, 'none');
+ok('t4. needs_manual_check still set at the next pass is an incident');
+pv = run('failed', 'failed', 'complete');
+assert.equal(pv.state, 'incident', 'one clean pass does not clear it');
+pv = run('failed', 'failed', 'complete', 'complete');
+assert.equal(pv.state, 'none');
+assert.equal(run('failed', 'failed', 'complete', 'failed', 'complete', 'complete').state, 'incident', '3 failed of the last 8 still holds it open');
+assert.equal(run('failed', 'failed', 'complete', 'failed').state, 'incident');
+ok('t5. it clears only after two clean passes in a row');
+assert.equal(mt.roverPassVerdict([{ status: 'running', started_at: new Date().toISOString() }]).state, 'none');
+ok('a pass still running is not judged');
+
 console.log(`\n${n} checks passed`);

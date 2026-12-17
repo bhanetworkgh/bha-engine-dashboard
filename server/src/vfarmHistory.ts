@@ -298,7 +298,7 @@ export function roverSignals(x: RoverInputs): RoverSignals {
       ? { value: recent, note: 'The rover\'s scheduled passes as vFarm summarises them (stops, distance, photos, where it ended), newest first, at most 20 over the last 8 days. The same facts vFarm writes to its own ledger.' }
       : { value: null, note: `Rover pass summaries are ${NOT_SENT} for this farm.` },
     run_source: runSource,
-    thresholds: 'None set yet. These are readings for the twin to show; no incident opens on them until the limits are agreed.',
+    thresholds: 'Rover pass failure thresholds are live (17 Dec 2026): 1 failed pass is an advisory; 2 failed in a row, 3 or more of the last 8, or needs_manual_check still set at the next pass opens a rover_pass incident, cleared after 2 clean passes in a row. The other readings here have no limits set.',
   };
 }
 
