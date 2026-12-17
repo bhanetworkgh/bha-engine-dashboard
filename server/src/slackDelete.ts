@@ -25,7 +25,27 @@ import { readThreadAsGenie } from './genieSlack';
 export const MAX_DELETE = 50;
 export const MAX_WINDOW_HOURS = 168;
 
-type Bot = { name: string; token: string; user_id: string | null; bot_id: string | null; via?: 'genie' };
+type Bot = { name: string; token: string; user_id: string | null; bot_id: string | null; via?: 'genie' | 'mediatwin' };
+
+/** The Media Twin's own bot token lives in n8n (credential "Media Twin"), not here. Its posts in the sandbox channel only
+ * can be taken down by asking the n8n workflow "Media Twin — Sandbox Card Delete", which refuses any other channel
+ * (17 Dec 2026, Destiny: test cards left in #bha-builder-sandbox had to be removed by hand). No new secret on this server. */
+export const SANDBOX_CHANNEL = 'C0ATTFED35E';
+const MEDIA_TWIN: Bot = { name: 'Media Twin', token: '', user_id: null, bot_id: null, via: 'mediatwin' };
+const mediaTwinUrl = () => `${(process.env.N8N_WEBHOOK_BASE || 'https://bayshorizonnetwork.app.n8n.cloud/webhook').replace(/\/+$/, '')}/media-twin-sandbox-delete`;
+
+async function askMediaTwin(channel: string, ts: string): Promise<{ ok: boolean; error?: string }> {
+  if (channel !== SANDBOX_CHANNEL) return { ok: false, error: 'Media Twin posts can only be deleted in the sandbox channel' };
+  const key = process.env.DASHBOARD_INBOUND_KEY?.trim();
+  if (!key) return { ok: false, error: 'DASHBOARD_INBOUND_KEY is not set, so the Media Twin delete workflow cannot be asked' };
+  try {
+    const res = await fetch(mediaTwinUrl(), { method: 'POST', headers: { 'content-type': 'application/json', 'x-dashboard-key': key }, body: JSON.stringify({ channel, ts: [ts] }), signal: AbortSignal.timeout(20_000) });
+    const j = (await res.json().catch(() => ({}))) as { deleted?: number; already_gone?: number; error?: string; message?: string };
+    return res.ok && ((j.deleted ?? 0) + (j.already_gone ?? 0) >= 1) ? { ok: true } : { ok: false, error: `Media Twin delete answered HTTP ${res.status}: ${String(j.error ?? j.message ?? 'no reason given')}` };
+  } catch (e) {
+    return { ok: false, error: `Media Twin delete could not be reached: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
 
 const genieUrl = () => `${(process.env.GENIE_URL || 'https://genie-v3-migration-u82u.onrender.com').replace(/\/+$/, '')}/api/genie/delete-message`;
 
@@ -41,7 +61,7 @@ async function askGenie(body: Record<string, unknown>): Promise<{ ok: boolean; e
     return { ok: false, error: `Genie could not be reached: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
-export type Msg = { channel: string; ts: string; thread_ts?: string; text?: string; user?: string; bot_id?: string; blocks?: unknown; reply_count?: number };
+export type Msg = { channel: string; ts: string; thread_ts?: string; text?: string; user?: string; bot_id?: string; bot_profile?: { name?: string }; blocks?: unknown; reply_count?: number };
 export type Found = { channel: string; ts: string; link: string; posted_by: string | null; text: string; thread_ts: string | null; reply: boolean };
 export type Skipped = { ref: string; reason: string };
 
@@ -98,7 +118,8 @@ async function bots(): Promise<Bot[]> {
   return out;
 }
 
-const owner = (m: Msg, list: Bot[]): Bot | null => list.find((b) => (m.bot_id && m.bot_id === b.bot_id) || (m.user && m.user === b.user_id)) ?? null;
+const owner = (m: Msg, list: Bot[]): Bot | null =>
+  list.find((b) => (m.bot_id && m.bot_id === b.bot_id) || (m.user && m.user === b.user_id)) ?? (m.channel === SANDBOX_CHANNEL && m.bot_profile?.name === 'Media Twin' ? MEDIA_TWIN : null);
 
 /** Who Genie is in Slack, asked of Genie itself (30 Nov 2026, for edit_genie_message). Null when it cannot be asked. */
 export async function genieIdentity(): Promise<{ user_id: string | null; bot_id: string | null } | null> {
@@ -177,7 +198,7 @@ export async function find(o: { messages?: unknown[]; channel?: string; contains
     if (seen.has(key)) return;
     const b = owner(m, list);
     if (!b) {
-      skipped.push({ ref, reason: 'not posted by an engine bot (Bays, North Star, Research Twin or Genie), so it is left alone' });
+      skipped.push({ ref, reason: 'not posted by an engine bot (Bays, North Star, Research Twin, Genie, or Media Twin in the sandbox channel), so it is left alone' });
       return;
     }
     seen.add(key);
@@ -239,9 +260,15 @@ export async function remove(found: Found[]): Promise<{ deleted: Found[]; failed
   const deleted: Found[] = [];
   const failed: (Found & { error: string })[] = [];
   for (const f of found) {
-    const b = list.find((x) => x.name === f.posted_by);
+    const b = f.posted_by === 'Media Twin' ? MEDIA_TWIN : list.find((x) => x.name === f.posted_by);
     if (!b) {
       failed.push({ ...f, error: 'the bot that posted it has no token here' });
+      continue;
+    }
+    if (b.via === 'mediatwin') {
+      const g = await askMediaTwin(f.channel, f.ts);
+      if (g.ok) deleted.push(f);
+      else failed.push({ ...f, error: String(g.error) });
       continue;
     }
     if (b.via === 'genie') {

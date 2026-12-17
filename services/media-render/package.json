@@ -1,0 +1,15 @@
+{
+  "name": "bha-media-render",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Renders Media Twin card videos with Remotion. Own service, own dependencies, never part of the dashboard bundle.",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": {
+    "@remotion/bundler": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.550"
+  }
+}

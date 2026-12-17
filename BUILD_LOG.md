@@ -18082,6 +18082,33 @@ Problem:    Passes were only displayed ("None set yet"); only the single rover_s
 Fix:        Pure `roverPassVerdict` replays a rover's finished passes oldest to newest: 1 failed pass = advisory; 2 failed in a row, 3 or more failed of the last 8, or needs_manual_check set on two consecutive passes = rover_pass incident (metric pass_failures); an open one clears only after 2 clean passes in a row. Failed means vFarm status 'failed'. Evaluate adds the fault beside the rover_state one; the last 30 passes per rover are read regardless of age.
 Decision:   Stateless replay of the history, so "still open" needs no new table or migration. `npm run test:monitoring-rover` 13 checks pass; typecheck clean. test:rover-ledger fails to load on a payNote import cycle with or without this change (pre-existing, untouched).
 
+## 2026-12-17 11:15 — Media Twin render service (Remotion)
+Intent:     Make short vertical videos automatically as part of the Media Twin daily draft, from the draft's own card fields.
+Files:      services/media-render/ (Dockerfile, server.mjs, src/Root.tsx, src/CardVideo.tsx, package.json), BUILD_LOG.md
+Problem:    The dashboard's server has one dependency (pg, CLAUDE.md rule 5), and Remotion needs Chromium and ffmpeg.
+Fix:        A separate Render web service in its own folder with its own Dockerfile and dependencies; nothing here touches the dashboard bundle. POST /render with x-render-key returns an mp4 URL (1080x1920 or 1080x1080, 8 seconds). Local test: 348 kB vertical clip in 17 s, 95 kB square clip, a call without the key is refused.
+Decision:   Destiny said go on 17 Dec (new Render service). Needs env RENDER_SERVICE_KEY. Remotion is free for small teams; a company licence may be needed for BHA, to check.
+
+## 2026-12-17 11:30 — Media render service: prebundle at build
+Intent:     Fix the live service crashing at startup.
+Files:      services/media-render/prebundle.mjs, server.mjs, Dockerfile, .dockerignore, .gitignore
+Problem:    "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" while bundling Remotion at startup on the 512 MB plan; Render answered 502.
+Fix:        Bundle once at image build (NODE_OPTIONS=--max-old-space-size=3000 node prebundle.mjs); the server uses ./bundle when present and only bundles at runtime as a fallback.
+Decision:   Stay on the starter plan unless the render itself runs out of memory.
+
+## 2026-12-17 11:45 — Media render: async jobs, 35% render
+Intent:     make the Remotion render service finish on Render's 512 MB / 0.5 CPU starter plan
+Files:      services/media-render/server.mjs
+Problem:    synchronous POST /render returned 502 after ~116 s and the instance restarted; with async jobs the instance still restarted ~80 s into a render ("Instance ... restarted", no app error), so the container is being killed under memory pressure
+Fix:        POST /render now answers 202 with a job id and GET /jobs/<id> is polled; ffmpeg upscale is async and niced; render scale lowered to 0.35 (frames upscaled by ffmpeg to 1080 wide)
+Decision:   try smaller render before asking for a bigger Render plan; plan upgrade is the fallback
+
+## 2026-12-17 12:10 — Media Twin videos wired in; Media Twin sandbox cards can be deleted
+Intent:     Make the Remotion render service part of the Media Twin daily draft, and let delete_slack_messages remove Media Twin test cards in #bha-builder-sandbox only.
+Files:      server/src/slackDelete.ts (Media Twin route), n8n only: Media Twin — Daily Draft (jUy6631k7aH24LP2), Media Twin — Sandbox Card Delete (UYRgjN9xAE3rnQbP)
+Problem:    delete_slack_messages found 0 Media Twin cards: the Media Twin bot token is held by n8n (credential "Media Twin"), not by this server.
+Fix:        slackDelete asks n8n's webhook /webhook/media-twin-sandbox-delete (x-dashboard-key, the existing inbound key) to delete the post. The workflow refuses any channel but C0ATTFED35E. No new secret or dependency.
+Decision:   Daily Draft restore point: version 2afeda62-3ef6-41e5-91ad-0a9c74309736; new active version f3d1f115-1e08-415a-b64c-8a79c128f319 (group "Make the video"). Render service bha-media-render (srv-dchs64ijnfac73bv11dg) rendered a real 8 s 1080x1920 clip in about 190 s. Delete workflow run 162878 deleted 2 test cards, 2 were already gone.
 ## 2026-12-17 13:00 — Big media: the Genie automatic step
 Intent:     Destiny: Jegan posts a video in Slack and tags Genie, Genie moves it to the bucket with no manual download. Cloudflare R2 bucket bha-large-media and the Render env vars are in place; the cooler video was copied and linked live (MO-1797506497433-A6AB, EV-1797354147154-8Q57).
 Files:      server/src/bigMedia.ts (agentChecks, by_agent on fromSlack and link), server/src/mcp/bigMediaTools.ts (AGENT_OK), server/src/mcp/index.ts (BAYS_TOOLS), server/src/intentCheck.ts, server/test/big-media-agent.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
