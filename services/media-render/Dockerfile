@@ -5,5 +5,6 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 COPY . .
+RUN NODE_OPTIONS=--max-old-space-size=3000 node prebundle.mjs
 EXPOSE 3000
 CMD ["node", "server.mjs"]

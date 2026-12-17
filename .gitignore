@@ -149,3 +149,4 @@ server-dist/
 # never committed. Anchored: unanchored `data/` also matched src/data/, which
 # silently dropped two source files from a commit and broke the Render build.
 /data/
+services/media-render/bundle/

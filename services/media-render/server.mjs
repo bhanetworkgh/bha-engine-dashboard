@@ -18,7 +18,8 @@ if (!KEY) { console.error("RENDER_SERVICE_KEY is not set; refusing to start"); p
 fs.mkdirSync(OUT, { recursive: true });
 
 let serveUrl;
-const ready = bundle({ entryPoint: path.join(here, "src/index.ts") }).then((u) => { serveUrl = u; console.log("bundle ready"); });
+const pre = path.join(here, "bundle");
+const ready = fs.existsSync(pre) ? Promise.resolve().then(() => { serveUrl = pre; console.log("prebundle ready"); }) : bundle({ entryPoint: path.join(here, "src/index.ts") }).then((u) => { serveUrl = u; console.log("bundle ready"); });
 let busy = Promise.resolve();
 
 const clip = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);

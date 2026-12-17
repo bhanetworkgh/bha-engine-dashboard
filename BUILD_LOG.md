@@ -18088,3 +18088,10 @@ Files:      services/media-render/ (Dockerfile, server.mjs, src/Root.tsx, src/Ca
 Problem:    The dashboard's server has one dependency (pg, CLAUDE.md rule 5), and Remotion needs Chromium and ffmpeg.
 Fix:        A separate Render web service in its own folder with its own Dockerfile and dependencies; nothing here touches the dashboard bundle. POST /render with x-render-key returns an mp4 URL (1080x1920 or 1080x1080, 8 seconds). Local test: 348 kB vertical clip in 17 s, 95 kB square clip, a call without the key is refused.
 Decision:   Destiny said go on 17 Dec (new Render service). Needs env RENDER_SERVICE_KEY. Remotion is free for small teams; a company licence may be needed for BHA, to check.
+
+## 2026-12-17 11:30 — Media render service: prebundle at build
+Intent:     Fix the live service crashing at startup.
+Files:      services/media-render/prebundle.mjs, server.mjs, Dockerfile, .dockerignore, .gitignore
+Problem:    "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" while bundling Remotion at startup on the 512 MB plan; Render answered 502.
+Fix:        Bundle once at image build (NODE_OPTIONS=--max-old-space-size=3000 node prebundle.mjs); the server uses ./bundle when present and only bundles at runtime as a fallback.
+Decision:   Stay on the starter plan unless the render itself runs out of memory.
