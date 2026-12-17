@@ -124,7 +124,7 @@ export const refreshReviewCard: ToolDefinition = {
     if (deps.agent) return refuse('agent_not_permitted', `An agent (${deps.agent}) may not rewrite a review card.`);
     if (!ADMINS.has(requester)) return refuse('not_permitted', 'Only Destiny or Jason may rewrite a review card.');
     try {
-      const r = await reviewCard.refreshPay({ submission_id: args.submission_id, why: args.why, verdict: args.verdict, verdict_note: args.verdict_note, not_extra: args.not_extra === true, dry_run: dry });
+      const r = await reviewCard.refreshPay({ submission_id: args.submission_id, why: args.why, verdict: args.verdict, verdict_note: args.verdict_note, not_extra: args.not_extra === true || args.not_extra === 'true', dry_run: dry });
       await auditClose(audit, { outcome: dry ? 'dry_run' : 'updated', detail: `${r.submission_id}: ${dry ? 'would rewrite' : 'rewrote'} its review card${args.verdict ? ` (verdict ${String(args.verdict)})` : ''}`, natural_id: String(r.submission_id) });
       return { ...r, audit_id: audit };
     } catch (e) {
