@@ -18135,3 +18135,9 @@ Files:      server/src/proofWatch.ts, server/src/approvedGaps.ts, server/test/ap
 Problem:    The card named the missing parts with no answer format, and the nudge never named the session or asked for earlier work (new or relog).
 Fix:        Card, channel nudge, DM pointer and the after-approval ask now name the Codex id and session date and give one shape: `proof type: live_natural|test_forced` plus the EV- or PR id per claim; earlier work as `new` or `relog` with the earlier Codex id. Reply parser unchanged.
 Decision:   Wording only, no field or flow changes.
+## 2026-12-17 18:00 — A loop's working builder may update it
+Intent:     Jason on 6XOM (C0ASMPYQLG3 thread 1790075827.081689, reply 1797517548.039069): loop owner and Genie must be able to update_record without the "assigned to Jegan" refusal. Kavin (working builder) was refused on 6XOM on 17 Dec.
+Files:      server/src/writeGuards.ts (loopPermission), server/test/loop-permission.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    "<id> may not change LOOP-...: it is assigned to U0AF011R821, and only the assignee or an admin can change it."
+Fix:        loopPermission also lets the loop's working_builder change it. Assignee, admins and unassigned rules unchanged.
+Decision:   Genie is not given blanket write rights: it writes as the requester, so the "a builder closes only their own loop" model holds. Every write is still audited on engine_mcp_writes.

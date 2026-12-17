@@ -86,6 +86,7 @@ jobs:
       - run: npm run test:reassign-loops
       - run: npm run test:change-announce
       - run: npm run test:update-append
+      - run: npm run test:loop-permission
       - run: npm run test:multi-loop-write
       - run: npm run test:slack-thread
       - run: npm run test:sop-source-link
