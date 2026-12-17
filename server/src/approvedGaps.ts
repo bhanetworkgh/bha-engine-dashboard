@@ -38,8 +38,8 @@ const str = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : String
 
 /** Each missing part and the plain question for it. */
 export const QUESTIONS: Record<string, string> = {
-  proof_type: 'Proof type: was what you proved a test you set off yourself (test_forced), or real use (live_natural)? Name the id or link that shows it.',
-  relog: 'Repeat work: is all of this new work (fresh_build), or does it repeat work you already logged (RELOG_OLD_WORK)? If it repeats, name the earlier log and what is new.',
+  proof_type: 'Proof type: write `proof type: live_natural` (real use) or `proof type: test_forced` (a test you set off yourself), then the EV- or PR id that backs it. One line per claim if there are several.',
+  relog: 'Earlier work: write `new` if all of this is new work, or `relog` if it repeats work you already logged, and for a relog the earlier Codex id and what is new.',
   error_fix: 'Error or blocker, and the fix: what broke and how you fixed it.',
   next_step: 'Next step: what you do next on this.',
   mission_fit: 'Mission fit: which part of the mission this moves.',
@@ -78,7 +78,8 @@ export function proofTypeIn(text: string): 'test_forced' | 'live_natural' | null
 /** The ask. Pure. */
 export function askText(f: Obj, missing: string[], link: string): string {
   const who = str(f['Builder User ID']);
-  const desc = str(f['Session Description']).slice(0, 160) || str(f['Submission ID']);
+  const sd = str(f['Timestamp']) || str(f['Processed At']);
+  const desc = `${str(f['Codex Entry ID']) || str(f['Submission ID'])} (session ${/^\d{4}-\d{2}-\d{2}/.test(sd) ? sd.slice(0, 10) : 'date not recorded'}) ${str(f['Session Description']).slice(0, 120)}`.trim();
   return [
     `${who ? `<@${who}> ` : ''}Your log was approved, and two minutes of your time keeps it complete. It went to review before ${missing.length === 1 ? 'one part was' : 'these parts were'} filled in:`,
     `*Log:* ${desc}`,

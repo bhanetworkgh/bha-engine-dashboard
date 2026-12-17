@@ -34,7 +34,8 @@ ok('a reply names a proof type only when it names one and not both');
 const text = g.askText({ 'Builder User ID': 'U0BNQGG020Y', 'Session Description': 'Rack firmware closeout' }, ['proof_type', 'relog'], 'https://dashboard.bhanetwork.org/codex/X');
 assert.match(text, /^<@U0BNQGG020Y> /);
 assert.match(text, /test_forced/);
-assert.match(text, /RELOG_OLD_WORK/);
+assert.match(text, /`new`.*`relog`/);
+assert.match(text, /session date not recorded|session \d{4}-/);
 assert.match(text, /approval and your pay stay as they are/);
 ok('the ask tags the builder, asks only the missing parts and says the approval and pay stand');
 
