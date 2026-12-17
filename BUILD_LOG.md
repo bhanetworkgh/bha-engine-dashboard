@@ -18069,6 +18069,12 @@ Problem:    The Error Handler's payload carries the execution id only, not the r
 Fix:        The new route reads the failed run (bounded 24 MB) and ports the write node's body expression over the run's recorded node outputs; it answers the runner's input, or matches:false for any other failure. Reads only.
 Decision:   Extraction lives on the dashboard so the production Submit Actions workflow is not edited. Restore point for the Error Handler: version ccd4439c-aeac-47a3-aedf-c2de260a7976.
 
+## 2026-12-17 12:00 — Big media storage (bucket for files over 25 MB)
+Intent:     Jason's 15 Dec design (LOOP-1797355179007-NUX1): private bucket for 25 to 500 MB media, Postgres the record, first case Jegan's 88 MB cooler video.
+Files:      server/src/bigMedia.ts, server/src/mcp/bigMediaTools.ts, server/src/migrations.ts (246), server/src/index.ts, server/src/slack.ts (downloadStream), server/src/fileAssets.ts (exports), server/src/mcp/tools.ts, server/src/mcp/index.ts, server/test/big-media.test.cjs, server/test/file-assets.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    No bucket or keys exist yet: Render env, the key registry, n8n credentials and Slack hold nothing for R2. T3 first flaked because the 5-minute check counted from the end of a 90 MB read, not from the signing time.
+Fix:        Built SigV4 with Node crypto (no SDK, pg stays the only dependency); tests run against an in-process S3 stand-in (T1 to T4 pass, file-assets still passes). T3 now counts from X-Amz-Date.
+Decision:   Keys in Render env only. Linked objects are immutable by trigger. Live proof on the cooler video waits on the bucket and keys.
 ## 2026-12-17 09:00 — Rover pass failure thresholds wired as Kavin wrote them
 Intent:     Kavin (workflow-logs-kavin, 17 Dec 04:28): "Destiny, please wire them as they are. Done today, 17 Dec." Jason (16 Dec): treat TH2G as execution work, Monitoring Twin behaviour in place. DW-1795727234970-X1EN item 3.
 Files:      server/src/monitoringTwin.ts (roverPassVerdict, ROVER_PASS_RULE, rover_passes read in evaluate), server/src/vfarmHistory.ts (thresholds note), server/test/monitoring-rover-state.test.cjs

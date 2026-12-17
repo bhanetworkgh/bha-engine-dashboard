@@ -57,7 +57,7 @@ const OTHER = 'LOOP-1796000000000-TST3';
   const { query, closePool } = require(path.join(DIST, 'server/src', 'pg.js'));
   const ev = require(path.join(DIST, 'server/src', 'evidence.js'));
   await migrate();
-  await query('TRUNCATE engine_file_asset_history, engine_file_assets');
+  await query('TRUNCATE engine_file_asset_history, engine_file_assets, engine_media_objects');
   const now = new Date().toISOString();
   for (const l of [G3VH, L4WA, OTHER]) {
     await query(`INSERT INTO engine_loops (natural_id, builder_id, fields, source, first_seen_at, updated_at) VALUES ($1, 'kavin', $2::jsonb, 'test', $3, $3)`, [l, JSON.stringify({ loop_id: l, What: 'test loop', Status: 'Open' }), now]);
@@ -214,7 +214,7 @@ const OTHER = 'LOOP-1796000000000-TST3';
     ok('a dry run checks everything and writes nothing');
     console.log(`\nfile records: ${n} checks passed`);
   } finally {
-    await query('TRUNCATE engine_file_asset_history, engine_file_assets');
+    await query('TRUNCATE engine_file_asset_history, engine_file_assets, engine_media_objects');
     await query(`DELETE FROM engine_loops WHERE natural_id = ANY($1)`, [[G3VH, L4WA, OTHER]]).catch(() => undefined);
     await query(`DELETE FROM engine_builder_profiles WHERE natural_id = $1`, [KAVIN]).catch(() => undefined);
     await closePool();

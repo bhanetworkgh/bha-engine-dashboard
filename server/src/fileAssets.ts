@@ -221,7 +221,7 @@ async function personName(id: string): Promise<string | null> {
   return r.rows[0]?.name ?? null;
 }
 
-async function mustBePerson(id: string, role: string): Promise<string> {
+export async function mustBePerson(id: string, role: string): Promise<string> {
   if (!isSlackUser(id)) throw new AssetError(`${role}_required`, `${role} must be a Slack user id (U...).`);
   const name = await personName(id);
   if (id !== DESTINY && id !== JASON && !name) throw new AssetError('not_permitted', `Only Destiny, Jason or someone with a Builder Profile may be the ${role}; ${id} has none.`, 403);
@@ -309,7 +309,7 @@ function changedKeys(before: Record<string, unknown> | null, after: Record<strin
 
 type Db = { query: typeof query };
 
-async function writeHistory(db: Db, asset_id: string, op: string, before: FileAsset | null, after: FileAsset | null, actor: string, via: string, reason: string | null) {
+export async function writeHistory(db: Db, asset_id: string, op: string, before: FileAsset | null, after: FileAsset | null, actor: string, via: string, reason: string | null) {
   const b = snapshot(before);
   const a = snapshot(after);
   await db.query(

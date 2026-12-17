@@ -88,6 +88,35 @@ export async function download(url: string): Promise<DownloadResult> {
   }
 }
 
+/**
+ * A Slack file as a stream, for files past MAX_FILE_BYTES (big media). Same rules as `download`: the url must be a
+ * files.slack.com address, redirects are never followed, and an HTML sign-in page is a refusal. Nothing is buffered
+ * here; the caller reads `body` a chunk at a time.
+ */
+export type StreamResult =
+  | { ok: true; body: ReadableStream<Uint8Array>; content_type: string; size: number | null }
+  | { ok: false; outcome: string; status: number; message: string };
+
+export async function downloadStream(url: string): Promise<StreamResult> {
+  const t = token();
+  if (!t) return { ok: false, outcome: 'error', status: 0, message: `${SLACK_TOKEN_VAR} is not set on this server, so no Slack file can be downloaded.` };
+  if (!isSlackFileUrl(url)) return { ok: false, outcome: 'not_a_slack_file_url', status: 0, message: 'Only https://files.slack.com/ addresses can be downloaded.' };
+  try {
+    const target = FILES_ORIGIN ? `${FILES_ORIGIN}${new URL(url).pathname}${new URL(url).search}` : url;
+    const res = await fetch(target, { headers: { Authorization: `Bearer ${t}` }, redirect: 'manual' });
+    const type = res.headers.get('content-type') ?? '';
+    if (res.status === 404 || res.status === 410) return { ok: false, outcome: 'file_not_found', status: res.status, message: `Slack answered ${res.status}: no file at that address.` };
+    if (res.status >= 300 && res.status < 400) return { ok: false, outcome: 'not_authorised', status: res.status, message: `Slack redirected (${res.status}) instead of serving the file: the Bays bot is not allowed to read it.` };
+    if (res.status === 401 || res.status === 403) return { ok: false, outcome: 'not_authorised', status: res.status, message: `Slack answered ${res.status}: the Bays bot cannot read this file.` };
+    if (!res.ok || !res.body) return { ok: false, outcome: 'error', status: res.status, message: `Slack answered ${res.status}.` };
+    if (type.startsWith('text/html')) return { ok: false, outcome: 'not_authorised', status: res.status, message: 'Slack served an HTML page instead of the file: the Bays bot is not allowed to read it.' };
+    const len = Number(res.headers.get('content-length') ?? 0);
+    return { ok: true, body: res.body, content_type: type, size: len > 0 ? len : null };
+  } catch (e) {
+    return { ok: false, outcome: 'error', status: 0, message: `Could not reach Slack: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
 /** A DM from Bays to one person, by Slack user id. chat.postMessage opens the IM itself. */
 export async function dm(userId: string, text: string, blocks?: unknown[]): Promise<{ ok: boolean; detail: string; ts?: string }> {
   const t = token();
