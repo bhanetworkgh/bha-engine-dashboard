@@ -144,6 +144,7 @@ export const sendNudge: ToolDefinition = {
       },
       text: { type: 'string', description: 'The message. Slack mrkdwn.' },
       thread_link: { type: 'string', description: 'Optional permalink to the thread this is about; appended after a blank line unless the text already has it.' },
+      resend: { type: 'boolean', description: 'Only when the person asked for the same nudge again: lets an identical nudge to the same person within 30 minutes through.' },
       loop_ids: { description: 'Tracked nudge (SOP 38e146fc): the LOOP- ids this nudge is about, an array or one string. A checklist left out is read from the first sentence of the text (the answer says checklist_from_text). A recipient who already has an open nudge on the same checklist for any of these loops is skipped, not sent a second.', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
       checklist: { type: 'string', description: 'Tracked nudge: the checklist this nudge carries, by name. Left out, it is read from the text. Given without loop_ids, the LOOP- ids in the text are used, or the nudge is sent untracked and the answer says so (tracking_note).' },
       due_date: { type: 'string', description: 'Tracked nudge: when the work is due (YYYY-MM-DD or a timestamp with its zone). The 24, 72 and 168 hour cadence counts from it.' },

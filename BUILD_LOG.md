@@ -18135,3 +18135,10 @@ Files:      server/src/writeGuards.ts (loopPermission), server/test/loop-permiss
 Problem:    "<id> may not change LOOP-...: it is assigned to U0AF011R821, and only the assignee or an admin can change it."
 Fix:        loopPermission also lets the loop's working_builder change it. Assignee, admins and unassigned rules unchanged.
 Decision:   Genie is not given blanket write rights: it writes as the requester, so the "a builder closes only their own loop" model holds. Every write is still audited on engine_mcp_writes.
+
+## 2026-12-17 19:15 — Genie nudge: false intent refusal and the triple send
+Intent:     Fix INC-BAYS.AGENT-326 (Jegan's nudge refused twice although Jason's message lists the item) and the nudge to Destiny sent three times (audits 16771 to 16773), two with links to unrelated threads, only the last reported.
+Files:      server/src/intentCheck.ts, server/src/nudgeGuard.ts (new), server/src/mcp/index.ts, server/src/mcp/slackTools.ts, server/src/mcp/agentDescriptions.ts, server/test/nudge-guard.test.cjs (new), package.json
+Problem:    The context shown to the check cut every message at 700 characters, so the last item of Jason's ~900-character checklist was clipped away. send_nudge had no duplicate guard and never checked thread_link against the ask.
+Fix:        A person's context message is kept to 4,000 characters (bot messages stay at 700). On an agent token send_nudge refuses a thread_link that is not the ask's thread (thread_link_not_ask_thread) and an identical nudge to the same person within 30 minutes (duplicate_recent_nudge, naming the audit line; resend: true overrides). Both refusals are audited.
+Decision:   Guard sits in the MCP wrapper, where `ask` is still present; the tool never sees it. npm run test:nudge-guard pins the pure parts. test:intent-check needs a local DATABASE_URL, so CI runs it.
