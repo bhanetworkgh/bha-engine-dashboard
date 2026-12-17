@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, selectComposition } from "@remotion/renderer";
 
@@ -35,7 +36,11 @@ async function render(p) {
   const composition = await selectComposition({ serveUrl, id: format, inputProps, browserExecutable, chromiumOptions });
   const file = path.join(OUT, id + ".mp4");
   const t0 = Date.now();
-  await renderMedia({ composition, serveUrl, codec: "h264", outputLocation: file, inputProps, browserExecutable, chromiumOptions, concurrency: 1 });
+  // low-memory render (512 MB plan): half-size jpeg frames, then upscale to full size with ffmpeg
+  const small = file + ".small.mp4";
+  await renderMedia({ composition, serveUrl, codec: "h264", outputLocation: small, inputProps, browserExecutable, chromiumOptions, concurrency: 1, scale: 0.5, imageFormat: "jpeg", jpegQuality: 85 });
+  execFileSync("ffmpeg", ["-y", "-i", small, "-vf", `scale=${composition.width}:${composition.height}:flags=lanczos`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-movflags", "+faststart", file], { stdio: "ignore" });
+  fs.rmSync(small, { force: true });
   return { id, format, ms: Date.now() - t0, bytes: fs.statSync(file).size, path: `/files/${id}.mp4` };
 }
 
