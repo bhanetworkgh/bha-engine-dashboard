@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, selectComposition } from "@remotion/renderer";
 
@@ -22,6 +22,7 @@ let serveUrl;
 const pre = path.join(here, "bundle");
 const ready = fs.existsSync(pre) ? Promise.resolve().then(() => { serveUrl = pre; console.log("prebundle ready"); }) : bundle({ entryPoint: path.join(here, "src/index.ts") }).then((u) => { serveUrl = u; console.log("bundle ready"); });
 let busy = Promise.resolve();
+const jobs = new Map();
 
 const clip = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
@@ -39,7 +40,7 @@ async function render(p) {
   // low-memory render (512 MB plan): half-size jpeg frames, then upscale to full size with ffmpeg
   const small = file + ".small.mp4";
   await renderMedia({ composition, serveUrl, codec: "h264", outputLocation: small, inputProps, browserExecutable, chromiumOptions, concurrency: 1, scale: 0.5, imageFormat: "jpeg", jpegQuality: 85 });
-  execFileSync("ffmpeg", ["-y", "-i", small, "-vf", `scale=${composition.width}:${composition.height}:flags=lanczos`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-movflags", "+faststart", file], { stdio: "ignore" });
+  await new Promise((ok, no) => execFile("nice", ["-n", "5", "ffmpeg", "-y", "-i", small, "-vf", `scale=${composition.width}:${composition.height}:flags=lanczos`, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-crf", "22", "-movflags", "+faststart", file], (e) => (e ? no(e) : ok())));
   fs.rmSync(small, { force: true });
   return { id, format, ms: Date.now() - t0, bytes: fs.statSync(file).size, path: `/files/${id}.mp4` };
 }
@@ -59,11 +60,20 @@ http.createServer(async (req, res) => {
       if (req.headers["x-render-key"] !== KEY) return json(res, 401, { ok: false, error: "bad key" });
       let raw = ""; for await (const c of req) { raw += c; if (raw.length > 20000) return json(res, 413, { ok: false, error: "too large" }); }
       const body = JSON.parse(raw || "{}");
-      const job = busy.then(() => render(body));
-      busy = job.catch(() => {});
-      const r = await job;
+      // async job: answer at once with a job id, the caller polls GET /jobs/<id> (a long render would hit the proxy timeout)
+      const jid = "j-" + crypto.randomBytes(8).toString("hex");
       const base = PUBLIC || `https://${req.headers.host}`;
-      return json(res, 200, { ok: true, ...r, url: base + r.path });
+      jobs.set(jid, { status: "queued", at: Date.now() });
+      const job = busy.then(() => { jobs.set(jid, { status: "running", at: Date.now() }); return render(body); });
+      busy = job.then(() => {}, () => {});
+      job.then((r) => jobs.set(jid, { status: "done", at: Date.now(), result: { ...r, url: base + r.path } }), (e) => jobs.set(jid, { status: "failed", at: Date.now(), error: String(e.message || e) }));
+      return json(res, 202, { ok: true, job: jid, poll: `/jobs/${jid}` });
+    }
+    const jm = u.pathname.match(/^\/jobs\/(j-[a-f0-9]{16})$/);
+    if (req.method === "GET" && jm) {
+      if (req.headers["x-render-key"] !== KEY) return json(res, 401, { ok: false, error: "bad key" });
+      const j = jobs.get(jm[1]);
+      return j ? json(res, 200, { ok: j.status !== "failed", ...j }) : json(res, 404, { ok: false, error: "unknown job" });
     }
     json(res, 404, { ok: false, error: "not found" });
   } catch (e) {
