@@ -46,7 +46,7 @@ const t = g.backlogText('U1', logs);
 assert.match(t, /^<@U1> 2 of your approved logs/);
 assert.match(t, /Log 490 \(2026-11-20\)/);
 assert.match(t, /Log 583 \(2026-12-01\)/);
-assert.match(t, /Repeat work/);
+assert.match(t, /Earlier work/);
 ok('one ask per builder names every log by number and date, with only its missing parts');
 
 assert.deepEqual(g.logsNamed('490: live_natural, run 1234', logs), ['490']);
