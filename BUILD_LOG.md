@@ -18081,3 +18081,10 @@ Files:      server/src/monitoringTwin.ts (roverPassVerdict, ROVER_PASS_RULE, rov
 Problem:    Passes were only displayed ("None set yet"); only the single rover_state row could open a rover_pass incident.
 Fix:        Pure `roverPassVerdict` replays a rover's finished passes oldest to newest: 1 failed pass = advisory; 2 failed in a row, 3 or more failed of the last 8, or needs_manual_check set on two consecutive passes = rover_pass incident (metric pass_failures); an open one clears only after 2 clean passes in a row. Failed means vFarm status 'failed'. Evaluate adds the fault beside the rover_state one; the last 30 passes per rover are read regardless of age.
 Decision:   Stateless replay of the history, so "still open" needs no new table or migration. `npm run test:monitoring-rover` 13 checks pass; typecheck clean. test:rover-ledger fails to load on a payNote import cycle with or without this change (pre-existing, untouched).
+
+## 2026-12-17 11:15 — Media Twin render service (Remotion)
+Intent:     Make short vertical videos automatically as part of the Media Twin daily draft, from the draft's own card fields.
+Files:      services/media-render/ (Dockerfile, server.mjs, src/Root.tsx, src/CardVideo.tsx, package.json), BUILD_LOG.md
+Problem:    The dashboard's server has one dependency (pg, CLAUDE.md rule 5), and Remotion needs Chromium and ffmpeg.
+Fix:        A separate Render web service in its own folder with its own Dockerfile and dependencies; nothing here touches the dashboard bundle. POST /render with x-render-key returns an mp4 URL (1080x1920 or 1080x1080, 8 seconds). Local test: 348 kB vertical clip in 17 s, 95 kB square clip, a call without the key is refused.
+Decision:   Destiny said go on 17 Dec (new Render service). Needs env RENDER_SERVICE_KEY. Remotion is free for small teams; a company licence may be needed for BHA, to check.
