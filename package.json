@@ -179,6 +179,7 @@
     "test:layer0-notice": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/layer0-notice.test.cjs",
     "test:closed-evidence": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/closed-evidence.test.cjs",
     "test:loop-close-validator": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/loop-close-validator.test.cjs",
+    "test:nudge-guard": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudge-guard.test.cjs",
     "test:intent-check": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/intent-check.test.cjs",
     "test:watch-classify": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/watch-classify.test.cjs",
     "test:decision-watch-search": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-search.test.cjs",

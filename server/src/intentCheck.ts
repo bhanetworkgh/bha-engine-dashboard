@@ -435,6 +435,15 @@ async function readThread(channel: string, threadTs: string): Promise<{ ok: true
   return { ok: false, error: `${last || 'unreadable'}; ${asGenie.error}` };
 }
 
+/**
+ * A context line for the thread above the ask. A person's own message is the likeliest source of "the close-out
+ * list" or "the checklist" a short ask points back to, so it is kept far longer than a bot post (17 Dec 2026,
+ * Destiny; Jason in C0ASMPYQLG3 1797507699.928449: a 900-character checklist cut at 700 lost its last item, and
+ * the nudge carrying that item was refused twice, INC-BAYS.AGENT-326).
+ */
+export const CONTEXT_PERSON_CHARS = 4000;
+export const CONTEXT_BOT_CHARS = 700;
+export const ctxLine = (m: Msg) => line(m, m.bot_id ? CONTEXT_BOT_CHARS : CONTEXT_PERSON_CHARS);
 const line = (m: Msg, n: number) => `${m.bot_id ? 'Bays or another bot' : NAMES[m.user ?? ''] || m.user || 'someone'}: ${clip(said(m), n)}`;
 
 async function scheduledTasks(): Promise<string[]> {
@@ -553,7 +562,7 @@ export async function resolveAsk(tool: string, args: Args, agent = ''): Promise<
             key: `handoff:${channel}:${thread}:${hand.detail.audit_id ?? hand.at}`,
             source: 'handoff',
             text: `${who} (handed to Genie by Bays): ${clip(cleanText(hand.detail.question), 5000)}`,
-            context: recent.map((m) => '- ' + line(m, 700)).join('\n'),
+            context: recent.map((m) => '- ' + ctxLine(m)).join('\n'),
             asker: hand.detail.asked_by ?? null,
           },
         };
@@ -569,7 +578,7 @@ export async function resolveAsk(tool: string, args: Args, agent = ''): Promise<
         key: `slack:${channel}:${ask.ts}`,
         source,
         text: line(ask, 5000),
-        context: before.map((m) => '- ' + line(m, 700)).join('\n'),
+        context: before.map((m) => '- ' + ctxLine(m)).join('\n'),
         asker: ask.user ?? null,
       },
     };

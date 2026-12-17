@@ -82,6 +82,7 @@ import { auditOpen, auditClose } from './writeTools';
 import { COPY_TOOLS, copyNote } from './trueHomeTools';
 import * as intentCheck from '../intentCheck';
 import * as nudgeRetry from '../nudgeRetry';
+import * as nudgeGuard from '../nudgeGuard';
 import * as genieApprovals from '../genieApprovals';
 
 /** The protocol revisions this server knows how to speak. Newest first. */
@@ -694,6 +695,19 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
           void _a;
           callArgs = rest;
           console.log(`[mcp] ${name} runs as approved and edited on ${editedApproval}; intent check not run`);
+        }
+        // 17 Dec 2026: a nudge's link must belong to the ask's thread, and the same nudge is not sent twice.
+        if (name === 'send_nudge' && deps.agent && args.dry_run !== true) {
+          const ng = await nudgeGuard.check(deps.agent, args).catch((e) => { console.error('[mcp] nudge guard failed open', e); return null; });
+          if (ng) {
+            try {
+              const id = await auditOpen({ tool: name, args, access: deps.access, kind: null, requester: typeof args.requester_user_id === 'string' ? args.requester_user_id : null, dry_run: false });
+              await auditClose(id, { outcome: 'refused', detail: `${String(ng.reason)}: ${String(ng.message).slice(0, 900)}` });
+            } catch (e) { console.error('[mcp] could not record a nudge-guard refusal', e); }
+            const text = JSON.stringify(ng, null, 2);
+            logCall(mcpAccess(deps.access), name, args, `refused (${String(ng.reason)})`, Date.now() - t0, Buffer.byteLength(text));
+            return result(req.id, { content: [{ type: 'text', text }], isError: false });
+          }
         }
         if (!editedApproval && deps.agent && intentCheck.CHECKED_AGENTS.has(deps.agent) && intentCheck.CHECKED.includes(name)) {
           const g = await intentCheck.gate(deps.agent, name, args);
