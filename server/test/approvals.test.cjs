@@ -420,7 +420,8 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
     assert.equal(r.reason, 'awaiting_approval', JSON.stringify(r));
     assert.equal(seen.deletes.length, d, 'nothing is removed before a person approves');
     assert.equal(seen.posts.length, p + 1);
-    assert.ok(cardText(seen.posts[p].blocks).includes('turn off "anyone with the link"'));
+    // The card opens its sentence with a capital letter (Turn off ...), so the match ignores case.
+    assert.match(cardText(seen.posts[p].blocks), /turn off "anyone with the link"/i);
     const u = seen.updates.length;
     const done = await approvals.decide({ approval_id: r.approval_id, decision: 'approve', user_id: JASON });
     assert.equal(done.body.ok, true, JSON.stringify(done.body));
@@ -453,7 +454,8 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
     // 27 Nov 2026 (Jason): the known builder gets it at once; only the stranger waits on the card.
     assert.deepEqual(held.waiting_for, [stranger]);
     assert.equal(held.sent_count, 1);
-    assert.deepEqual(seen.posts.slice(p).filter((x) => x.text && x.text.includes(`Guard test ${T}`)).map((x) => x.channel), [known], 'the known builder is sent to before anyone approves');
+    // The approval card in the alerts channel quotes the message too; only direct messages count as the send.
+    assert.deepEqual(seen.posts.slice(p).filter((x) => x.text && x.text.includes(`Guard test ${T}`) && /^U/.test(x.channel)).map((x) => x.channel), [known], 'the known builder is sent to before anyone approves');
     assert.ok(!seen.posts.slice(p).some((x) => x.channel === stranger), 'the stranger is not sent the DM before a person approves');
     const card = seen.posts.slice(p).find((x) => x.blocks && cardText(x.blocks).includes(`<@${stranger}>`));
     assert.ok(card, 'a card names the stranger');

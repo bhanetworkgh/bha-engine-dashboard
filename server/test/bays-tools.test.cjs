@@ -465,19 +465,19 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(`http:
       `INSERT INTO engine_channel_tracking (natural_id, created_time, fields, source, first_seen_at, updated_at)
        VALUES ($1, $2, $3::jsonb, 'engine', $2, $2), ($4, $5, $6::jsonb, 'engine', $5, $5)`,
       [
-        ch, '2026-09-23T08:00:00.000Z', JSON.stringify({ channel_id: ch, channel_name: 'bays-tools-test', doc_id: 'docNEW', previous_doc_id: 'docOLD', folder_id: 'f', date: '2026-09-23' }),
-        `${ch}B`, '2026-09-20T08:00:00.000Z', JSON.stringify({ channel_id: `${ch}B`, channel_name: 'bays-tools-test-2', doc_id: 'docX', previous_doc_id: '', folder_id: 'f', date: '2026-09-20' }),
+        ch, '2026-09-23T08:00:00.000Z', JSON.stringify({ channel_id: ch, channel_name: `bays-tools-${T}`, doc_id: 'docNEW', previous_doc_id: 'docOLD', folder_id: 'f', date: '2026-09-23' }),
+        `${ch}B`, '2026-09-20T08:00:00.000Z', JSON.stringify({ channel_id: `${ch}B`, channel_name: `bays-tools-${T}-2`, doc_id: 'docX', previous_doc_id: '', folder_id: 'f', date: '2026-09-20' }),
       ],
     );
     const ct = await call('find_records', { kind: 'channel_tracking', filters: { channel_id: ch } });
     assert.equal(ct.total, 1);
     assert.equal(ct.rows[0].fields.previous_doc_id, 'docOLD');
     assert.equal(ct.rows[0].fields.doc_id, 'docNEW');
-    const range = await call('find_records', { kind: 'channel_tracking', search: 'bays-tools-test', filters_gte: { date: '2026-09-21' } });
+    const range = await call('find_records', { kind: 'channel_tracking', search: `${T}`, filters_gte: { date: '2026-09-21' } });
     assert.deepEqual(range.rows.map((r) => r.natural_id), [ch]);
-    const range2 = await call('find_records', { kind: 'channel_tracking', search: 'bays-tools-test', filters_lte: { date: '2026-09-21' }, filters_gte: { created_time: '2026-09-19' } });
+    const range2 = await call('find_records', { kind: 'channel_tracking', search: `${T}`, filters_lte: { date: '2026-09-21' }, filters_gte: { created_time: '2026-09-19' } });
     assert.deepEqual(range2.rows.map((r) => r.natural_id), [`${ch}B`]);
-    const asText = await call('find_records', { kind: 'channel_tracking', search: 'bays-tools-test', filters_gte: JSON.stringify({ date: '2026-09-21' }) });
+    const asText = await call('find_records', { kind: 'channel_tracking', search: `${T}`, filters_gte: JSON.stringify({ date: '2026-09-21' }) });
     assert.deepEqual(asText.rows.map((r) => r.natural_id), [ch], 'a JSON-string object is read as the object');
     const onId = await call('find_records', { kind: 'channel_tracking', filters_gte: { id: '5' } });
     assert.ok(onId.rpcError || onId.error || /refused on "id"/.test(JSON.stringify(onId)), 'gte on id is refused');
@@ -527,16 +527,49 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(`http:
       // 18 Oct 2026 (DW-…-UBCR): "cc Jason" is a marked copy, never a DM written to someone else.
       const n2 = seen.dms.length;
       const cc = await call('send_nudge', { recipients: ['U0BKT6MAW2Y', 'U0A9V97949F'], text: 'Could you weigh in, <@U0BKT6MAW2Y>?', requester_user_id: 'U0A9V97949F' });
-      assert.equal(cc.ok, true);
+      assert.equal(cc.ok, true, 'a skipped former builder is not a failure: nothing failed to send');
+      assert.equal(cc.sent_count, 1);
       assert.deepEqual(cc.moved_to_cc, ['U0A9V97949F'], 'the requester among recipients is moved to cc');
-      assert.deepEqual(cc.results.map((x) => [x.user_id, x.role]), [['U0BKT6MAW2Y', 'recipient'], ['U0A9V97949F', 'cc']]);
+      // Sent lines come first (the copy to the requester), then the skipped recipient, who left BHA (Hardik, FORMER_BUILDERS).
+      assert.deepEqual(cc.results.map((x) => [x.user_id, x.role, x.error]), [['U0A9V97949F', 'cc', ''], ['U0BKT6MAW2Y', 'recipient', 'no_longer_with_bha']]);
       const ccPosts = seen.dms.slice(n2);
-      assert.equal(ccPosts[0].text, 'Could you weigh in, <@U0BKT6MAW2Y>?');
-      assert.equal(ccPosts[1].channel, 'U0A9V97949F');
-      assert.match(ccPosts[1].text, /^_Copy for you: Bays sent this to <@U0BKT6MAW2Y>\._\n\nCould you weigh in/);
-      const explicit = await call('send_nudge', { recipients: 'U0BKT6MAW2Y', cc: '<@U0AEW3TBYH1>', text: 'Ping.' });
+      assert.equal(ccPosts.length, 1, 'nothing is DMed to a former builder');
+      assert.equal(ccPosts[0].channel, 'U0A9V97949F');
+      assert.match(ccPosts[0].text, /^_Copy for you: Bays sent this to no one on the list\._\n\nCould you weigh in/, 'the copy does not claim a DM that was never sent');
+      const n3 = seen.dms.length;
+      const both = await call('send_nudge', { recipients: ['U0AEW3TBYH1', 'U0A9V97949F'], text: 'Both of you, please.', requester_user_id: 'U0A9V97949F' });
+      assert.equal(both.ok, true);
+      assert.deepEqual(both.results.map((x) => [x.user_id, x.role]), [['U0AEW3TBYH1', 'recipient'], ['U0A9V97949F', 'cc']], 'recipients are sent before copies');
+      const bothPosts = seen.dms.slice(n3);
+      assert.equal(bothPosts[0].channel, 'U0AEW3TBYH1');
+      assert.equal(bothPosts[0].text, 'Both of you, please.');
+      assert.equal(bothPosts[1].channel, 'U0A9V97949F');
+      assert.match(bothPosts[1].text, /^_Copy for you: Bays sent this to <@U0AEW3TBYH1>\._\n\nBoth of you, please\./);
+      const explicit = await call('send_nudge', { recipients: 'U0AEW3TBYH1', cc: '<@U0A9V97949F>', text: 'Ping.' });
       assert.deepEqual(explicit.results.map((x) => x.role), ['recipient', 'cc']);
-      assert.match(seen.dms.at(-1).text, /^_Copy for you: Bays sent this to <@U0BKT6MAW2Y>\._/);
+      assert.match(seen.dms.at(-1).text, /^_Copy for you: Bays sent this to <@U0AEW3TBYH1>\._/);
+      // 18 Dec 2026 (Jason's ask): every send answer carries one machine-readable send_result block.
+      const { sendBlock, withSendBlock } = require('../../server-dist/server/src/sendOutcome.js');
+      const ic = withSendBlock({ ok: false, reason: 'intent_mismatch', check_id: 'IC-1797556709390-162A', message: 'no' }, 'intent_check');
+      assert.equal(ic.send_result_block.send_result, 'refused');
+      assert.equal(ic.send_result_block.cause_type, 'intent_check');
+      assert.equal(ic.send_result_block.ic_id, 'IC-1797556709390-162A');
+      assert.equal(ic.send_result_block.sent_count, 0);
+      const ap = sendBlock({ ok: false, reason: 'awaiting_approval', sent_count: 0, failed_count: 0, approval_id: 'APR-1' }, 'tool');
+      assert.equal(ap.send_result, 'awaiting_approval');
+      assert.equal(ap.cause_type, 'approval');
+      const sr = sendBlock({ ok: false, reason: 'slack_refused', sent_count: 0, failed_count: 1, results: [{ ok: false, error: 'channel_not_found' }] }, 'tool');
+      assert.equal(sr.send_result, 'failed');
+      assert.equal(sr.cause_type, 'slack_refused');
+      assert.equal(sr.failed_count, 1);
+      const ok = sendBlock({ ok: true, sent_count: 2, failed_count: 0 }, 'tool');
+      assert.equal(ok.send_result, 'sent');
+      assert.equal(ok.cause_type, null);
+      assert.equal(ok.reason_missing, undefined, 'reason_missing is left out when nothing is missing');
+      const bare = sendBlock({ ok: false }, 'tool');
+      assert.ok(bare.reason_missing.includes('sent_count'), 'a key the server did not return is named, never guessed');
+      step('send_result: intent refusal, approval wait, Slack refusal, sent and unknown counts each map to their block');
+
       const alone = await call('send_nudge', { recipients: ['U0AEW3TBYH1'], text: 'Just me.', requester_user_id: 'U0AEW3TBYH1' });
       assert.equal(alone.moved_to_cc, undefined, 'a requester nudging only themselves is not moved');
       assert.equal(seen.dms.at(-1).text, 'Just me.');

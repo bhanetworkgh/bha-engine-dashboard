@@ -231,7 +231,9 @@ export const sendNudge: ToolDefinition = {
       const nowTo = nowToAll.filter((u) => !openNudges.has(u));
       const skippedOpen = [...openNudges.entries()].map(([u, o]) => ({ recipient: `<@${u}>`, user_id: u, nudge_id: o.nudge_id, status: o.status, loop_ids: o.loop_ids }));
       const nowCc = copyTo.filter((u) => !held.includes(u));
-      const ccText = `_Copy for you: ${sender} sent this to ${sendTo.map((u) => `<@${u}>`).join(', ')}._\n\n${text}`;
+      // Only people actually sent the DM are named: a recipient who has left BHA is skipped, so the copy must not say they got it.
+      const ccNames = nowTo.length ? nowTo.map((u) => `<@${u}>`).join(', ') : 'no one on the list';
+      const ccText = `_Copy for you: ${sender} sent this to ${ccNames}._\n\n${text}`;
       if (args.dry_run === true) {
         return {
           outcome: 'dry_run',
