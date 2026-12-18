@@ -28,6 +28,7 @@ import { query, withTransaction, type Queryable } from './pg';
 import { CODEX_TABLES, LOOP_TABLES, SLACK_TO_BUILDER, type AtRecord } from './sources';
 import * as events from './events';
 import * as paySync from './paySync';
+import * as missingAtApproval from './missingAtApproval';
 import * as sameDay from './sameDay';
 
 export class MirrorError extends Error {
@@ -483,6 +484,8 @@ export async function upsert(kind: MirrorKind, input: MirrorInput, source: 'airt
    */
   const run = async (db: Queryable): Promise<MirrorResult> => {
     if (kind === 'pay_sessions') p.fields = await paySync.applyLogPaid(db, p.fields);
+    // An approved log with gaps keeps them for the approved-gaps sweep (18 Dec 2026, missingAtApproval.ts).
+    if (kind === 'codex') p.fields = missingAtApproval.fill(p.fields);
     const result = await write(db);
     if (result.inserted || result.changed) {
       events.changed(kind, result.id, db);
@@ -1067,6 +1070,14 @@ export async function patchFields(kind: MirrorKind, id: string, patch: Record<st
           if (i >= 0) drop.splice(i, 1);
         }
       }
+    }
+
+    // An approved log keeps the gaps it was approved with (18 Dec 2026, missingAtApproval.ts): decided on the row as it will be.
+    if (kind === 'codex') {
+      const would: Record<string, unknown> = { ...(before.rows[0].fields ?? {}), ...set };
+      for (const k of drop) delete would[k];
+      const filled = missingAtApproval.fill(would);
+      if (filled['Missing At Approval'] !== would['Missing At Approval']) set['Missing At Approval'] = filled['Missing At Approval'];
     }
 
     /**
