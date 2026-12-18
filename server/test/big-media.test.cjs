@@ -39,10 +39,11 @@ const MiB = 1024 * 1024;
   assert.equal(bm.sizeRefusal(500 * MiB + 1).reason, 'too_large');
   assert.equal(bm.sizeRefusal(500 * MiB), null);
   assert.equal(bm.sizeRefusal(25 * MiB + 1), null);
-  assert.equal(bm.sizeRefusal(25 * MiB).reason, 'use_evidence_store');
+  assert.equal(bm.sizeRefusal(25 * MiB), null);
+  assert.equal(bm.sizeRefusal(1), null);
   assert.equal(bm.sizeRefusal(0).reason, 'bad_size');
   assert.equal(bm.sizeRefusal(NaN).reason, 'bad_size');
-  ok('T2 size rules: 600 MB refused too_large with a reason, at or under 25 MB points to the evidence store, 500 MB allowed');
+  ok('T2 size rules: 600 MB refused too_large with a reason, small files are allowed too (every photo and video goes to the bucket), 500 MB allowed');
 
   // provider config: keys are environment only
   for (const k of Object.keys(process.env)) if (/^(R2_|B2_)/.test(k)) delete process.env[k];
@@ -165,10 +166,9 @@ const MiB = 1024 * 1024;
     await reason(bm.begin({ file_name: 'a.mp4', size_bytes: 90 * MiB, requester_user_id: DESTINY }), 'not_configured');
     process.env.R2_BUCKET = saved.R2_BUCKET;
     await reason(bm.begin({ file_name: 'a.mp4', size_bytes: 600 * MiB, requester_user_id: DESTINY }), 'too_large');
-    await reason(bm.begin({ file_name: 'a.mp4', size_bytes: 3 * MiB, requester_user_id: DESTINY }), 'use_evidence_store');
     await reason(bm.begin({ file_name: 'a.mp4', size_bytes: 90 * MiB, requester_user_id: 'U0NOBODY0000' }), 'not_permitted');
     assert.equal(objects.size, 0);
-    ok('begin refuses: unconfigured, 600 MB (T2 through the real call, nothing reached the bucket), small files, unknown requester');
+    ok('begin refuses: unconfigured, 600 MB (T2 through the real call, nothing reached the bucket), unknown requester');
 
     // ---- T1: 90 MB upload, matching checksum
     const big = crypto.randomBytes(90 * MiB);

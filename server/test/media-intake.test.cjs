@@ -95,9 +95,14 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
       [JSON.stringify({ 'Builder Channel ID': BUILDER_CH }), stamp]).catch(async (e) => { console.log('  (codex row insert: ' + e.message + ')'); });
 
     // unwatched
-    let r = await mi.ingest({ slack_file: 'FINTAKE0001', channel: 'CRANDOMCHAN1', user: KAVIN });
+    let r = await mi.ingest({ slack_file: 'FINTAKE0001', channel: 'DDIRECTMSG01', user: KAVIN });
     assert.equal(r.skipped, 'channel_not_watched'); assert.equal(infoCalls, 0);
-    ok('a channel nobody watches is left alone, and Slack is not even asked');
+    await query(`INSERT INTO engine_media_intake_channels (channel_id, label, kind, active, added_by) VALUES ('COFFCHANNEL1','off','other',false,'test') ON CONFLICT (channel_id) DO UPDATE SET active=false`);
+    r = await mi.ingest({ slack_file: 'FINTAKE0001', channel: 'COFFCHANNEL1', user: KAVIN });
+    assert.equal(r.skipped, 'channel_not_watched'); assert.equal(infoCalls, 0);
+    ok('a direct message and a channel switched off are left alone, and Slack is not even asked');
+    assert.equal(await mi.watchedKind('CNEVERLISTED1'), 'other');
+    ok('any other channel the bot is in (like #bha-coordination) is taken, with no watch-list entry');
 
     // watched via builder log channel: stored, small file under 25 MB
     r = await mi.ingest({ slack_file: 'FINTAKE0001', channel: BUILDER_CH, user: KAVIN, text: 'rack today' });
@@ -120,6 +125,12 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
     assert.equal((await query(`SELECT count(*)::int c FROM engine_media_objects WHERE slack_file = 'FINTAKE0001'`)).rows[0].c, 1);
     assert.equal(infoCalls, before);
     ok('the same Slack file twice (even at once) is stored once');
+
+    // library read for Media Twin
+    const lib = await require(path.join(DIST, 'server/src', 'bigMedia.js')).library();
+    const mine = lib.find((x) => x.object_id === r.object_id);
+    assert.ok(mine && mine.kind === 'picture' && mine.approved_for_posts === false && mine.asset_id);
+    ok('the bucket library lists the stored photo with its file record and says it is not approved for posts');
 
     // never linked
     assert.notEqual(o.status, 'linked');
