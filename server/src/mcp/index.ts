@@ -369,6 +369,8 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         'read_media_posts', 'read_slack', 'find_records', 'read_slack_file',
         // 2026-12-07: file records by loop, rack, plant, date and vantage (Media / Evidence Ingestion v1).
         'find_assets',
+        // 2026-12-18: the bucket library, where every builder photo and video lands whatever its size.
+        'read_big_media',
         'read_media_doctrine', 'read_publication_decision', 'read_media_post_log',
         'read_engine_events', 'read_sop', 'read_evidence', 'get_vfarm_gates',
         // 2026-11-11: the Sovereign Context Layer (see North Star's entry).

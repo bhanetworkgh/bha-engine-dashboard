@@ -52,14 +52,15 @@ export interface IntakeInput {
 
 const inFlight = new Map<string, Promise<Record<string, unknown>>>();
 
-/** Which kind of watched channel this is, or null when it is not watched. */
+/** Which kind of channel this is; null only for a non-channel id or one switched off. */
 export async function watchedKind(channel: string): Promise<Kind | null> {
   if (!/^[CG][A-Z0-9]{6,}$/.test(channel)) return null;
   if (channel === SANDBOX_CHANNEL) return 'sandbox';
-  const row = await query<{ kind: Kind }>(`SELECT kind FROM engine_media_intake_channels WHERE channel_id = $1 AND active`, [channel]);
-  if (row.rows[0]) return row.rows[0].kind;
+  const row = await query<{ kind: Kind; active: boolean }>(`SELECT kind, active FROM engine_media_intake_channels WHERE channel_id = $1`, [channel]);
+  if (row.rows[0]) return row.rows[0].active ? row.rows[0].kind : null; // a channel switched off stays off
   const log = await query(`SELECT 1 FROM engine_codex_submissions WHERE fields->>'Builder Channel ID' = $1 LIMIT 1`, [channel]).catch(() => ({ rows: [] as unknown[] }));
-  return log.rows.length ? 'builder_log' : null;
+  // Any channel the Bays bot is in (it only receives events for those); DMs (D…) stay out.
+  return log.rows.length ? 'builder_log' : 'other';
 }
 
 async function loopFor(text: string | undefined): Promise<{ loop: string; named: boolean }> {
@@ -121,7 +122,16 @@ async function run(i: IntakeInput): Promise<Record<string, unknown>> {
     }
   }
   try {
-    const copied = await bigMedia.fromSlack({ slack_file: file, requester_user_id: uploader, intake: true });
+    // Slack sometimes answers a fresh file with 0 bytes (seen 17 Dec); wait and ask again before giving up.
+    let copied: Awaited<ReturnType<typeof bigMedia.fromSlack>> | undefined;
+    for (let attempt = 1; ; attempt++) {
+      try { copied = await bigMedia.fromSlack({ slack_file: file, requester_user_id: uploader, intake: true }); break; }
+      catch (err) {
+        const r = (err as { reason?: string }).reason;
+        if (attempt >= 3 || (r !== 'size_mismatch' && r !== 'upload_failed')) throw err;
+        await new Promise((res) => setTimeout(res, 2000 * attempt));
+      }
+    }
     const objectId = String((copied.object as { object_id?: string } | undefined)?.object_id ?? '');
     await query(`UPDATE engine_media_objects SET slack_file = $2, slack_channel = $3, intake = true, asset_id = $4 WHERE object_id = $1 AND status = 'uploaded'`, [objectId, file, channel, assetId]);
     await say('media_intake_stored', file, { object_id: objectId, asset_id: assetId, loop, loop_named_in_message: named, channel, kind, mimetype: mime, bytes: Number(f.size), checksum: (copied.checksum as { verified_sha256?: string } | undefined)?.verified_sha256 ?? null });

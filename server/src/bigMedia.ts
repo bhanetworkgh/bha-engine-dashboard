@@ -302,10 +302,8 @@ const newId = (): string => `MO-${Date.now()}-${randomBytes(2).toString('hex').t
 
 export function sizeRefusal(size: number, intake = false): BigMediaError | null {
   if (!Number.isFinite(size) || size <= 0) return new BigMediaError('bad_size', 'size_bytes must be a positive number.');
-  // Automatic intake (mediaIntake.ts) stores every builder photo and video, small ones included.
-  if (!intake && size <= RULE.evidence_store_max_bytes) {
-    return new BigMediaError('use_evidence_store', `${size} bytes is within the 25 MB the evidence store takes (save_evidence, or register the Slack file). The bucket is for files over 25 MB.`, 422, { max_for_evidence_store: RULE.evidence_store_max_bytes });
-  }
+  // Every photo and video goes to the bucket whatever its size (Destiny, 18 Dec 2026); only 500 MB is a ceiling.
+  void intake;
   if (size > RULE.max_bytes) {
     return new BigMediaError('too_large', `${size} bytes is over the 500 MB limit for big media. Cut or compress it; nothing was uploaded.`, 413, { max_bytes: RULE.max_bytes });
   }
@@ -594,6 +592,23 @@ export async function sweep(now: Date = clock()): Promise<{ checked: number; exp
     }
   }
   return { checked: r.rows.length, expired, failed };
+}
+
+/** The bucket library for readers that pick content (Media Twin): each stored object with what its file record says. */
+export async function library(status?: string, limit = 50): Promise<Record<string, unknown>[]> {
+  const lim = Math.min(Math.max(limit, 1), 200);
+  const statuses = status ? [status] : ['uploaded', 'linked'];
+  const r = await query(
+    `SELECT o.object_id, o.status, o.file_name, o.content_type, o.size_bytes, o.slack_channel, o.uploader_id, o.created_at, o.asset_id,
+            a.uploader_name, a.loop_ids, a.caption, a.note, a.vantage, a.rack_id, a.captured_on, a.label_status, a.mirror_evidence_id
+       FROM engine_media_objects o LEFT JOIN engine_file_assets a ON a.asset_id = o.asset_id
+      WHERE o.status = ANY($1) ORDER BY o.created_at DESC LIMIT $2`, [statuses, lim]);
+  return r.rows.map((x) => ({
+    ...x,
+    kind: String(x.content_type ?? '').startsWith('video/') ? 'video' : 'picture',
+    approved_for_posts: x.status === 'linked',
+    how_to_fetch: 'POST /api/engine/media-upload/signed-link (n8n, a link good for 5 minutes at most)',
+  }));
 }
 
 export async function list(status?: string, limit = 50): Promise<MediaObject[]> {

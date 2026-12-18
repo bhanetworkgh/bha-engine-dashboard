@@ -40,8 +40,8 @@ const who = { requester_user_id: { type: 'string', description: 'Slack id of Des
 
 export const readBigMedia: ToolDefinition = {
   name: 'read_big_media',
-  description: 'Big media (files over 25 MB, up to 500 MB) held in the private bucket. With object_id (MO-...) one object: status (pending, uploaded, linked, expired, rejected), size, checksum, and the file record and EV it is linked to. Without it, the newest. A video counts as proof only through its file record\'s caption and text EV, never by being here. Reads only.',
-  inputSchema: { type: 'object', properties: { object_id: { type: 'string' }, status: { type: 'string' }, limit: { type: 'number' } }, additionalProperties: false },
+  description: 'Big media (every photo and video, whatever its size, up to 500 MB) held in the private bucket. With object_id (MO-...) one object: status (pending, uploaded, linked, expired, rejected), size, checksum, and the file record and EV it is linked to. Without it, the newest. A video counts as proof only through its file record\'s caption and text EV, never by being here. Reads only.',
+  inputSchema: { type: 'object', properties: { object_id: { type: 'string' }, status: { type: 'string' }, limit: { type: 'number' }, library: { type: 'boolean', description: 'true: stored pictures and videos with file name, type, size, channel, who posted, loop, caption and whether linked (for choosing content).' } }, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read big media' },
   handler: async (args) => {
     const id = str(args, 'object_id');
@@ -49,13 +49,14 @@ export const readBigMedia: ToolDefinition = {
       const o = await bm.get(id);
       return o ? { ok: true, object: o } : { ok: false, reason: 'not_found', message: `No big-media object ${id}.` };
     }
+    if (args.library === true) return { ok: true, configured: bm.configured(), library: await bm.library(str(args, 'status') || undefined, Number(args.limit) || 50), note: 'Every builder photo and video from Slack lands here. Stored is not approved: only linked items have the poster\'s caption and a text record. Use the poster\'s own words, never invent what a picture shows.' };
     return { ok: true, configured: bm.configured(), objects: await bm.list(str(args, 'status') || undefined, Number(args.limit) || 20) };
   },
 };
 
 export const bigMediaFromSlack: ToolDefinition = {
   name: 'big_media_from_slack',
-  description: 'Stream a Slack file (F...) over 25 MB into the private bucket on the server, a part at a time, hashing as it goes, then verify size and checksum. Returns the object (MO-...). Link it to its file record with link_big_media. Destiny or Jason, or an agent for a person who posted the file: then asset_id and loop_id are required, the file must be shared in a channel, one copy per file. Over 500 MB is refused with the reason.',
+  description: 'Stream a Slack file (F...) of any size up to 500 MB into the private bucket on the server, a part at a time, hashing as it goes, then verify size and checksum. Returns the object (MO-...). Link it to its file record with link_big_media. Destiny or Jason, or an agent for a person who posted the file: then asset_id and loop_id are required, the file must be shared in a channel, one copy per file. Over 500 MB is refused with the reason.',
   inputSchema: { type: 'object', properties: { slack_file: { type: 'string' }, asset_id: { type: 'string', description: 'Required for an agent: the file record (FA-...) of this Slack file.' }, loop_id: { type: 'string', description: 'Required for an agent: the loop the file record is on.' }, channel_id: { type: 'string' }, thread_ts: { type: 'string' }, ...who }, required: ['slack_file', 'requester_user_id'], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true, title: 'Copy a Slack file into big media' },
   handler: (args, deps) => guarded('big_media_from_slack', args, deps, (by_agent) => bm.fromSlack({ slack_file: str(args, 'slack_file'), requester_user_id: str(args, 'requester_user_id'), by_agent, asset_id: str(args, 'asset_id') || undefined, loop_id: str(args, 'loop_id') || undefined })),

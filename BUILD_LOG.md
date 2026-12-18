@@ -18155,3 +18155,10 @@ Files:      docs/contracts/vfarm.md, server/src/vfarmHistory.ts, server/src/mcp/
 Problem:    No source on the dashboard side holds hardware events or API / nginx log lines. History sections were accepted generically but read_vfarm_history could not find one row by its key or search row text.
 Fix:        Contract names two new history sections (hw_events keyed on id, log_excerpts keyed on id). read_vfarm_history takes row_id (exact key) and contains (case-insensitive text, strpos not LIKE). Page labels added. No migration, no new secret, no new dependency.
 Decision:   Nothing is invented: until vFarm sends the sections the read returns no rows and says so. The 15:22 IST vs 19:36:40 IST listener start still needs Jegan's confirmation. Test note: vfarm-history.test.cjs needs a fresh database and, here, the tools module preloaded (-r) because of an existing circular import.
+
+## 2026-12-18 12:00 — Every Slack photo and video into the bucket, Media Twin reads it
+Intent:     Destiny: everything enters the cloud-first bucket regardless of size; Media Twin reads pictures and videos from it. Kavin's four photos (IMG_5994 to IMG_5997, posted in #bha-coordination) never reached it.
+Files:      server/src/bigMedia.ts, server/src/mediaIntake.ts, server/src/mcp/bigMediaTools.ts, server/src/mcp/index.ts, server/test/big-media.test.cjs, server/test/media-intake.test.cjs, CLAUDE.md (genie: src/context/genieRules.ts)
+Problem:    Photos skipped with `channel_not_watched` because #bha-coordination is not on the intake list; small files were refused `use_evidence_store` on the tool path; two 17 Dec screenshots failed `size_mismatch` (Slack sent 0 bytes) with no retry; Media Twin had no bucket read.
+Fix:        Any channel is watched (DMs and switched-off rows excepted); no size floor; 3 tries on a short download; `read_big_media` library view in the media_twin scope.
+Decision:   Stored is not approved or proof; linking rules unchanged. Local DB tests pass (big-media 10, media-intake 12, big-media-agent 8). Media Twin's n8n allow-list still needs `read_big_media`.
