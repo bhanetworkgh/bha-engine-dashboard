@@ -101,6 +101,13 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
         automation_events: { since: ago(10), next_since: at, truncated: false, rows: [
           { id: 'his-ae-1', farm_id: 'HIS-A', workflow: 'drain', step: 1, channel: 3, state: 'on', at: new Date(base - 40_000).toISOString() },
         ] },
+        hw_events: { since: ago(10), next_since: at, truncated: false, rows: [
+          { id: 'his-d272cd45-d3fe-4ab6-9193-97343cbe2cd3', row_id: 72, farm_id: 'HIS-A', device_id: 'rack1_ph', event_type: 'relay', at: new Date(base - 50_000).toISOString() },
+        ] },
+        log_excerpts: { since: ago(10), next_since: at, truncated: false, rows: [
+          { id: 'his-nginx-1', farm_id: 'HIS-A', source: 'nginx', status: 413, line: 'client intended to send too large body request c693ee05', at: new Date(base - 45_000).toISOString() },
+          { id: 'his-api-1', farm_id: 'HIS-A', source: 'api', request_id: 'c693ee05', status: 201, line: 'POST /api/x 201', at: new Date(base - 44_000).toISOString() },
+        ] },
       },
       errors: { device_events: 'statement timeout' },
     },
@@ -166,6 +173,14 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   out = await tool.handler({ section: 'rover_runs', farm_id: 'no-such-farm' }, { access: 'read' });
   assert.equal(out.rows.length, 0);
   assert.match(out.evidence_status.fallback, /don't hold a farm called/);
+  out = await tool.handler({ section: 'hw_events', farm_id: 'his-a', row_id: 'his-d272cd45-d3fe-4ab6-9193-97343cbe2cd3' }, { access: 'read' });
+  assert.equal(out.matched, 1);
+  assert.equal(out.rows[0].row.row_id, 72);
+  out = await tool.handler({ section: 'log_excerpts', farm_id: 'his-a', contains: 'C693EE05' }, { access: 'read' });
+  assert.equal(out.matched, 2);
+  out = await tool.handler({ section: 'log_excerpts', farm_id: 'his-a', contains: 'too large body' }, { access: 'read' });
+  assert.equal(out.matched, 1);
+  ok('hw_events found by relay event id and log_excerpts found by request id or status');
   ok('read_vfarm_history: readings by farm code with a cap that says so, gone setup on request, an unknown farm named');
 
   // A section name that is not one is refused before anything is written.

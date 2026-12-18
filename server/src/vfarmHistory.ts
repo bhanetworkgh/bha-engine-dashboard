@@ -349,7 +349,7 @@ export async function devicesOf(farmIds: string[], db: Queryable = { query }) {
   return r.rows;
 }
 
-export async function readRows(opts: { farm_ids: string[]; section: string; since?: string | null; until?: string | null; device_id?: string | null; device_ids?: string[] | null; limit: number; include_gone?: boolean }, db: Queryable = { query }) {
+export async function readRows(opts: { farm_ids: string[]; section: string; since?: string | null; until?: string | null; device_id?: string | null; device_ids?: string[] | null; limit: number; include_gone?: boolean; row_id?: string | null; contains?: string | null }, db: Queryable = { query }) {
   const params: unknown[] = [opts.farm_ids, opts.section];
   const where = [`farm_id = ANY($1::text[])`, `section = $2`];
   if (!opts.include_gone) where.push('gone_at IS NULL');
@@ -357,6 +357,9 @@ export async function readRows(opts: { farm_ids: string[]; section: string; sinc
   if (opts.until) { params.push(opts.until); where.push(`at <= $${params.length}::timestamptz`); }
   if (opts.device_ids?.length) { params.push(opts.device_ids); where.push(`device_id = ANY($${params.length}::text[])`); }
   else if (opts.device_id) { params.push(opts.device_id); where.push(`device_id = $${params.length}`); }
+  // 17 Dec 2026: find one row by its own key (a relay event id, a request id) or by text inside it (a log line). strpos, never LIKE, so % and _ are characters.
+  if (opts.row_id) { params.push(opts.row_id); where.push(`source_id = $${params.length}`); }
+  if (opts.contains) { params.push(opts.contains.toLowerCase()); where.push(`strpos(lower(row::text), $${params.length}) > 0`); }
   const count = await db.query<{ n: string }>(`SELECT count(*)::text AS n FROM engine_vfarm_history WHERE ${where.join(' AND ')}`, params);
   params.push(opts.limit);
   const rows = await db.query<{ source_id: string; farm_id: string; device_id: string | null; at: string | null; row: Obj; gone_at: string | null }>(

@@ -125,6 +125,15 @@ events and alert history never reached the dashboard, and it kept about one read
   with no frame, the upload backlog; readings only, no thresholds set), and the MCP tool `read_vfarm_history`
   for the rows themselves.
 
+### Hardware events and log excerpts (17 Dec 2026, GBR8 and PJET)
+
+Two more `history.sections`, so the engine can see the evidence a builder cites instead of taking it from a paste (Jason, 17 Dec: a visibility bug, not a doctrine change). Both are accepted by the generic rule above; nothing else changes.
+
+- `hw_events`: one row per hardware event as the vFarm backend stored it, keyed on `id` (the event id the edge sent, i.e. the relay event id, e.g. `d272cd45-d3fe-4ab6-9193-97343cbe2cd3`), with `farm_id`, `device_id`, `at`, the event type and every field the row holds (the integer row id too, e.g. 72). Send the rows for the window, or at least every row of the last 7 days.
+- `log_excerpts`: short lines from the API request log and the nginx error log, keyed on `id` (a stable id per line, e.g. `<request id>` or `nginx:<ts>:<n>`), with `farm_id`, `at`, `source` (`api` or `nginx`), `request_id` where there is one, `status` (201, 413 ...), `method`, `path` and `line` (the text, at most 500 characters, no tokens or cookies). Only lines about the farm's own requests and errors, at most 200 per tick.
+
+Read with `read_vfarm_history`: `section: hw_events` with `row_id` (a relay event id) or `contains`, and `section: log_excerpts` with `contains` (a request id such as `c693ee05`, or `413`).
+
 ### Rover passes (28 Oct 2026, D3 — Kavin's rover log of 26 Oct)
 
 vFarm sends each pass as `history.sections.rover_passes`, one row per pass keyed on `id`, in the shape
