@@ -225,6 +225,7 @@
     "test:monitoring-notify": "npm run build:server --silent && node server/test/monitoring-notify.test.cjs",
     "test:blocker-alerts": "npm run build:server --silent && node server/test/blocker-alerts.test.cjs",
     "test:record-check": "npm run build:server --silent && node server/test/record-check.test.cjs",
+    "test:governance-why": "npm run build:server --silent && node server/test/governance-why.test.cjs",
     "test:protected-records": "npm run build:server --silent && node server/test/protected-records.test.cjs",
     "test:intent-miss": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/intent-miss.test.cjs",
     "test:healing-lanes": "npm run build:server --silent && node server/test/healing-lanes.test.cjs",

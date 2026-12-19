@@ -34,6 +34,7 @@ import * as builder from './genieBuilder';
 import * as buildGate from './buildGate';
 import * as sim from './simulateRun';
 import { closeRationaleCheck } from './writeGuards';
+import { governanceWhy } from './governanceWhy';
 
 export const APPROVERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
 export const APPROVAL_EVENTS = ['genie_approval_popup_failed', 'genie_approval_popup_followup', 'genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
@@ -229,19 +230,23 @@ export async function request(b: Row): Promise<Row> {
       console.error(`[genie-approvals] ${id} protected preview failed, so the engine holds it itself: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // 19 Dec 2026: a Pilot 1, governance or VFARM_HARDWARE change is held for a why on any server, not only a protected record.
+  const govHold = guarded ? null : (noteOnly ? null : governanceWhy({ goal, summary, args, tool, gate: gate as Row | null, build_lanes: ((gate as Row | null)?.north_star as { build_lanes?: Array<{ lane?: string }> } | null | undefined)?.build_lanes ?? null }));
+  const heldBecause = guarded?.held_because ?? govHold?.held_because ?? null;
   const plan = {
     goal: goal || null, change: summary, reuse: { ran: check.ran, reason: check.reason ?? null, summary: check.summary, matches: check.matches }, patterns_used: [] as string[],
     ...(gate ? { gate: { gate_id: gate.gate_id, in_scope: gate.in_scope, scope_why: gate.scope_why, top_score: gate.top_score, strong: gate.strong }, north_star: gate.north_star ?? null } : { gate: null }),
     ...(guarded ? { protected: guarded } : {}),
+    ...(govHold ? { governance_why: govHold } : {}),
   };
   await query(
     `INSERT INTO engine_genie_approvals (id, server, tool, args, summary, channel_id, thread_ts, requester, request_id, digest, plan, surface, requires_why, held_because)
      VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)`,
-    [id, server, tool, JSON.stringify(args), summary, channel, thread, requester || null, str(b.request_id, 80) || null, digest, JSON.stringify(plan), surface, !!guarded, guarded?.held_because ?? null],
+    [id, server, tool, JSON.stringify(args), summary, channel, thread, requester || null, str(b.request_id, 80) || null, digest, JSON.stringify(plan), surface, !!guarded || !!govHold, heldBecause],
   );
   await log('genie_approval_requested', id, requester || 'genie', { server, tool, summary, channel_id: channel, thread_ts: thread, surface });
   await log('genie_build_planned', id, str(b.requester, 40) || 'genie', { goal: goal || null, change: summary, reuse_ran: check.ran, matches: check.matches.map((m) => m.id) });
-  return { ok: true, id, repeat: false, plan, surface, requires_why: !!guarded, ...(guarded ? { protected: guarded } : {}) };
+  return { ok: true, id, repeat: false, plan, surface, requires_why: !!guarded || !!govHold, ...(heldBecause ? { held_because: heldBecause } : {}), ...(guarded ? { protected: guarded } : {}) };
 }
 
 /**
@@ -446,7 +451,7 @@ export async function decide(b: Row): Promise<Row> {
   // 9 Dec 2026: three 3,000-character parts, a Full why line and labels (Genie's pop-up).
   const why = str(b.why, 10000);
   if (row.requires_why && status === 'approved' && why.length < MIN_WHY) {
-    return { ok: false, reason: 'why_required', message: `This is a protected record, so approving needs a reason of ${MIN_WHY} characters or more. Nothing was changed.`, row };
+    return { ok: false, reason: 'why_required', message: `${row.held_because ? String(row.held_because).replace(/\.$/, '') : 'This is a protected record'}, so approving needs a reason of ${MIN_WHY} characters or more. Nothing was changed.`, row };
   }
   // OERU (12 Dec 2026): a close carries its why, evidence and assumptions; the approver supplies what the call lacks.
   let closeArgs: Row | null = null;

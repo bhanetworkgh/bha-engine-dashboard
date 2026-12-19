@@ -18195,3 +18195,10 @@ Files:      server/src/intentCheck.ts (p1LoopIdRefusal, called in gate before th
 Problem:    The rule was only doctrine; nothing in code enforced it.
 Fix:        send_nudge, post_file and post_channel_message that name P1 or Pilot 1 with no LOOP- id in the ask are refused p1_loop_id_required, logged as a mismatch.
 Decision:   Deterministic check before the model, so it cannot be argued past; send_result was already merged (PR #108).
+
+## 2026-12-19 20:00 — Genie approval cards ask for a reason on P1, governance and VFARM_HARDWARE changes
+Intent:     LOOP-1797623981983-3H8B. Jason (C0A90TS44T1 1793394257.722039): approving GAP-1797703952779-8I49 and GAP-1797704027072-NC4V (merge PR #170, bhavfarm) showed no rationale box and went straight to "useful / partly useful".
+Files:      server/src/governanceWhy.ts (new, pure), server/src/genieApprovals.ts, server/test/governance-why.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    requires_why was set only when the dashboard protected-record preview held a call, so a GitHub merge on a Pilot 1 / hardware build never asked for a why.
+Fix:        request() now also sets requires_why and held_because when the ask, change or call names P1, Pilot 1, VFARM_HARDWARE or a governance gate (or North Star places the build on VFARM_HARDWARE). why_required is worded from held_because, not "protected record". The decision event already records the why.
+Decision:   Keyword rule in one pure file so it is testable and widened by an edit there. Genie must add genie_approval_id to a call only for the dashboard server (matching genie PR).
