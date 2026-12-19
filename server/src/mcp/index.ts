@@ -81,6 +81,7 @@ import { callerStore, currentAgent } from './caller';
 import { auditOpen, auditClose } from './writeTools';
 import { COPY_TOOLS, copyNote } from './trueHomeTools';
 import * as intentCheck from '../intentCheck';
+import { withSendBlock } from '../sendOutcome';
 import * as nudgeRetry from '../nudgeRetry';
 import * as nudgeGuard from '../nudgeGuard';
 import * as genieApprovals from '../genieApprovals';
@@ -706,7 +707,8 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
               const id = await auditOpen({ tool: name, args, access: deps.access, kind: null, requester: typeof args.requester_user_id === 'string' ? args.requester_user_id : null, dry_run: false });
               await auditClose(id, { outcome: 'refused', detail: `${String(ng.reason)}: ${String(ng.message).slice(0, 900)}` });
             } catch (e) { console.error('[mcp] could not record a nudge-guard refusal', e); }
-            const text = JSON.stringify(ng, null, 2);
+            const ngOut = (name === 'send_nudge' || name === 'post_file') ? withSendBlock(ng as unknown as Record<string, unknown>, 'nudge_guard') : ng;
+            const text = JSON.stringify(ngOut, null, 2);
             logCall(mcpAccess(deps.access), name, args, `refused (${String(ng.reason)})`, Date.now() - t0, Buffer.byteLength(text));
             return result(req.id, { content: [{ type: 'text', text }], isError: false });
           }
@@ -720,7 +722,8 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
             } catch (e) {
               console.error('[mcp] could not record an intent-check refusal', e);
             }
-            const text = JSON.stringify(g.refusal, null, 2);
+            const refusalOut = (name === 'send_nudge' || name === 'post_file') ? withSendBlock(g.refusal as unknown as Record<string, unknown>, 'intent_check') : g.refusal;
+            const text = JSON.stringify(refusalOut, null, 2);
             logCall(mcpAccess(deps.access), name, args, `refused (${String(g.refusal.reason)})`, Date.now() - t0, Buffer.byteLength(text));
             return result(req.id, { content: [{ type: 'text', text }], isError: false });
           }
@@ -744,6 +747,10 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
           const v = value as Record<string, unknown>;
           const rid = await nudgeRetry.capture({ tool: name, agent: deps.agent, args, answer: v, auditId: typeof v.audit_id === 'number' ? v.audit_id : null });
           if (rid) value = { ...v, retry_record: rid, retry_note: `Saved as ${rid}: a scheduled sweep replays it at most twice, re-running the intent check each time. Read the outcome with read_nudge_retries; do not say it was retried until a trace line exists.` };
+        }
+        // 18 Dec 2026: the send tools' answers carry one machine-readable send_result block.
+        if ((name === 'send_nudge' || name === 'post_file') && value && typeof value === 'object' && !Array.isArray(value)) {
+          value = withSendBlock(value as Record<string, unknown>, 'tool');
         }
         // 2026-11-11 (Sovereign Context Layer): an answer built from a copy says so: which store is the
         // original, when the dashboard last copied it, and that the original wins.
