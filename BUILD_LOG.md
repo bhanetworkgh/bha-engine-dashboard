@@ -18162,3 +18162,10 @@ Files:      server/src/bigMedia.ts, server/src/mediaIntake.ts, server/src/mcp/bi
 Problem:    Photos skipped with `channel_not_watched` because #bha-coordination is not on the intake list; small files were refused `use_evidence_store` on the tool path; two 17 Dec screenshots failed `size_mismatch` (Slack sent 0 bytes) with no retry; Media Twin had no bucket read.
 Fix:        Any channel is watched (DMs and switched-off rows excepted); no size floor; 3 tries on a short download; `read_big_media` library view in the media_twin scope.
 Decision:   Stored is not approved or proof; linking rules unchanged. Local DB tests pass (big-media 10, media-intake 12, big-media-agent 8). Media Twin's n8n allow-list still needs `read_big_media`.
+
+## 2026-12-19 17:00 — A Genie approval box that does not open is reported (HPD6)
+Intent:     Jason (C0ASMPYQLG3 1797654893.956489): the Approve button on GAP-1797654609920-HPD6 "isn't working"; investigate and design a loud failure and a self-healing path.
+Files:      server/src/genieApprovals.ts, server/src/genieControl.ts, server/test/genie-popup-failed.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    The card posted (card_ts held) and Jason clicked Approve three times at 04:34 UTC. Genie's log: `SlackApiError: Slack views.open returned error: expired_trigger_id` ("genie approval reason pop-up did not open"), warn level only. A build-gate card needs a reason box; Slack gives a click about 3 seconds to open it and approval_decide was slower. The only trace was a private note, so the request sat pending with no event and no alert.
+Fix:        New genie-control op `approval_popup_failed`: one `genie_approval_popup_failed` event and one line in the engine alerts channel (once per request, pop-up kind and hour), nothing approved or changed. Genie calls it from every pop-up failure (genie repo, same branch name).
+Decision:   Nothing on HPD6 is approved from here: it stays pending until 20 Dec 04:30 UTC, and a fresh click or card is Jason's or Destiny's. No migration, no dependency, no secret.
