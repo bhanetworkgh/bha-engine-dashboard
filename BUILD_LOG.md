@@ -18162,3 +18162,10 @@ Files:      server/src/bigMedia.ts, server/src/mediaIntake.ts, server/src/mcp/bi
 Problem:    Photos skipped with `channel_not_watched` because #bha-coordination is not on the intake list; small files were refused `use_evidence_store` on the tool path; two 17 Dec screenshots failed `size_mismatch` (Slack sent 0 bytes) with no retry; Media Twin had no bucket read.
 Fix:        Any channel is watched (DMs and switched-off rows excepted); no size floor; 3 tries on a short download; `read_big_media` library view in the media_twin scope.
 Decision:   Stored is not approved or proof; linking rules unchanged. Local DB tests pass (big-media 10, media-intake 12, big-media-agent 8). Media Twin's n8n allow-list still needs `read_big_media`.
+
+## 2026-12-19 18:00 — P1 build-done reminders are a link in the thread, never a DM (HRUS)
+Intent:     Jason's HRUS ruling: for P1 builds stop the DM asking for a one-word used / not used answer; send a short link-only nudge to the loop or thread instead. Destiny owns the WRY3 backfill confirmation, this reminder change and the Codex used_status fields.
+Files:      server/src/buildGate.ts, server/src/index.ts, server/test/build-gate.test.cjs, BUILD_LOG.md
+Problem:    nudgeOpenGates DMed the builder for every in-scope gate with no outcome, P1 builds included.
+Fix:        isP1Gate (scope_why names P1, Pilot 1 or Stage 1), threadOf (Slack permalink to channel and thread_ts), p1ReminderText. A P1 gate is reminded by a link-only post in the thread of its source_ref; with no thread it records a failed entry and sends nothing, never a DM. Non-P1 gates unchanged. Test 8e added (build-gate: 13 passed).
+Decision:   The 24h clock still counts from chosen_at: last_relevant_change_at (later of last approval and last merge or commit) is not recorded on gates yet, so it is a follow-up. used_status and used_status_source are plain fields in the Codex row blob, so no migration. WRY3 recorded USED / INFERRED_FROM_CONFIG on Codex row 591 (17 live p1_this_slips_blocked events); outcome audit 17865.

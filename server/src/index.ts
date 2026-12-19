@@ -4296,7 +4296,7 @@ async function boot(): Promise<void> {
   {
     const tick = () => {
       gateTimers.beat('build gate open nudge');
-      void buildGateUpkeep.nudgeOpenGates((u, t, bl) => slack.dm(u, t, bl), GATE_FORMER)
+      void buildGateUpkeep.nudgeOpenGates((u, t, bl) => slack.dm(u, t, bl), GATE_FORMER, undefined, async (channel, thread_ts, text) => { const b = await slack.botCall('chat.postMessage', { channel, thread_ts, text, unfurl_links: false }); return { ok: b.ok === true, detail: b.ok ? `posted in ${channel}` : String(b.error ?? 'refused') }; })
         .then((r) => { if (r.sent.length || r.failed.length) console.log(`  build gate: ${r.open} open past ${buildGateUpkeep.RULE.open_nudge_hours}h, nudged ${r.sent.join(', ') || 'none'}${r.failed.length ? `, not sent: ${r.failed.map((f) => `${f.gate_id} (${f.detail})`).join('; ')}` : ''}`); })
         .catch((e: unknown) => console.error(`  build gate: open nudge failed: ${e instanceof Error ? e.message : String(e)}`));
     };

@@ -814,14 +814,31 @@ export function nudgeTo(g: { requester?: unknown; choice_by?: unknown }, former:
   return ok(g.requester) ?? ok(g.choice_by);
 }
 
+/** A gate is P1 when its scope reasons name Pilot 1, Stage 1 or P1 (HRUS, Jason 19 Dec 2026). Pure. */
+export function isP1Gate(g: { scope_why?: unknown }): boolean {
+  const why = Array.isArray(g.scope_why) ? g.scope_why : typeof g.scope_why === 'string' ? [g.scope_why] : [];
+  return why.some((w) => /\bP1\b|pilot 1|stage 1/i.test(String(w)));
+}
+
+/** The Slack thread a gate came from, read from its source link (channel and thread ts), or null. Pure. */
+export function threadOf(sourceRef: unknown): { channel: string; thread_ts: string } | null {
+  const m = String(sourceRef ?? '').match(/archives\/([CG][A-Z0-9]+)\/p(\d{10})(\d{6})(?:\?[^ ]*thread_ts=(\d{10}\.\d{6}))?/);
+  return m ? { channel: m[1], thread_ts: m[4] ?? `${m[2]}.${m[3]}` } : null;
+}
+
+/** The short, link-only reminder a P1 build gets in its own thread: no DM, no question to answer by hand. Pure. */
+export function p1ReminderText(gate_id: string, base = 'https://dashboard.bhanetwork.org'): string {
+  return `Build ${gate_id} still needs its used / not used answer: ${base}/build-gates?gate=${gate_id}`;
+}
+
 /**
  * An in-scope gate chosen RULE.open_nudge_hours ago with no used / not used answer is not done, and nothing said so
  * (IECX, 2 Dec). Each one is claimed on its row before the DM, so two instances never send it twice, and is nudged
  * again after the same wait while it stays open. A DM Slack refuses gives the claim back.
  */
-export async function nudgeOpenGates(send: (user: string, text: string, blocks: unknown[]) => Promise<{ ok: boolean; detail: string }>, former: readonly string[], db: Queryable = { query } as Queryable): Promise<{ open: number; sent: string[]; failed: Array<{ gate_id: string; detail: string }> }> {
+export async function nudgeOpenGates(send: (user: string, text: string, blocks: unknown[]) => Promise<{ ok: boolean; detail: string }>, former: readonly string[], db: Queryable = { query } as Queryable, postThread?: (channel: string, thread_ts: string, text: string) => Promise<{ ok: boolean; detail: string }>): Promise<{ open: number; sent: string[]; failed: Array<{ gate_id: string; detail: string }> }> {
   const r = await db.query<Row>(
-    `SELECT gate_id, requester, choice_by, text, chosen_at, nudged_at FROM engine_build_gates
+    `SELECT gate_id, requester, choice_by, text, chosen_at, nudged_at, scope_why, source_ref FROM engine_build_gates
       WHERE in_scope AND status IN ('accepted','reused') AND outcome IS NULL
         AND chosen_at < now() - make_interval(hours => $1)
         AND (nudged_at IS NULL OR nudged_at < now() - make_interval(hours => $1))
@@ -832,7 +849,10 @@ export async function nudgeOpenGates(send: (user: string, text: string, blocks: 
   const failed: Array<{ gate_id: string; detail: string }> = [];
   for (const g of r.rows) {
     const gate_id = String(g.gate_id);
-    const to = nudgeTo(g, former);
+    const p1 = isP1Gate(g);
+    const thread = p1 ? threadOf(g.source_ref) : null;
+    if (p1 && (!thread || !postThread)) { failed.push({ gate_id, detail: 'P1 build: no thread link to post the reminder in, and a P1 reminder is never a DM' }); continue; }
+    const to = p1 ? 'thread' : nudgeTo(g, former);
     if (!to) { failed.push({ gate_id, detail: 'nobody to ask: the requester and the chooser are Genie or have left' }); continue; }
     const claim = await db.query<Row>(
       `UPDATE engine_build_gates SET nudged_at = now(), nudges = nudges + 1 WHERE gate_id = $1 AND outcome IS NULL AND (nudged_at IS NULL OR nudged_at < now() - make_interval(hours => $2)) RETURNING nudged_at`,
@@ -847,7 +867,7 @@ export async function nudgeOpenGates(send: (user: string, text: string, blocks: 
       { type: 'section', text: { type: 'mrkdwn', text: `*What it was:* ${what}` } },
       { type: 'section', text: { type: 'mrkdwn', text: `*To finish it,* tell Genie one of these:\n• \`${gate_id} used\`\n• \`${gate_id} not used, because …\`` } },
     ];
-    const d = await send(to, text, blocks);
+    const d = p1 && thread && postThread ? await postThread(thread.channel, thread.thread_ts, p1ReminderText(gate_id)) : await send(to, text, blocks);
     if (d.ok) {
       sent.push(gate_id);
       await event('build_gate_nudged', gate_id, 'engine', { to, nudged_at: claim.rows[0].nudged_at });

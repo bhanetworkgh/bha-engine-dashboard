@@ -245,6 +245,13 @@ function memDb(board = []) {
   assert.equal(gate.nudgeTo({ requester: 'U0BKT6MAW2Y', choice_by: 'U0AEW3TBYH1' }, ['U0BKT6MAW2Y']), 'U0AEW3TBYH1');
   assert.equal(gate.nudgeTo({ requester: 'genie', choice_by: null }, []), null);
   ok('8d. an open gate is nudged to its builder, else whoever chose');
+  // e) P1 builds: link-only reminder in the gate's own thread, never a DM
+  assert.equal(gate.isP1Gate({ scope_why: ['names Pilot 1 or Stage 1 work'] }), true);
+  assert.equal(gate.isP1Gate({ scope_why: ['BHARAG production code'] }), false);
+  assert.deepEqual(gate.threadOf('https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1797616315225299'), { channel: 'C0ASMPYQLG3', thread_ts: '1797616315.225299' });
+  assert.equal(gate.threadOf('no link'), null);
+  assert.match(gate.p1ReminderText('BG-1-ABCD'), /^Build BG-1-ABCD still needs.*gate=BG-1-ABCD$/);
+  ok('8e. a P1 gate reminder is a short link in its thread, never a DM');
 
   // The Approve card maps onto the gate
   const plan = { reuse: { matches: [{ id: 'LOOP-1-AAAA', score: 0.55 }, { id: 'BP-ENGINE-1', score: 0.82 }] } };
