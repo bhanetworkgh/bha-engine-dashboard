@@ -27,6 +27,7 @@ import * as reuse from './reuseCheck';
 import * as trust from './patternTrust';
 import * as timers from './timers';
 import * as slack from './slack';
+import * as genieSlack from './genieSlack';
 import * as quota from './quota';
 import { isFormerBuilder } from './sources';
 import * as builder from './genieBuilder';
@@ -35,7 +36,7 @@ import * as sim from './simulateRun';
 import { closeRationaleCheck } from './writeGuards';
 
 export const APPROVERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
-export const APPROVAL_EVENTS = ['genie_approval_popup_failed', 'genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
+export const APPROVAL_EVENTS = ['genie_approval_popup_failed', 'genie_approval_popup_followup', 'genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
 
 /**
  * The build trail (19 Nov 2026, Genie rebuild 10.9): every Genie build is plan, decision, built, rating.
@@ -557,6 +558,52 @@ export async function popupFailed(b: Row): Promise<Row> {
   return { ok: true, id, kind, recorded: first, alerted };
 }
 
+/** After this long with no decision, a request whose box failed is followed up in its thread. */
+export const POPUP_FOLLOWUP_MINUTES = 15;
+
+/** The thread line for a request whose box failed and nobody has decided since. Pure: exported for the test. */
+export function popupFollowupText(row: { id: string; tool: string }): string {
+  return `Still waiting: ${row.id} (${row.tool}) has not been decided, and its approval box failed to open earlier, so nothing was approved. Click Approve on the card above again: the box now opens straight away. If the card is gone or will not respond, ask Genie for a fresh one.`;
+}
+
+/**
+ * P0L0 (19 Dec 2026): a request whose pop-up failed and is still pending ${POPUP_FOLLOWUP_MINUTES} minutes later is
+ * followed up once in its own thread, as Genie. Claimed by an event keyed on the request before the post and
+ * deleted-by-never-writing on failure: the claim is written only after the post lands, a failed post is raised in the
+ * engine alerts channel and tried again on the next pass. Never approves, never changes the request.
+ */
+export async function followUpFailedPopups(): Promise<Row> {
+  const r = await query<Row>(
+    `SELECT a.id, a.tool, a.channel_id, a.thread_ts, a.card_ts
+       FROM engine_genie_approvals a
+      WHERE a.status = 'pending' AND a.expires_at > now() AND a.surface = 'slack'
+        AND EXISTS (SELECT 1 FROM engine_events e WHERE e.subject_id = a.id AND e.event_type = 'genie_approval_popup_failed' AND e.at <= now() - ($1 || ' minutes')::interval)
+        AND NOT EXISTS (SELECT 1 FROM engine_events f WHERE f.subject_id = a.id AND f.event_type = 'genie_approval_popup_followup')
+      LIMIT 10`,
+    [String(POPUP_FOLLOWUP_MINUTES)],
+  );
+  const posted: string[] = [];
+  const failed: Array<{ id: string; error: string }> = [];
+  for (const row of r.rows) {
+    const id = String(row.id);
+    const thread = String(row.thread_ts ?? row.card_ts ?? '') || undefined;
+    const text = popupFollowupText({ id, tool: String(row.tool) });
+    const sent = await genieSlack.postAsGenie(String(row.channel_id), text, [], undefined, { ...(thread ? { thread_ts: thread } : {}) });
+    if (sent.ok) {
+      await engineEvents.record({ event_type: 'genie_approval_popup_followup', subject_id: id, lane: 'GENIE', actor: 'genie', source_ref: 'genie-approvals', dedupe_key: `genie_popup_followup:${id}`, detail: { channel_id: row.channel_id, thread_ts: thread ?? null, ts: sent.ts } });
+      posted.push(id);
+    } else {
+      failed.push({ id, error: sent.error });
+      console.error(`[genie-approvals] ${id} popup follow-up not posted: ${sent.error}`);
+      const channel = quota.channelId();
+      if (channel && slack.slackConfigured()) {
+        await slack.botCall('chat.postMessage', { channel, text: `A Genie approval box failed to open and the follow-up in its thread could not be posted. Request ${id} is still pending. ${sent.error}`, unfurl_links: false, unfurl_media: false }).catch(() => null);
+      }
+    }
+  }
+  return { ok: true, posted, failed };
+}
+
 /** What happened once an approved call was made. A call never claimed approved is refused. */
 export async function finish(b: Row): Promise<Row> {
   const id = str(b.id, 60);
@@ -657,6 +704,7 @@ export function startSweeping(): void {
   if (timer) return;
   const tick = () => {
     timers.beat('genie approvals sweep');
+    followUpFailedPopups().catch((err) => console.error(`[genie-approvals] popup follow-up failed: ${err instanceof Error ? err.message : String(err)}`));
     expire()
       .then((r) => {
         const e = (r.expired as unknown[]).length, n = (r.not_rated as unknown[]).length;
