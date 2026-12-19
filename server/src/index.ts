@@ -4298,6 +4298,26 @@ async function boot(): Promise<void> {
   {
     const tick = () => {
       gateTimers.beat('build gate open nudge');
+      const loopRow = async (loopId: string) => (await query<{ id: string; fields: Record<string, unknown> }>(`SELECT id, fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1`, [loopId])).rows[0] ?? null;
+      const wctx = { endpoint: 'build-gate', method: 'PATCH', key_label: 'build gate used inference', t0: Date.now() };
+      void buildGateUpkeep.recordUsedInferences({
+        prMerged: async (url) => {
+          const m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(url);
+          if (!m) return false;
+          const r = await serviceReads.read('github', `/repos/${m[1]}/pulls/${m[2]}`);
+          return r.ok === true && /"merged_at":\s*"\d{4}-/.test(String(r.text ?? ''));
+        },
+        readLoop: async (loopId) => { const r = await loopRow(loopId); return r ? { row_id: r.id, fields: r.fields } : null; },
+        patchLoop: async (rowId, loopId, fields) => { await engineWriteMod.patchRecord('loops', rowId, fields, wctx, loopId); },
+        findCodex: async ({ requester, pr, loopId, gateId }) => {
+          const r = await query<{ id: string; natural_id: string }>(
+            `SELECT id, natural_id FROM engine_codex_submissions WHERE ($1::text IS NULL OR fields->>'Builder User ID' = $1) AND (strpos(fields::text, $2) > 0 OR strpos(fields::text, $3) > 0 OR strpos(fields::text, $4) > 0) ORDER BY updated_at DESC LIMIT 2`,
+            [requester, pr, loopId, gateId]);
+          return r.rows.length === 1 ? { row_id: r.rows[0].id, natural_id: r.rows[0].natural_id } : null;
+        },
+        patchCodex: async (rowId, naturalId, fields) => { await engineWriteMod.patchRecord('codex', rowId, fields, wctx, naturalId); },
+      }).then((r) => { if (r.written.length) console.log(`  build gate: used inferred on ${r.written.map((w) => `${w.gate_id}->${w.loop_id}`).join(', ')}`); })
+        .catch((e: unknown) => console.error(`  build gate: used inference failed: ${e instanceof Error ? e.message : String(e)}`));
       void buildGateUpkeep.nudgeOpenGates((u, t, bl) => slack.dm(u, t, bl), GATE_FORMER, undefined, async (loopId, gateId, to) => {
         const row = (await query<{ id: string; fields: Record<string, unknown> }>(`SELECT id, fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1`, [loopId])).rows[0];
         if (!row) return false;
@@ -4305,7 +4325,7 @@ async function boot(): Promise<void> {
         const line = buildUsedRule.loopLine({ date: new Date().toISOString().slice(0, 10), gate_id: gateId, lead: to ? `<@${to}>` : 'Lane lead', link: `https://dashboard.bhanetwork.org/genie?tab=builder&gate=${gateId}` });
         await engineWriteMod.patchRecord('loops', row.id, { decision_log: [...log, line] }, { endpoint: 'build-gate', method: 'PATCH', key_label: 'build gate used check', t0: Date.now() }, loopId);
         return true;
-      })
+      }, async (loopId) => { const r = await loopRow(loopId); const u = String(r?.fields.used_status ?? ''); return Boolean(u) && u !== 'UNKNOWN'; })
         .then((r) => { if (r.sent.length || r.failed.length) console.log(`  build gate: ${r.open} open past ${buildGateUpkeep.RULE.open_nudge_hours}h, nudged ${r.sent.join(', ') || 'none'}${r.failed.length ? `, not sent: ${r.failed.map((f) => `${f.gate_id} (${f.detail})`).join('; ')}` : ''}`); })
         .catch((e: unknown) => console.error(`  build gate: open nudge failed: ${e instanceof Error ? e.message : String(e)}`));
     };

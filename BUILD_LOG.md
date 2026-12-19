@@ -18183,6 +18183,12 @@ Problem:    after the loud failure post, a still-pending request had no second p
 Fix:        followUpFailedPopups (in the approvals sweep) posts one reminder as Genie in the card's thread 15 minutes after a genie_approval_popup_failed event on a still-pending request, once per request (genie_approval_popup_followup event, claimed after the post lands, retried if refused). It is a reminder to click Approve again, not a new card.
 Decision:   the placeholder box in Genie (PR 125) makes the click open instantly, so the retry is expected to work. npm run test:genie-popup-followup.
 
+## 2026-12-19 18:10 — HRUS condition 3: code that writes used_status and used_status_source
+Intent:     Jason on HRUS (C0ASMPYQLG3 1797655846.921119): the used / not used inference must be written by code, not by hand. inferUsed had no caller.
+Files:      server/src/buildUsed.ts (prUrlOf, usedFields), server/src/buildGate.ts (recordUsedInferences, answered check in nudgeOpenGates), server/src/index.ts (hourly tick), server/test/build-used.test.cjs
+Problem:    Nothing wrote used_status / used_status_source to a loop or Codex row.
+Fix:        Hourly, before the nudge: each open in-scope gate naming a loop, an approval thread and a merged PR gets USED / INFERRED_FROM_PR written to the loop and the builder's single matching Codex row, one build_gate_used_inferred event. A loop already holding an answer is not asked again.
+Decision:   New field names only (used_status, used_status_source, used_evidence, used_checked_at, used_gate_id); no migration. UNKNOWN is never written.
 ## 2026-12-19 18:00 — P1 intent rule: a P1 DM needs a loop id in the ask
 Intent:     Jason's 19 Dec ruling (C0ASMPYQLG3 1797007208.883139): a P1 DM or approval passes only if a loop id is in the ask.
 Files:      server/src/intentCheck.ts (p1LoopIdRefusal, called in gate before the model check), server/test/intent-check.test.cjs

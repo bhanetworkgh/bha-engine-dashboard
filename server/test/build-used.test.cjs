@@ -26,4 +26,12 @@ assert.strictEqual(u.reminderAction({ gate: { scope_why: 'dashboard', text: 'x',
 assert.strictEqual(u.reminderAction({ gate: { ...p1, outcome: 'used' }, now }), 'skip_answered');
 assert.strictEqual(u.reminderAction({ gate: p1, loop: { used_status: 'USED' }, now }), 'skip_answered');
 assert.ok(/LOOP|answer here/.test(u.loopLine({ date: '2026-12-20', gate_id: 'BG-1', lead: '<@U1>', link: 'L' })));
+// C6: the write path's pure parts
+assert.strictEqual(u.prUrlOf('merged: https://github.com/bhanetworkgh/bha-engine-dashboard/pull/106 ok'), 'https://github.com/bhanetworkgh/bha-engine-dashboard/pull/106');
+assert.strictEqual(u.prUrlOf('no link here'), null);
+const uf = u.usedFields(u.inferUsed({ approval_thread: T, merged_pr: 'https://github.com/o/r/pull/1' }), now, 'BG-1');
+assert.strictEqual(uf.used_status, 'USED');
+assert.strictEqual(uf.used_status_source, 'INFERRED_FROM_PR');
+assert.strictEqual(uf.used_gate_id, 'BG-1');
+assert.strictEqual(uf.used_checked_at, '2026-12-20T12:00:00.000Z');
 console.log('build-used: all checks passed');

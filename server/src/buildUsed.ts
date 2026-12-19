@@ -66,3 +66,14 @@ export function reminderAction(i: { gate: { scope_why?: unknown; text?: unknown;
 export function loopLine(i: { date: string; gate_id: string; lead: string; link: string }): string {
   return `${i.date} (Genie, build-done check): ${i.gate_id} has no used / not used answer ${RULE.p1_wait_hours}h after its last approval or merge, and nothing on record shows it merged and approved. ${i.lead}, please answer here: set used_status and used_status_source with the PR or config link as evidence. Gate: ${i.link}`;
 }
+
+/** The first GitHub pull request link in the text, or null. */
+export function prUrlOf(text: string): string | null {
+  const m = /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+/.exec(text ?? '');
+  return m ? m[0] : null;
+}
+
+/** The fields the inference writes onto a loop and its Codex row. New field names only; nothing is renamed. */
+export function usedFields(inf: { used_status: UsedStatus; used_status_source: UsedSource | null; evidence: string[] }, now: Date, gateId: string): Record<string, unknown> {
+  return { used_status: inf.used_status, used_status_source: inf.used_status_source, used_evidence: inf.evidence, used_checked_at: now.toISOString(), used_gate_id: gateId };
+}
