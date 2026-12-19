@@ -18202,3 +18202,9 @@ Files:      server/src/governanceWhy.ts (new, pure), server/src/genieApprovals.t
 Problem:    requires_why was set only when the dashboard protected-record preview held a call, so a GitHub merge on a Pilot 1 / hardware build never asked for a why.
 Fix:        request() now also sets requires_why and held_because when the ask, change or call names P1, Pilot 1, VFARM_HARDWARE or a governance gate (or North Star places the build on VFARM_HARDWARE). why_required is worded from held_because, not "protected record". The decision event already records the why.
 Decision:   Keyword rule in one pure file so it is testable and widened by an edit there. Genie must add genie_approval_id to a call only for the dashboard server (matching genie PR).
+## 2026-12-19 19:40 — Fresh approval card reposted when a box failed (P0L0)
+Intent:     Jason's 19 Dec ask (C0ASMPYQLG3 1790075827.081689): the 15-minute sweep must repost a fresh card when an approval sits with a failed box, not only remind in the thread.
+Files:      server/src/genieApprovals.ts (followUpFailedPopups), server/src/genieSlack.ts (repostApprovalCard), server/test/genie-popup-followup.test.cjs; genie repo PR #126 adds POST /api/genie/repost-approval-card.
+Problem:    PR #109 only posted a thread line, so a person still had to scroll back to a card whose box had already failed.
+Fix:        The sweep asks Genie to post the same card fresh in the thread and rewrite the old one without buttons, stores the new card_ts, records genie_approval_card_reposted and the existing follow-up claim. If Genie's route is not live or refuses, the old thread reminder goes out instead.
+Decision:   Once per request (the follow-up event is the claim). Nothing is approved by the repost. Proof still owed: a real click on a fresh card, run by Jason or Destiny after Genie deploys.

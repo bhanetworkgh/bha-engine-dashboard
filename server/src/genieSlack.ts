@@ -42,3 +42,23 @@ export async function readThreadAsGenie(channel: string, ts: string): Promise<{ 
     return { ok: false, error: `Genie could not be reached: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
+
+
+/**
+ * A fresh approval card for a request whose pop-up failed (P0L0, 19 Dec 2026, Jason: the 15-minute sweep must repost a
+ * fresh card). Genie builds the same card from what is sent here, posts it in the thread and rewrites the old one without
+ * buttons, on POST /api/genie/repost-approval-card with the inbound key. Approves nothing.
+ */
+export async function repostApprovalCard(input: { id: string; server: string; tool: string; args: unknown; requester?: string | null; plan?: unknown; channel: string; thread_ts?: string; old_ts?: string | null }): Promise<{ ok: true; ts: string; old_rewritten: boolean } | { ok: false; error: string }> {
+  const key = process.env.DASHBOARD_INBOUND_KEY?.trim();
+  if (!key) return { ok: false, error: 'DASHBOARD_INBOUND_KEY is not set, so Genie cannot be asked to repost' };
+  const url = `${(process.env.GENIE_URL || 'https://genie-v3-migration-u82u.onrender.com').replace(/\/+$/, '')}/api/genie/repost-approval-card`;
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dashboard-key': key }, body: JSON.stringify({ id: input.id, server: input.server, tool: input.tool, args: input.args ?? {}, requester: input.requester ?? undefined, plan: input.plan ?? undefined, channel: input.channel, thread_ts: input.thread_ts, old_ts: input.old_ts ?? undefined }), signal: AbortSignal.timeout(20_000) });
+    const j = (await res.json().catch(() => ({}))) as { ok?: boolean; ts?: string; old_rewritten?: boolean; error?: string };
+    if (res.ok && j.ok && typeof j.ts === 'string') return { ok: true, ts: j.ts, old_rewritten: j.old_rewritten === true };
+    return { ok: false, error: `Genie did not repost it (HTTP ${res.status}): ${String(j.error ?? 'no reason given')}` };
+  } catch (e) {
+    return { ok: false, error: `Genie could not be reached: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}

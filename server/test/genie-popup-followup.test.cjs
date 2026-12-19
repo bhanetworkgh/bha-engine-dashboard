@@ -27,4 +27,11 @@ assert.ok(src.includes("NOT EXISTS (SELECT 1 FROM engine_events f WHERE f.subjec
 assert.ok(src.includes("a.status = 'pending'"), 'only a request still waiting');
 ok('the sweep runs it, once per request, only while pending');
 
+assert.ok(ga.APPROVAL_EVENTS.includes('genie_approval_card_reposted'));
+assert.ok(src.includes('genieSlack.repostApprovalCard('), 'the sweep reposts a fresh card first');
+assert.ok(src.includes('falling back to the thread reminder'), 'and falls back to the thread reminder');
+const gs = fs.readFileSync(path.join(__dirname, '../src/genieSlack.ts'), 'utf8');
+assert.ok(gs.includes('/api/genie/repost-approval-card'), 'it calls the Genie route');
+ok('the sweep reposts a fresh card, recorded once, with the thread reminder as fallback');
+
 console.log(`\n${n} checks passed`);
