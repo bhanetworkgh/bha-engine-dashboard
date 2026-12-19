@@ -37,7 +37,7 @@ import { closeRationaleCheck } from './writeGuards';
 import { governanceWhy } from './governanceWhy';
 
 export const APPROVERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
-export const APPROVAL_EVENTS = ['genie_approval_popup_failed', 'genie_approval_popup_followup', 'genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
+export const APPROVAL_EVENTS = ['genie_approval_popup_failed', 'genie_approval_popup_followup', 'genie_approval_card_reposted', 'genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
 
 /**
  * The build trail (19 Nov 2026, Genie rebuild 10.9): every Genie build is plan, decision, built, rating.
@@ -579,7 +579,7 @@ export function popupFollowupText(row: { id: string; tool: string }): string {
  */
 export async function followUpFailedPopups(): Promise<Row> {
   const r = await query<Row>(
-    `SELECT a.id, a.tool, a.channel_id, a.thread_ts, a.card_ts
+    `SELECT a.id, a.server, a.tool, a.args, a.plan, a.requester, a.channel_id, a.thread_ts, a.card_ts
        FROM engine_genie_approvals a
       WHERE a.status = 'pending' AND a.expires_at > now() AND a.surface = 'slack'
         AND EXISTS (SELECT 1 FROM engine_events e WHERE e.subject_id = a.id AND e.event_type = 'genie_approval_popup_failed' AND e.at <= now() - ($1 || ' minutes')::interval)
@@ -592,6 +592,17 @@ export async function followUpFailedPopups(): Promise<Row> {
   for (const row of r.rows) {
     const id = String(row.id);
     const thread = String(row.thread_ts ?? row.card_ts ?? '') || undefined;
+    // A fresh card first: the old one's box already failed once, and a card a person can click straight away is the fix.
+    // Genie's repost route may not be live yet or may be refused; then the thread reminder below still goes out.
+    const fresh = await genieSlack.repostApprovalCard({ id, server: String(row.server), tool: String(row.tool), args: row.args, requester: (row.requester as string | null) ?? null, plan: row.plan, channel: String(row.channel_id), ...(thread ? { thread_ts: thread } : {}), old_ts: (row.card_ts as string | null) ?? null });
+    if (fresh.ok) {
+      await query(`UPDATE engine_genie_approvals SET card_ts = $2 WHERE id = $1`, [id, fresh.ts]);
+      await engineEvents.record({ event_type: 'genie_approval_card_reposted', subject_id: id, lane: 'GENIE', actor: 'genie', source_ref: 'genie-approvals', dedupe_key: `genie_card_reposted:${id}`, detail: { channel_id: row.channel_id, thread_ts: thread ?? null, old_ts: row.card_ts ?? null, new_ts: fresh.ts, old_rewritten: fresh.old_rewritten } });
+      await engineEvents.record({ event_type: 'genie_approval_popup_followup', subject_id: id, lane: 'GENIE', actor: 'genie', source_ref: 'genie-approvals', dedupe_key: `genie_popup_followup:${id}`, detail: { channel_id: row.channel_id, thread_ts: thread ?? null, ts: fresh.ts, reposted: true } });
+      posted.push(id);
+      continue;
+    }
+    console.error(`[genie-approvals] ${id} fresh card not reposted (${fresh.error}); falling back to the thread reminder`);
     const text = popupFollowupText({ id, tool: String(row.tool) });
     const sent = await genieSlack.postAsGenie(String(row.channel_id), text, [], undefined, { ...(thread ? { thread_ts: thread } : {}) });
     if (sent.ok) {
