@@ -1040,6 +1040,13 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
     return { refusal: { ok: false, reason: resolved.reason, message: resolved.message, written: false }, args };
   }
   const ask = resolved.ask;
+  // P1 intent rule (Jason, 19 Dec 2026, C0ASMPYQLG3 1797007208.883139): a DM or approval about a P1 loop passes only when
+  // a loop id is in the ask. A message naming Pilot 1 with no LOOP- id in the ask is refused, never guessed.
+  const p1 = p1LoopIdRefusal(tool, rawArgs, ask.text);
+  if (p1) {
+    await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: p1, asked: null, provider: null, attempt: 1 });
+    return { refusal: { ok: false, reason: 'p1_loop_id_required', message: `Nothing was written. ${p1}`, written: false }, args };
+  }
   const v = await askModel(prompt(ask, action, tool, await recordsFor(action), await attemptsFor(agent, ask)));
 
   if (v.match === null) {
@@ -1351,4 +1358,14 @@ export async function rewriteCheck(b: Record<string, unknown>): Promise<Record<s
   if (!verdicts) return { checked: 'unchecked', error: `answer was not the JSON asked for: ${clip(res.text, 160)}`, missed: [], addressed: rewrites.map((r) => r.platform), dry_run: true };
   const missed = withNote.filter((r) => verdicts!.find((v) => v.platform === r.platform)?.addressed === false).map((r) => ({ platform: r.platform, note: r.note, reason: verdicts!.find((v) => v.platform === r.platform)!.reason }));
   return { checked: 'model', provider: res.provider, missed, addressed: rewrites.map((r) => r.platform).filter((p) => !missed.find((m) => m.platform === p)), verdicts, dry_run: true };
+}
+
+/** The P1 intent rule, pure. Applies to DMs and approval-style sends only. */
+export const P1_RULE_TOOLS = ['send_nudge', 'post_file', 'post_channel_message'];
+export function p1LoopIdRefusal(tool: string, args: Args, askText: string | null | undefined): string | null {
+  if (!P1_RULE_TOOLS.includes(tool)) return null;
+  const body = JSON.stringify(args ?? {});
+  if (!/\bP1(\.0)?\b|pilot\s*1/i.test(body)) return null;
+  if (/LOOP-\d{6,}-[A-Z0-9]{3,4}/.test(String(askText ?? ''))) return null;
+  return 'This message is about Pilot 1 (P1) and the ask names no loop id (LOOP-...). A P1 DM or approval needs a loop id in the ask and a traceable record (Jason, 19 Dec 2026). Ask for the loop id, or name it, then try once more.';
 }

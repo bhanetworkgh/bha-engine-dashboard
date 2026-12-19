@@ -181,5 +181,12 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
     assert.equal(ex('create_record', { kind: 'loops', fields: { What: 'ordinary loop', lane_tag: 'GENIE' } }, null), null); ok('an ordinary new loop is checked');
     assert.equal(ex('update_record', note, null), null); ok('a loop that is not held is not exempt');
   }
+  {
+    const r = ic.p1LoopIdRefusal;
+    assert.ok(r('send_nudge', { text: 'P1 gate update for Kavin' }, 'nudge Kavin about P1')); ok('a P1 DM with no loop id in the ask is refused');
+    assert.equal(r('send_nudge', { text: 'P1 gate update' }, 'nudge Kavin about P1 on LOOP-1796622546767-PJET'), null); ok('a loop id in the ask passes');
+    assert.equal(r('send_nudge', { text: 'lunch tomorrow' }, 'nudge Kavin'), null); ok('a non-P1 DM is untouched');
+    assert.equal(r('update_record', { text: 'P1' }, 'x'), null); ok('only send tools are covered');
+  }
   console.log(`intent-check: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
