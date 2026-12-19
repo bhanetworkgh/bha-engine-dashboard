@@ -18163,6 +18163,12 @@ Problem:    Photos skipped with `channel_not_watched` because #bha-coordination 
 Fix:        Any channel is watched (DMs and switched-off rows excepted); no size floor; 3 tries on a short download; `read_big_media` library view in the media_twin scope.
 Decision:   Stored is not approved or proof; linking rules unchanged. Local DB tests pass (big-media 10, media-intake 12, big-media-agent 8). Media Twin's n8n allow-list still needs `read_big_media`.
 
+## 2026-12-19 17:00 — A Genie approval box that does not open is reported (HPD6)
+Intent:     Jason (C0ASMPYQLG3 1797654893.956489): the Approve button on GAP-1797654609920-HPD6 "isn't working"; investigate and design a loud failure and a self-healing path.
+Files:      server/src/genieApprovals.ts, server/src/genieControl.ts, server/test/genie-popup-failed.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    The card posted (card_ts held) and Jason clicked Approve three times at 04:34 UTC. Genie's log: `SlackApiError: Slack views.open returned error: expired_trigger_id` ("genie approval reason pop-up did not open"), warn level only. A build-gate card needs a reason box; Slack gives a click about 3 seconds to open it and approval_decide was slower. The only trace was a private note, so the request sat pending with no event and no alert.
+Fix:        New genie-control op `approval_popup_failed`: one `genie_approval_popup_failed` event and one line in the engine alerts channel (once per request, pop-up kind and hour), nothing approved or changed. Genie calls it from every pop-up failure (genie repo, same branch name).
+Decision:   Nothing on HPD6 is approved from here: it stays pending until 20 Dec 04:30 UTC, and a fresh click or card is Jason's or Destiny's. No migration, no dependency, no secret.
 ## 2026-12-19 — Build-done reminders: inference first, P1 never by DM (HRUS)
 Intent:     Jason's golden pattern on LOOP-1797616981988-HRUS: loop and thread are the source of truth, Genie infers first, a person answers only when the data cannot.
 Files:      server/src/buildUsed.ts (new, pure), server/src/buildGate.ts (nudgeOpenGates), server/src/index.ts (loop-ask callback), server/test/build-used.test.cjs, package.json, .github/workflows/ci.yml

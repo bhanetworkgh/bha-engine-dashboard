@@ -356,6 +356,8 @@ export async function handle(b: Row): Promise<Row> {
     // 7J09 (5 Dec 2026): what a request asks, so the simulate_conversation pop-up opens with it.
     case 'approval_get':
       return approvals.get(b);
+    case 'approval_popup_failed':
+      return approvals.popupFailed(b);
     case 'approval_expire':
       return approvals.expire();
     // Steps 10.9 to 10.11 (19 Nov 2026): the build trail's rating, the reuse check, the pattern trust record.
@@ -389,7 +391,7 @@ export async function handle(b: Row): Promise<Row> {
     case 'activity':
       return shared.activity(b);
     default:
-      throw new GenieControlError(422, 'op is one of channel, set_channel, remember, forget, usage, followed, create_task, list_tasks, cancel_task, due_tasks, task_result, log_nudge, people, approval_request, approval_card, approval_edit, approval_decide, protected_check, approval_finish, approval_get, approval_expire, build_rate, build_rate_card, reuse_check, build_gate_start, build_gate_choose, build_gate_outcome, pattern_trust, shared_remember, shared_recall, shared_forget, activity.');
+      throw new GenieControlError(422, 'op is one of channel, set_channel, remember, forget, usage, followed, create_task, list_tasks, cancel_task, due_tasks, task_result, log_nudge, people, approval_request, approval_card, approval_edit, approval_decide, protected_check, approval_finish, approval_get, approval_popup_failed, approval_expire, build_rate, build_rate_card, reuse_check, build_gate_start, build_gate_choose, build_gate_outcome, pattern_trust, shared_remember, shared_recall, shared_forget, activity.');
   }
 }
 

@@ -26,6 +26,8 @@ import * as engineEvents from './engineEvents';
 import * as reuse from './reuseCheck';
 import * as trust from './patternTrust';
 import * as timers from './timers';
+import * as slack from './slack';
+import * as quota from './quota';
 import { isFormerBuilder } from './sources';
 import * as builder from './genieBuilder';
 import * as buildGate from './buildGate';
@@ -33,7 +35,7 @@ import * as sim from './simulateRun';
 import { closeRationaleCheck } from './writeGuards';
 
 export const APPROVERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
-export const APPROVAL_EVENTS = ['genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
+export const APPROVAL_EVENTS = ['genie_approval_popup_failed', 'genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
 
 /**
  * The build trail (19 Nov 2026, Genie rebuild 10.9): every Genie build is plan, decision, built, rating.
@@ -524,6 +526,35 @@ export async function get(b: Row): Promise<Row> {
   const r = await query<Row>(`SELECT id, server, tool, args, status, run_params, requires_why FROM engine_genie_approvals WHERE id = $1`, [id]);
   if (!r.rows[0]) return { ok: false, reason: 'not_found', message: `No approval ${id}.` };
   return { ok: true, row: r.rows[0], ...(sim.isSimulate(r.rows[0]) ? { sim_defaults: sim.defaultsFor((r.rows[0].args as Row | null) ?? {}) } : {}) };
+}
+
+/**
+ * A pop-up that did not open is never silent (19 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1797654893.956489, GAP-1797654609920-HPD6:
+ * three clicks, `expired_trigger_id` each time, only a warn log and a private note, so the card sat pending for hours).
+ * Genie reports the failure here: one `genie_approval_popup_failed` event, and one line in the engine alerts channel naming the
+ * request, the pop-up and Slack's own error, once per request and pop-up kind per hour. Nothing is approved or changed.
+ */
+export const POPUP_KINDS = ['reason', 'close', 'edit', 'parameters'];
+export async function popupFailed(b: Row): Promise<Row> {
+  const id = str(b.id, 60);
+  const kind = POPUP_KINDS.includes(String(b.kind)) ? String(b.kind) : 'reason';
+  const error = str(b.error, 300) || 'no reason given';
+  const r = await query<Row>(`SELECT id, status, tool, channel_id, thread_ts FROM engine_genie_approvals WHERE id = $1`, [id]);
+  const row = r.rows[0];
+  if (!row) return { ok: false, reason: 'not_found', message: `No approval ${id}.` };
+  const dedupe = `genie_popup_failed:${id}:${kind}:${new Date().toISOString().slice(0, 13)}`;
+  const rec = await engineEvents.record({ event_type: 'genie_approval_popup_failed', subject_id: id, lane: 'GENIE', actor: 'genie', source_ref: 'genie-approvals', dedupe_key: dedupe, detail: { kind, error, status: row.status, tool: row.tool, clicked_by: str(b.user, 40) || null } });
+  const first = (rec as { recorded?: boolean } | null)?.recorded !== false;
+  let alerted = false;
+  if (first) {
+    const channel = quota.channelId();
+    if (channel && slack.slackConfigured()) {
+      const text = `A Genie approval box did not open. Request ${id} (${String(row.tool)}) is still ${String(row.status)}; nothing was approved. The ${kind} box failed with: ${error}. ${error.includes('expired_trigger_id') ? 'Slack gives a click about 3 seconds to open the box and this one took longer. Click the button again.' : 'Click the button again; if it fails twice, ask for a fresh card.'}`;
+      const sent = await slack.botCall('chat.postMessage', { channel, text, unfurl_links: false, unfurl_media: false }).catch(() => null);
+      alerted = sent?.ok === true;
+    }
+  }
+  return { ok: true, id, kind, recorded: first, alerted };
 }
 
 /** What happened once an approved call was made. A call never claimed approved is refused. */

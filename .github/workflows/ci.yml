@@ -105,6 +105,8 @@ jobs:
       - run: npm run test:simulate-params
       # 5 Dec 2026 (D5): a Genie proposal's words, and only its words, are edited before approving. Pure.
       - run: npm run test:genie-approval-edit
+      # 19 Dec 2026 (HPD6): a Genie approval pop-up that does not open is reported as an event and an alert. Pure.
+      - run: npm run test:genie-popup-failed
       # 12 Dec 2026 (OERU): Genie's Approve card carries a loop close's why, evidence and assumptions. Pure.
       - run: npm run test:genie-approval-close
       - run: npm run test:genie-note-only
