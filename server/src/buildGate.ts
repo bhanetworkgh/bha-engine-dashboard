@@ -815,12 +815,57 @@ export function nudgeTo(g: { requester?: unknown; choice_by?: unknown }, former:
   return ok(g.requester) ?? ok(g.choice_by);
 }
 
+export type UsedDeps = {
+  /** True when the pull request is merged. Never throws for "not merged". */
+  prMerged: (url: string) => Promise<boolean>;
+  readLoop: (loopId: string) => Promise<{ row_id: string; fields: Record<string, unknown> } | null>;
+  patchLoop: (rowId: string, loopId: string, fields: Record<string, unknown>) => Promise<void>;
+  /** The builder's Codex row that names the pull request, the gate or the loop; null when none. */
+  findCodex: (g: { requester: string | null; pr: string; loopId: string; gateId: string }) => Promise<{ row_id: string; natural_id: string } | null>;
+  patchCodex: (rowId: string, naturalId: string, fields: Record<string, unknown>) => Promise<void>;
+};
+
+/**
+ * HRUS condition 3 (19 Dec 2026): the code that writes used_status and used_status_source. For each open in-scope gate
+ * that names a loop, an approval thread and a pull request, and whose pull request is merged, infer USED
+ * (INFERRED_FROM_PR) and write it onto the loop and the Codex row; one build_gate_used_inferred event. A loop that
+ * already holds an answer, a gate with no thread or no PR, or a PR not merged is left alone (UNKNOWN is never written).
+ */
+export async function recordUsedInferences(deps: UsedDeps, db: Queryable = { query } as Queryable, now: Date = new Date()): Promise<{ checked: number; written: Array<{ gate_id: string; loop_id: string; codex: string | null }> }> {
+  const r = await db.query<Row>(
+    `SELECT gate_id, requester, text, scope_why, build_ref, proposal_ref FROM engine_build_gates WHERE in_scope AND status IN ('accepted','reused') AND outcome IS NULL`,
+  );
+  const written: Array<{ gate_id: string; loop_id: string; codex: string | null }> = [];
+  for (const g of r.rows) {
+    const gate_id = String(g.gate_id);
+    const loopId = used.loopOf(g);
+    const body = `${String(g.text ?? '')} ${String(g.build_ref ?? '')} ${JSON.stringify(g.scope_why ?? '')}`;
+    const thread = used.approvalThread(body);
+    const pr = used.prUrlOf(body);
+    if (!loopId || !thread || !pr) continue;
+    const loop = await deps.readLoop(loopId);
+    if (!loop) continue;
+    const have = String(loop.fields.used_status ?? '');
+    if (have && have !== 'UNKNOWN') continue;
+    if (!(await deps.prMerged(pr).catch(() => false))) continue;
+    const inf = used.inferUsed({ approval_thread: thread, merged_pr: pr });
+    if (inf.used_status === 'UNKNOWN') continue;
+    const fields = used.usedFields(inf, now, gate_id);
+    await deps.patchLoop(loop.row_id, loopId, fields);
+    const cx = await deps.findCodex({ requester: g.requester ? String(g.requester) : null, pr, loopId, gateId: gate_id }).catch(() => null);
+    if (cx) await deps.patchCodex(cx.row_id, cx.natural_id, fields);
+    written.push({ gate_id, loop_id: loopId, codex: cx?.natural_id ?? null });
+    await event('build_gate_used_inferred', gate_id, 'engine', { loop_id: loopId, used_status: inf.used_status, used_status_source: inf.used_status_source, evidence: inf.evidence, codex: cx?.natural_id ?? null });
+  }
+  return { checked: r.rows.length, written };
+}
+
 /**
  * An in-scope gate chosen RULE.open_nudge_hours ago with no used / not used answer is not done, and nothing said so
  * (IECX, 2 Dec). Each one is claimed on its row before the DM, so two instances never send it twice, and is nudged
  * again after the same wait while it stays open. A DM Slack refuses gives the claim back.
  */
-export async function nudgeOpenGates(send: (user: string, text: string, blocks: unknown[]) => Promise<{ ok: boolean; detail: string }>, former: readonly string[], db: Queryable = { query } as Queryable, askOnLoop?: (loopId: string, gateId: string, to: string | null) => Promise<boolean>): Promise<{ open: number; sent: string[]; failed: Array<{ gate_id: string; detail: string }>; asked_on_loop?: string[] }> {
+export async function nudgeOpenGates(send: (user: string, text: string, blocks: unknown[]) => Promise<{ ok: boolean; detail: string }>, former: readonly string[], db: Queryable = { query } as Queryable, askOnLoop?: (loopId: string, gateId: string, to: string | null) => Promise<boolean>, answered?: (loopId: string) => Promise<boolean>): Promise<{ open: number; sent: string[]; failed: Array<{ gate_id: string; detail: string }>; asked_on_loop?: string[] }> {
   const asked: string[] = [];
   const r = await db.query<Row>(
     `SELECT gate_id, requester, choice_by, text, scope_why, build_ref, proposal_ref, chosen_at, nudged_at FROM engine_build_gates
@@ -836,6 +881,7 @@ export async function nudgeOpenGates(send: (user: string, text: string, blocks: 
     const gate_id = String(g.gate_id);
     const to = nudgeTo(g, former);
     if (!to) { failed.push({ gate_id, detail: 'nobody to ask: the requester and the chooser are Genie or have left' }); continue; }
+    if (answered && used.isP1Gate(g)) { const lid = used.loopOf(g); if (lid && (await answered(lid).catch(() => false))) continue; }
     const claim = await db.query<Row>(
       `UPDATE engine_build_gates SET nudged_at = now(), nudges = nudges + 1 WHERE gate_id = $1 AND outcome IS NULL AND (nudged_at IS NULL OR nudged_at < now() - make_interval(hours => $2)) RETURNING nudged_at`,
       [gate_id, RULE.open_nudge_hours],
