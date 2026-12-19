@@ -18175,3 +18175,10 @@ Files:      server/src/buildUsed.ts (new, pure), server/src/buildGate.ts (nudgeO
 Problem:    nudgeOpenGates DM'd the builder a one-word ask every 24h; BG-1796308632461-WRY3 had been nudged 15 times.
 Fix:        A P1 gate is never DM'd: after 24h it gets one line on its loop's decision_log naming the lane lead and the record to answer on. A non-P1 gate gets a link-only DM. Inference needs an approval thread plus a merged PR or config state, else UNKNOWN. The 24h clock reads last_relevant_change_at, else chosen_at.
 Decision:   used_status and used_status_source live in the loop and Codex `fields` JSONB, so no migration. No inferred answer is marked done until Destiny or Jason confirm.
+
+## 2026-12-19 — A failed Genie approval box is followed up in its thread after 15 minutes (P0L0)
+Intent:     Jason's Approve on GAP-1797654609920-HPD6 reached Genie but the reason box failed to open (expired_trigger_id) and nothing was approved; the failure is now loud (PR 107), and a request whose box failed must not sit quiet.
+Files:      server/src/genieApprovals.ts, server/test/genie-popup-followup.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    after the loud failure post, a still-pending request had no second prompt.
+Fix:        followUpFailedPopups (in the approvals sweep) posts one reminder as Genie in the card's thread 15 minutes after a genie_approval_popup_failed event on a still-pending request, once per request (genie_approval_popup_followup event, claimed after the post lands, retried if refused). It is a reminder to click Approve again, not a new card.
+Decision:   the placeholder box in Genie (PR 125) makes the click open instantly, so the retry is expected to work. npm run test:genie-popup-followup.
