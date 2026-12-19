@@ -18202,6 +18202,13 @@ Files:      server/src/governanceWhy.ts (new, pure), server/src/genieApprovals.t
 Problem:    requires_why was set only when the dashboard protected-record preview held a call, so a GitHub merge on a Pilot 1 / hardware build never asked for a why.
 Fix:        request() now also sets requires_why and held_because when the ask, change or call names P1, Pilot 1, VFARM_HARDWARE or a governance gate (or North Star places the build on VFARM_HARDWARE). why_required is worded from held_because, not "protected record". The decision event already records the why.
 Decision:   Keyword rule in one pure file so it is testable and widened by an edit there. Genie must add genie_approval_id to a call only for the dashboard server (matching genie PR).
+
+## 2026-12-19 20:30 — OpenRouter credit floor lowered from $15 to $5
+Intent:     Destiny: "change to $5". OpenRouter only; Twilio stays at $10. Balance was $11.39, which read low at $15 and held research jobs.
+Files:      server/src/serviceBalances.ts (FLOORS_USD), server/src/researchSignals.ts (credit_floor_usd), server/src/mcp/signalTools.ts, server/src/recovery.ts and server/src/draftEval.ts (comments), CLAUDE.md prose, server/test/service-balances.test.cjs (new check: $11.39 reads ok), server/test/research-signals.test.cjs (hold at $3.50 under $5). SOP "Critical Service Credits" (8529edba) edited in place via edit_sop, audit 18307.
+Problem:    none in code; recovery.creditFloorFor parses the floor from the failure text, so it needed no change. draftEval's floor was already 5 since 6 Dec.
+Fix:        floors changed as above.
+Decision:   n8n workflows not edited. Agent Evals — Runner's "Enough Credit To Run?" still carries an informational floor_usd of 15 in its output (it gates nothing; Anthropic is primary), Service Balances applies no floor, Credit Alert's 20/10/5 lines are heads-up lines not the floor. Left alone to avoid an unnamed live-workflow change; the stale number is cosmetic.
 ## 2026-12-19 19:40 — Fresh approval card reposted when a box failed (P0L0)
 Intent:     Jason's 19 Dec ask (C0ASMPYQLG3 1790075827.081689): the 15-minute sweep must repost a fresh card when an approval sits with a failed box, not only remind in the thread.
 Files:      server/src/genieApprovals.ts (followUpFailedPopups), server/src/genieSlack.ts (repostApprovalCard), server/test/genie-popup-followup.test.cjs; genie repo PR #126 adds POST /api/genie/repost-approval-card.

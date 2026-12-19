@@ -8,13 +8,13 @@
  * the credentials n8n already holds and answers `{checked_at, openrouter, twilio}`. Both reads are
  * free: nothing is spent asking.
  *
- * The floors are the SOP "Critical Service Credits": OpenRouter $15 (the eval runner's floor and
+ * The floors are the SOP "Critical Service Credits": OpenRouter $5 (the eval runner's floor and
  * the research signals' floor), Twilio $10. They live here and nowhere else. A balance that could
  * not be read is `unreadable` with the reason, never a guess and never "ok".
  */
 import * as n8n from './n8n';
 
-export const FLOORS_USD = { openrouter: 15, twilio: 10 } as const;
+export const FLOORS_USD = { openrouter: 5, twilio: 10 } as const;
 export const WEBHOOK_PATH = '/webhook/engine-service-balances';
 const TIMEOUT_MS = 30_000;
 

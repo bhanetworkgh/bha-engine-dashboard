@@ -182,7 +182,7 @@ const signal = (trigger, extra = {}) => ({ trigger, key: `${trigger.toLowerCase(
     }
     {
       const w = world();
-      install(w, 9);
+      install(w, 3);
       const held = await rs.open(signal('T4'));
       assert.equal(held.state, 'held_credit');
       assert.equal(w.posts, 0);

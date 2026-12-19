@@ -2040,7 +2040,7 @@ Score Answer checks ported as `score`. A case passes only if every repeat does;
 a regression is a case that passed in the latest finished production run and
 fails on the draft. **The draft's config hash is read before and after**: a
 draft edited mid-run is `draft_changed`, never a verdict. Refused with nothing
-asked when `N8N_MCP_TOKEN` is unset, the OpenRouter balance is under $15 or
+asked when `N8N_MCP_TOKEN` is unset, the OpenRouter balance is under $5 or
 unreadable, a run is already going for that agent, or there are no cases. It
 runs in the background (three at a time, 120 minutes at most); a credit refusal
 stops it (`stopped_credit`); a run left `running` at boot is `interrupted`.
@@ -2063,7 +2063,7 @@ the run under the backup's id, so the publish check matches it like any other. *
 not gated on the OpenRouter balance** (25 Oct 2026): it spends Anthropic credit, which has no API
 to read, and stops at the first answer the account cannot pay for. **A main agent's run falls back
 to its backup by itself** (25 Oct 2026, Destiny: "evals have a backup the way Bays works"): when
-OpenRouter is under $15 or unreadable, or runs out mid-run (the whole run starts again on the
+OpenRouter is under $5 or unreadable, or runs out mid-run (the whole run starts again on the
 backup, never a mix), the run asks the backup instead, but only when `behaviourDiff` finds the two
 drafts the same in everything but name, model route, credential and scheduled tasks (instructions,
 tools by name, MCP permissions, skills by name, memory, config, custom tools;
@@ -2603,9 +2603,9 @@ holds each failed run's input and the healer resumes it from the failed step.
 - **A run that names its own credit floor waits until the balance covers it**
   (25 Oct 2026, Destiny). The n8n probe calls OpenRouter ok above its own $1
   floor, so with $1.90 left the watcher announced "OpenRouter is back" twice and
-  re-ran two `Agent Evals — Runner` runs that refuse to start under $15; both
+  re-ran two `Agent Evals — Runner` runs that refuse to start under $5; both
   failed again. `creditFloorFor` reads the floor the failure states ("below the
-  $15 a run needs", "floor $15"), and `creditHold` keeps that incident waiting,
+  $5 a run needs", "floor $5"), and `creditHold` keeps that incident waiting,
   with the reason on its note and no batch or summary, while the probe's
   `remaining_usd` is under it or unread. A refusal that names no floor is not
   held. The plan says how many are held for credit. `npm run test:recovery`.
@@ -3110,7 +3110,7 @@ builds, except T7). `server/src/researchSignals.ts`, migration 68,
   signal is `held_budget` and tried again every pass. **Backlog takes at most
   three of the five** (a card that has had missing research for weeks), so a
   new fault always has room; live signals are taken before backlog.
-- **Nothing opens while the model credit is under $15 or cannot be read**
+- **Nothing opens while the model credit is under $5 or cannot be read**
   (`held_credit`). The balance is `GET /credits` on OpenRouter with
   `OPENROUTER_API_KEY`, held for ten minutes. $15 is the eval runner's floor.
 - **The triggers** (`detect()`, every five minutes):
@@ -3448,7 +3448,7 @@ credential for it: n8n's `Engine — Service Balances` (QZi2CUUzuc6namOd, folder
 `POST /webhook/engine-service-balances`, `x-dashboard-key` checked by the inbound-key credential) reads
 OpenRouter's `/credits` and Twilio's `Balance.json` on the CST account and answers `{checked_at, openrouter,
 twilio}`; both reads are free. **The floors are the SOP Critical Service Credits and live in `FLOORS_USD`
-only**: OpenRouter $15, Twilio $10. Each service is `ok`, `low` (under its floor) or `unreadable` with the
+only**: OpenRouter $5, Twilio $10. Each service is `ok`, `low` (under its floor) or `unreadable` with the
 reason, never a guessed number; a balance in another currency is not judged. One `read` line per call on
 `engine_writes`. It tops nothing up. The hourly alerts (`Engine — OpenRouter Credit Alert`, `Engine — Twilio
 Credit Alert`) are separate. `npm run test:service-balances`.
@@ -3577,7 +3577,7 @@ and tried again every minute. It reads and posts; it retries, closes and
 changes nothing. An Answered ask that only talks about credits is not a
 failure. `Agent Evals — Runner` reads the balance before a run, and **from
 25 Oct 2026 (Destiny: "nothing should be failing because of the backup") never
-fails on OpenRouter credit**: under $15, or unreadable, it asks the three
+fails on OpenRouter credit**: under $5, or unreadable, it asks the three
 Anthropic backups instead; it reads the balance again before every case and
 moves to the backup under $2; a main agent's credit refusal re-asks that case of
 its backup. Every result carries `Answered By` (`main` or `anthropic_backup`) and
