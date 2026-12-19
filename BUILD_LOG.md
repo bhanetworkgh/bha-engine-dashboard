@@ -18162,3 +18162,10 @@ Files:      server/src/bigMedia.ts, server/src/mediaIntake.ts, server/src/mcp/bi
 Problem:    Photos skipped with `channel_not_watched` because #bha-coordination is not on the intake list; small files were refused `use_evidence_store` on the tool path; two 17 Dec screenshots failed `size_mismatch` (Slack sent 0 bytes) with no retry; Media Twin had no bucket read.
 Fix:        Any channel is watched (DMs and switched-off rows excepted); no size floor; 3 tries on a short download; `read_big_media` library view in the media_twin scope.
 Decision:   Stored is not approved or proof; linking rules unchanged. Local DB tests pass (big-media 10, media-intake 12, big-media-agent 8). Media Twin's n8n allow-list still needs `read_big_media`.
+
+## 2026-12-19 — Build-done reminders: inference first, P1 never by DM (HRUS)
+Intent:     Jason's golden pattern on LOOP-1797616981988-HRUS: loop and thread are the source of truth, Genie infers first, a person answers only when the data cannot.
+Files:      server/src/buildUsed.ts (new, pure), server/src/buildGate.ts (nudgeOpenGates), server/src/index.ts (loop-ask callback), server/test/build-used.test.cjs, package.json, .github/workflows/ci.yml
+Problem:    nudgeOpenGates DM'd the builder a one-word ask every 24h; BG-1796308632461-WRY3 had been nudged 15 times.
+Fix:        A P1 gate is never DM'd: after 24h it gets one line on its loop's decision_log naming the lane lead and the record to answer on. A non-P1 gate gets a link-only DM. Inference needs an approval thread plus a merged PR or config state, else UNKNOWN. The 24h clock reads last_relevant_change_at, else chosen_at.
+Decision:   used_status and used_status_source live in the loop and Codex `fields` JSONB, so no migration. No inferred answer is marked done until Destiny or Jason confirm.

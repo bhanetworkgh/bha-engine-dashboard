@@ -22,6 +22,8 @@ import path from 'node:path';
 import { authConfigured, login, logout, readSession, sessionInfo, sessionSecretConfigured } from './auth';
 import { databaseIdentity } from './db';
 import { migrate, MIGRATION_COUNT } from './migrations';
+import * as buildUsedRule from './buildUsed';
+import * as engineWriteMod from './engineWrite';
 import { assertDatabase, closePool, DATABASE_URL, query, withTransaction, type Queryable } from './pg';
 import * as engine from './engine';
 import * as store from './store';
@@ -4296,7 +4298,14 @@ async function boot(): Promise<void> {
   {
     const tick = () => {
       gateTimers.beat('build gate open nudge');
-      void buildGateUpkeep.nudgeOpenGates((u, t, bl) => slack.dm(u, t, bl), GATE_FORMER)
+      void buildGateUpkeep.nudgeOpenGates((u, t, bl) => slack.dm(u, t, bl), GATE_FORMER, undefined, async (loopId, gateId, to) => {
+        const row = (await query<{ id: string; fields: Record<string, unknown> }>(`SELECT id, fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1`, [loopId])).rows[0];
+        if (!row) return false;
+        const log = Array.isArray(row.fields.decision_log) ? (row.fields.decision_log as unknown[]) : row.fields.decision_log ? [row.fields.decision_log] : [];
+        const line = buildUsedRule.loopLine({ date: new Date().toISOString().slice(0, 10), gate_id: gateId, lead: to ? `<@${to}>` : 'Lane lead', link: `https://dashboard.bhanetwork.org/genie?tab=builder&gate=${gateId}` });
+        await engineWriteMod.patchRecord('loops', row.id, { decision_log: [...log, line] }, { endpoint: 'build-gate', method: 'PATCH', key_label: 'build gate used check', t0: Date.now() }, loopId);
+        return true;
+      })
         .then((r) => { if (r.sent.length || r.failed.length) console.log(`  build gate: ${r.open} open past ${buildGateUpkeep.RULE.open_nudge_hours}h, nudged ${r.sent.join(', ') || 'none'}${r.failed.length ? `, not sent: ${r.failed.map((f) => `${f.gate_id} (${f.detail})`).join('; ')}` : ''}`); })
         .catch((e: unknown) => console.error(`  build gate: open nudge failed: ${e instanceof Error ? e.message : String(e)}`));
     };
