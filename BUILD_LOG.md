@@ -18182,3 +18182,10 @@ Files:      server/src/genieApprovals.ts, server/test/genie-popup-followup.test.
 Problem:    after the loud failure post, a still-pending request had no second prompt.
 Fix:        followUpFailedPopups (in the approvals sweep) posts one reminder as Genie in the card's thread 15 minutes after a genie_approval_popup_failed event on a still-pending request, once per request (genie_approval_popup_followup event, claimed after the post lands, retried if refused). It is a reminder to click Approve again, not a new card.
 Decision:   the placeholder box in Genie (PR 125) makes the click open instantly, so the retry is expected to work. npm run test:genie-popup-followup.
+
+## 2026-12-19 18:00 — P1 intent rule: a P1 DM needs a loop id in the ask
+Intent:     Jason's 19 Dec ruling (C0ASMPYQLG3 1797007208.883139): a P1 DM or approval passes only if a loop id is in the ask.
+Files:      server/src/intentCheck.ts (p1LoopIdRefusal, called in gate before the model check), server/test/intent-check.test.cjs
+Problem:    The rule was only doctrine; nothing in code enforced it.
+Fix:        send_nudge, post_file and post_channel_message that name P1 or Pilot 1 with no LOOP- id in the ask are refused p1_loop_id_required, logged as a mismatch.
+Decision:   Deterministic check before the model, so it cannot be argued past; send_result was already merged (PR #108).
