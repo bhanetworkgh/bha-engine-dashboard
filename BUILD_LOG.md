@@ -18189,3 +18189,9 @@ Files:      server/src/buildUsed.ts (prUrlOf, usedFields), server/src/buildGate.
 Problem:    Nothing wrote used_status / used_status_source to a loop or Codex row.
 Fix:        Hourly, before the nudge: each open in-scope gate naming a loop, an approval thread and a merged PR gets USED / INFERRED_FROM_PR written to the loop and the builder's single matching Codex row, one build_gate_used_inferred event. A loop already holding an answer is not asked again.
 Decision:   New field names only (used_status, used_status_source, used_evidence, used_checked_at, used_gate_id); no migration. UNKNOWN is never written.
+## 2026-12-19 18:00 — P1 intent rule: a P1 DM needs a loop id in the ask
+Intent:     Jason's 19 Dec ruling (C0ASMPYQLG3 1797007208.883139): a P1 DM or approval passes only if a loop id is in the ask.
+Files:      server/src/intentCheck.ts (p1LoopIdRefusal, called in gate before the model check), server/test/intent-check.test.cjs
+Problem:    The rule was only doctrine; nothing in code enforced it.
+Fix:        send_nudge, post_file and post_channel_message that name P1 or Pilot 1 with no LOOP- id in the ask are refused p1_loop_id_required, logged as a mismatch.
+Decision:   Deterministic check before the model, so it cannot be argued past; send_result was already merged (PR #108).
