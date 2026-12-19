@@ -27,7 +27,7 @@
  *     covers it.
  *
  * Guards: n8n's MCP token must be set; the OpenRouter balance must be at least
- * $15 (the runner's floor) and is read fresh, except for an Anthropic backup,
+ * $5 (the runner's floor) and is read fresh, except for an Anthropic backup,
  * which spends none of it (25 Oct 2026); one draft run per agent at a
  * time; an answer that failed because the account could not pay stops the run
  * (`stopped_credit`), as the runner does. A run is not resumed across a

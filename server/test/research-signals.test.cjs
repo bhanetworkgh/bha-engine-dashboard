@@ -169,11 +169,11 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
 
   /* -------------------------------------------------------- the credit */
   await clean();
-  cr.set({ remaining: 9.5 });
+  cr.set({ remaining: 3.5 });
   rs.forgetCredit();
   r = await rs.open(base({ key: `test:${TAG}:c1` }));
   assert.equal(r.state, 'held_credit');
-  assert.ok(r.reason.includes('$9.50') && r.reason.includes('$15'));
+  assert.ok(r.reason.includes('$3.50') && r.reason.includes('$5'));
   assert.equal((await jobs()).length, 0);
   cr.set({ status: 500 });
   rs.forgetCredit();
@@ -184,7 +184,7 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
   rs.forgetCredit();
   r = await rs.open(base({ key: `test:${TAG}:c1` }));
   assert.equal(r.state, 'job_opened');
-  ok('nothing is opened under the $15 floor or when the balance cannot be read; it opens once the credit is back');
+  ok('nothing is opened under the $5 floor or when the balance cannot be read; it opens once the credit is back');
 
   /* ------------------------------------------------------ T5 lane health */
   await clean();

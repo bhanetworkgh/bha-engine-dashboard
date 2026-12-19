@@ -873,7 +873,7 @@ async function startBatch(dep: RecoveryDependency, startedBy: string, p: Recover
  * (25 Oct 2026, Destiny). The dependency probe calls OpenRouter "ok" above its
  * own $1 floor, so with $1.90 left the watcher announced "OpenRouter is back",
  * re-ran two eval runs that refuse to start under $15, and both failed again.
- * A run that names its own floor ("under the $15 a run needs", "floor $15")
+ * A run that names its own floor ("under the $5 a run needs", "floor $5")
  * is held until the balance covers it; one that names none is not held.
  */
 export function creditFloorFor(message: string | null | undefined): number | null {

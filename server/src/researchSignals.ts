@@ -17,7 +17,7 @@
  *       signal waits as `held_budget` and is tried again on every pass.
  *     - Backlog signals (cards that have had missing research for weeks) take
  *       at most three of the five, so a new fault always has room.
- *     - No job is opened while the model credit is under $15, or cannot be
+ *     - No job is opened while the model credit is under $5, or cannot be
  *       read: research spends credit, and on 10 Oct the account ran dry.
  *
  *   **The triggers.** `detect()` reads what the engine already keeps:
@@ -56,7 +56,7 @@ import { JOB_STATUSES } from './sources';
 export const RULE = {
   daily_budget: 5,
   backlog_daily_cap: 3,
-  credit_floor_usd: 15,
+  credit_floor_usd: 5,
   needs_human_at: 2,
   needs_human_window_days: 7,
   lane_health_window_days: 7,

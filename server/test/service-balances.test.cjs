@@ -12,11 +12,15 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => { n++; console.lo
 const answer = (status, body) => async () => ({ ok: status >= 200 && status < 300, status, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
 
 (async () => {
-  await ok('floors are the SOP numbers', () => assert.deepEqual({ ...sb.FLOORS_USD }, { openrouter: 15, twilio: 10 }));
+  await ok('floors are the SOP numbers', () => assert.deepEqual({ ...sb.FLOORS_USD }, { openrouter: 5, twilio: 10 }));
   await ok('above the floor is ok', () => {
     const r = sb.fromAnswer({ checked_at: 'x', openrouter: { ok: true, remaining_usd: 28.42, total_credits_usd: 100, total_usage_usd: 71.58, currency: 'USD' }, twilio: { ok: true, remaining_usd: 42.3, currency: 'USD' } });
     assert.equal(r.ok, true); assert.equal(r.openrouter.status, 'ok'); assert.equal(r.twilio.status, 'ok');
-    assert.match(r.summary, /OpenRouter: \$28\.42, above the \$15 floor\. Twilio: \$42\.30, above the \$10 floor\./);
+    assert.match(r.summary, /OpenRouter: \$28\.42, above the \$5 floor\. Twilio: \$42\.30, above the \$10 floor\./);
+  });
+  await ok('$11.39 on OpenRouter is ok at the $5 floor (was low at $15)', () => {
+    const r = sb.fromAnswer({ openrouter: { ok: true, remaining_usd: 11.39 }, twilio: { ok: true, remaining_usd: 42.3 } });
+    assert.equal(r.openrouter.status, 'ok');
   });
   await ok('under the floor is low and says top up', () => {
     const r = sb.fromAnswer({ openrouter: { ok: true, remaining_usd: 1.9 }, twilio: { ok: true, remaining_usd: 9.99 } });
