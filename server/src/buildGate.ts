@@ -42,6 +42,7 @@ import * as engineEvents from './engineEvents';
 import { ADMIN_IDS } from './writeGuards';
 import * as laneRanking from './laneRanking';
 import * as recordCheck from './recordCheck';
+import * as used from './buildUsed';
 
 type Row = Record<string, unknown>;
 
@@ -819,9 +820,10 @@ export function nudgeTo(g: { requester?: unknown; choice_by?: unknown }, former:
  * (IECX, 2 Dec). Each one is claimed on its row before the DM, so two instances never send it twice, and is nudged
  * again after the same wait while it stays open. A DM Slack refuses gives the claim back.
  */
-export async function nudgeOpenGates(send: (user: string, text: string, blocks: unknown[]) => Promise<{ ok: boolean; detail: string }>, former: readonly string[], db: Queryable = { query } as Queryable): Promise<{ open: number; sent: string[]; failed: Array<{ gate_id: string; detail: string }> }> {
+export async function nudgeOpenGates(send: (user: string, text: string, blocks: unknown[]) => Promise<{ ok: boolean; detail: string }>, former: readonly string[], db: Queryable = { query } as Queryable, askOnLoop?: (loopId: string, gateId: string, to: string | null) => Promise<boolean>): Promise<{ open: number; sent: string[]; failed: Array<{ gate_id: string; detail: string }>; asked_on_loop?: string[] }> {
+  const asked: string[] = [];
   const r = await db.query<Row>(
-    `SELECT gate_id, requester, choice_by, text, chosen_at, nudged_at FROM engine_build_gates
+    `SELECT gate_id, requester, choice_by, text, scope_why, build_ref, proposal_ref, chosen_at, nudged_at FROM engine_build_gates
       WHERE in_scope AND status IN ('accepted','reused') AND outcome IS NULL
         AND chosen_at < now() - make_interval(hours => $1)
         AND (nudged_at IS NULL OR nudged_at < now() - make_interval(hours => $1))
@@ -839,13 +841,23 @@ export async function nudgeOpenGates(send: (user: string, text: string, blocks: 
       [gate_id, RULE.open_nudge_hours],
     );
     if (!claim.rows[0]) continue;
+    // HRUS (19 Dec 2026): a P1 build is never asked by DM. The ask goes on its loop, once, after the wait.
+    if (used.isP1Gate(g)) {
+      const loopId = used.loopOf(g);
+      const ok = loopId && askOnLoop ? await askOnLoop(loopId, gate_id, to).catch(() => false) : false;
+      if (ok) { asked.push(gate_id); await event('build_gate_asked_on_loop', gate_id, 'engine', { loop_id: loopId, to }); }
+      else {
+        await db.query(`UPDATE engine_build_gates SET nudged_at = $2, nudges = greatest(nudges - 1, 0) WHERE gate_id = $1`, [gate_id, g.nudged_at ?? null]);
+        failed.push({ gate_id, detail: loopId ? 'P1 gate: the loop line was not written' : 'P1 gate names no loop to ask on; not sent by DM' });
+      }
+      continue;
+    }
     const what = str(g.text, 160);
     const chosen = new Date(String(g.chosen_at)).toISOString().slice(0, 16).replace('T', ' ');
-    const text = `Your build ${gate_id} is not done yet: it needs its used / not used answer.`;
+    const link = `https://dashboard.bhanetwork.org/genie?tab=builder&gate=${gate_id}`;
+    const text = `Build ${gate_id} still needs its used / not used answer: ${link}`;
     const blocks = [
-      { type: 'section', text: { type: 'mrkdwn', text: `*Your build \`${gate_id}\` is not done yet*\nIt went through the start-a-build gate on ${chosen} UTC and has no used / not used answer, so by SOP 0393fdbe it does not count as done.` } },
-      { type: 'section', text: { type: 'mrkdwn', text: `*What it was:* ${what}` } },
-      { type: 'section', text: { type: 'mrkdwn', text: `*To finish it,* tell Genie one of these:\n• \`${gate_id} used\`\n• \`${gate_id} not used, because …\`` } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*Build \`${gate_id}\` needs an answer*\n${what}\nIt went through the gate on ${chosen} UTC. Answer on its record: ${link}` } },
     ];
     const d = await send(to, text, blocks);
     if (d.ok) {
@@ -857,5 +869,5 @@ export async function nudgeOpenGates(send: (user: string, text: string, blocks: 
       console.error(`[build-gate] ${gate_id}: nudge to ${to} not sent: ${d.detail}`);
     }
   }
-  return { open: r.rows.length, sent, failed };
+  return { open: r.rows.length, sent, failed, asked_on_loop: asked };
 }
