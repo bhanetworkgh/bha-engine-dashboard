@@ -613,7 +613,7 @@ export type Updatable = (typeof UPDATABLE)[number] | 'decision';
 /** The longest decision text a rewrite may set (4 Dec 2026). */
 export const DECISION_MAX = 3000;
 export type UpdateResult =
-  | { ok: true; watch: WatchRow; changed: Array<{ field: Updatable; from: string | null; to: string | null }>; flipped?: boolean; unlinked?: string | null; gate?: string | null }
+  | { ok: true; watch: WatchRow; changed: Array<{ field: Updatable; from: string | null; to: string | null }>; flipped?: boolean; unlinked?: string | null; gate?: string | null; owner?: string }
   | { ok: false; reason: string; message: string };
 
 /**
@@ -632,14 +632,14 @@ export type UpdateResult =
  * closing the watch, so it then closes on proof alone. Refused on a watch with no
  * thread: the record would be the only thing it could read.
  */
-export async function update(watchId: string, by: string, changes: Partial<Record<Updatable, string | null>>, opts: { append?: boolean; replace?: boolean; closeOnReply?: boolean; unlinkRecord?: boolean; proofGate?: string | null; decision?: string } = {}, now = new Date()): Promise<UpdateResult> {
+export async function update(watchId: string, by: string, changes: Partial<Record<Updatable, string | null>>, opts: { append?: boolean; replace?: boolean; closeOnReply?: boolean; unlinkRecord?: boolean; proofGate?: string | null; decision?: string; ownerUserId?: string } = {}, now = new Date()): Promise<UpdateResult> {
   const found = await query<WatchRow>(`SELECT * FROM engine_decision_watches WHERE watch_id = $1`, [watchId]);
   const w = found.rows[0];
   if (!w) return { ok: false, reason: 'not_found', message: `No watch has the id "${watchId}". Use list_decision_watches to find it.` };
   // An escalated watch's record can be brought up to date by Destiny or Jason (5 Dec 2026, Jason in C0ASMPYQLG3
   // 1796436047.423069: 7YMB still showed the 3DBC call as open after he ruled GO). Only the decision, next step and
   // references, as a dated history line; it stays escalated and no reminder restarts.
-  const escalatedFix = w.status === 'escalated' && (APPROVERS as readonly string[]).includes(by) && !opts.unlinkRecord && opts.proofGate === undefined && opts.closeOnReply === undefined;
+  const escalatedFix = w.status === 'escalated' && (APPROVERS as readonly string[]).includes(by) && !opts.unlinkRecord && opts.proofGate === undefined && opts.closeOnReply === undefined && opts.ownerUserId === undefined;
   if (w.status !== 'watching' && !escalatedFix) return { ok: false, reason: 'already_closed', message: `${watchId} is ${w.status}, so its reminders are over and there is nothing to attach a reference to.${w.status === 'escalated' ? ' Destiny or Jason can still correct its decision, next step and references.' : ''}` };
   const may = by === w.created_by || by === w.owner_user_id || (APPROVERS as readonly string[]).includes(by);
   if (!may) return { ok: false, reason: 'not_permitted', message: `${watchId} can be changed by the person who asked for it, by its owner <@${w.owner_user_id}>, or by Destiny or Jason.` };
@@ -656,6 +656,24 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
     if (to.length < 8) return { ok: false, reason: 'decision_required', message: 'Say what is being waited on, in a sentence.' };
     if (to.length > DECISION_MAX) return { ok: false, reason: 'too_long', message: `The decision text is ${to.length} characters; ${DECISION_MAX} at most. Put the literal next action in next_step.` };
     if (to !== w.decision) decisionTo = to;
+  }
+  // Owner_Correction (20 Dec 2026, Jason in C0ASMPYQLG3 1797785861.572699, Genie Builder V1.5 Test B): a watch whose owner is
+  // not the person who closes it is handed to the closer in place, keeping its id, thread and history, so the wait, the
+  // reminders and the score land on the right person. Destiny or Jason only, an active builder, and never onto a person
+  // who already holds an open watch on the same thread and record (the rule reassign_decision_watches keeps).
+  let ownerTo: { id: string; name: string | null } | null = null;
+  if (opts.ownerUserId !== undefined) {
+    if (!(APPROVERS as readonly string[]).includes(by)) return { ok: false, reason: 'not_permitted', message: `Only Destiny or Jason can change who owns ${watchId}.` };
+    const to = opts.ownerUserId.trim();
+    if (!/^[UW][A-Z0-9]{6,}$/.test(to)) return { ok: false, reason: 'owner_required', message: `"${to}" is not a Slack user id (U…).` };
+    if (isFormerBuilder(to)) return { ok: false, reason: 'owner_former', message: `<@${to}> has left BHA, so nothing can be waited on from them.` };
+    if (to !== w.owner_user_id) {
+      if (w.thread_ts || w.record_id) {
+        const held = await query<{ watch_id: string }>(`SELECT watch_id FROM engine_decision_watches WHERE owner_user_id = $1 AND COALESCE(channel_id,'') = COALESCE($2::text,'') AND COALESCE(thread_ts,'') = COALESCE($3::text,'') AND COALESCE(record_id,'') = COALESCE($4::text,'') AND status = 'watching' AND watch_id <> $5 LIMIT 1`, [to, w.channel_id, w.thread_ts, w.record_id, watchId]);
+        if (held.rows[0]) return { ok: false, reason: 'new_owner_holds_one', message: `<@${to}> already holds ${held.rows[0].watch_id} on the same thread and record. Add what ${watchId} asks to that one and close ${watchId} as folded into it.` };
+      }
+      ownerTo = { id: to, name: await ownerName(to) };
+    }
   }
   // The proof gate (28 Nov 2026): set by Destiny or Jason; once set, changed or lifted only by whoever set it.
   let gate: { to: string | null } | null = null;
@@ -684,7 +702,7 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
   // close_on_reply is history since 26 Oct 2026: no reply closes a watch, so there is nothing to flip.
   const flip = false;
   if (decisionTo !== null) changed.unshift({ field: 'decision' as Updatable, from: w.decision, to: decisionTo });
-  if (!changed.length && !flip && !unlinked && !gate) return { ok: true, watch: w, changed, flipped: false, unlinked: null };
+  if (!changed.length && !flip && !unlinked && !gate && !ownerTo) return { ok: true, watch: w, changed, flipped: false, unlinked: null };
   const next = Object.fromEntries(changed.map((c) => [c.field, c.to])) as Partial<Record<Updatable, string | null>>;
   const lines = changed.map((c) =>
     c.from && c.to && c.to.startsWith(c.from)
@@ -693,6 +711,7 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
   );
   if (flip) lines.push(opts.closeOnReply ? 'a reply from the owner now closes it' : 'more than one part: a reply from the owner no longer closes it');
   if (gate) lines.push(gate.to ? `gated on proof: only ${by} closes it, on "${clip(gate.to, 300)}"` : 'proof gate lifted');
+  if (ownerTo) lines.push(`owner changed from <@${w.owner_user_id}> to <@${ownerTo.id}> (Owner_Correction)`);
   if (unlinked) lines.push(`no longer linked to ${w.record_kind === 'loops' ? 'loop' : 'backlog task'} ${unlinked}: it closes on proof alone`);
   const line = lines.join('; ');
   const r = await query<WatchRow>(
@@ -708,15 +727,17 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
             proof_gate_by = CASE WHEN $12::boolean THEN (CASE WHEN $13::text IS NULL THEN NULL ELSE $14 END) ELSE proof_gate_by END,
             proof_gate_at = CASE WHEN $12::boolean THEN (CASE WHEN $13::text IS NULL THEN NULL ELSE $15::timestamptz END) ELSE proof_gate_at END,
             decision = COALESCE($16::text, decision),
+            owner_user_id = COALESCE($18::text, owner_user_id),
+            owner_name = CASE WHEN $18::text IS NOT NULL THEN $19 ELSE owner_name END,
             history = history || $8::jsonb
       WHERE watch_id = $1 AND status = $17
       RETURNING *`,
-    [watchId, 'sop_refs' in next, next.sop_refs ?? null, 'ns_refs' in next, next.ns_refs ?? null, 'next_step' in next, next.next_step ?? null, JSON.stringify([{ at: now.toISOString(), what: `updated by ${by}${w.status === 'escalated' ? ' (record corrected after escalation; no reminder restarts)' : ''}: ${line}` }]), flip, opts.closeOnReply === true, Boolean(unlinked), Boolean(gate), gate?.to ?? null, by, now.toISOString(), decisionTo, w.status],
+    [watchId, 'sop_refs' in next, next.sop_refs ?? null, 'ns_refs' in next, next.ns_refs ?? null, 'next_step' in next, next.next_step ?? null, JSON.stringify([{ at: now.toISOString(), what: `updated by ${by}${w.status === 'escalated' ? ' (record corrected after escalation; no reminder restarts)' : ''}: ${line}` }]), flip, opts.closeOnReply === true, Boolean(unlinked), Boolean(gate), gate?.to ?? null, by, now.toISOString(), decisionTo, w.status, ownerTo?.id ?? null, ownerTo?.name ?? null],
   );
   if (!r.rows[0]) return { ok: false, reason: 'already_closed', message: `${watchId} closed while it was being changed. Nothing was changed.` };
   // Not deduped: every change is its own event.
-  await event('decision_watch_updated', r.rows[0], `dw:${watchId}:updated:${now.getTime()}:${Math.random().toString(36).slice(2, 8)}`, { by, changes: changed, ...(flip ? { close_on_reply: opts.closeOnReply } : {}), ...(unlinked ? { unlinked_record: unlinked } : {}), ...(gate ? { proof_gate: gate.to, proof_gate_by: gate.to ? by : null } : {}) });
-  return { ok: true, watch: r.rows[0], changed, flipped: flip, unlinked, gate: gate ? gate.to : undefined };
+  await event('decision_watch_updated', r.rows[0], `dw:${watchId}:updated:${now.getTime()}:${Math.random().toString(36).slice(2, 8)}`, { by, changes: changed, ...(flip ? { close_on_reply: opts.closeOnReply } : {}), ...(unlinked ? { unlinked_record: unlinked } : {}), ...(gate ? { proof_gate: gate.to, proof_gate_by: gate.to ? by : null } : {}), ...(ownerTo ? { owner_from: w.owner_user_id, owner_to: ownerTo.id } : {}) });
+  return { ok: true, watch: r.rows[0], changed, flipped: flip, unlinked, gate: gate ? gate.to : undefined, owner: ownerTo?.id };
 }
 
 /* ---------------------------------------------------------------- snooze */

@@ -32,6 +32,7 @@ import { closesLoop, structuralVerdict } from './loopCloseStructural';
 import * as bharag from './bharag';
 import * as mirror from './mirror';
 import * as events from './events';
+import * as friction from './friction';
 import * as engineEvents from './engineEvents';
 import { PEOPLE } from './mcp/northStarTools';
 import * as intentHeal from './intentHeal';
@@ -250,7 +251,7 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       const replacing = args.replace === true || args.append === false;
       // proof_gate is named too (1 Dec 2026, IC-1796137421147-F904): Jason's three-proof canon for X3UK was refused
       // as "changes nothing named" because the view left the gate out. The gate is replaced whole, never added to.
-      const change = ['next_step', 'sop_refs', 'ns_refs', 'close_on_reply', 'unlink_record', 'replace', 'proof_gate']
+      const change = ['next_step', 'sop_refs', 'ns_refs', 'close_on_reply', 'unlink_record', 'replace', 'proof_gate', 'owner_user_id']
         .filter((k) => args[k] !== undefined)
         .map((k) => k === 'proof_gate'
           ? (args[k] === '' ? 'proof_gate (the proof the watch closes on) lifted' : `proof_gate (the proof the watch closes on) set to, replacing any gate it held: ${clip(args[k], 2000)}`)
@@ -1042,10 +1043,27 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
   const ask = resolved.ask;
   // P1 intent rule (Jason, 19 Dec 2026, C0ASMPYQLG3 1797007208.883139): a DM or approval about a P1 loop passes only when
   // a loop id is in the ask. A message naming Pilot 1 with no LOOP- id in the ask is refused, never guessed.
-  const p1 = p1LoopIdRefusal(tool, rawArgs, ask.text);
+  const p1 = p1LoopIdRefusal(tool, rawArgs, ask.text, ask.context);
   if (p1) {
     await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: p1, asked: null, provider: null, attempt: 1 });
-    return { refusal: { ok: false, reason: 'p1_loop_id_required', message: `Nothing was written. ${p1}`, written: false }, args };
+    // Front door (20 Dec 2026, Jason): never a dead end on "I need a loop id". Offer the open P1 loops that fit this ask and the
+    // way to open a minimal one, and log the friction so the Twin learns from it.
+    const cands = await p1Candidates(`${ask.text} ${JSON.stringify(rawArgs ?? {})}`);
+    const offer = cands.length
+      ? ` Open P1 loops that may fit: ${cands.map((c) => `${c.loop_id} "${clip(c.what, 90)}"`).join('; ')}. Ask which to attach, or name one and try once more.`
+      : ' No open P1 loop fits. Open a minimal P1 loop (create_record kind loops: a clear What, an owner, and this_slips), name its id, and try once more.';
+    const fe = await friction.recordQuietly({ kind: 'nudge_refused', agent, what_failed: `${tool} refused p1_loop_id_required: a P1 message with no loop id in the ask or its thread.`, rule_applied: 'P1 intent rule (Jason, 19 Dec 2026): a P1 DM or approval needs a loop id; the id may be named by a person in the ask or in its thread (20 Dec 2026).', suggested_correction: cands.length ? `Attach to ${cands[0].loop_id} or ask the person which of ${cands.map((c) => c.loop_id).join(', ')} to use.` : 'Open a minimal P1 loop with a title, owner and this_slips, then attach the nudge to it.', subject_id: cands[0]?.loop_id ?? null, source_ref: ask.key });
+    return { refusal: { ok: false, reason: 'p1_loop_id_required', message: `Nothing was written. ${p1}${offer}${fe ? ` Friction ${fe} logged.` : ''}`, written: false }, args };
+  }
+  // A loop id that no held loop carries is a typo, not a record (Jason, 20 Dec 2026: "if I name a valid loop").
+  if (P1_RULE_TOOLS.includes(tool) && touchesP1(rawArgs)) {
+    const named = p1LoopIdFrom(ask.text, ask.context);
+    if (named && !(await loopRow({ loop_id: named.id }))) {
+      const why = `${named.id} (named ${named.where === 'ask' ? 'in the ask' : 'by a person in the thread'}) is not a loop on the dashboard. Name a held loop, or open a minimal P1 loop first and name that.`;
+      await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: why, asked: null, provider: null, attempt: 1 });
+      const fe = await friction.recordQuietly({ kind: 'nudge_refused', agent, what_failed: `${tool} refused p1_loop_id_unknown: ${named.id} is not a held loop.`, rule_applied: 'P1 intent rule: the named loop must exist on the dashboard.', suggested_correction: 'Name a held loop id, or open a minimal P1 loop first.', subject_id: named.id, source_ref: ask.key });
+      return { refusal: { ok: false, reason: 'p1_loop_id_unknown', message: `Nothing was written. ${why}${fe ? ` Friction ${fe} logged.` : ''}`, written: false }, args };
+    }
   }
   const v = await askModel(prompt(ask, action, tool, await recordsFor(action), await attemptsFor(agent, ask)));
 
@@ -1075,6 +1093,9 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
       },
       args,
     };
+  }
+  if (P1_RULE_TOOLS.includes(tool) && touchesP1(rawArgs)) {
+    await friction.recordQuietly({ kind: 'nudge_refused', agent, what_failed: `${tool} refused by the intent check on a P1 message: ${clip(v.reason, 400)}`, rule_applied: 'Intent check: the action must be what the ask asked for.', suggested_correction: 'Re-read the ask; send the nudge the person asked for, naming the loop id and the exact items.', source_ref: ask.key });
   }
   if (before === 0) {
     const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: v.reason, asked: v.asked, provider: v.provider, attempt: 1 });
@@ -1360,12 +1381,55 @@ export async function rewriteCheck(b: Record<string, unknown>): Promise<Record<s
   return { checked: 'model', provider: res.provider, missed, addressed: rewrites.map((r) => r.platform).filter((p) => !missed.find((m) => m.platform === p)), verdicts, dry_run: true };
 }
 
-/** The P1 intent rule, pure. Applies to DMs and approval-style sends only. */
+/**
+ * The P1 intent rule, pure. Applies to DMs and approval-style sends only.
+ * 20 Dec 2026 (Jason, C0ASMPYQLG3 1797785861.572699, Genie Builder V1.5 Test A): a LOOP- id named by a person in the ask
+ * OR in the thread messages the ask sits in satisfies it, so "nudge Destiny on the close-out list" no longer dead-ends when the
+ * loop was named one message earlier. Only a person's lines count: a bot line (Genie's own text, Bays) never supplies the id,
+ * so an agent cannot satisfy the rule for itself.
+ */
 export const P1_RULE_TOOLS = ['send_nudge', 'post_file', 'post_channel_message'];
-export function p1LoopIdRefusal(tool: string, args: Args, askText: string | null | undefined): string | null {
+const LOOP_ID_RE = /LOOP-\d{6,}-[A-Z0-9]{3,4}/;
+const touchesP1 = (args: Args): boolean => /\bP1(\.0)?\b|pilot\s*1/i.test(JSON.stringify(args ?? {}));
+
+/** The loop id the ask names: in the ask text first, else in a person's line of the thread context. Null when none. */
+export function p1LoopIdFrom(askText: string | null | undefined, context: string | null | undefined): { id: string; where: 'ask' | 'thread' } | null {
+  const inAsk = LOOP_ID_RE.exec(String(askText ?? ''));
+  if (inAsk) return { id: inAsk[0], where: 'ask' };
+  const people = String(context ?? '').split('\n').filter((l) => !/^\s*-?\s*Bays or another bot:/.test(l)).join('\n');
+  const inThread = LOOP_ID_RE.exec(people);
+  return inThread ? { id: inThread[0], where: 'thread' } : null;
+}
+
+export function p1LoopIdRefusal(tool: string, args: Args, askText: string | null | undefined, context?: string | null): string | null {
   if (!P1_RULE_TOOLS.includes(tool)) return null;
-  const body = JSON.stringify(args ?? {});
-  if (!/\bP1(\.0)?\b|pilot\s*1/i.test(body)) return null;
-  if (/LOOP-\d{6,}-[A-Z0-9]{3,4}/.test(String(askText ?? ''))) return null;
-  return 'This message is about Pilot 1 (P1) and the ask names no loop id (LOOP-...). A P1 DM or approval needs a loop id in the ask and a traceable record (Jason, 19 Dec 2026). Ask for the loop id, or name it, then try once more.';
+  if (!touchesP1(args)) return null;
+  if (p1LoopIdFrom(askText, context)) return null;
+  return 'This message is about Pilot 1 (P1) and neither the ask nor a person in its thread names a loop id (LOOP-...). A P1 DM or approval needs a loop id and a traceable record (Jason, 19 Dec 2026). Ask for the loop id, or name it, then try once more.';
+}
+
+/** Open P1 loops whose words overlap the ask, best first, at most three. Read only; never guesses an id. */
+export async function p1Candidates(text: string): Promise<Array<{ loop_id: string; what: string; score: number }>> {
+  const words = new Set(String(text).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !['this', 'that', 'with', 'nudge', 'gently', 'please', 'genie', 'pilot', 'send', 'text', 'recipients'].includes(w)));
+  if (!words.size) return [];
+  try {
+    const r = await query<{ natural_id: string; what: string | null }>(
+      `SELECT DISTINCT ON (natural_id) natural_id, fields->>'What' AS what FROM engine_loops
+        WHERE fields->>'Status' IN ('Open','In Progress') AND (fields->>'What' ~* '(\\mP1(\\.0)?\\M|pilot\\s*1)' OR (fields->>'p1') IN ('true','TRUE','yes'))
+        ORDER BY natural_id, updated_at DESC LIMIT 300`,
+    );
+    return r.rows
+      .map((x) => {
+        const w = new Set(String(x.what ?? '').toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 3));
+        let hit = 0;
+        for (const t of words) if (w.has(t)) hit++;
+        return { loop_id: x.natural_id, what: String(x.what ?? ''), score: hit };
+      })
+      .filter((x) => x.score >= 2)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+  } catch (e) {
+    console.error(`[intent-check] p1 candidates not read: ${e instanceof Error ? e.message : String(e)}`);
+    return [];
+  }
 }
