@@ -186,6 +186,7 @@ jobs:
       # Rule-1 test on 3ZUZ (1 Dec 2026): no draft says a farm is live, monitored or past Stage 1 without the
       # Monitoring Twin's records behind it, and an unreadable record never clears it.
       - run: npm run test:media-farm-state
+      - run: npm run test:media-p1-claims
       # The Media Twin draft eval checks (1 Dec 2026, DW-1793809858770-219J): a backup draft is held to the primary's rules.
       - run: npm run test:media-eval
       - run: npm run test:claim-use

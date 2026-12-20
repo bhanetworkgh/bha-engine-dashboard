@@ -81,6 +81,7 @@
     "test:vfarm-unlisted": "node --no-warnings=ExperimentalWarning server/test/vfarm-unlisted.test.cjs",
     "test:proof-promotion": "npm run build:server && node server/test/proof-promotion.test.cjs",
     "test:pr-files": "npm run build:server && node server/test/pr-files.test.cjs",
+    "test:media-p1-claims": "npm run build:server --silent && node server/test/media-p1-claims.test.cjs",
     "test:media-claims": "npm run build:server && node server/test/media-claims.test.cjs",
     "test:media-farm-state": "npm run build:server --silent && node server/test/media-farm-state.test.cjs",
     "test:media-assets": "npm run build:server && node server/test/media-assets.test.cjs",
