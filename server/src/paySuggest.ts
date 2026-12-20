@@ -52,6 +52,7 @@ import { query, type Queryable } from './pg';
 import * as sameDay from './sameDay';
 import * as watchPenalty from './watchPenalty';
 import * as builderTrail from './builderTrail';
+import * as p1Doctrine from './p1Doctrine';
 
 type Obj = Record<string, unknown>;
 const str = (v: unknown, max = 600): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : v == null ? '' : String(v).slice(0, max));
@@ -737,6 +738,19 @@ export async function annotate(fields: Obj, db: Queryable = { query } as Queryab
       }),
     };
   }
+  // P1/P2 doctrine (20 Dec 2026, SOP 3eeb5c2c): a log on a P1/P2 loop that missed its date with no early escalation is 0%.
+  const p1 = await p1Doctrine.forLog(fields, db);
+  if (p1?.zero) {
+    return {
+      ...fields,
+      'Pay Suggestion': JSON.stringify({
+        pay_recommendation: 'none', rest: 'dock', credited_share: 0, held_share: 0, docked_share: 1,
+        reason_tag: p1Doctrine.RULE.tag, reason_note: p1.line.slice(0, 600), release_condition: null,
+        line: p1.line, flags: [p1.line], parts: [], log_class: (fields['Log Class'] as string) ?? null, relog_of: null, relog_delta: null,
+        basis: 'P1/P2 doctrine: missed date, no early escalation', p1_doctrine: { sop: p1Doctrine.RULE.sop, loops: p1.named }, computed_at: new Date().toISOString(),
+      }),
+    };
+  }
   let relog: RelogCheck | null = null;
   try {
     relog = await relogCheck({ builder_user_id: fields['Builder User ID'], submission_id: fields['Submission ID'], session_url: fields['Session Url'], transcript: fields.Transcript, before: fields.Timestamp }, db);
@@ -766,7 +780,8 @@ export async function annotate(fields: Obj, db: Queryable = { query } as Queryab
   }
   const trailFlag = builderTrail.cardFlag(fields);
   const flags1 = trailFlag ? [trailFlag, ...(flags0 ?? [])] : flags0;
-  const flags = watch_penalty ? [String(watch_penalty.flag), ...(flags1 ?? [])] : flags1;
+  const flags1b = p1?.line ? [p1.line, ...(flags1 ?? [])] : flags1;
+  const flags = watch_penalty ? [String(watch_penalty.flag), ...(flags1b ?? [])] : flags1b;
   return { ...fields, 'Pay Suggestion': JSON.stringify({ ...base, flags, releases, ...(watch_penalty ? { watch_penalty } : {}) }) };
 }
 

@@ -30,6 +30,7 @@ import { getMeta, setMeta } from './db';
 import * as engineEvents from './engineEvents';
 import * as timers from './timers';
 import { ADMIN_IDS } from './writeGuards';
+import * as p1Doctrine from './p1Doctrine';
 
 export const RULE = {
   /**
@@ -338,7 +339,9 @@ export async function judge(watchId: string, escalatedAt: Date): Promise<{ outco
   const on = await enabledAt();
   if (!on || escalatedAt < on) { await checked(watchId, at, 'before_switch_on', {}, w.lane); return { outcome: 'before_switch_on' }; }
   const lane = await laneOf(w);
-  if (!inScopeLane(lane)) { await checked(watchId, at, 'out_of_scope', { lane }, lane); return { outcome: 'out_of_scope', detail: lane ?? 'no lane' }; }
+  // P1/P2 doctrine (20 Dec 2026, SOP 3eeb5c2c): a P1/P2-critical watch is in scope whatever its lane, and takes the whole day.
+  const p1c = p1Doctrine.inWindow(escalatedAt) && (await p1Doctrine.watchIsP1Critical(w));
+  if (!p1c && !inScopeLane(lane)) { await checked(watchId, at, 'out_of_scope', { lane }, lane); return { outcome: 'out_of_scope', detail: lane ?? 'no lane' }; }
   // An approved excused session that day, with the penalty suppressed by its approver (28 Nov 2026, SOP 8996e4da).
   // That day only: a penalty recorded on an earlier day stays.
   const { suppressingOn } = await import('./excusedSessions');
@@ -359,7 +362,7 @@ export async function judge(watchId: string, escalatedAt: Date): Promise<{ outco
   if (!logs.length) { await checked(watchId, at, 'no_logs', { finding: s.finding, silence_from: from.toISOString() }, lane); return { outcome: 'no_logs', detail: s.finding }; }
   const earlier = (await query<{ at: Date }>(`SELECT escalated_at AS at FROM engine_watch_penalties WHERE owner_user_id = $1 AND status <> 'overridden'`, [w.owner_user_id])).rows.map((r) => new Date(r.at));
   const level = levelFor(earlier, escalatedAt);
-  const share = shareFor(level);
+  const share = p1c ? p1Doctrine.RULE.share : shareFor(level);
   const id = `WP-${escalatedAt.getTime()}-${watchId.slice(-4)}`;
   const ins = await query<PenaltyRow>(
     `INSERT INTO engine_watch_penalties (penalty_id, watch_id, owner_user_id, lane, escalated_at, silence_from, logs_in_silence, level, share, finding)

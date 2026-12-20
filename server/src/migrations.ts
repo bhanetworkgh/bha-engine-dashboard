@@ -6461,6 +6461,17 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        )`,
     ],
   },
+  {
+    id: 248,
+    name: 'P1/P2 doctrine: a whole-day watch penalty and the P1_SILENT_MISS pay tag',
+    statements: [
+      // SOP 3eeb5c2c (20 Dec 2026): a P1/P2-critical watch takes 100% of the day instead of the 10/25/50 ladder.
+      `ALTER TABLE engine_watch_penalties DROP CONSTRAINT IF EXISTS engine_watch_penalties_share_check`,
+      `ALTER TABLE engine_watch_penalties ADD CONSTRAINT engine_watch_penalties_share_check CHECK (share IN (0.1, 0.25, 0.5, 1))`,
+      `ALTER TABLE engine_pay_notes DROP CONSTRAINT IF EXISTS engine_pay_notes_reason_tag_check`,
+      `ALTER TABLE engine_pay_notes ADD CONSTRAINT engine_pay_notes_reason_tag_check CHECK (reason_tag IS NULL OR reason_tag IN ('LOCAL_ONLY', 'RELOG_OLD_WORK', 'PARTIAL_SCOPE', 'TEST_ONLY', 'OTHER', 'INSUFFICIENT_PROOF', 'AWAITING_REVIEW', 'BLOCKED_EXTERNAL', 'NEEDS_LIVE_EVENT', 'WAITING_ON_CUSTOMER', 'EXTRA_LOG', 'WATCH_PENALTY', 'P1_SILENT_MISS'))`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
