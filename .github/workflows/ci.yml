@@ -69,6 +69,8 @@ jobs:
       - run: npm run test:self-improvement-feedback
       - run: npm run test:p1-failure
       - run: npm run test:genie-builder-v15
+      # 20 Dec 2026 (7YOS): Self-Improvement Twin v1, T1 to T5, no network and no live n8n.
+      - run: npm run test:self-improvement-v1
       - run: npm run test:p1-nudge-rank
       - run: npm run test:codex-self-heal
       - run: npm run test:codex-run-fields

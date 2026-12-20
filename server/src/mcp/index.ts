@@ -175,6 +175,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         // 2026-12-20 (Genie Builder V1.5, Jason in C0ASMPYQLG3 1797785861.572699): the Self-Improvement Twin friction hook and the
         // Owner_Correction proposal.
         'read_friction_events', 'log_friction_event', 'propose_owner_correction',
+        // 2026-12-20 (Self-Improvement Twin v1, Jason in C0ASMPYQLG3 1797785861.572699, LOOP-1797795131792-7YOS): the decision store and the proposal card.
+        'read_si_decisions', 'record_si_decision', 'post_si_proposal_card',
         // 2026-12-01 (Jason, C0AFR4BH9UH 1796058163.688259): a governance note on a draft, Jason or Destiny as requester.
         'note_media_post',
         // 2026-12-05 (Jason, C0AFR4BH9UH 1796415930.613339): a draft's clip and still, Jason or Destiny as requester.
