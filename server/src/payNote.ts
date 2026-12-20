@@ -42,7 +42,7 @@ import * as watchPenalty from './watchPenalty';
 const pct = paySuggest.pct;
 
 export const RECOMMENDATIONS = ['full', 'half', 'none', 'custom_fraction'] as const;
-export const REASON_TAGS = ['LOCAL_ONLY', 'RELOG_OLD_WORK', 'PARTIAL_SCOPE', 'TEST_ONLY', 'OTHER', 'INSUFFICIENT_PROOF', 'AWAITING_REVIEW', 'BLOCKED_EXTERNAL', 'NEEDS_LIVE_EVENT', 'WAITING_ON_CUSTOMER', 'EXTRA_LOG', 'WATCH_PENALTY'] as const;
+export const REASON_TAGS = ['LOCAL_ONLY', 'RELOG_OLD_WORK', 'PARTIAL_SCOPE', 'TEST_ONLY', 'OTHER', 'INSUFFICIENT_PROOF', 'AWAITING_REVIEW', 'BLOCKED_EXTERNAL', 'NEEDS_LIVE_EVENT', 'WAITING_ON_CUSTOMER', 'EXTRA_LOG', 'WATCH_PENALTY', 'P1P2_SILENT_MISS'] as const;
 export const DECIDERS: Record<string, string> = { U0AEW3TBYH1: 'Destiny Arupi', U0A9V97949F: 'Jason Bays' };
 export type Recommendation = (typeof RECOMMENDATIONS)[number];
 
@@ -144,6 +144,17 @@ export async function get(ref: { submission_id?: string; codex_entry_id?: string
   const log = await findLog(db, ref);
   const r = await db.query<Obj>(`SELECT ${COLS} FROM engine_pay_notes WHERE submission_id = $1`, [log.submission_id]);
   return r.rows[0] ? shape({ ...r.rows[0], codex_entry_id: r.rows[0].codex_entry_id ?? log.codex_entry_id }) : null;
+}
+
+/**
+ * The P1/P2 doctrine's mark on a pay note's event (20 Dec 2026, SOP c704ed03). The doctrine is a suggestion and Jason
+ * decides, so nothing here refuses a choice; the event says when a log the doctrine put at 0% was paid, so the override
+ * is always visible and countable. Pure.
+ */
+export function doctrineAudit(suggested: { doctrine?: { sop?: string; loops?: { loop_id: string }[] } } | null | undefined, credited: number): Obj {
+  const d = suggested?.doctrine;
+  if (!d) return {};
+  return { p1p2_doctrine: { sop: d.sop ?? null, loops: (d.loops ?? []).map((l) => l.loop_id), followed: credited === 0, overridden: credited > 0 } };
 }
 
 /** What a pay choice resolves to, before anything is written. Pure, so it can be tested. */
@@ -260,7 +271,7 @@ export async function set(b: Obj, opts: { dry_run?: boolean } = {}): Promise<{ w
           credited = t.credited;
           held = t.held;
           if (recommendation === 'full' || recommendation === 'half' || recommendation === 'none') recommendation = 'custom_fraction';
-          const line = `Watch penalty: ${p.watch_id} ${pct(Number(p.share))} (escalation ${p.level}, ${p.penalty_id}), taken by the engine under the Decision Watch pay rule.`;
+          const line = `Watch penalty: ${p.watch_id} ${pct(Number(p.share))} (${Number(p.share) >= 1 ? 'P1/P2 doctrine, the whole day' : `escalation ${p.level}`}, ${p.penalty_id}), taken by the engine under the ${Number(p.share) >= 1 ? 'P1/P2 pay doctrine' : 'Decision Watch pay rule'}.`;
           tag = tag ?? 'WATCH_PENALTY';
           note = (note ? `${note} ${line}` : line).slice(0, 600);
           await watchPenalty.markApplied(db, p, log.submission_id, t.taken);
@@ -294,7 +305,7 @@ export async function set(b: Obj, opts: { dry_run?: boolean } = {}): Promise<{ w
       [log.submission_id, log.codex_entry_id, action, prior ? JSON.stringify(prior) : null, JSON.stringify(after), by, via, correction],
     );
     await mirrorToLedger(db, after);
-    await engineEvents.record({ event_type: 'pay_note_set', subject_id: log.codex_entry_id ?? log.submission_id, actor: DECIDERS[by], detail: { action, recommendation, credited, held, docked: after.docked_share, reason_tag: tag, via, ...(penalty ? { watch_penalty: penalty } : {}) } }, db);
+    await engineEvents.record({ event_type: 'pay_note_set', subject_id: log.codex_entry_id ?? log.submission_id, actor: DECIDERS[by], detail: { action, recommendation, credited, held, docked: after.docked_share, reason_tag: tag, via, ...(penalty ? { watch_penalty: penalty } : {}), ...doctrineAudit(suggested, credited) } }, db);
     return { action, note: after, penalty };
   };
 

@@ -30,13 +30,16 @@ import { getMeta, setMeta } from './db';
 import * as engineEvents from './engineEvents';
 import * as timers from './timers';
 import { ADMIN_IDS } from './writeGuards';
+import * as p1p2 from './p1p2Doctrine';
 
 export const RULE = {
   /**
    * 25 Nov 2026 (Jason, C0ASMPYQLG3 1793891836.825299; SOP a4ed8707): vFarm, KIOSK and CST watches only.
    * VFARM_HARDWARE, CAPITAL and the engine lanes came off; any widening needs Jason's separate explicit approval.
+   * 20 Dec 2026: Jason's written P1/P2 infra pay doctrine (SOP c704ed03) widens the scope to VFARM_HARDWARE, which is
+   * why it is back in the list. CAPITAL and the engine lanes stay out.
    */
-  lanes: ['VFARM', 'KIOSK', 'CST'] as readonly string[],
+  lanes: ['VFARM', 'VFARM_HARDWARE', 'KIOSK', 'CST'] as readonly string[],
   /** Share of a day taken off, by escalation number (1st, 2nd, 3rd and after). */
   shares: [0.1, 0.25, 0.5] as readonly number[],
   reset_days: 30,
@@ -357,22 +360,30 @@ export async function judge(watchId: string, escalatedAt: Date): Promise<{ outco
     [w.owner_user_id, from.toISOString(), at],
   )).rows.map((r) => r.sid);
   if (!logs.length) { await checked(watchId, at, 'no_logs', { finding: s.finding, silence_from: from.toISOString() }, lane); return { outcome: 'no_logs', detail: s.finding }; }
-  const earlier = (await query<{ at: Date }>(`SELECT escalated_at AS at FROM engine_watch_penalties WHERE owner_user_id = $1 AND status <> 'overridden'`, [w.owner_user_id])).rows.map((r) => new Date(r.at));
+  const earlier = (await query<{ at: Date }>(`SELECT escalated_at AS at FROM engine_watch_penalties WHERE owner_user_id = $1 AND status <> 'overridden' AND share < 1`, [w.owner_user_id])).rows.map((r) => new Date(r.at));
   const level = levelFor(earlier, escalatedAt);
-  const share = shareFor(level);
+  // P1/P2 infra pay doctrine (20 Dec 2026, SOP c704ed03): a P1/P2-critical watch that reached 3/3 with no clean response
+  // takes 0% of that day, in place of the 10/25/50 steps, for those watches only. The ladder above does not count it
+  // (share 1 is excluded from `earlier`), so it neither starts nor advances a ladder for the owner's other watches.
+  let loopFields: Record<string, unknown> | null = null;
+  if (w.record_kind === 'loops' && w.record_id) {
+    loopFields = (await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [w.record_id])).rows[0]?.fields ?? null;
+  }
+  const doctrine = p1p2.watchIsP1P2(w, loopFields);
+  const share = doctrine ? p1p2.RULE.watch_share : shareFor(level);
   const id = `WP-${escalatedAt.getTime()}-${watchId.slice(-4)}`;
   const ins = await query<PenaltyRow>(
     `INSERT INTO engine_watch_penalties (penalty_id, watch_id, owner_user_id, lane, escalated_at, silence_from, logs_in_silence, level, share, finding)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (watch_id, escalated_at) DO NOTHING RETURNING *`,
-    [id, watchId, w.owner_user_id, lane, at, from.toISOString(), JSON.stringify(logs), level, share, s.finding],
+    [id, watchId, w.owner_user_id, lane, at, from.toISOString(), JSON.stringify(logs), level, share, doctrine ? `P1/P2 doctrine (SOP ${p1p2.RULE.sop}): ${s.finding}` : s.finding],
   );
   if (!ins.rows[0]) return { outcome: 'already_recorded' };
-  await checked(watchId, at, 'penalty', { penalty_id: id, level, share, logs, finding: s.finding }, lane);
-  await query(`UPDATE engine_decision_watches SET history = history || $2::jsonb WHERE watch_id = $1`, [watchId, JSON.stringify([{ at: new Date().toISOString(), what: `pay penalty ${id}: ${pct(share)} of a day off the owner's next log (escalation ${level}; ${s.finding}; ${logs.length} log${logs.length === 1 ? '' : 's'} submitted meanwhile)` }])]);
+  await checked(watchId, at, 'penalty', { penalty_id: id, level, share, logs, finding: s.finding, p1p2_doctrine: doctrine }, lane);
+  await query(`UPDATE engine_decision_watches SET history = history || $2::jsonb WHERE watch_id = $1`, [watchId, JSON.stringify([{ at: new Date().toISOString(), what: `pay penalty ${id}: ${pct(share)} of a day off the owner's next log (${doctrine ? 'P1/P2 doctrine, 0% of that day' : `escalation ${level}`}; ${s.finding}; ${logs.length} log${logs.length === 1 ? '' : 's'} submitted meanwhile)` }])]);
   // One line in the watch's thread so the builder sees it where the watch lives. A post that does not land never undoes the penalty.
   if (w.channel_id && w.thread_ts) {
     const { postAsGenie } = await import('./genieSlack');
-    const text = `:receipt: *Decision Watch pay penalty* <@${w.owner_user_id}>: this watch escalated with ${s.finding}, while ${logs.length} log${logs.length === 1 ? ' was' : 's were'} submitted. Under the Decision Watch pay rule, ${pct(share)} of a day comes off your next log (escalation ${level} in 30 days). Destiny or Jason can override it with a written reason. (\`${id}\`)`;
+    const text = `:receipt: *Decision Watch pay penalty* <@${w.owner_user_id}>: this watch escalated with ${s.finding}, while ${logs.length} log${logs.length === 1 ? ' was' : 's were'} submitted. ${doctrine ? `This is a P1/P2 watch, so under the P1/P2 pay doctrine (SOP ${p1p2.RULE.sop}) the whole day, ${pct(share)}, comes off your next log (0% pay for that day).` : `Under the Decision Watch pay rule, ${pct(share)} of a day comes off your next log (escalation ${level} in 30 days).`} Destiny or Jason can override it with a written reason. (\`${id}\`)`;
     const p = await postAsGenie(w.channel_id, text, [], undefined, { thread_ts: w.thread_ts, guarded: true }).catch((e) => ({ ok: false as const, error: String(e) }));
     if (!p.ok) console.error(`[watch-penalty] ${id} recorded; the thread line was not posted: ${p.error}`);
   }
@@ -431,7 +442,7 @@ export async function pendingFor(builder: string | null, submittedAt: Date | nul
 
 /** The card line for a pending penalty. Pure. */
 export const cardFlag = (p: Pick<PenaltyRow, 'watch_id' | 'share' | 'penalty_id' | 'level'>) =>
-  `Watch penalty: ${p.watch_id} ${pct(p.share)} (escalation ${p.level}, ${p.penalty_id}). The engine takes it off whatever you approve; to override it, give a written reason.`;
+  `Watch penalty: ${p.watch_id} ${pct(p.share)} (${Number(p.share) >= 1 ? 'P1/P2 doctrine, the whole day' : `escalation ${p.level}`}, ${p.penalty_id}). The engine takes it off whatever you approve; to override it, give a written reason.`;
 
 /** Marks a pending penalty applied to one log, inside the pay note's own transaction. */
 export async function markApplied(db: Queryable, p: PenaltyRow, submissionId: string, taken: number): Promise<void> {
