@@ -29,6 +29,8 @@ import { record } from './engineEvents';
 import * as events from './events';
 import * as n8n from './n8n';
 import * as slack from './slack';
+import * as p1 from './mediaP1Claims';
+import * as friction from './friction';
 import { formatOf, tagText, untaggedLinks, addressesInCaption, linkOptsFor, TAG_IN_TEXT, type Format } from './mediaLinks';
 
 export const SCHEMA = 'media.post.v1';
@@ -870,6 +872,14 @@ export async function decide(postId: string, input: DecideInput) {
         effective = 'flagged';
       } else if (effective === 'target') effective = 'flagged';
     }
+    if (decision === 'approve') {
+      // SOP aa3a0f96 (V8DL): a Pilot 1 line (how many of the four checks cleared, Stage 1 not passed) is read against the live board at the click.
+      const c = p1.check([p!.text, ...(p!.thread ?? [])], await p1.readSnapshot());
+      if (!c.ok) {
+        await frictionQuietly({ kind: 'p1_gate', agent: 'media_twin', what_failed: `Approve of ${postId} ${platform} refused: ${c.findings.map((f) => f.claim).join(' | ')}`, rule_applied: 'SOP aa3a0f96 claim check at approve (LOOP-1797781990673-V8DL)', suggested_correction: p1.blockMessage(c), subject_id: postId, source_ref: before!.slack_ts, loop_id: 'LOOP-1797781990673-V8DL' });
+        refuse('claim_p1_board', `The ${platform} draft states a Pilot 1 fact that does not match the live board, so it cannot be approved. ${p1.blockMessage(c)}`);
+      }
+    }
     const now = new Date().toISOString();
     const nextPlatform: PlatformDraft = { ...draft, decision: decision === 'approve' ? 'approved' : 'rejected', decided_by: by, decided_at: now, note: note ?? p!.note };
     const platforms = { ...before!.platforms, [platform]: nextPlatform };
@@ -948,26 +958,58 @@ async function say(post: MediaPost, platform: Platform, text: string): Promise<v
   await slack.botCall('chat.postMessage', { channel: post.slack_channel, thread_ts: thread, text, unfurl_links: false }).catch(() => undefined);
 }
 
+/** The link a platform was recorded as posted with, else null: what stops the one retry from posting twice. */
+async function postedLink(postId: string, platform: Platform): Promise<string | null> {
+  const r = await query<{ url: string | null; posted_at: string | null }>(`SELECT platforms->$2->>'posted_url' AS url, platforms->$2->>'posted_at' AS posted_at FROM engine_media_posts WHERE post_id = $1`, [postId, platform]);
+  const row = r.rows[0];
+  return row?.posted_at ? row.url ?? 'posted (link not recorded)' : null;
+}
+
+const frictionQuietly = (i: friction.FrictionInput) => friction.recordQuietly(i);
+
 async function runAutoPost(post: MediaPost, platform: Platform, mode: 'post' | 'check' | 'record_only', by: string): Promise<void> {
   const id = post.post_id;
   const call = { mode, post_id: id, platforms: [platform], ...(mode === 'post' ? { confirm: `POST ${id}` } : {}) };
   let live: string | null = null;
   let failure: string | null = null;
-  try {
-    const key = process.env.DASHBOARD_INBOUND_KEY?.trim();
-    if (!key) throw new Error('DASHBOARD_INBOUND_KEY is not set');
-    const r = await fetch(`${n8n.n8nHost()}${POST_PATH}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dashboard-key': key }, body: JSON.stringify({ chatInput: JSON.stringify(call) }), signal: AbortSignal.timeout(170_000) });
-    const text = await r.text();
-    if (!r.ok) throw new Error(`n8n answered ${r.status}: ${text.slice(0, 300)}`);
-    if (mode === 'post') {
-      const body = JSON.parse(text) as { live?: Record<string, string | null> };
-      live = body.live?.[platform] ?? null;
-      if (!live) throw new Error(`the run ended with no ${platform} link: ${text.slice(0, 300)}`);
+  let blocked = false;
+  let retried = false;
+  // Pilot 1 claim check, right before the send (SOP aa3a0f96, V8DL): the words are read against the live board now, not
+  // against the board as it was when the card was approved. A mismatch, or a board that cannot be read, sends nothing.
+  if (mode === 'post') {
+    const draft = post.platforms[platform];
+    const c = p1.check(draft ? [draft.text, ...(draft.thread ?? [])] : [], await p1.readSnapshot());
+    if (!c.ok) {
+      blocked = true;
+      failure = `blocked before sending: ${p1.blockMessage(c)}`;
+      await frictionQuietly({ kind: 'p1_gate', agent: 'media_twin', what_failed: `${id} ${platform} was approved but its Pilot 1 claim no longer matches the live board: ${c.findings.map((f) => f.claim).join(' | ')}`, rule_applied: 'SOP aa3a0f96 claim check at publish (LOOP-1797781990673-V8DL)', suggested_correction: `Edit the ${platform} draft so the Pilot 1 line matches the board, then Approve again.`, subject_id: id, source_ref: post.slack_ts, loop_id: 'LOOP-1797781990673-V8DL' });
     }
-  } catch (e) {
-    failure = e instanceof Error ? e.message : String(e);
   }
-  await record({ event_type: failure ? 'media_post_auto_failed' : 'media_post_auto_posted', subject_id: id, lane: 'MEDIA', actor: by, source_ref: post.slack_ts, detail: { schema: SCHEMA, platform, mode, pattern_ref: post.pattern_ref, posted_url: live, error: failure, test: post.test } }).catch((e) => console.error('[media-posts] auto post event not written', e));
+  if (!blocked) {
+    const attempt = async (): Promise<string> => {
+      const key = process.env.DASHBOARD_INBOUND_KEY?.trim();
+      if (!key) throw new Error('DASHBOARD_INBOUND_KEY is not set');
+      const r = await fetch(`${n8n.n8nHost()}${POST_PATH}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dashboard-key': key }, body: JSON.stringify({ chatInput: JSON.stringify(call) }), signal: AbortSignal.timeout(170_000) });
+      const text = await r.text();
+      if (!r.ok) throw new Error(`n8n answered ${r.status}: ${text.slice(0, 300)}`);
+      if (mode !== 'post') return '';
+      const body = JSON.parse(text) as { live?: Record<string, string | null> };
+      const link = body.live?.[platform] ?? null;
+      if (!link) throw new Error(`the run ended with no ${platform} link: ${text.slice(0, 300)}`);
+      return link;
+    };
+    // One automatic retry for a transient failure (SOP aa3a0f96, V8DL), then a person. Only a real post retries; a check never needs to.
+    const out = mode === 'post'
+      ? await p1.sendWithOneRetry({ attempt, alreadyPosted: () => postedLink(id, platform) })
+      : await attempt().then((l) => ({ sent: true as const, live: l, retried: false })).catch((e) => ({ sent: false as const, error: e instanceof Error ? e.message : String(e), retried: false, transient: false }));
+    retried = out.retried;
+    if (out.sent) live = out.live || null;
+    else {
+      failure = out.error;
+      await frictionQuietly({ kind: 'other', agent: 'media_twin', what_failed: `${id} ${platform} did not post${out.retried ? ' even after one automatic retry' : out.transient ? '' : ' (a permanent failure, so no retry)'}: ${out.error}`.slice(0, 1400), rule_applied: 'SOP aa3a0f96 one automatic send retry for transient errors, then a person (LOOP-1797781990673-V8DL)', suggested_correction: `Check the ${platform} draft and the platform's answer, then run the post again by hand.`, subject_id: id, source_ref: post.slack_ts, loop_id: 'LOOP-1797781990673-V8DL' });
+    }
+  }
+  await record({ event_type: blocked ? 'media_post_auto_blocked' : failure ? 'media_post_auto_failed' : 'media_post_auto_posted', subject_id: id, lane: 'MEDIA', actor: by, source_ref: post.slack_ts, detail: { schema: SCHEMA, platform, mode, pattern_ref: post.pattern_ref, posted_url: live, error: failure, retried, test: post.test } }).catch((e) => console.error('[media-posts] auto post event not written', e));
   if (failure) console.error(`[media-posts] auto post of ${id} ${platform} failed: ${failure}`);
   // 24 Nov 2026 (Jason, 1795544611.144079): every live post is logged the same day with its link and UTC time.
   // Jason's logging rule (1795544611.144079 thread, 24 Nov 2026): each auto-post carries the final text, the reviewer
