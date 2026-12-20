@@ -69,6 +69,7 @@ jobs:
       - run: npm run test:self-improvement-feedback
       - run: npm run test:p1-failure
       - run: npm run test:genie-builder-v15
+      - run: npm run test:p1-nudge-rank
       - run: npm run test:codex-self-heal
       - run: npm run test:codex-run-fields
       - run: npm run test:codex-alerting
