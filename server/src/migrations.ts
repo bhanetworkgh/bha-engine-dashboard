@@ -6461,6 +6461,30 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        )`,
     ],
   },
+  {
+    id: 248,
+    name: 'friction events: the Self-Improvement Twin log, append-only',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_friction_events (
+         friction_id          text PRIMARY KEY,
+         kind                 text NOT NULL CHECK (kind IN ('nudge_refused','owner_mismatch','p1_gate','harness_block','other')),
+         agent                text NOT NULL,
+         what_failed          text NOT NULL,
+         rule_applied         text NOT NULL,
+         suggested_correction text NOT NULL,
+         subject_id           text,
+         source_ref           text,
+         loop_id              text,
+         created_at           timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_friction_events_created ON engine_friction_events (created_at DESC)`,
+      `CREATE OR REPLACE FUNCTION engine_friction_events_guard() RETURNS trigger AS $$
+       BEGIN RAISE EXCEPTION 'engine_friction_events is append-only'; END; $$ LANGUAGE plpgsql`,
+      `DROP TRIGGER IF EXISTS engine_friction_events_no_change ON engine_friction_events`,
+      `CREATE TRIGGER engine_friction_events_no_change BEFORE UPDATE OR DELETE ON engine_friction_events
+         FOR EACH ROW EXECUTE FUNCTION engine_friction_events_guard()`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
