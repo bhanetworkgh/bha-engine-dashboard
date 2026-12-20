@@ -732,6 +732,13 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
           }
           callArgs = g.args;
         }
+        // 20 Dec 2026 (Destiny): a nudge skips the intent check, so the ask object the check would have taken off stays on
+        // the call. Take it off here so the send is the same as before, and nothing else about the call changes.
+        if (name === 'send_nudge' && 'ask' in callArgs) {
+          const { ask: _nudgeAsk, ...withoutAsk } = callArgs;
+          void _nudgeAsk;
+          callArgs = withoutAsk;
+        }
         // 25 Nov 2026 (PT9J): every change this call makes records who asked, which call, and which agent carried it.
         const requester = typeof callArgs.requester_user_id === 'string' && callArgs.requester_user_id.trim() ? callArgs.requester_user_id.trim() : null;
         const outer = changeContext.current();
