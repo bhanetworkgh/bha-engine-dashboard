@@ -77,6 +77,7 @@ jobs:
       - run: npm run test:knowledge-capture
       - run: npm run test:income-board-v2
       - run: npm run test:watch-penalty
+      - run: npm run test:p1p2-doctrine
       - run: npm run test:decision-watch-search
       - run: npm run test:decision-watch-proof
       - run: npm run test:watch-lessons

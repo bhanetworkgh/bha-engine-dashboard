@@ -70,7 +70,8 @@ ok('the penalty comes off the credited share first, then the held share, never b
 assert.equal(wp.inScopeLane('cst'), true);
 assert.equal(wp.inScopeLane('VFARM'), true);
 assert.equal(wp.inScopeLane('KIOSK'), true);
-for (const l of ['VFARM_HARDWARE', 'CAPITAL', 'BAYS', 'ENGINE', 'NS', 'RT', 'GENIE', 'MEDIA']) assert.equal(wp.inScopeLane(l), false);
+assert.equal(wp.inScopeLane('VFARM_HARDWARE'), true); // widened by Jason's P1/P2 pay doctrine, SOP c704ed03 (20 Dec 2026)
+for (const l of ['CAPITAL', 'BAYS', 'ENGINE', 'NS', 'RT', 'GENIE', 'MEDIA']) assert.equal(wp.inScopeLane(l), false);
 assert.equal(wp.inScopeLane('CAD_API'), false);
 assert.equal(wp.inScopeLane(null), false);
 assert.equal(wp.pushGroup('BAYS', 'Stripe 2KG0 live checkout'), 'Stripe 2KG0 / V52V and charge gate');
@@ -103,7 +104,7 @@ ok('the review card names the penalty by watch id');
 }
 ok('the audit names the penalties applied before the announcement and the date it took full effect; overrides and later ones are left out');
 
-assert.deepEqual([...wp.RULE.lanes], ['VFARM', 'KIOSK', 'CST']);
-ok('the scope is vFarm, KIOSK and CST only (SOP a4ed8707)');
+assert.deepEqual([...wp.RULE.lanes], ['VFARM', 'VFARM_HARDWARE', 'KIOSK', 'CST']);
+ok('the scope is vFarm, VFARM_HARDWARE (SOP c704ed03), KIOSK and CST');
 
 console.log(`watch penalty: ${n} checks passed`);
