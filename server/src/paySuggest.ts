@@ -53,6 +53,7 @@ import * as sameDay from './sameDay';
 import * as watchPenalty from './watchPenalty';
 import * as builderTrail from './builderTrail';
 import * as p1p2 from './p1p2Doctrine';
+import * as p1move from './p1Movement';
 
 type Obj = Record<string, unknown>;
 const str = (v: unknown, max = 600): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : v == null ? '' : String(v).slice(0, max));
@@ -110,6 +111,8 @@ export interface Suggestion {
   releases?: Releases | null;
   /** The P1/P2 infra pay doctrine's finding, when it put this log at 0% (20 Dec 2026, SOP c704ed03). */
   doctrine?: { sop?: string; loops?: { loop_id: string }[]; normal_suggestion_line?: string | null };
+  /** "Pay only for P1 movement" (SOP c704ed03): the day read, the events found, and whether the day had none. */
+  p1_movement?: { sop?: string; day?: string; events?: unknown[]; checked?: string[]; no_movement?: boolean; normal_suggestion_line?: string | null };
 }
 
 /** Work Parts as Layer 1 writes them: an array, or a JSON string of one. Anything else is no parts. */
@@ -765,6 +768,15 @@ export async function annotate(fields: Obj, db: Queryable = { query } as Queryab
   } catch (e) {
     doctrineUnread = e instanceof Error ? e.message : String(e);
   }
+  // "Pay only for P1 movement" (SOP c704ed03 point 1): a log that names a P1/P2 infra loop of its builder, on a day with no
+  // qualifying P1 movement event, is suggested at 0% too. The silent-miss rule above wins where both apply.
+  let movement: p1move.MovementAssessment | null = null;
+  let movementUnread = '';
+  try {
+    movement = await p1move.assess(fields, db);
+  } catch (e) {
+    movementUnread = e instanceof Error ? e.message : String(e);
+  }
   const base0 = sug ?? { none: true, line: 'No suggestion: the review listed no work parts.', flags: relog?.unread ? [`The earlier-work check could not run (${relog.unread}).`] : [], computed_at: new Date().toISOString() };
   const base = doctrine?.applies
     ? {
@@ -784,10 +796,29 @@ export async function annotate(fields: Obj, db: Queryable = { query } as Queryab
         basis: 'P1/P2 doctrine: silent missed deadline',
         computed_at: new Date().toISOString(),
       }
-    : base0;
+    : movement?.applies
+      ? {
+          ...(sug ?? {}),
+          pay_recommendation: 'none' as const,
+          rest: 'dock' as const,
+          credited_share: 0,
+          held_share: 0,
+          docked_share: 1,
+          reason_tag: p1move.MOVEMENT_RULE.tag,
+          reason_note: movement.line.slice(0, 600),
+          release_condition: null,
+          line: `0% of a day (${p1move.MOVEMENT_RULE.tag}): no P1 loop of this builder moved to ${p1move.MOVEMENT_RULE.to} with evidence on ${movement.day} (UTC).`,
+          parts: sug?.parts ?? [],
+          flags: sug?.flags ?? [],
+          basis: 'P1/P2 doctrine: pay only for P1 movement',
+          computed_at: new Date().toISOString(),
+        }
+      : base0;
   const baseFlags = (base as { flags?: string[] }).flags ?? [];
   const flags0 = [
     ...(doctrine?.applies ? [doctrine.line] : []),
+    ...(movement?.in_scope && (movement.applies || movement.events.length) ? [movement.line] : []),
+    ...(movementUnread ? [`The P1 movement check could not run (${movementUnread}), so it was not looked at whether a P1 loop moved that day.`] : []),
     ...baseFlags,
     ...(doctrineUnread ? [`The P1/P2 doctrine check could not run (${doctrineUnread}), so a silent missed due date was not looked for.`] : []),
     ...(releasesUnread ? [`The held-pay check could not run (${releasesUnread}), so earlier held pay was not looked at.`] : []),
@@ -804,7 +835,7 @@ export async function annotate(fields: Obj, db: Queryable = { query } as Queryab
   const trailFlag = builderTrail.cardFlag(fields);
   const flags1 = trailFlag ? [trailFlag, ...(flags0 ?? [])] : flags0;
   const flags = watch_penalty ? [String(watch_penalty.flag), ...(flags1 ?? [])] : flags1;
-  return { ...fields, 'Pay Suggestion': JSON.stringify({ ...base, flags, releases, ...(watch_penalty ? { watch_penalty } : {}) }) };
+  return { ...fields, 'Pay Suggestion': JSON.stringify({ ...base, flags, releases, ...(movement?.in_scope ? { p1_movement: { sop: p1move.MOVEMENT_RULE.sop, day: movement.day, events: movement.events, checked: movement.checked, no_movement: movement.applies, normal_suggestion_line: movement.applies ? sug?.line ?? null : undefined } } : {}), ...(watch_penalty ? { watch_penalty } : {}) }) };
 }
 
 /** The suggestion a Codex row carries, or null. */
