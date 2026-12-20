@@ -52,6 +52,7 @@ import { query, type Queryable } from './pg';
 import * as sameDay from './sameDay';
 import * as watchPenalty from './watchPenalty';
 import * as builderTrail from './builderTrail';
+import * as p1p2 from './p1p2Doctrine';
 
 type Obj = Record<string, unknown>;
 const str = (v: unknown, max = 600): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : v == null ? '' : String(v).slice(0, max));
@@ -107,6 +108,8 @@ export interface Suggestion {
   computed_at: string;
   /** Pay held on this builder's earlier logs that this log brings the proof for (11 Nov 2026). */
   releases?: Releases | null;
+  /** The P1/P2 infra pay doctrine's finding, when it put this log at 0% (20 Dec 2026, SOP c704ed03). */
+  doctrine?: { sop?: string; loops?: { loop_id: string }[]; normal_suggestion_line?: string | null };
 }
 
 /** Work Parts as Layer 1 writes them: an array, or a JSON string of one. Anything else is no parts. */
@@ -753,8 +756,42 @@ export async function annotate(fields: Obj, db: Queryable = { query } as Queryab
   } catch (e) {
     releasesUnread = e instanceof Error ? e.message : String(e);
   }
-  const base = sug ?? { none: true, line: 'No suggestion: the review listed no work parts.', flags: relog?.unread ? [`The earlier-work check could not run (${relog.unread}).`] : [], computed_at: new Date().toISOString() };
-  const flags0 = releasesUnread ? [...((base as { flags?: string[] }).flags ?? []), `The held-pay check could not run (${releasesUnread}), so earlier held pay was not looked at.`] : (base as { flags?: string[] }).flags;
+  // P1/P2 infra pay doctrine (20 Dec 2026, SOP c704ed03): a P1/P2 loop of the builder's that passed its due date with no
+  // escalation before it makes the suggestion 0% (docked) for this work and day. Jason still decides on the card.
+  let doctrine: p1p2.Assessment | null = null;
+  let doctrineUnread = '';
+  try {
+    doctrine = await p1p2.assess(fields, db);
+  } catch (e) {
+    doctrineUnread = e instanceof Error ? e.message : String(e);
+  }
+  const base0 = sug ?? { none: true, line: 'No suggestion: the review listed no work parts.', flags: relog?.unread ? [`The earlier-work check could not run (${relog.unread}).`] : [], computed_at: new Date().toISOString() };
+  const base = doctrine?.applies
+    ? {
+        ...(sug ?? {}),
+        pay_recommendation: 'none' as const,
+        rest: 'dock' as const,
+        credited_share: 0,
+        held_share: 0,
+        docked_share: 1,
+        reason_tag: p1p2.RULE.tag,
+        reason_note: doctrine.line.slice(0, 600),
+        release_condition: null,
+        line: `0% of a day (${p1p2.RULE.tag}): ${doctrine.loops.map((l) => l.loop_id).join(', ')} passed its due date with no escalation before it.`,
+        doctrine: { sop: p1p2.RULE.sop, loops: doctrine.loops, normal_suggestion_line: sug?.line ?? null },
+        parts: sug?.parts ?? [],
+        flags: sug?.flags ?? [],
+        basis: 'P1/P2 doctrine: silent missed deadline',
+        computed_at: new Date().toISOString(),
+      }
+    : base0;
+  const baseFlags = (base as { flags?: string[] }).flags ?? [];
+  const flags0 = [
+    ...(doctrine?.applies ? [doctrine.line] : []),
+    ...baseFlags,
+    ...(doctrineUnread ? [`The P1/P2 doctrine check could not run (${doctrineUnread}), so a silent missed due date was not looked for.`] : []),
+    ...(releasesUnread ? [`The held-pay check could not run (${releasesUnread}), so earlier held pay was not looked at.`] : []),
+  ];
   // A Decision Watch pay penalty this log will take (23 Nov 2026): named first on the card, by watch id.
   let watch_penalty: Obj | null = null;
   try {
