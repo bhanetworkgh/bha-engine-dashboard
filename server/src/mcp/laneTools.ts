@@ -86,6 +86,7 @@ export const setLaneProfile: ToolDefinition = {
       anchors: { type: 'array', items: { type: 'string' } },
       linked_lanes: { type: 'array', items: { type: 'string' }, description: 'Commercial LANE-… ids whose research (Research Twin jobs) belongs to this lane, replacing the list.' },
       blocked_by: { type: 'array', items: { type: 'string' }, description: 'Loop ids (LOOP-…) this lane is waiting on, replacing the list; [] clears it. Each must be a loop the engine holds. lane_health shows each with its live status.' },
+      p1p2_infra: { type: 'boolean', description: 'Mark (true) or unmark (false) this lane as P1/P2 infra. The 0% P1/P2 pay doctrine (SOP c704ed03) applies only in marked lanes.' },
       note: { type: 'string' },
       requester_user_id: { type: 'string', description: 'Slack id of the person asking, for the audit line.' },
       dry_run: { type: 'boolean' },
@@ -134,11 +135,15 @@ export const setLaneProfile: ToolDefinition = {
         }
         set.blocked_by = ids.slice(0, 20);
       }
+      if (args.p1p2_infra !== undefined) {
+        if (typeof args.p1p2_infra !== 'boolean') throw new Error('p1p2_infra must be true or false.');
+        set.p1p2_infra = args.p1p2_infra;
+      }
       if (typeof args.note === 'string') set.note = args.note.trim().slice(0, 500) || null;
       const kind = args.kind === 'work' || args.kind === 'commercial' ? args.kind : (before?.kind as string) ?? (laneId.startsWith('LANE-') ? 'commercial' : 'work');
       if (Object.keys(set).length === 0 && before) {
         await auditClose(audit, { outcome: 'refused', detail: 'nothing to change', natural_id: laneId });
-        return { ok: false, reason: 'nothing_to_change', message: 'Send at least one tag, effort, anchors, linked_lanes, blocked_by or note.', before, audit_id: audit };
+        return { ok: false, reason: 'nothing_to_change', message: 'Send at least one tag, effort, anchors, linked_lanes, blocked_by, p1p2_infra or note.', before, audit_id: audit };
       }
       const after = { ...(before ?? { lane_id: laneId, anchors: [] }), ...set, kind };
       if (dry) {

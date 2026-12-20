@@ -95,13 +95,38 @@ export function newDate(text: string, postedAt: Date): string | null {
 
 export type Response = { kind: 'evidence' } | { kind: 'blocker'; new_date: string | null } | null;
 
-/** Whether one owner message is a clean response. Pure. */
-export function classify(text: string, postedAt: Date): Response {
+/**
+ * What a P1/P2 doctrine watch needs before a reply is a real answer (20 Dec 2026, Jason: "a dated blocker by itself does
+ * not count as a real answer. A real answer means the watch is closed or the P1/P2 work has actually moved, with evidence
+ * (merged code, infra shipped, loop state change). A blocker note is only acceptable as a real answer if it points to a
+ * concrete external dependency and there is linked evidence that dependency is being worked").
+ *  - `moved`: the watch's linked loop changed state (Status or Close Evidence) while the watch was open. An evidence
+ *    reference counts only when the work moved, or when the reference is an EV- record the engine holds (`held_ev`).
+ *  - a blocker counts only when it carries a link or record id of its own; `own_refs` (the watch's own loop and id)
+ *    never counts, because pointing at itself shows no dependency.
+ */
+export interface RealAnswer { moved: boolean; held_ev: ReadonlySet<string>; own_refs: readonly string[] }
+
+const refsOf = (text: string, own: readonly string[]): string[] => {
+  let t = text;
+  for (const o of own) if (o) t = t.split(o).join(' ');
+  return t.match(new RegExp(EVIDENCE.source, 'gi')) ?? [];
+};
+
+/** Whether one owner message is a clean response. Pure. `strict` is the doctrine's real-answer test. */
+export function classify(text: string, postedAt: Date, strict?: RealAnswer): Response {
   const blocker = BLOCKER.test(text);
   const date = newDate(text, postedAt);
-  if (blocker && date) return { kind: 'blocker', new_date: date };
-  if (EVIDENCE.test(text)) return { kind: 'evidence' };
-  if (blocker) return { kind: 'blocker', new_date: null };
+  if (!strict) {
+    if (blocker && date) return { kind: 'blocker', new_date: date };
+    if (EVIDENCE.test(text)) return { kind: 'evidence' };
+    if (blocker) return { kind: 'blocker', new_date: null };
+    return null;
+  }
+  const refs = refsOf(text, strict.own_refs);
+  if (blocker && refs.length) return { kind: 'blocker', new_date: date };
+  const heldEv = refs.some((r) => strict.held_ev.has(r.toUpperCase()));
+  if (refs.length && (strict.moved || heldEv)) return { kind: 'evidence' };
   return null;
 }
 
@@ -119,10 +144,10 @@ export interface Silence {
  * The newest clean response decides: evidence, or a blocker whose new date has not passed (or cannot be read), is
  * clean. A blocker whose new date passed with no later owner message starts a new silence at the end of that date.
  */
-export function silence(owner: { ts: string; text: string }[], openedAt: Date, escalatedAt: Date): Silence {
+export function silence(owner: { ts: string; text: string }[], openedAt: Date, escalatedAt: Date, strict?: RealAnswer): Silence {
   const msgs = owner.map((m) => ({ ...m, at: new Date(Number(m.ts) * 1000) })).filter((m) => m.at <= escalatedAt).sort((a, b) => b.at.getTime() - a.at.getTime());
   for (const m of msgs) {
-    const r = classify(m.text, m.at);
+    const r = classify(m.text, m.at, strict);
     if (!r) continue;
     if (r.kind === 'evidence') return { clean: true, finding: 'the owner posted evidence in the thread before it escalated', silence_from: null, response_ts: m.ts };
     if (!r.new_date) return { clean: true, finding: 'the owner posted a blocker in the thread before it escalated (its new date could not be read, so it counts as clean)', silence_from: null, response_ts: m.ts };
@@ -332,6 +357,28 @@ async function checked(watchId: string, at: string, outcome: string, detail: Rec
   await engineEvents.record({ event_type: 'watch_penalty_checked', subject_id: watchId, lane: lane ?? 'BAYS', actor: 'watch penalty', detail: { outcome, escalated_at: at, ...detail }, dedupe_key: `wp:checked:${watchId}:${at}` });
 }
 
+/**
+ * The facts the real-answer test needs for one P1/P2 doctrine watch, read from the records and never assumed: did the
+ * linked loop change state while the watch was open (Status or Close Evidence), which EV- records the owner named are
+ * held and not tests, and the watch's own ids, which can never be its own dependency. Throws if a read fails.
+ */
+export async function realAnswerContext(w: Pick<WatchLite, 'watch_id' | 'record_kind' | 'record_id'>, owner: { ts: string; text: string }[], openedAt: Date, escalatedAt: Date, db: Queryable = { query } as Queryable): Promise<RealAnswer> {
+  let moved = false;
+  if (w.record_kind === 'loops' && w.record_id) {
+    const r = await db.query(
+      `SELECT 1 FROM engine_record_history WHERE table_name = 'engine_loops' AND natural_id = $1 AND op = 'update'
+          AND changed_at BETWEEN $2::timestamptz AND $3::timestamptz AND changed_keys && ARRAY['Status', 'Close Evidence']::text[] LIMIT 1`,
+      [w.record_id, openedAt.toISOString(), escalatedAt.toISOString()],
+    );
+    moved = (r.rowCount ?? r.rows.length) > 0;
+  }
+  const named = [...new Set(owner.flatMap((m) => m.text.match(/\bEV-\d{10,}-[A-Z0-9]{4}\b/gi) ?? []).map((x) => x.toUpperCase()))].slice(0, 40);
+  const held = named.length
+    ? (await db.query<{ evidence_id: string }>(`SELECT evidence_id FROM engine_evidence WHERE evidence_id = ANY($1::text[]) AND test = false`, [named])).rows.map((x) => x.evidence_id)
+    : [];
+  return { moved, held_ev: new Set(held), own_refs: [w.watch_id, w.record_id ?? ''].filter(Boolean) };
+}
+
 /** Judges one escalation. Idempotent on (watch, escalation time). */
 export async function judge(watchId: string, escalatedAt: Date): Promise<{ outcome: string; penalty?: PenaltyRow; detail?: string }> {
   const w = (await query<WatchLite>(`SELECT * FROM engine_decision_watches WHERE watch_id = $1`, [watchId])).rows[0];
@@ -341,7 +388,15 @@ export async function judge(watchId: string, escalatedAt: Date): Promise<{ outco
   const on = await enabledAt();
   if (!on || escalatedAt < on) { await checked(watchId, at, 'before_switch_on', {}, w.lane); return { outcome: 'before_switch_on' }; }
   const lane = await laneOf(w);
-  if (!inScopeLane(lane)) { await checked(watchId, at, 'out_of_scope', { lane }, lane); return { outcome: 'out_of_scope', detail: lane ?? 'no lane' }; }
+  // A lane marked P1/P2 infra (migration 250) is in scope beside the four named lanes. A failed read of the markers
+  // throws and the sweep tries again: it never reads as "no lane is marked".
+  const marked = await p1p2.markedLanes();
+  if (!inScopeLane(lane) && !(lane && marked.has(lane.toUpperCase()))) { await checked(watchId, at, 'out_of_scope', { lane }, lane); return { outcome: 'out_of_scope', detail: lane ?? 'no lane' }; }
+  let loopFields: Record<string, unknown> | null = null;
+  if (w.record_kind === 'loops' && w.record_id) {
+    loopFields = (await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [w.record_id])).rows[0]?.fields ?? null;
+  }
+  const doctrine = p1p2.watchIsP1P2(w, loopFields, lane, marked);
   // An approved excused session that day, with the penalty suppressed by its approver (28 Nov 2026, SOP 8996e4da).
   // That day only: a penalty recorded on an earlier day stays.
   const { suppressingOn } = await import('./excusedSessions');
@@ -349,7 +404,9 @@ export async function judge(watchId: string, escalatedAt: Date): Promise<{ outco
   if (excused) { await checked(watchId, at, 'excused', { session_id: excused.session_id, incident_id: excused.incident_id }, lane); return { outcome: 'excused', detail: excused.session_id }; }
   const msgs = await ownerMessages(w, escalatedAt);
   if (!msgs.ok) return { outcome: 'thread_unread', detail: msgs.error }; // tried again on the next pass
-  const s = silence(msgs.messages, new Date(w.created_at), escalatedAt);
+  // A P1/P2 doctrine watch is held to the real-answer test (Jason, 20 Dec 2026); every other watch to the original one.
+  const strict = doctrine ? await realAnswerContext(w, msgs.messages, new Date(w.created_at), escalatedAt) : undefined;
+  const s = silence(msgs.messages, new Date(w.created_at), escalatedAt, strict);
   if (s.clean) { await checked(watchId, at, 'clean_response', { finding: s.finding, response_ts: s.response_ts }, lane); return { outcome: 'clean_response', detail: s.finding }; }
   const from = s.silence_from ?? new Date(w.created_at);
   const logs = (await query<{ sid: string }>(
@@ -362,20 +419,17 @@ export async function judge(watchId: string, escalatedAt: Date): Promise<{ outco
   if (!logs.length) { await checked(watchId, at, 'no_logs', { finding: s.finding, silence_from: from.toISOString() }, lane); return { outcome: 'no_logs', detail: s.finding }; }
   const earlier = (await query<{ at: Date }>(`SELECT escalated_at AS at FROM engine_watch_penalties WHERE owner_user_id = $1 AND status <> 'overridden' AND share < 1`, [w.owner_user_id])).rows.map((r) => new Date(r.at));
   const level = levelFor(earlier, escalatedAt);
-  // P1/P2 infra pay doctrine (20 Dec 2026, SOP c704ed03): a P1/P2-critical watch that reached 3/3 with no clean response
+  // P1/P2 infra pay doctrine (20 Dec 2026, SOP c704ed03): a P1/P2-critical watch that reached 3/3 with no real answer
   // takes 0% of that day, in place of the 10/25/50 steps, for those watches only. The ladder above does not count it
   // (share 1 is excluded from `earlier`), so it neither starts nor advances a ladder for the owner's other watches.
-  let loopFields: Record<string, unknown> | null = null;
-  if (w.record_kind === 'loops' && w.record_id) {
-    loopFields = (await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [w.record_id])).rows[0]?.fields ?? null;
-  }
-  const doctrine = p1p2.watchIsP1P2(w, loopFields);
+  // It cannot age out: the penalty is judged from the escalation event, whatever became of the watch afterwards, and a
+  // pending one waits for the owner's next log however long that takes (pendingFor has no expiry).
   const share = doctrine ? p1p2.RULE.watch_share : shareFor(level);
   const id = `WP-${escalatedAt.getTime()}-${watchId.slice(-4)}`;
   const ins = await query<PenaltyRow>(
     `INSERT INTO engine_watch_penalties (penalty_id, watch_id, owner_user_id, lane, escalated_at, silence_from, logs_in_silence, level, share, finding)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (watch_id, escalated_at) DO NOTHING RETURNING *`,
-    [id, watchId, w.owner_user_id, lane, at, from.toISOString(), JSON.stringify(logs), level, share, doctrine ? `P1/P2 doctrine (SOP ${p1p2.RULE.sop}): ${s.finding}` : s.finding],
+    [id, watchId, w.owner_user_id, lane, at, from.toISOString(), JSON.stringify(logs), level, share, doctrine ? `${p1p2.RULE.tag} (SOP ${p1p2.RULE.sop}): ${s.finding}` : s.finding],
   );
   if (!ins.rows[0]) return { outcome: 'already_recorded' };
   await checked(watchId, at, 'penalty', { penalty_id: id, level, share, logs, finding: s.finding, p1p2_doctrine: doctrine }, lane);

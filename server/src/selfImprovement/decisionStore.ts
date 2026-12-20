@@ -1,6 +1,6 @@
 /**
  * Self-Improvement Twin v1 decision store (20 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1797785861.572699, LOOP-1797795131792-7YOS).
- * One row in si_decisions (migration 250) for every accept, reject or modify a person gives a Self-Improvement proposal,
+ * One row in si_decisions (migration 251) for every accept, reject or modify a person gives a Self-Improvement proposal,
  * with their why. A reject or a modify without a why is refused: the why is what the Twin refines from. One proposal is
  * decided once (unique proposal_id); the same decision again returns the row held. Append-only except for one column,
  * record_build_outcome_id, set once when the answer is written back to the build gate (./buildOutcome.ts).
