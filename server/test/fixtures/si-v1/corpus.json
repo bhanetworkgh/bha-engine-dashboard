@@ -1,0 +1,31 @@
+{
+  "note": "Static stand-in for what find_records (codex, loops), bha_rag_search and read_outside_digest return. Ids are real shapes; text is fixture text.",
+  "loops": [
+    { "loop_id": "LOOP-1797795131792-7YOS", "What": "P1 BUILD Self-Improvement Twin v1 for Genie Builder proposals only no n8n execution", "lane_tag": "GENIE", "Status": "Open" },
+    { "loop_id": "LOOP-1796547652988-N9UF", "What": "SIT-SELF-002 Self-Improvement proposal hit-rate tracking", "lane_tag": "SELF_IMPROVEMENT", "Status": "Open" },
+    { "loop_id": "LOOP-1796999749131-8KZ0", "What": "Genie Builder V1.5 P1 front door nudges and friction log", "lane_tag": "GENIE", "Status": "Open" },
+    { "loop_id": "LOOP-1797781990673-V8DL", "What": "Media Twin weekend posts stay in sync with Pilot 1 checks", "lane_tag": "MEDIA", "Status": "Open" }
+  ],
+  "codex": [
+    { "id": "CODEX-20261220-destiny-arupi-genie-v15", "Summary": "Genie Builder V1.5 friction log and Owner_Correction on decision watches" },
+    { "id": "CODEX-20261213-destiny-arupi-self-improvement-twin", "Summary": "Self-Improvement Twin proposal drafting and compliance guard SIT-SELF-001" }
+  ],
+  "rag": [
+    { "id": "doc-build-patterns-sit", "text": "Self-Improvement Twin proposals are drafted, checked by SIT-SELF-001, then decided by a person" },
+    { "id": "doc-genie-builder", "text": "Genie Builder reuse check then choose a build path then record the outcome" }
+  ],
+  "digest": {
+    "date": "2026-12-19",
+    "body": "1. Agent evals are becoming a release gate https://example.test/evals\n2. Prompt caching changes the cost of long agent runs https://example.test/caching\n3. A look at human-in-the-loop approval cards https://example.test/approvals",
+    "cited": ["https://example.test/evals", "https://example.test/caching", "https://example.test/approvals"]
+  },
+  "spec": {
+    "title": "HYPOTHETICAL n8n spec: Self-Improvement proposal intake",
+    "nodes": [
+      { "name": "Schedule Trigger", "type": "HYPOTHETICAL n8n-nodes-base.scheduleTrigger" },
+      { "name": "Read Codex", "type": "HYPOTHETICAL n8n-nodes-base.httpRequest" },
+      { "name": "Draft Proposal", "type": "HYPOTHETICAL @n8n/n8n-nodes-langchain.agent" },
+      { "name": "Post Card", "type": "HYPOTHETICAL n8n-nodes-base.slack" }
+    ]
+  }
+}

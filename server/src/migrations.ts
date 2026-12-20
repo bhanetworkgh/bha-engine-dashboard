@@ -6509,6 +6509,40 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        ON CONFLICT (lane_id) DO UPDATE SET p1p2_infra = true`,
     ],
   },
+  {
+    id: 251,
+    name: 'si_decisions: Self-Improvement Twin decision store (accept / reject / modify with why)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS si_decisions (
+         decision_id             uuid PRIMARY KEY,
+         proposal_id             text NOT NULL,
+         asker_slack_id          text NOT NULL,
+         thread_ts               text,
+         action                  text NOT NULL CHECK (action IN ('accept','reject','modify')),
+         why                     text,
+         before_text             text,
+         after_text              text,
+         record_build_outcome_id text,
+         created_at              timestamptz NOT NULL DEFAULT now(),
+         CONSTRAINT si_decisions_why_needed CHECK (action = 'accept' OR length(btrim(coalesce(why, ''))) >= 8),
+         CONSTRAINT si_decisions_after_on_modify CHECK ((action = 'modify') = (after_text IS NOT NULL))
+       )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS si_decisions_proposal ON si_decisions (proposal_id)`,
+      `CREATE INDEX IF NOT EXISTS si_decisions_created ON si_decisions (created_at DESC)`,
+      // Append-only, except that the build-gate answer's id may be filled in once, after the decision is held.
+      `CREATE OR REPLACE FUNCTION si_decisions_guard() RETURNS trigger AS $$
+       BEGIN
+         IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'si_decisions is append-only'; END IF;
+         IF OLD.record_build_outcome_id IS NULL
+            AND (NEW.decision_id, NEW.proposal_id, NEW.asker_slack_id, NEW.thread_ts, NEW.action, NEW.why, NEW.before_text, NEW.after_text, NEW.created_at)
+                IS NOT DISTINCT FROM (OLD.decision_id, OLD.proposal_id, OLD.asker_slack_id, OLD.thread_ts, OLD.action, OLD.why, OLD.before_text, OLD.after_text, OLD.created_at)
+         THEN RETURN NEW; END IF;
+         RAISE EXCEPTION 'si_decisions is append-only';
+       END; $$ LANGUAGE plpgsql`,
+      `DROP TRIGGER IF EXISTS si_decisions_no_change ON si_decisions`,
+      `CREATE TRIGGER si_decisions_no_change BEFORE UPDATE OR DELETE ON si_decisions FOR EACH ROW EXECUTE FUNCTION si_decisions_guard()`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
