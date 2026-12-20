@@ -1043,7 +1043,26 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
   const ask = resolved.ask;
   // P1 intent rule (Jason, 19 Dec 2026, C0ASMPYQLG3 1797007208.883139): a DM or approval about a P1 loop passes only when
   // a loop id is in the ask. A message naming Pilot 1 with no LOOP- id in the ask is refused, never guessed.
-  const p1 = p1LoopIdRefusal(tool, rawArgs, ask.text, ask.context);
+  let p1 = p1LoopIdRefusal(tool, rawArgs, ask.text, ask.context);
+  // 20 Dec 2026 (Jason, nudge test 1): Genie proposed a valid P1 loop and passed it in the send arguments, and the rule still
+  // refused because only a person's words counted. A loop id the agent supplies passes when the SERVER finds it held, open and
+  // P1; an id that is not held, closed or not P1 is refused p1_loop_id_unknown. The person-named path above is unchanged.
+  if (p1) {
+    const supplied = p1LoopIdsFromArgs(rawArgs);
+    if (supplied.length) {
+      let good: string | null = null;
+      for (const id of supplied) if (await isOpenP1Loop(id)) { good = id; break; }
+      if (good) {
+        await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'match', reason: `P1 loop ${good} was supplied in the call and the server found it held, open and P1 (Jason, 20 Dec 2026); the ask is still checked below`, asked: null, provider: null, attempt: 0 });
+        p1 = null;
+      } else {
+        const why = `${supplied.join(', ')} (supplied in the call) is not an open P1 loop on the dashboard. Attach a held, open P1 loop, or open a minimal P1 loop first and name that.`;
+        await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: why, asked: null, provider: null, attempt: 1 });
+        const fe = await friction.recordQuietly({ kind: 'nudge_refused', agent, what_failed: `${tool} refused p1_loop_id_unknown: ${supplied[0]} supplied in the call is not an open P1 loop.`, rule_applied: 'P1 intent rule: a loop id the agent supplies must be a held, open P1 loop.', suggested_correction: 'Attach an open P1 loop, or open a minimal P1 loop first.', subject_id: supplied[0], source_ref: ask.key });
+        return { refusal: { ok: false, reason: 'p1_loop_id_unknown', message: `Nothing was written. ${why}${fe ? ` Friction ${fe} logged.` : ''}`, written: false }, args };
+      }
+    }
+  }
   if (p1) {
     await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: p1, asked: null, provider: null, attempt: 1 });
     // Front door (20 Dec 2026, Jason): never a dead end on "I need a loop id". Offer the open P1 loops that fit this ask and the
@@ -1406,6 +1425,28 @@ export function p1LoopIdRefusal(tool: string, args: Args, askText: string | null
   if (!touchesP1(args)) return null;
   if (p1LoopIdFrom(askText, context)) return null;
   return 'This message is about Pilot 1 (P1) and neither the ask nor a person in its thread names a loop id (LOOP-...). A P1 DM or approval needs a loop id and a traceable record (Jason, 19 Dec 2026). Ask for the loop id, or name it, then try once more.';
+}
+
+/** LOOP- ids the agent put in the call's own arguments (the ask object is not scanned). Pure. */
+export function p1LoopIdsFromArgs(args: Args): string[] {
+  const { ask: _ask, ...rest } = (args ?? {}) as Args;
+  const found = JSON.stringify(rest ?? {}).match(new RegExp(LOOP_ID_RE.source, 'g')) ?? [];
+  return [...new Set(found)];
+}
+
+/** True when the dashboard holds this loop, Open or In Progress, and it is a P1 loop. Read from the server, never taken from the agent. */
+export async function isOpenP1Loop(loopId: string): Promise<boolean> {
+  try {
+    const r = await query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM (SELECT DISTINCT ON (natural_id) fields FROM engine_loops WHERE natural_id = $1 ORDER BY natural_id, updated_at DESC) l
+        WHERE l.fields->>'Status' IN ('Open','In Progress') AND (l.fields->>'What' ~* '(\\mP1(\\.0)?\\M|pilot\\s*1)' OR (l.fields->>'p1') IN ('true','TRUE','yes'))`,
+      [loopId],
+    );
+    return (r.rows[0]?.n ?? 0) > 0;
+  } catch (e) {
+    console.error(`[intent-check] p1 loop not read: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
 }
 
 /** Open P1 loops whose words overlap the ask, best first, at most three. Read only; never guesses an id. */

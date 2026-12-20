@@ -36,6 +36,22 @@ const JASON = 'U0A9V97949F';
   ok('A5: a non-P1 nudge is untouched');
 }
 
+// ---- Test A2 (20 Dec 2026, Jason's nudge tests 1 and 2): a loop id Genie supplies in the call
+{
+  const ask = 'Genie, gently nudge Destiny on the close out list';
+  const supplied = { text: 'Gently nudge Destiny on the Pilot 1 checks.', loop_id: 'LOOP-1797781990673-V8DL', ask: { text: 'LOOP-1797000000000-ASK1' } };
+  assert.ok(ic.p1LoopIdRefusal('send_nudge', supplied, ask, ''));
+  ok('A6: a supplied id does not satisfy the person-only rule (that stays PR 115 behaviour); the server check is what lets it through');
+  assert.deepEqual(ic.p1LoopIdsFromArgs(supplied), ['LOOP-1797781990673-V8DL']);
+  ok('A7: the ids Genie put in the call are read from its arguments, and the ask object is not scanned');
+  assert.deepEqual(ic.p1LoopIdsFromArgs({ text: 'see LOOP-1797781990673-V8DL and LOOP-1797781990673-V8DL, also LOOP-1797699462715-Z4VC' }), ['LOOP-1797781990673-V8DL', 'LOOP-1797699462715-Z4VC']);
+  ok('A8: ids in the text are found once each');
+  assert.deepEqual(ic.p1LoopIdsFromArgs({ text: 'no id here' }), []);
+  ok('A9: a call with no id supplies none, so test 1-without-attachment is still refused p1_loop_id_required');
+  assert.equal(typeof ic.isOpenP1Loop, 'function');
+  ok('A10: validity (held, open, P1) is decided by the server through isOpenP1Loop, never by the agent');
+}
+
 // ---- Test B
 {
   const w272F = {
