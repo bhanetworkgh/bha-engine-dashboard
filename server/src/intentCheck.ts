@@ -333,7 +333,10 @@ export async function describe(tool: string, args: Args): Promise<string | null>
 export const CHECKED: ReadonlyArray<string> = [
   'update_record', 'update_records', 'create_record', 'archive_record', 'move_loop',
   'open_decision_watch', 'update_decision_watch', 'close_decision_watch', 'snooze_decision_watch', 'set_watch_upstream',
-  'send_nudge', 'post_file', 'edit_sop', 'append_sop',
+  // 20 Dec 2026 (Destiny): send_nudge is NOT here. A nudge is a plain private DM saying "go and look at this", so it is
+  // never put through the model's intent check or the P1 loop-id rule (IC-1797792445990-F664, INC-BAYS.AGENT-349).
+  // Its delivery is still audited on engine_mcp_writes and a failed send is still reported.
+  'post_file', 'edit_sop', 'append_sop',
   // 23 Nov 2026: Genie logs SOPs and specs when Destiny or Jason asks.
   'log_sop',
   // 20 Nov 2026 (Genie rebuild step 13): Genie's two new ways to act for a person.

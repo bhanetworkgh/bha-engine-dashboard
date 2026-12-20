@@ -34,8 +34,13 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
 
   assert.equal(ic.uncheckedCrosses(2), false); assert.equal(ic.uncheckedCrosses(3), true); ok('the third unchecked pass in an hour opens the incident');
 
-  for (const t of ['update_record', 'create_record', 'archive_record', 'move_loop', 'open_decision_watch', 'close_decision_watch', 'send_nudge', 'edit_sop']) assert.ok(ic.CHECKED.includes(t), t);
-  ok('loop moves, watch openings and closes, nudges and SOP edits are all checked');
+  for (const t of ['update_record', 'create_record', 'archive_record', 'move_loop', 'open_decision_watch', 'close_decision_watch', 'edit_sop']) assert.ok(ic.CHECKED.includes(t), t);
+  ok('loop moves, watch openings and closes and SOP edits are all checked');
+  assert.ok(!ic.CHECKED.includes('send_nudge')); ok('a nudge is never checked (Destiny, 20 Dec 2026)');
+  {
+    const g = await ic.gate('bays', 'send_nudge', { recipients: ['U0AEW3TBYH1'], text: 'P1 gate: look at the stale item', ask: { text: 'nudge Destiny' } });
+    assert.equal(g.refusal, null); assert.ok(!('ask' in g.args)); ok('gate lets a nudge straight through with no check, even a P1 one with no loop id');
+  }
   assert.ok(ic.CHECKED_AGENTS.has('bays') && !ic.CHECKED_AGENTS.has('research_twin')); ok('only Bays is checked');
 
   assert.equal(await ic.describe('update_record', { kind: 'patterns', fields: {} }), null); ok('a write to another kind is not checked');
