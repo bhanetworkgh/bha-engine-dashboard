@@ -24,6 +24,7 @@
  * acting, and it must not pass in silence either. A dry run, an approved call and every caller that
  * is not Bays are not checked. Every check is a row in `engine_intent_checks` (migration 135).
  */
+import * as p1Rank from './p1NudgeRank';
 import { createHash, randomUUID } from 'node:crypto';
 import { query } from './db';
 import * as slack from './slack';
@@ -1059,11 +1060,28 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
         await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'match', reason: `P1 loop ${good} was supplied in the call and the server found it held, open and P1 (Jason, 20 Dec 2026); the ask is still checked below`, asked: null, provider: null, attempt: 0 });
         p1 = null;
       } else {
-        const why = `${supplied.join(', ')} (supplied in the call) is not an open P1 loop on the dashboard. Attach a held, open P1 loop, or open a minimal P1 loop first and name that.`;
+        const vc = (await p1Candidates(`${ask.text} ${JSON.stringify(rawArgs ?? {})}`)).map((c) => `${c.loop_id} "${clip(c.what, 90)}"`);
+        const why = `${supplied.join(', ')} (supplied in the call) is not an open P1 loop on the dashboard. ${vc.length ? `Open P1 loops that may fit: ${vc.join('; ')}. Attach one of them, or ` : 'Attach a held, open P1 loop, or '}open a minimal P1 loop first and name that.`;
         await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: why, asked: null, provider: null, attempt: 1 });
         const fe = await friction.recordQuietly({ kind: 'nudge_refused', agent, what_failed: `${tool} refused p1_loop_id_unknown: ${supplied[0]} supplied in the call is not an open P1 loop.`, rule_applied: 'P1 intent rule: a loop id the agent supplies must be a held, open P1 loop.', suggested_correction: 'Attach an open P1 loop, or open a minimal P1 loop first.', subject_id: supplied[0], source_ref: ask.key });
         return { refusal: { ok: false, reason: 'p1_loop_id_unknown', message: `Nothing was written. ${why}${fe ? ` Friction ${fe} logged.` : ''}`, written: false }, args };
       }
+    }
+  }
+  // 20 Dec 2026 (Jason, nudge tests): a P1 nudge with no loop id anywhere is not a dead end. The server ranks the open P1 loops by
+  // topic and by who the nudge is for; one clear best match is attached as loop_ids and the nudge is sent once. Ambiguous or no
+  // match falls through to the refusal below, which offers the candidates. Only send_nudge carries loop_ids.
+  let attachedArgs: Args = args;
+  if (p1 && tool === 'send_nudge') {
+    const people = [...p1Rank.slackIdsIn(rawArgs.recipients), ...p1Rank.slackIdsIn(rawArgs.cc), ...p1Rank.slackIdsIn(rawArgs.requester_user_id)];
+    const ranked = p1Rank.rankP1Loops(await openP1Loops(), `${ask.text ?? ''} ${JSON.stringify(args)}`, people);
+    const { pick } = p1Rank.pickP1Loop(ranked);
+    if (pick) {
+      attachedArgs = { ...args, loop_ids: [pick.loop_id] };
+      const why = `P1 nudge named no loop; the server ranked the open P1 loops and attached ${pick.loop_id} "${clip(pick.what, 90)}" (topic words ${pick.topic}${pick.owner_match ? ', recipient owns it' : ''}) (Jason, 20 Dec 2026); the ask is still checked below`;
+      await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'match', reason: why, asked: null, provider: null, attempt: 0 });
+      await friction.recordQuietly({ kind: 'p1_gate', agent, what_failed: `${tool} had no P1 loop id; ${pick.loop_id} was attached by the server.`, rule_applied: 'P1 auto-attach: one clear best open P1 loop by topic and owner is attached and the nudge sent once.', suggested_correction: `Name the loop id in the ask next time (${pick.loop_id}).`, subject_id: pick.loop_id, source_ref: ask.key });
+      p1 = null;
     }
   }
   if (p1) {
@@ -1081,10 +1099,19 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
   if (P1_RULE_TOOLS.includes(tool) && touchesP1(rawArgs)) {
     const named = p1LoopIdFrom(ask.text, ask.context);
     if (named && !(await loopRow({ loop_id: named.id }))) {
-      const why = `${named.id} (named ${named.where === 'ask' ? 'in the ask' : 'by a person in the thread'}) is not a loop on the dashboard. Name a held loop, or open a minimal P1 loop first and name that.`;
+      const vc = (await p1Candidates(`${ask.text} ${JSON.stringify(rawArgs ?? {})}`)).map((c) => `${c.loop_id} "${clip(c.what, 90)}"`);
+      const why = `${named.id} (named ${named.where === 'ask' ? 'in the ask' : 'by a person in the thread'}) is not a loop on the dashboard. ${vc.length ? `Open P1 loops that may fit: ${vc.join('; ')}. Name one, or ` : 'Name a held loop, or '}open a minimal P1 loop first and name that.`;
       await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: why, asked: null, provider: null, attempt: 1 });
       const fe = await friction.recordQuietly({ kind: 'nudge_refused', agent, what_failed: `${tool} refused p1_loop_id_unknown: ${named.id} is not a held loop.`, rule_applied: 'P1 intent rule: the named loop must exist on the dashboard.', suggested_correction: 'Name a held loop id, or open a minimal P1 loop first.', subject_id: named.id, source_ref: ask.key });
       return { refusal: { ok: false, reason: 'p1_loop_id_unknown', message: `Nothing was written. ${why}${fe ? ` Friction ${fe} logged.` : ''}`, written: false }, args };
+    }
+  }
+  // 20 Dec 2026 (Jason): in a non-P1 nudge a loop id the dashboard does not hold is logged as friction and the nudge goes through.
+  if (P1_RULE_TOOLS.includes(tool) && !touchesP1(rawArgs)) {
+    const ids = [...new Set([...p1LoopIdsFromArgs(rawArgs), ...(String(ask.text ?? '').match(new RegExp(LOOP_ID_RE.source, 'g')) ?? [])])];
+    const bad = p1Rank.unknownLoopIds(ids, await heldLoopIds(ids));
+    if (bad.length) {
+      await friction.recordQuietly({ kind: 'other', agent, what_failed: `${tool} (not a P1 message) named ${bad.join(', ')}, which no held loop carries; sent anyway.`, rule_applied: 'Non-P1 nudges are not refused for an unknown loop id; it is logged so the Twin can learn from it (Jason, 20 Dec 2026).', suggested_correction: 'Check the loop id for a typo.', subject_id: bad[0], source_ref: ask.key });
     }
   }
   const v = await askModel(prompt(ask, action, tool, await recordsFor(action), await attemptsFor(agent, ask)));
@@ -1093,13 +1120,13 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
     const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'unchecked', reason: v.error, asked: null, provider: null, attempt: 0 });
     await alert(`The intent check on Bays' writes could not reach a model (${clip(v.error, 300)}). Bays' ${tool} went through unchecked (${id}). The third unchecked write in an hour opens an incident.`, `intent_check_unchecked:${new Date().toISOString().slice(0, 13)}`);
     await uncheckedSeen('intent_check', v.error || 'unknown', id);
-    return { refusal: null, args };
+    return { refusal: null, args: attachedArgs };
   }
   if (v.match) {
     await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'match', reason: v.reason, asked: v.asked, provider: v.provider, attempt: 0 });
     // A pass after a repeated miss may be the fix: look once its write has landed (intentHeal, 19 Nov 2026).
     if (await priorMisses(agent, tool, ask.key) > 1) intentHeal.soon();
-    return { refusal: null, args };
+    return { refusal: null, args: attachedArgs };
   }
 
   const before = await priorMisses(agent, tool, ask.key);
@@ -1476,4 +1503,29 @@ export async function p1Candidates(text: string): Promise<Array<{ loop_id: strin
     console.error(`[intent-check] p1 candidates not read: ${e instanceof Error ? e.message : String(e)}`);
     return [];
   }
+}
+
+
+/** Every open P1 loop with its owner fields, newest write per loop. Read only. */
+export async function openP1Loops(): Promise<p1Rank.P1Loop[]> {
+  try {
+    const r = await query<{ natural_id: string; what: string | null; a: string | null; wb: string | null }>(
+      `SELECT DISTINCT ON (natural_id) natural_id, fields->>'What' AS what, fields->>'Assignee Slack User ID' AS a, fields->>'working_builder' AS wb FROM engine_loops
+        WHERE fields->>'Status' IN ('Open','In Progress') AND (fields->>'What' ~* '(\\mP1(\\.0)?\\M|pilot\\s*1)' OR (fields->>'p1') IN ('true','TRUE','yes'))
+        ORDER BY natural_id, updated_at DESC LIMIT 400`,
+    );
+    return r.rows.map((x) => ({ loop_id: x.natural_id, what: String(x.what ?? ''), assignee: x.a, working_builder: x.wb }));
+  } catch (e) {
+    console.error(`[intent-check] open p1 loops not read: ${e instanceof Error ? e.message : String(e)}`);
+    return [];
+  }
+}
+
+/** Which of these loop ids the dashboard holds at all. */
+export async function heldLoopIds(ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  try {
+    const r = await query<{ natural_id: string }>(`SELECT DISTINCT natural_id FROM engine_loops WHERE natural_id = ANY($1)`, [ids]);
+    return new Set(r.rows.map((x) => x.natural_id));
+  } catch { return new Set(ids); }
 }
