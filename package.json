@@ -102,6 +102,7 @@
     "test:codex-run-fields": "npm run build:server --silent && node server/test/codex-run-fields.test.cjs",
     "test:codex-alerting": "npm run build:server --silent && node server/test/codex-alerting.test.cjs",
     "test:p1-failure": "npm run build:server --silent && node server/test/p1-failure.test.cjs",
+    "test:genie-builder-v15": "npm run build:server --silent && node server/test/genie-builder-v15.test.cjs",
     "test:self-improvement-feedback": "npm run build:server --silent && node server/test/self-improvement-feedback.test.cjs",
     "test:stripe-replay": "npm run build:server --silent && node server/test/stripe-replay.test.cjs",
     "test:befg-row-guard": "npm run build:server --silent && node server/test/befg-row-guard.test.cjs",

@@ -187,6 +187,12 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
     assert.equal(r('send_nudge', { text: 'P1 gate update' }, 'nudge Kavin about P1 on LOOP-1796622546767-PJET'), null); ok('a loop id in the ask passes');
     assert.equal(r('send_nudge', { text: 'lunch tomorrow' }, 'nudge Kavin'), null); ok('a non-P1 DM is untouched');
     assert.equal(r('update_record', { text: 'P1' }, 'x'), null); ok('only send tools are covered');
+    const ctx = '- Jason Bays: the V1.5 loop is LOOP-1797781990673-V8DL\n- Bays or another bot: nudge LOOP-1797000000000-BOT1 sent';
+    assert.equal(r('send_nudge', { text: 'P1 close-out' }, 'gently nudge Destiny on the close out list', ctx), null); ok('a loop a person named earlier in the thread passes');
+    assert.ok(r('send_nudge', { text: 'P1 close-out' }, 'gently nudge Destiny', '- Bays or another bot: LOOP-1797000000000-BOT1'), 'a bot line never supplies the id'); ok('a loop id only a bot named does not pass');
+    assert.deepEqual(ic.p1LoopIdFrom('see LOOP-1797781990673-V8DL', ctx), { id: 'LOOP-1797781990673-V8DL', where: 'ask' }); ok('the ask text wins over the thread');
+    assert.deepEqual(ic.p1LoopIdFrom('nudge', ctx), { id: 'LOOP-1797781990673-V8DL', where: 'thread' }); ok('the thread id is found and labelled');
+    assert.equal(ic.p1LoopIdFrom('nudge', '- Bays or another bot: LOOP-1797000000000-BOT1'), null); ok('no person id gives null');
   }
   console.log(`intent-check: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
