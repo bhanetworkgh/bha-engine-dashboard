@@ -110,5 +110,31 @@ const LINKEDIN = "That's the direction, not where we are today. We're still in S
     assert.equal(calls, 1);
     assert.equal(out.sent, false);
   });
+  await ok('TEST HOOK is off by default, X only, needs the exact post id and a SYSTEM TEST label, and fires once', async () => {
+    const base = { postId: 'MTP-1', platform: 'x', texts: ['SYSTEM TEST: ignore this post.'] };
+    p1.resetForcedTransient();
+    assert.equal(p1.forcedTransientFor({ ...base, env: undefined }), null);
+    assert.equal(p1.forcedTransientFor({ ...base, env: '' }), null);
+    assert.equal(p1.forcedTransientFor({ ...base, env: 'MTP-2' }), null);
+    assert.equal(p1.forcedTransientFor({ ...base, env: 'MTP-1', platform: 'linkedin' }), null);
+    assert.equal(p1.forcedTransientFor({ ...base, env: 'MTP-1', texts: ['A normal post'] }), null);
+    assert.equal(p1.forcedTransientFor({ ...base, env: 'MTP-1' }), p1.FORCED_TRANSIENT_MESSAGE);
+    assert.equal(p1.forcedTransientFor({ ...base, env: 'MTP-1' }), null);
+  });
+  await ok('TEST HOOK failure is transient: forced first send, one retry succeeds, exactly two sends, no double post', async () => {
+    p1.resetForcedTransient();
+    let sends = 0;
+    const attempt = async () => {
+      const f = p1.forcedTransientFor({ env: 'MTP-9', postId: 'MTP-9', platform: 'x', texts: ['SYSTEM TEST post'] });
+      if (f) throw new Error(f);
+      sends++;
+      return 'https://x.com/bha_vfarm/status/77';
+    };
+    const out = await p1.sendWithOneRetry({ attempt, alreadyPosted: async () => null, sleep: noSleep });
+    assert.equal(out.sent, true);
+    assert.equal(out.retried, true);
+    assert.equal(sends, 1);
+    assert.equal(p1.isTransient(p1.FORCED_TRANSIENT_MESSAGE), true);
+  });
   console.log(`${n} checks passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
