@@ -148,6 +148,29 @@ export function isTransient(message: string): boolean {
   return TRANSIENT.test(message);
 }
 
+/* ------------------------------------------------- the one-shot send test hook (V8DL Run 2) */
+
+/**
+ * SOP aa3a0f96 proof hook (Jason, C0AFR4BH9UH 1797781774.147079, 20 Dec 2026): forces exactly ONE transient failure on the
+ * first X send of ONE named, clearly labelled system-test post, so the single retry can be seen to succeed in production.
+ * Off unless MEDIA_TEST_FORCE_X_TRANSIENT_POST_ID names that exact post id, X only, and the draft must say "SYSTEM TEST".
+ * Remove it, or unset the variable, once the proof is recorded.
+ */
+export const FORCED_TRANSIENT_MESSAGE = 'n8n answered 503: forced transient failure (SYSTEM TEST hook, one shot)';
+const forcedFired = new Set<string>();
+
+export function forcedTransientFor(i: { env?: string | undefined; postId: string; platform: string; texts: string[] }): string | null {
+  const wanted = (i.env ?? '').trim();
+  if (!wanted || wanted !== i.postId || i.platform !== 'x') return null;
+  if (!i.texts.some((t) => /SYSTEM TEST/.test(t))) return null;
+  if (forcedFired.has(i.postId)) return null;
+  forcedFired.add(i.postId);
+  return FORCED_TRANSIENT_MESSAGE;
+}
+
+/** For tests only: lets one process run the one-shot twice. */
+export function resetForcedTransient(): void { forcedFired.clear(); }
+
 export interface RetryDeps {
   /** One send attempt: resolves with the live link, or throws. */
   attempt: () => Promise<string>;
