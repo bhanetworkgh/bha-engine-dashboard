@@ -19,8 +19,22 @@ const h = (when, keys, before, after) => ({ changed_at: when, changed_keys: keys
 // What counts as P1/P2.
 assert.ok(d.isP1P2Text('P1 relay board') && d.isP1P2Text('Pilot 1 racks') && d.isP1P2Text('P2.0 gate') && d.isP1P2Text('fix p2 sensor'));
 assert.ok(!d.isP1P2Text('P10 thing') && !d.isP1P2Text('help2 page') && !d.isP1P2Text('PR 12 merged'));
-assert.ok(d.isP1P2Loop({ What: 'Ship the P1 spine' }) && d.isP1P2Loop({ What: 'x', p1: true }) && !d.isP1P2Loop({ What: 'tidy docs' }));
-assert.ok(d.watchIsP1P2({ decision: 'who owns P1 relay?' }, null) && d.watchIsP1P2({ decision: 'who owns it' }, { What: 'P2 gate' }) && !d.watchIsP1P2({ decision: 'who owns it' }, { What: 'docs' }));
+const HW = new Set(['VFARM_HARDWARE']);
+// Lane scope (Jason, 20 Dec 2026): a marked lane, or a loop tagged p1/p2 itself. Words alone, in an unmarked lane, never count.
+assert.ok(d.isP1P2Loop({ What: 'Ship the P1 spine', lane_tag: 'VFARM_HARDWARE' }, HW));
+assert.ok(!d.isP1P2Loop({ What: 'Ship the P1 spine', lane_tag: 'CST' }, HW), 'a P1-worded CST loop is not in scope');
+assert.ok(!d.isP1P2Loop({ What: 'Ship the P1 spine', lane_tag: 'KIOSK' }, HW), 'a P1-worded KIOSK loop is not in scope');
+assert.ok(!d.isP1P2Loop({ What: 'Ship the P1 spine' }, HW), 'a loop with no lane is not in scope');
+assert.ok(d.isP1P2Loop({ What: 'x', p1: true, lane_tag: 'CST' }, HW), 'a CST loop tagged p1 is in scope');
+assert.ok(!d.isP1P2Loop({ What: 'tidy docs', lane_tag: 'VFARM_HARDWARE' }, HW), 'a marked lane alone is not P1/P2 work');
+assert.ok(!d.isP1P2Loop({ What: 'Ship the P1 spine', lane_tag: 'VFARM_HARDWARE' }, new Set()), 'no marked lane: words alone never count');
+assert.ok(d.watchIsP1P2({ decision: 'who owns P1 relay?' }, null, 'VFARM_HARDWARE', HW));
+assert.ok(d.watchIsP1P2({ decision: 'who owns it' }, { What: 'P2 gate', lane_tag: 'VFARM_HARDWARE' }, 'VFARM_HARDWARE', HW));
+assert.ok(!d.watchIsP1P2({ decision: 'who owns it' }, { What: 'docs', lane_tag: 'VFARM_HARDWARE' }, 'VFARM_HARDWARE', HW));
+assert.ok(!d.watchIsP1P2({ decision: 'who owns P1 relay?' }, null, 'CST', HW), 'a P1-worded CST watch is the ladder, not the doctrine');
+assert.ok(!d.watchIsP1P2({ decision: 'who owns P1 relay?' }, null, null, HW));
+assert.ok(d.watchIsP1P2({ decision: 'who owns it' }, { What: 'x', p2: true }, 'CST', HW), 'a watch on a loop tagged p2 is in scope');
+assert.ok(d.watchIsP1P2({ decision: 'P1 thing' }, null, 'GENIE', new Set(['GENIE'])), 'a lane marked later is in scope');
 ok('P1, P2, P1.0 and Pilot 1 are named; P10 and PR 12 are not');
 
 assert.equal(d.dueEnd('2026-12-22').toISOString(), '2026-12-22T23:59:59.999Z');
@@ -87,13 +101,14 @@ const BUILDER = 'U0KAVIN0001';
 const LOOP = 'LOOP-1797000000000-ABCD';
 function fakeDb({ loop, hist }) {
   return { query: async (sql) => {
+    if (/FROM engine_lane_profiles/.test(sql)) return { rows: [{ lane_id: 'VFARM_HARDWARE' }] };
     if (/FROM engine_loops WHERE natural_id = ANY/.test(sql)) return { rows: loop ? [{ natural_id: LOOP, fields: loop }] : [] };
     if (/FROM engine_record_history/.test(sql)) return { rows: hist ?? [] };
     return { rows: [] };
   } };
 }
 const log = (extra = {}) => ({ 'Builder User ID': BUILDER, 'Builder Name': 'Kavin', 'Submission ID': 'S-1', Timestamp: '2026-12-23T10:00:00Z', Transcript: `Worked on ${LOOP} today.`, Summary: '', ...extra });
-const p1Loop = { What: 'P1 relay board', Status: 'Open', 'Due Date': '2026-12-22', 'Assignee Slack User ID': BUILDER };
+const p1Loop = { What: 'P1 relay board', lane_tag: 'VFARM_HARDWARE', Status: 'Open', 'Due Date': '2026-12-22', 'Assignee Slack User ID': BUILDER };
 (async () => {
   let a = await d.assess(log(), fakeDb({ loop: p1Loop }), NOW);
   assert.equal(a.applies, true); assert.equal(a.loops[0].loop_id, LOOP); assert.match(a.line, /SOP c704ed03/);
@@ -130,6 +145,32 @@ const p1Loop = { What: 'P1 relay board', Status: 'Open', 'Due Date': '2026-12-22
   assert.deepEqual(pn.doctrineAudit(sug, 0).p1p2_doctrine, { sop: 'c704ed03', loops: [LOOP], followed: true, overridden: false });
   assert.equal(pn.doctrineAudit(sug, 1).p1p2_doctrine.overridden, true);
   ok('payNote: the tag is a legal reason; a decision that pays a doctrine 0% is marked overridden on its event');
+
+  // A P1-worded loop in CST is not assessed.
+  a = await d.assess(log(), fakeDb({ loop: { ...p1Loop, lane_tag: 'CST' } }), NOW);
+  assert.equal(a.applies, false); assert.deepEqual(a.checked, []); ok('assess: a P1-worded CST loop is not P1/P2 infra, so 0% never applies');
+
+  // The real-answer test (Jason, 20 Dec 2026), pure part.
+  {
+    const posted = at('2026-12-21T10:00:00Z');
+    const none = { moved: false, held_ev: new Set(), own_refs: ['LOOP-1-OWNX'] };
+    assert.equal(wp.classify('blocked on the board, new date 2026-12-28', posted, none), null, 'a dated blocker alone is not a real answer');
+    assert.deepEqual(wp.classify('blocked on the relay, new date 2026-12-28, tracked in https://github.com/x/y/pull/9', posted, none), { kind: 'blocker', new_date: '2026-12-28' }, 'a blocker with a linked dependency is');
+    assert.equal(wp.classify('blocked on LOOP-1-OWNX, new date 2026-12-28', posted, none), null, 'pointing at its own loop is not a dependency');
+    assert.equal(wp.classify('done: https://github.com/x/y/pull/9', posted, none), null, 'an evidence link with no movement is not a real answer');
+    assert.deepEqual(wp.classify('done: https://github.com/x/y/pull/9', posted, { ...none, moved: true }), { kind: 'evidence' }, 'an evidence link, with the loop moved, is');
+    assert.deepEqual(wp.classify('see EV-1797000000000-ABCD', posted, { ...none, held_ev: new Set(['EV-1797000000000-ABCD']) }), { kind: 'evidence' }, 'a held EV record is');
+    assert.equal(wp.classify('on it, will look today', posted, { ...none, moved: true }), null);
+    // the original rule is unchanged where no strict context is given
+    assert.deepEqual(wp.classify('blocked on the board, new date 2026-12-28', posted), { kind: 'blocker', new_date: '2026-12-28' });
+    assert.deepEqual(wp.classify('done: https://github.com/x/y/pull/9', posted), { kind: 'evidence' });
+    const opened = at('2026-12-10T00:00:00Z'); const esc = at('2026-12-21T00:00:00Z');
+    const msg = [{ ts: String(at('2026-12-15T09:00:00Z').getTime() / 1000), text: 'blocked on the board, new date 2026-12-30' }];
+    assert.equal(wp.silence(msg, opened, esc).clean, true);
+    assert.equal(wp.silence(msg, opened, esc, none).clean, false);
+    assert.equal(wp.silence(msg, opened, esc, { ...none, moved: true }).clean, false, 'moved does not turn a bare blocker into an answer');
+    ok('doctrine real answer: a dated blocker alone, or evidence with no movement, is not an answer; a linked dependency, a moved loop or a held EV is');
+  }
 
   // watchPenalty: VFARM_HARDWARE is in scope; a P1/P2 penalty reads as the whole day; the ladder is untouched.
   assert.ok(wp.inScopeLane('VFARM_HARDWARE') && wp.inScopeLane('CST') && !wp.inScopeLane('CAPITAL') && !wp.inScopeLane('GENIE'));

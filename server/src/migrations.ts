@@ -6496,6 +6496,19 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_watch_penalties ADD CONSTRAINT engine_watch_penalties_share_check CHECK (share IN (0.1, 0.25, 0.5, 1))`,
     ],
   },
+  {
+    id: 250,
+    name: 'engine_lane_profiles.p1p2_infra: the lane marker the P1/P2 pay doctrine reads (SOP c704ed03)',
+    statements: [
+      // 20 Dec 2026, Jason (Slack thread 1794836096384769): the 0% doctrine applies only to lanes explicitly marked
+      // P1/P2 infra in their metadata, not to a loop or watch because its text says P1. Set with set_lane_profile.
+      `ALTER TABLE engine_lane_profiles ADD COLUMN IF NOT EXISTS p1p2_infra boolean NOT NULL DEFAULT false`,
+      // VFARM_HARDWARE is the one lane Jason named as P1/P2 infra. CST, KIOSK, CAPITAL and GENIE are not marked.
+      `INSERT INTO engine_lane_profiles (lane_id, kind, anchors, note, updated_by, p1p2_infra) VALUES
+         ('VFARM_HARDWARE', 'work', '{}', 'P1/P2 infra lane (Jason, 20 Dec 2026, SOP c704ed03).', 'migration 250', true)
+       ON CONFLICT (lane_id) DO UPDATE SET p1p2_infra = true`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
