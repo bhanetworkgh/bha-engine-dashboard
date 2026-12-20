@@ -6485,6 +6485,17 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
          FOR EACH ROW EXECUTE FUNCTION engine_friction_events_guard()`,
     ],
   },
+  {
+    id: 249,
+    name: 'pay notes: P1P2_SILENT_MISS reason tag (P1/P2 infra pay doctrine, SOP c704ed03)',
+    statements: [
+      `ALTER TABLE engine_pay_notes DROP CONSTRAINT IF EXISTS engine_pay_notes_reason_tag_check`,
+      `ALTER TABLE engine_pay_notes ADD CONSTRAINT engine_pay_notes_reason_tag_check CHECK (reason_tag IS NULL OR reason_tag IN ('LOCAL_ONLY', 'RELOG_OLD_WORK', 'PARTIAL_SCOPE', 'TEST_ONLY', 'OTHER', 'INSUFFICIENT_PROOF', 'AWAITING_REVIEW', 'BLOCKED_EXTERNAL', 'NEEDS_LIVE_EVENT', 'WAITING_ON_CUSTOMER', 'EXTRA_LOG', 'WATCH_PENALTY', 'P1P2_SILENT_MISS'))`,
+      // A P1/P2-critical watch at 3/3 with no clean response takes the whole day (share 1), replacing 10/25/50 for those watches only.
+      `ALTER TABLE engine_watch_penalties DROP CONSTRAINT IF EXISTS engine_watch_penalties_share_check`,
+      `ALTER TABLE engine_watch_penalties ADD CONSTRAINT engine_watch_penalties_share_check CHECK (share IN (0.1, 0.25, 0.5, 1))`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
