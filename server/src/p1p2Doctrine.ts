@@ -41,14 +41,38 @@ export const RULE = {
 /** P1, P2, P1.0 or Pilot 1 named in text. The same reading buildRecordGates uses for P1, widened to P2. Pure. */
 export const isP1P2Text = (t: string): boolean => /\bP[12](?:\.0)?\b|\bpilot 1\b/i.test(String(t ?? ''));
 
-/** A loop is P1/P2 infra when its fields flag it (p1 / p2 true) or its What names P1, P2 or Pilot 1. Pure. */
-export function isP1P2Loop(fields: Obj): boolean {
-  return fields.p1 === true || fields.p2 === true || fields.p1 === 'true' || fields.p2 === 'true' || isP1P2Text(str(fields.What, 2000));
+/**
+ * Lane scope (20 Dec 2026, Jason in the Slack thread 1794836096384769, 20:02 and 20:06 CET): the 0% doctrine applies to
+ * lanes explicitly marked P1/P2 infra in their metadata, never to a lane because of how its watch or loop is worded.
+ * The marker is `engine_lane_profiles.p1p2_infra` (migration 250), set with `set_lane_profile`; VFARM_HARDWARE is the
+ * one lane marked at the start. CST, KIOSK, CAPITAL and GENIE are in scope only where a loop or watch is itself tagged
+ * (a loop with p1/p2 true), or the lane is marked.
+ */
+export async function markedLanes(db: Queryable = { query } as Queryable): Promise<Set<string>> {
+  const r = await db.query<{ lane_id: string }>(`SELECT lane_id FROM engine_lane_profiles WHERE p1p2_infra = true AND kind = 'work'`);
+  return new Set(r.rows.map((x) => String(x.lane_id).toUpperCase()));
 }
 
-/** A Decision Watch is P1/P2-critical when its decision or next step names P1/P2, or its linked loop is P1/P2. Pure. */
-export function watchIsP1P2(w: { decision?: string | null; next_step?: string | null }, loopFields: Obj | null): boolean {
-  return isP1P2Text(`${w.decision ?? ''} ${w.next_step ?? ''}`) || (!!loopFields && isP1P2Loop(loopFields));
+/** A loop carries its own P1/P2 tag: p1 or p2 set true on it. Pure. */
+export const loopTaggedP1P2 = (fields: Obj): boolean => fields.p1 === true || fields.p2 === true || fields.p1 === 'true' || fields.p2 === 'true';
+
+/**
+ * A loop is P1/P2 infra when it is tagged p1/p2 itself, or sits in a lane marked P1/P2 infra and its What names P1, P2
+ * or Pilot 1. Text alone, in a lane nobody marked, never counts. `marked` is the set of marked lane ids. Pure.
+ */
+export function isP1P2Loop(fields: Obj, marked: ReadonlySet<string>): boolean {
+  if (loopTaggedP1P2(fields)) return true;
+  return marked.has(str(fields.lane_tag, 80).toUpperCase()) && isP1P2Text(str(fields.What, 2000));
+}
+
+/**
+ * A Decision Watch is P1/P2-critical when its linked loop is tagged p1/p2, or its lane (its own, else its loop's) is
+ * marked P1/P2 infra and the decision, next step or loop names P1/P2. `lane` is the lane the watch is judged under. Pure.
+ */
+export function watchIsP1P2(w: { decision?: string | null; next_step?: string | null }, loopFields: Obj | null, lane: string | null, marked: ReadonlySet<string>): boolean {
+  if (loopFields && loopTaggedP1P2(loopFields)) return true;
+  if (!lane || !marked.has(lane.toUpperCase())) return false;
+  return isP1P2Text(`${w.decision ?? ''} ${w.next_step ?? ''}`) || (!!loopFields && isP1P2Text(str(loopFields.What, 2000)));
 }
 
 /** The end of the day a Due Date names: a date-only value ends at 23:59:59.999 UTC. null when it cannot be read. Pure. */
@@ -167,13 +191,14 @@ export async function assess(fields: Obj, db: Queryable = { query } as Queryable
   if (!builder || !ids.length) return null;
   const at = new Date(str(fields.Timestamp, 60) || now);
   const logAt = Number.isNaN(at.getTime()) ? now : at;
+  const marked = await markedLanes(db);
   const loops = await db.query<{ natural_id: string; fields: Obj }>(
     `SELECT DISTINCT ON (natural_id) natural_id, fields FROM engine_loops WHERE natural_id = ANY($1::text[]) ORDER BY natural_id, updated_at DESC, id DESC`,
     [ids],
   );
   const mine = loops.rows.filter((l) => {
     const owners = [l.fields['Assignee Slack User ID'], l.fields.working_builder, l.fields['Assignee']].map((x) => str(x, 120).toLowerCase());
-    return isP1P2Loop(l.fields) && owners.some((o) => o && (o === builder.toLowerCase() || (name && o === name)));
+    return isP1P2Loop(l.fields, marked) && owners.some((o) => o && (o === builder.toLowerCase() || (name && o === name)));
   });
   if (!mine.length) return { applies: false, line: '', loops: [], checked: [] };
   const found: LoopFinding[] = [];
