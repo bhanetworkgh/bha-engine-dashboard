@@ -6543,6 +6543,14 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE TRIGGER si_decisions_no_change BEFORE UPDATE OR DELETE ON si_decisions FOR EACH ROW EXECUTE FUNCTION si_decisions_guard()`,
     ],
   },
+  {
+    id: 252,
+    name: 'pay notes: P1_NO_MOVEMENT reason tag ("pay only for P1 movement", P1/P2 infra pay doctrine, SOP c704ed03)',
+    statements: [
+      `ALTER TABLE engine_pay_notes DROP CONSTRAINT IF EXISTS engine_pay_notes_reason_tag_check`,
+      `ALTER TABLE engine_pay_notes ADD CONSTRAINT engine_pay_notes_reason_tag_check CHECK (reason_tag IS NULL OR reason_tag IN ('LOCAL_ONLY', 'RELOG_OLD_WORK', 'PARTIAL_SCOPE', 'TEST_ONLY', 'OTHER', 'INSUFFICIENT_PROOF', 'AWAITING_REVIEW', 'BLOCKED_EXTERNAL', 'NEEDS_LIVE_EVENT', 'WAITING_ON_CUSTOMER', 'EXTRA_LOG', 'WATCH_PENALTY', 'P1P2_SILENT_MISS', 'P1_NO_MOVEMENT'))`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

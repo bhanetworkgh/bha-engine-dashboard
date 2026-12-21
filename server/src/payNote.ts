@@ -42,7 +42,7 @@ import * as watchPenalty from './watchPenalty';
 const pct = paySuggest.pct;
 
 export const RECOMMENDATIONS = ['full', 'half', 'none', 'custom_fraction'] as const;
-export const REASON_TAGS = ['LOCAL_ONLY', 'RELOG_OLD_WORK', 'PARTIAL_SCOPE', 'TEST_ONLY', 'OTHER', 'INSUFFICIENT_PROOF', 'AWAITING_REVIEW', 'BLOCKED_EXTERNAL', 'NEEDS_LIVE_EVENT', 'WAITING_ON_CUSTOMER', 'EXTRA_LOG', 'WATCH_PENALTY', 'P1P2_SILENT_MISS'] as const;
+export const REASON_TAGS = ['LOCAL_ONLY', 'RELOG_OLD_WORK', 'PARTIAL_SCOPE', 'TEST_ONLY', 'OTHER', 'INSUFFICIENT_PROOF', 'AWAITING_REVIEW', 'BLOCKED_EXTERNAL', 'NEEDS_LIVE_EVENT', 'WAITING_ON_CUSTOMER', 'EXTRA_LOG', 'WATCH_PENALTY', 'P1P2_SILENT_MISS', 'P1_NO_MOVEMENT'] as const;
 export const DECIDERS: Record<string, string> = { U0AEW3TBYH1: 'Destiny Arupi', U0A9V97949F: 'Jason Bays' };
 export type Recommendation = (typeof RECOMMENDATIONS)[number];
 
@@ -155,6 +155,17 @@ export function doctrineAudit(suggested: { doctrine?: { sop?: string; loops?: { 
   const d = suggested?.doctrine;
   if (!d) return {};
   return { p1p2_doctrine: { sop: d.sop ?? null, loops: (d.loops ?? []).map((l) => l.loop_id), followed: credited === 0, overridden: credited > 0 } };
+}
+
+/**
+ * The P1 movement rule's mark on a pay note's event (20 Dec 2026, SOP c704ed03 point 1). Where the log was in scope, the
+ * event says how many qualifying movement events the day had, and when the log was suggested at 0% for having none,
+ * whether the decision followed that or paid anyway. Pure.
+ */
+export function movementAudit(suggested: { p1_movement?: { sop?: string; day?: string; events?: unknown[]; no_movement?: boolean } } | null | undefined, credited: number): Obj {
+  const m = suggested?.p1_movement;
+  if (!m) return {};
+  return { p1_movement: { sop: m.sop ?? null, day: m.day ?? null, events: (m.events ?? []).length, no_movement: !!m.no_movement, ...(m.no_movement ? { followed: credited === 0, overridden: credited > 0 } : {}) } };
 }
 
 /** What a pay choice resolves to, before anything is written. Pure, so it can be tested. */
@@ -305,7 +316,7 @@ export async function set(b: Obj, opts: { dry_run?: boolean } = {}): Promise<{ w
       [log.submission_id, log.codex_entry_id, action, prior ? JSON.stringify(prior) : null, JSON.stringify(after), by, via, correction],
     );
     await mirrorToLedger(db, after);
-    await engineEvents.record({ event_type: 'pay_note_set', subject_id: log.codex_entry_id ?? log.submission_id, actor: DECIDERS[by], detail: { action, recommendation, credited, held, docked: after.docked_share, reason_tag: tag, via, ...(penalty ? { watch_penalty: penalty } : {}), ...doctrineAudit(suggested, credited) } }, db);
+    await engineEvents.record({ event_type: 'pay_note_set', subject_id: log.codex_entry_id ?? log.submission_id, actor: DECIDERS[by], detail: { action, recommendation, credited, held, docked: after.docked_share, reason_tag: tag, via, ...(penalty ? { watch_penalty: penalty } : {}), ...doctrineAudit(suggested, credited), ...movementAudit(suggested, credited) } }, db);
     return { action, note: after, penalty };
   };
 
