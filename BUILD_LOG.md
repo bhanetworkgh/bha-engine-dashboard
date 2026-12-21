@@ -18299,3 +18299,12 @@ Proof:      npm run test:media-p1-claims (17 checks). Production proof is record
 
 - `p1p2-doctrine-db` compared a loop move stamped by the database's real clock against a fixed escalation time of 21 Dec 2026 00:00Z, so it went red on main itself once the clock passed it. The escalation time is now never earlier than the move.
 - The unit job's `timeout-minutes` was 20 and run 50790047557 was cancelled at step 109 of 114 (all earlier steps green, about 13 s each). Raised to 40. The database job passed in full on that run, including `test:p1-movement` and `test:p1p2-doctrine-db`.
+
+## 2026-12-21 — Log pre-check applies the P1 movement, doctrine and Genie Builder checks (Destiny)
+
+Intent:     Destiny's 21 Dec log read 100% on Engine — Log Pre-Check and 0% on Jason's card (P1_NO_MOVEMENT, SOP c704ed03, plus the Genie Builder flag, SOP 0e0128ce). He deleted the submission (Codex row 648, audit 18781).
+Files:      server/src/logPrecheck.ts (`pay`), server/test/log-precheck-p1.test.cjs, package.json, .github/workflows/ci.yml.
+Problem:    `logPrecheck.pay` ran only `paySuggest.suggest`, the earlier-work check and the completeness check. `paySuggest.annotate`, which the Codex write runs, also runs `p1p2Doctrine.assess`, `p1Movement.assess` and `builderTrail.cardFlag`, so the pre-check could not see what Jason's card would show.
+Fix:        `pay` builds a row from the draft (review, builder, transcript, summary, description, `at`) and runs the same three checks. A no-movement or silent-miss result makes the line 0%, `full_day` false and `ready` false; a Genie Builder violation, missing trail or unchecked trail flags and blocks `ready`; a check that throws blocks `ready` (`*_UNREAD`) and never reads as a pass. The answer gains `blocked_by`, `p1_movement`, `doctrine` and `builder_trail`; `flags` leads with them. n8n's request may send `at`, `summary`, `description`, `builder_name`; without `at` the day is today UTC.
+Decision:   Review and pay rules untouched. Open to Closed still does not count as movement.
+Proof:      npm run test:log-precheck-p1 (4 checks), test:log-precheck. Production proof owed: run Engine — Log Pre-Check on a failing and a passing text after deploy.
