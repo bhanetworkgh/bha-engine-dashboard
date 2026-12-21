@@ -56,7 +56,9 @@ const ts = (iso) => (new Date(iso).getTime() / 1000).toFixed(6);
 
   const stamp = '2026-12-20T00:00:00.000Z';
   const OPENED = '2026-12-10T00:00:00.000Z';
-  const ESC = new Date('2026-12-21T00:00:00.000Z');
+  // Escalation time: never before the moment the test moves the loop. The history trigger stamps the server's real clock, so a fixed
+  // date turned this test red the day the clock passed it (21 Dec 2026).
+  const ESC = new Date(Math.max(new Date('2026-12-21T00:00:00.000Z').getTime(), Date.now() + 60 * 60 * 1000));
   const wipe = async () => {
     await query(`DELETE FROM engine_watch_penalties WHERE watch_id LIKE 'DW-TEST-P1P2-%'`);
     await query(`DELETE FROM engine_decision_watches WHERE watch_id LIKE 'DW-TEST-P1P2-%'`);
