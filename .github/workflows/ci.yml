@@ -35,7 +35,7 @@ jobs:
   unit:
     name: Typecheck, build and acceptance tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       # No database in this job: a test that reaches for one finds nothing.
       DATABASE_URL: ''

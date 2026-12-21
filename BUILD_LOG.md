@@ -18294,3 +18294,8 @@ Problem:    The one automatic retry was proven by CI only; Jason (C0AFR4BH9UH 17
 Fix:        Hook off by default. Fires only when MEDIA_TEST_FORCE_X_TRANSIENT_POST_ID equals the exact post id, the platform is X, and the draft text says "SYSTEM TEST". It fails the first send once with a 503-shaped transient error and writes one friction row; the single retry goes through the real path.
 Decision:   Remove the code, or at least unset the variable, after the proof is recorded on V8DL, unless Jason keeps it under aa3a0f96.
 Proof:      npm run test:media-p1-claims (17 checks). Production proof is recorded on V8DL.
+
+## 2026-12-21 — PR 126 CI: stale test date and job timeout (Destiny)
+
+- `p1p2-doctrine-db` compared a loop move stamped by the database's real clock against a fixed escalation time of 21 Dec 2026 00:00Z, so it went red on main itself once the clock passed it. The escalation time is now never earlier than the move.
+- The unit job's `timeout-minutes` was 20 and run 50790047557 was cancelled at step 109 of 114 (all earlier steps green, about 13 s each). Raised to 40. The database job passed in full on that run, including `test:p1-movement` and `test:p1p2-doctrine-db`.
