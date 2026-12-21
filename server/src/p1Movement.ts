@@ -8,6 +8,18 @@
  *   (a working test, a live deploy id, or a watch state change tied to that loop). A cleared P1 watch only counts if it
  *   points to that kind of loop movement and evidence. Watch text alone is not movement.
  *
+ * CORRECTED 21 Dec 2026 (Destiny, Jason's own wording: a log pays if it moves P1 in reality or closes P1 gates; the first
+ * version above demanded a close and so paid 0% for a whole day of real partial progress). Movement is now ANY ONE of:
+ *   - closing: a P1/P2 infra loop of the builder goes In Progress to Closed that UTC day with an evidence item (as above);
+ *   - progress: a P1/P2 infra loop the LOG NAMES shows proof on the record for that UTC day while still open: a PR id,
+ *     deploy id or passing test line written onto the loop that day (Close Evidence, any evidence/proof field, a decision_log
+ *     line added that day), a held non-test EV record tied to the loop and saved that day, or a Decision Watch tied to the
+ *     loop whose state changed (closed) that day.
+ * Still not movement: no P1/P2 loop named; no proof on the record that day; proof only in the log's own narration; a comment
+ * or watch text with no proof; and a loop that went Open straight to Closed in one update (with no In Progress to Closed
+ * that day). One function, `assess`, is called by the pay suggestion (paySuggest.annotate) and by the pre-check
+ * (logPrecheck.pay), so there is one rule.
+ *
  * Two behaviours, both tested:
  *   - a log in scope on a day with NO qualifying P1 movement event is suggested at 0% (docked), tag P1_NO_MOVEMENT;
  *   - pay can be more than 0% only when at least one qualifying event exists that day; the normal suggestion is then
@@ -40,6 +52,9 @@ export const MOVEMENT_RULE = {
   from: 'In Progress',
   to: 'Closed',
 } as const;
+
+/** The one-line reading of a 0% day, shared by the pay suggestion and the pre-check so they cannot word it differently. */
+export const zeroLine = (day: string): string => `0% of a day (${MOVEMENT_RULE.tag}): no P1 loop of this builder closed with evidence, and none the log names shows proof on the record, on ${day} (UTC).`;
 
 export type EvidenceKind = 'pr' | 'deploy' | 'test' | 'ev' | 'watch';
 export interface EvidenceItem {
@@ -118,7 +133,31 @@ export function transitionsOn(day: string, current: Obj, history: Hist[]): Trans
   return out;
 }
 
+/**
+ * The proof text a named loop's record gained on `day` while it was NOT jumped Open to Closed: for each history row of that
+ * UTC day, the value of the Close Evidence and any evidence/proof field it changed, and the decision_log lines it added.
+ * Empty when the day holds an Open to Closed update and no In Progress to Closed one (a close in one jump is not movement).
+ * A comment with no proof yields text with no reference in it, which `eventFrom` turns into no event. Pure.
+ */
+export function progressOn(day: string, history: Hist[]): Transition[] {
+  const rows = history.filter((h) => { const at = new Date(h.changed_at); return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === day; });
+  const jump = rows.some((h) => (h.changed_keys ?? []).includes('Status') && str((h.before_fields ?? {})['Status'], 40) === 'Open' && str((h.after_values ?? {})['Status'], 40) === MOVEMENT_RULE.to);
+  const closedProperly = rows.some((h) => (h.changed_keys ?? []).includes('Status') && str((h.before_fields ?? {})['Status'], 40) === MOVEMENT_RULE.from && str((h.after_values ?? {})['Status'], 40) === MOVEMENT_RULE.to);
+  if (jump && !closedProperly) return [];
+  const out: Transition[] = [];
+  for (const h of rows) {
+    const keys = (h.changed_keys ?? []).filter((k) => /evidence|proof/i.test(k));
+    const was = new Set(asList((h.before_fields ?? {})['decision_log']));
+    const added = (h.changed_keys ?? []).includes('decision_log') ? asList((h.after_values ?? {})['decision_log']).filter((e) => !was.has(e)) : [];
+    const text = [...keys.map((k) => asList((h.after_values ?? {})[k]).join('\n')), ...added].filter(Boolean).join('\n');
+    if (text) out.push({ at: new Date(h.changed_at).toISOString(), text });
+  }
+  return out;
+}
+
 export interface MovementEvent {
+  /** `closed`: In Progress to Closed with evidence. `progress`: a named loop with proof on the record that day, still open. */
+  kind?: 'closed' | 'progress';
   loop_id: string;
   what: string;
   at: string;
@@ -132,7 +171,7 @@ export interface MovementEvent {
  * it, which is not movement). `heldEv` is the set of EV ids that are held and not tests; `watchIds` the DW- ids tied
  * to this loop whose state changed that day. Pure.
  */
-export function eventFrom(loop: { id: string; what: string }, t: Transition, heldEv: ReadonlySet<string>, watchIds: ReadonlySet<string>): MovementEvent | null {
+export function eventFrom(loop: { id: string; what: string }, t: Transition, heldEv: ReadonlySet<string>, watchIds: ReadonlySet<string>, kind: 'closed' | 'progress' = 'closed', to: string = MOVEMENT_RULE.to, extra: EvidenceItem[] = []): MovementEvent | null {
   const r = evidenceRefs(t.text);
   const evidence: EvidenceItem[] = [
     ...r.prs.map((ref) => ({ kind: 'pr' as const, ref, pr_unverified: true as const })),
@@ -142,8 +181,9 @@ export function eventFrom(loop: { id: string; what: string }, t: Transition, hel
     // A watch counts only beside the loop's own state change, which is what a transition already is.
     ...r.dws.filter((x) => watchIds.has(x)).map((ref) => ({ kind: 'watch' as const, ref })),
   ];
+  for (const x of extra) if (!evidence.some((e) => e.kind === x.kind && e.ref === x.ref)) evidence.push(x);
   if (!evidence.length) return null;
-  return { loop_id: loop.id, what: loop.what, at: t.at, from: MOVEMENT_RULE.from, to: MOVEMENT_RULE.to, evidence };
+  return { kind, loop_id: loop.id, what: loop.what, at: t.at, from: MOVEMENT_RULE.from, to, evidence };
 }
 
 export interface MovementAssessment {
@@ -192,39 +232,60 @@ export async function assess(fields: Obj, db: Queryable = { query } as Queryable
   );
   const mine = ownRows.rows.filter((l) => p1p2.isP1P2Loop(l.fields, marked) && owns(l.fields));
   const events: MovementEvent[] = [];
+  const namedSet = new Set(named);
   for (const l of mine) {
     const h = await db.query<Hist>(
       `SELECT changed_at, changed_keys, before_fields, after_values FROM engine_record_history WHERE table_name = 'engine_loops' AND natural_id = $1 AND op = 'update' ORDER BY changed_at`,
       [l.natural_id],
     );
-    for (const t of transitionsOn(day, l.fields, h.rows)) {
-      const r = evidenceRefs(t.text);
+    const closing = transitionsOn(day, l.fields, h.rows);
+    // Progress counts only for a loop the log names; a close counts for any P1/P2 infra loop of the builder.
+    const progress = namedSet.has(l.natural_id) && !closing.length ? progressOn(day, h.rows) : [];
+    const named_ = namedSet.has(l.natural_id);
+    if (!closing.length && !named_) continue;
+    // Proof tied to the loop itself on that UTC day: a held non-test EV saved that day, a watch on the loop closed that day.
+    const loopEv = new Set<string>();
+    const loopWatch = new Set<string>();
+    {
+      const e = await db.query<{ evidence_id: string }>(`SELECT evidence_id FROM engine_evidence WHERE loop_id = $1 AND test = false AND (saved_at at time zone 'UTC')::date = $2::date`, [l.natural_id, day]);
+      for (const x of e.rows) loopEv.add(String(x.evidence_id));
+      const w = await db.query<{ watch_id: string }>(
+        `SELECT watch_id FROM engine_decision_watches WHERE record_kind = 'loops' AND record_id = $1 AND closed_at IS NOT NULL AND (closed_at at time zone 'UTC')::date = $2::date`,
+        [l.natural_id, day],
+      );
+      for (const x of w.rows) loopWatch.add(String(x.watch_id));
+    }
+    const extra: EvidenceItem[] = [...[...loopEv].map((ref) => ({ kind: 'ev' as const, ref })), ...[...loopWatch].map((ref) => ({ kind: 'watch' as const, ref }))];
+    const heldOf = async (text: string): Promise<Set<string>> => {
+      const r = evidenceRefs(text);
       const held = new Set<string>();
       if (r.evs.length) {
         const e = await db.query<{ evidence_id: string }>(`SELECT evidence_id FROM engine_evidence WHERE evidence_id = ANY($1::text[]) AND test = false`, [r.evs]);
         for (const x of e.rows) held.add(String(x.evidence_id));
       }
-      const wset = new Set<string>();
-      if (r.dws.length) {
-        // A watch state change tied to THIS loop, on that day: the watch is linked to the loop and was closed that day.
-        const w = await db.query<{ watch_id: string }>(
-          `SELECT watch_id FROM engine_decision_watches WHERE watch_id = ANY($1::text[]) AND record_kind = 'loops' AND record_id = $2 AND closed_at IS NOT NULL AND closed_at::date = $3::date`,
-          [r.dws, l.natural_id, day],
-        );
-        for (const x of w.rows) wset.add(String(x.watch_id));
-      }
-      const ev = eventFrom({ id: l.natural_id, what: str(l.fields.What, 160) }, t, held, wset);
+      return held;
+    };
+    const what = { id: l.natural_id, what: str(l.fields.What, 160) };
+    for (const t of closing) {
+      const ev = eventFrom(what, t, await heldOf(t.text), loopWatch, 'closed', MOVEMENT_RULE.to, extra);
+      if (ev) events.push(ev);
+    }
+    if (named_ && !closing.length) {
+      // The day's proof-bearing updates, read as one piece of text; the loop-tied EV and watch records stand on their own.
+      const text = progress.map((t) => t.text).join('\n');
+      const at = progress.length ? progress[progress.length - 1].at : `${day}T00:00:00.000Z`;
+      const ev = eventFrom(what, { at, text }, await heldOf(text), loopWatch, 'progress', str(l.fields.Status, 40) || MOVEMENT_RULE.from, extra);
       if (ev) events.push(ev);
     }
   }
   const checked = mine.map((l) => l.natural_id);
-  if (events.length) return { in_scope: true, day, events, checked, applies: false, line: `P1 movement on ${day} (UTC): ${events.map((e) => `${e.loop_id} ${e.from} to ${e.to} with ${e.evidence.map((x) => x.ref).join(', ')}`).join('; ')}.` };
+  if (events.length) return { in_scope: true, day, events, checked, applies: false, line: `P1 movement on ${day} (UTC): ${events.map((e) => `${e.loop_id} ${e.kind === 'progress' ? `progressed (now ${e.to})` : `${e.from} to ${e.to}`} with ${e.evidence.map((x) => x.ref).join(', ')}`).join('; ')}.` };
   return {
     in_scope: true,
     day,
     events,
     checked,
     applies: true,
-    line: `P1 movement (SOP ${MOVEMENT_RULE.sop}): no P1 loop of this builder moved from ${MOVEMENT_RULE.from} to ${MOVEMENT_RULE.to} with evidence on ${day} (UTC). 0% for this day by default; Jason decides on the card.`,
+    line: `P1 movement (SOP ${MOVEMENT_RULE.sop}): no P1 loop of this builder closed with evidence, and no P1 loop the log names shows proof (a PR, deploy id, test line, held EV or watch) on the record, on ${day} (UTC). 0% for this day by default; Jason decides on the card.`,
   };
 }

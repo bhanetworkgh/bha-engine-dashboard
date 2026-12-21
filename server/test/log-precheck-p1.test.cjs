@@ -29,6 +29,7 @@ const closedIn = (when) => ({ changed_at: when, changed_keys: ['Status'], before
 const openClosed = (when) => ({ changed_at: when, changed_keys: ['Status'], before_fields: { Status: 'Open' }, after_values: { Status: 'Closed', 'Close Evidence': 'PR 131 merged' } });
 const review = { Verdict: 'Aligned & Moving the Needle', 'Red Flags': 'None', 'Log Class': 'fresh_build', 'Work Parts': JSON.stringify([{ what: 'x', kind: 'non_code', proof_level: 3, new_this_session: true, merged: true, hooked_up: true, live_event: true }]) };
 const body = { review, builder_user_id: 'U0AEW3TBYH1', at: AT, transcript: `Worked on ${LOOP} today. proof_type: live_natural.`, summary: '' };
+const progressRow = (when) => ({ changed_at: when, changed_keys: ['decision_log'], before_fields: { decision_log: [] }, after_values: { decision_log: ['PR 131 opened for the genie builder'] } });
 let n = 0; const ok = (m) => { n += 1; console.log('  ok  ' + m); };
 
 (async () => {
@@ -50,6 +51,15 @@ let n = 0; const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   r = await lp.pay(body);
   assert.ok(r.blocked_by.includes('P1_NO_MOVEMENT'));
   ok('a move on the day before does not count');
+
+  history = [progressRow('2026-12-21T11:00:00Z')];
+  r = await lp.pay(body);
+  assert.ok(!r.blocked_by.includes('P1_NO_MOVEMENT'));
+  assert.equal(r.p1_movement.events[0].kind, 'progress');
+  ok('a named loop still In Progress with a PR written to it that day clears the movement rule (the same function production runs)');
+
+  history = [openClosed('2026-12-21T11:00:00Z')];
+  failHistory = false;
 
   failHistory = true;
   r = await lp.pay(body);

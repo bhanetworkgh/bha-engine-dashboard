@@ -62,6 +62,23 @@ const closed = (when, extra = {}) => h(when, ['Status'], { Status: 'In Progress'
   ok('event: a state change with no evidence item is not movement; PR, deploy id, passing test, held EV and a watch tied to the loop each are');
 }
 
+
+// ---- progress: proof on the record that day counts even while the loop is still open (21 Dec 2026 correction)
+{
+  const dl = (at, add, before = []) => h(at, ['decision_log'], { decision_log: before }, { decision_log: [...before, add] });
+  const cur = { What: 'P1 relay board', Status: 'In Progress' };
+  assert.equal(m.progressOn(DAY, [dl('2026-12-23T10:00:00Z', '2026-12-23 (K): PR 131 opened for the relay board')]).length, 1, 'a PR written to the loop that day');
+  assert.equal(m.progressOn(DAY, [dl('2026-12-22T23:00:00Z', '2026-12-22 (K): PR 131')]).length, 0, 'the day before is not the day');
+  assert.equal(m.eventFrom({ id: 'L', what: 'x' }, m.progressOn(DAY, [dl('2026-12-23T10:00:00Z', 'working on it, no link yet')])[0], new Set(), new Set(), 'progress', 'In Progress'), null, 'a comment with no proof is not movement');
+  const p = m.progressOn(DAY, [dl('2026-12-23T10:00:00Z', 'ran npm run test:relay 14 of 14 checks passed')])[0];
+  assert.equal(m.eventFrom({ id: 'L', what: 'x' }, p, new Set(), new Set(), 'progress', 'In Progress').kind, 'progress');
+  assert.equal(m.progressOn(DAY, [h('2026-12-23T10:00:00Z', ['Status', 'Close Evidence'], { Status: 'Open' }, { Status: 'Closed', 'Close Evidence': 'PR 118 merged' })]).length, 0, 'Open straight to Closed in one update is not movement');
+  assert.equal(m.progressOn(DAY, [h('2026-12-23T09:00:00Z', ['Status'], { Status: 'Open' }, { Status: 'In Progress' }), h('2026-12-23T11:00:00Z', ['Status', 'Close Evidence'], { Status: 'In Progress' }, { Status: 'Closed', 'Close Evidence': 'PR 118' })]).length, 1, 'Open to In Progress then closed is two updates');
+  assert.equal(m.progressOn(DAY, [h('2026-12-23T10:00:00Z', ['Proof Link'], {}, { 'Proof Link': 'https://github.com/o/r/pull/9' })]).length, 1, 'any evidence/proof field written that day is read');
+  assert.ok(cur);
+  ok('progress: PR, test line or proof field written to the loop that UTC day counts; a bare comment, the day before and an Open to Closed jump do not');
+}
+
 // ---- annotate() against a stand-in database
 const BUILDER = 'U0KAVIN0001';
 const LOOP = 'LOOP-1797000000000-ABCD';
@@ -128,6 +145,21 @@ const parts = JSON.stringify([{ what: 'relay board', kind: 'code', merged: true,
   assert.notEqual(sug.reason_tag, 'P1_NO_MOVEMENT'); assert.match(sug.flags.join(' '), /P1 movement check could not run \(db down\)/);
   ok('annotate: a movement check that cannot run is named on the card and never read as no movement');
 
+
+  // 21 Dec 2026 correction: a named loop still In Progress with a PR written to it that day IS movement
+  const dlh = (at, add) => [{ changed_at: at, changed_keys: ['decision_log'], before_fields: { decision_log: [] }, after_values: { decision_log: [add] } }];
+  out = await ps.annotate({ ...log(), 'Work Parts': parts }, fakeDb({ loops: { [LOOP]: { ...p1Loop, Status: 'In Progress' } }, hist: { [LOOP]: dlh(`${DAY}T09:00:00Z`, `${DAY} (K): PR 131 opened`) } }));
+  sug = JSON.parse(out['Pay Suggestion']);
+  assert.equal(sug.pay_recommendation, 'full'); assert.notEqual(sug.reason_tag, 'P1_NO_MOVEMENT');
+  assert.equal(sug.p1_movement.no_movement, false); assert.equal(sug.p1_movement.events[0].kind, 'progress'); assert.equal(sug.p1_movement.events[0].to, 'In Progress');
+  ok('annotate: a named loop still In Progress with a PR written to it that day is movement, the normal suggestion stands');
+  out = await ps.annotate({ ...log(), 'Work Parts': parts }, fakeDb({ loops: { [LOOP]: { ...p1Loop, Status: 'In Progress' } }, hist: { [LOOP]: dlh(`${DAY}T09:00:00Z`, 'worked on it all day') } }));
+  assert.equal(JSON.parse(out['Pay Suggestion']).reason_tag, 'P1_NO_MOVEMENT'); ok('annotate: narration with no proof on the loop is still 0%');
+  out = await ps.annotate({ ...log({ Transcript: 'Worked on it. PR 131 opened and the test passed.' }), 'Work Parts': parts }, fakeDb({ loops: {} }));
+  assert.equal(JSON.parse(out['Pay Suggestion']).pay_recommendation, 'full'); ok('annotate: a log that names no loop is untouched, whatever its narration says');
+  out = await ps.annotate({ ...log({ Transcript: `Worked on ${LOOP}. PR 131 opened, 14 checks passed.` }), 'Work Parts': parts }, fakeDb({ loops: { [LOOP]: { ...p1Loop, Status: 'In Progress' } }, hist: { [LOOP]: dlh(`${DAY}T09:00:00Z`, 'no link') } }));
+  assert.equal(JSON.parse(out['Pay Suggestion']).reason_tag, 'P1_NO_MOVEMENT'); ok('annotate: a PR named only in the log narration, not on the loop record, is still 0%');
+
   // payNote: the tag is legal and the event records whether Jason followed it
   assert.ok(pn.REASON_TAGS.includes('P1_NO_MOVEMENT'));
   const noMove = { p1_movement: { sop: 'c704ed03', day: DAY, events: [], no_movement: true } };
@@ -186,6 +218,24 @@ const parts = JSON.stringify([{ what: 'relay board', kind: 'code', merged: true,
     a = await m.assess(dbLog({ Transcript: 'Worked on LOOP-1797000099002-MVBB.' }));
     assert.equal(a.events.find((e) => e.loop_id === 'LOOP-1797000099002-MVBB'), undefined, 'a watch tied to a different loop does not count');
     ok('db: a watch state change counts only beside the loop\'s own state change and only when tied to that loop; text alone never does');
+
+
+    // 21 Dec 2026: partial progress on a named, still-open loop
+    await mk('LOOP-1797000099003-MVCC', { 'Assignee Slack User ID': 'UMVTEST2' });
+    await setStatus('LOOP-1797000099003-MVCC', 'In Progress', JSON.stringify({ decision_log: ['comment only'] }));
+    a = await m.assess(dbLog({ 'Builder User ID': 'UMVTEST2', Transcript: 'Worked on LOOP-1797000099003-MVCC.' }));
+    assert.equal(a.applies, true, 'a comment is not proof');
+    await setStatus('LOOP-1797000099003-MVCC', 'In Progress', JSON.stringify({ decision_log: ['comment only', 'PR 131 opened for the relay board'] }));
+    a = await m.assess(dbLog({ 'Builder User ID': 'UMVTEST2', Transcript: 'Worked on LOOP-1797000099003-MVCC.' }));
+    assert.equal(a.applies, false); assert.equal(a.events[0].kind, 'progress'); assert.equal(a.events[0].evidence[0].ref, 'PR 131');
+    await mk('LOOP-1797000099005-MVEE', { 'Assignee Slack User ID': 'UMVTEST2' });
+    a = await m.assess(dbLog({ 'Builder User ID': 'UMVTEST2', Transcript: 'Worked on LOOP-1797000099005-MVEE.' }));
+    assert.equal(a.events.some((e) => e.loop_id === 'LOOP-1797000099003-MVCC'), false, 'progress counts only for a loop the log names');
+    await mk('LOOP-1797000099004-MVDD', { 'Assignee Slack User ID': 'UMVTEST2' });
+    await query(`INSERT INTO engine_evidence (evidence_id, name, version, title, proves, loop_id, author_id, saved_by, via, source_kind, file_name, content_type, file_size, file_sha256, file_bytes, text, text_chars, text_sha256, test) VALUES ('EV-1797000099001-MVAA','mv-held-ev',1,'t','a proof of at least ten chars','LOOP-1797000099004-MVDD','UMVTEST1','UMVTEST1','test','text','a.txt','text/plain',1,'x','\\x61','a',1,'x',false) ON CONFLICT DO NOTHING`);
+    a = await m.assess(dbLog({ 'Builder User ID': 'UMVTEST2', Transcript: 'Worked on LOOP-1797000099004-MVDD.' }));
+    assert.equal(a.events.find((e) => e.loop_id === 'LOOP-1797000099004-MVDD')?.evidence[0].kind, 'ev', 'a held non-test EV tied to the loop and saved today counts');
+    ok('db: a PR line on a named In Progress loop, or a held EV tied to it, is movement that day; a comment is not; an unnamed loop gets no progress credit');
 
     // another day, and another builder
     a = await m.assess(dbLog({ Timestamp: new Date(Date.now() + 86400e3).toISOString() }));

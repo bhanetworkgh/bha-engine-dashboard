@@ -807,7 +807,7 @@ export async function annotate(fields: Obj, db: Queryable = { query } as Queryab
           reason_tag: p1move.MOVEMENT_RULE.tag,
           reason_note: movement.line.slice(0, 600),
           release_condition: null,
-          line: `0% of a day (${p1move.MOVEMENT_RULE.tag}): no P1 loop of this builder moved to ${p1move.MOVEMENT_RULE.to} with evidence on ${movement.day} (UTC).`,
+          line: p1move.zeroLine(movement.day),
           parts: sug?.parts ?? [],
           flags: sug?.flags ?? [],
           basis: 'P1/P2 doctrine: pay only for P1 movement',

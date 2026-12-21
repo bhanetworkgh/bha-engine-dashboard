@@ -235,7 +235,7 @@ export async function pay(b: Obj): Promise<Obj> {
   } else if (movement?.applies) {
     blocked_by.push(p1move.MOVEMENT_RULE.tag);
     extraFlags.push(movement.line);
-    line = `0% of a day (${p1move.MOVEMENT_RULE.tag}): no P1 loop of this builder moved to ${p1move.MOVEMENT_RULE.to} with evidence on ${movement.day} (UTC).`;
+    line = p1move.zeroLine(movement.day);
     credited = 0; held = 0; docked = 1; fullDay = false;
   }
   const trailFlag = trail ? builderTrail.cardFlag({ ...row, 'Builder Trail': JSON.stringify(trail) }) : null;
