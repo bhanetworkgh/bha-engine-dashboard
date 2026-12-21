@@ -23,6 +23,9 @@
 import { createHash } from 'node:crypto';
 import * as n8n from './n8n';
 import * as paySuggest from './paySuggest';
+import * as p1move from './p1Movement';
+import * as p1p2 from './p1p2Doctrine';
+import * as builderTrail from './builderTrail';
 import { query } from './pg';
 
 export const SUBMIT_ACTIONS = 'YTpezWSOIN6TNYcX';
@@ -197,25 +200,68 @@ export async function pay(b: Obj): Promise<Obj> {
     completeness = { checked: true, complete: r.missing.length === 0, missing: r.missing, bad_proof_tags: r.bad_proof_tags, answer: b.layer0 };
   }
   const short = s ? s.parts.filter((p) => p.score < 1).map((p) => ({ what: p.what, paid: paySuggest.pct(p.score), tag: p.tag, proof_level: p.proof_level, needs_live_event: p.needs_live_event, to_fix: p.missing })) : [];
-  const fullDay = !!s && s.credited_share === 1;
+  let fullDay = !!s && s.credited_share === 1;
+  // The review's own rules, applied before the log is submitted (21 Dec 2026, Destiny: the 21 Dec pre-check read 100% and
+  // Jason's card then read 0% for P1_NO_MOVEMENT plus a Genie Builder flag, because this step only ran the pay maths).
+  // The same functions `paySuggest.annotate` runs on the Codex write, over a row built from the draft. A check that
+  // cannot run blocks `ready`: it must never read as a pass.
+  const row: Obj = {
+    ...fields,
+    'Builder User ID': builder,
+    'Builder Name': typeof b.builder_name === 'string' ? b.builder_name : '',
+    Transcript: typeof b.transcript === 'string' ? b.transcript : '',
+    Summary: typeof b.summary === 'string' ? b.summary : '',
+    'Session Description': typeof b.description === 'string' ? b.description : '',
+    'Session Url': typeof b.session_url === 'string' ? b.session_url : '',
+    Timestamp: typeof b.at === 'string' && b.at ? b.at : new Date().toISOString(),
+  };
+  const blocked_by: string[] = [];
+  const extraFlags: string[] = [];
+  let movement: p1move.MovementAssessment | null = null;
+  let doctrine: p1p2.Assessment | null = null;
+  let trail: builderTrail.Trail | null = null;
+  try { movement = await p1move.assess(row); } catch (e) { blocked_by.push('P1_MOVEMENT_UNREAD'); extraFlags.push(`The P1 movement check could not run (${e instanceof Error ? e.message : String(e)}), so this cannot read as a pass.`); }
+  try { doctrine = await p1p2.assess(row); } catch (e) { blocked_by.push('P1P2_DOCTRINE_UNREAD'); extraFlags.push(`The P1/P2 doctrine check could not run (${e instanceof Error ? e.message : String(e)}), so this cannot read as a pass.`); }
+  try { trail = await builderTrail.trailFor(row); } catch (e) { blocked_by.push('BUILDER_TRAIL_UNREAD'); extraFlags.push(`The Genie Builder trail could not be checked (${e instanceof Error ? e.message : String(e)}), so this cannot read as a pass.`); }
+  let line = s ? s.line : 'No suggestion: the review listed no work parts, so the card shows none and Jason starts from full.';
+  let credited: number | null = s?.credited_share ?? null;
+  let held: number | null = s?.held_share ?? null;
+  let docked: number | null = s?.docked_share ?? null;
+  if (doctrine?.applies) {
+    blocked_by.push(p1p2.RULE.tag);
+    extraFlags.push(doctrine.line);
+    line = `0% of a day (${p1p2.RULE.tag}): ${doctrine.loops.map((l) => l.loop_id).join(', ')} passed its due date with no escalation before it.`;
+    credited = 0; held = 0; docked = 1; fullDay = false;
+  } else if (movement?.applies) {
+    blocked_by.push(p1move.MOVEMENT_RULE.tag);
+    extraFlags.push(movement.line);
+    line = p1move.zeroLine(movement.day);
+    credited = 0; held = 0; docked = 1; fullDay = false;
+  }
+  const trailFlag = trail ? builderTrail.cardFlag({ ...row, 'Builder Trail': JSON.stringify(trail) }) : null;
+  if (trailFlag) { blocked_by.push('GENIE_BUILDER_TRAIL'); extraFlags.push(trailFlag); }
   // Fully aligned too (11 Nov 2026, Destiny: "always aligned fully, always complete and always 100%"): the top
   // verdict and no red flags, or the pay maths alone could read a full day on a log the review would not pay.
   const verdict = String(fields.Verdict ?? '');
   const redFlags = String(fields['Red Flags'] ?? '').trim();
   const aligned = /^Aligned\s*&\s*Moving the Needle/i.test(verdict) && (!redFlags || /^none\.?$/i.test(redFlags));
   return {
-    ready: fullDay && completeness.complete === true && aligned,
+    ready: fullDay && completeness.complete === true && aligned && blocked_by.length === 0,
+    blocked_by,
+    p1_movement: movement,
+    doctrine,
+    builder_trail: trail,
     aligned,
     complete: completeness.complete,
     parked_for: completeness.missing,
     completeness,
     full_day: fullDay,
-    line: s ? s.line : 'No suggestion: the review listed no work parts, so the card shows none and Jason starts from full.',
-    credited: s?.credited_share ?? null,
-    held: s?.held_share ?? null,
-    docked: s?.docked_share ?? null,
+    line,
+    credited,
+    held,
+    docked,
     short,
-    flags: s?.flags ?? [],
+    flags: [...extraFlags, ...(s?.flags ?? [])],
     verdict: fields.Verdict ?? null,
     red_flags: fields['Red Flags'] ?? null,
     suggestion: s,
