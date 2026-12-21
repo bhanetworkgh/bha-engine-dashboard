@@ -159,7 +159,13 @@ export function digestOf(server: string, tool: string, args: unknown): string {
  * North Star's top lanes needed an asset plan the reason pop-up has no box for, so every submit was refused and the
  * pop-up reopened empty. Pure.
  */
+/** Decision-watch bookkeeping: opening, updating, snoozing or reopening a watch, or setting what it waits on. Not a build. */
+export const WATCH_BOOKKEEPING_TOOLS = new Set(['update_decision_watch', 'open_decision_watch', 'snooze_decision_watch', 'reopen_decision_watch', 'set_watch_upstream']);
 export function isNoteOnly(server: string, tool: string, args: unknown): boolean {
+  // 20 Dec 2026 (Destiny; Jason in C0ASMPYQLG3 1797785861.572699, GAP-1797795420388-JSRN): changing who owns a watch or its
+  // next step is bookkeeping too, not a build. The gate asked it for a revenue path and a reusable-asset plan the reason
+  // pop-up has no box for, so every submit was refused and the pop-up reopened empty, and the approval never landed.
+  if (server === 'dashboard' && WATCH_BOOKKEEPING_TOOLS.has(tool)) return true;
   if (server !== 'dashboard' || tool !== 'update_record') return false;
   const a = (args && typeof args === 'object' ? args : {}) as Row;
   const append = a.append;

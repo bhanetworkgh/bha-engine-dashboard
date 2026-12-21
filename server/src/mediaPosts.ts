@@ -989,6 +989,13 @@ async function runAutoPost(post: MediaPost, platform: Platform, mode: 'post' | '
     const attempt = async (): Promise<string> => {
       const key = process.env.DASHBOARD_INBOUND_KEY?.trim();
       if (!key) throw new Error('DASHBOARD_INBOUND_KEY is not set');
+      // One-shot proof hook (V8DL Run 2): off unless the env var names this exact post id; fails the first X send only.
+      const draftNow = post.platforms[platform];
+      const forced = mode === 'post' ? p1.forcedTransientFor({ env: process.env.MEDIA_TEST_FORCE_X_TRANSIENT_POST_ID, postId: id, platform, texts: draftNow ? [draftNow.text, ...(draftNow.thread ?? [])] : [] }) : null;
+      if (forced) {
+        await frictionQuietly({ kind: 'other', agent: 'media_twin', what_failed: `${id} ${platform}: the system-test hook forced one transient send failure (${forced})`, rule_applied: 'SOP aa3a0f96 V8DL Run 2 test hook: first send fails once, the single retry is allowed through', suggested_correction: 'None: expected during the proof. Remove the hook after Run 2 is recorded.', subject_id: id, source_ref: post.slack_ts, loop_id: 'LOOP-1797781990673-V8DL' });
+        throw new Error(forced);
+      }
       const r = await fetch(`${n8n.n8nHost()}${POST_PATH}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dashboard-key': key }, body: JSON.stringify({ chatInput: JSON.stringify(call) }), signal: AbortSignal.timeout(170_000) });
       const text = await r.text();
       if (!r.ok) throw new Error(`n8n answered ${r.status}: ${text.slice(0, 300)}`);

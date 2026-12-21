@@ -33,4 +33,13 @@ assert.equal(ga.isNoteOnly('dashboard', 'archive_record', note), false);
 assert.equal(ga.isNoteOnly('render', 'trigger_deploy', note), false);
 ok('only the dashboard update_record tool counts; a deploy, a create or another server never does');
 
+// 20 Dec 2026, GAP-1797795420388-JSRN: a watch update is bookkeeping, so the build gate (revenue path, asset plan) never asks for it.
+const watch = { watch_id: 'DW-1793637499997-GR8U', owner_user_id: 'U0AEW3TBYH1', requester_user_id: 'U0A9V97949F', next_step: 'Track the close-out.', replace: true };
+for (const tool of ['update_decision_watch', 'open_decision_watch', 'snooze_decision_watch', 'reopen_decision_watch', 'set_watch_upstream']) {
+  assert.equal(ga.isNoteOnly('dashboard', tool, watch), true, tool);
+}
+assert.equal(ga.isNoteOnly('github', 'update_decision_watch', watch), false);
+assert.equal(ga.isNoteOnly('dashboard', 'close_decision_watch', watch), false);
+ok('a decision-watch update, open, snooze or reopen is bookkeeping on the dashboard only; closing a watch and other servers are not');
+
 console.log(`${n} genie-note-only checks passed.`);
