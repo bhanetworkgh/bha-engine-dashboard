@@ -18401,3 +18401,12 @@ Files:      server/src/watchPenalty.ts (the thread line is now the pure, exporte
 Problem:    The thread line was an inline template inside judge(), so nothing could pin its wording.
 Fix:        Extracted it unchanged except for the words "the miss day" and "(UTC)".
 Decision:   No migration, no change to who is docked or when; wording only.
+
+## 2026-12-22 — The Pilot Resonance Stream v1: progress updates to pilot buyers (Destiny)
+
+Intent:     Jason approved the spec as the v1 pattern (C0AFR4BH9UH 1797967748.754029) with build and claim limits. Destiny approved the five-step build. LOOP-1797968639395-JCXX; LOOP-1797962790190-ZTDV stays open for Jason's four gates.
+Files:      server/src/pilotStream.ts, server/src/mcp/pilotStreamTools.ts, server/src/migrations.ts (257), server/src/approvals.ts (`setApproverRule`), server/src/intake2.ts (`pilot_update`), server/src/index.ts (`/updates/<token>`), server/src/timers.ts, server/src/mcp/tools.ts, server/src/mcp/index.ts, render.yaml, server/test/pilot-stream.test.cjs, package.json, .github/workflows/ci.yml. n8n bVq6EF3sjn0xtOOg gains Pilot Update? and Build Pilot Update (restore point 151bbe09-e5d8-418c-99e9-e900e8ff7ecd).
+Problem:    Between Form 2 and install a pilot buyer heard nothing. There was no pilot flag, no record of consent, no stop link and no log of what was sent.
+Fix:        A pilot flag on the lead enrols it; the buyer says yes or stops on their own page; each update is drafted two days early from a cleared line with its evidence record, approved by a person, claim-checked again at the send, and logged in an immutable row.
+Decision:   The words are assembled from cleared lines, not written by a model. No Form 2 mail path changes. Nothing is enrolled by the deploy: no lead carries a flag. A failed email is never retried by itself, since it may have gone. Replies are recorded by a person in v1. BHA_POSTAL_ADDRESS is not set yet, so no update can go to a real buyer.
+Proof:      npm run test:pilot-stream (15 checks, local Postgres 16), test:intake2, test:approvals, test:mcp-write; n8n tests 172942 (new path), 172943 (refused), 172944 (follow-up unchanged). Owed: the dry run on a team test lead in production.

@@ -291,10 +291,13 @@ async function retryNotices(row: Row, now: number): Promise<void> {
   }
 }
 
-export type MailKind = 'invite' | 'followup_1' | 'followup_2' | 'received' | 'proposal';
+export type MailKind = 'invite' | 'followup_1' | 'followup_2' | 'received' | 'proposal' | 'pilot_update';
+
+/** The words of a pilot update (22 Dec 2026, the Pilot Resonance Stream): the workflow only lays them out, so what is approved is what is sent. */
+export interface PilotUpdateMail { subject: string; before: string[]; button: string; after: string[]; stop_link: string; address: string }
 
 /** Also used by the Stage 3 proposal email (6 Dec 2026, NJJU): same workflow, kind 'proposal'. */
-export async function sendEmail(a: { kind?: MailKind; send_id: string; invite_id: string; to: string; name: string; organisation: string | null; link: string; by: string; test?: boolean }): Promise<Intake2Send> {
+export async function sendEmail(a: { kind?: MailKind; send_id: string; invite_id: string; to: string; name: string; organisation: string | null; link: string; by: string; test?: boolean; update?: PilotUpdateMail }): Promise<Intake2Send> {
   const at = new Date().toISOString();
   const out = (outcome: 'sent' | 'failed', gmail: string | null, error: string | null): Intake2Send => ({ send_id: a.send_id, at, by: a.by, to: a.to, outcome, gmail_message_id: gmail, error });
   const key = process.env.DASHBOARD_INBOUND_KEY?.trim();
@@ -305,7 +308,7 @@ export async function sendEmail(a: { kind?: MailKind; send_id: string; invite_id
     const res = await fetch(`${n8n.n8nHost()}${INVITE_PATH}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-dashboard-key': key },
-      body: JSON.stringify({ kind: a.kind ?? 'invite', send_id: a.send_id, invite_id: a.invite_id, to: a.to, name: a.name, organisation: a.organisation, link: a.link, ...(a.test ? { test: true } : {}) }),
+      body: JSON.stringify({ kind: a.kind ?? 'invite', send_id: a.send_id, invite_id: a.invite_id, to: a.to, name: a.name, organisation: a.organisation, link: a.link, ...(a.test ? { test: true } : {}), ...(a.update ? { update: a.update } : {}) }),
       signal: ctl.signal,
     });
     const text = await res.text();

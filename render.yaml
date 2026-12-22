@@ -94,6 +94,10 @@ services:
       # it casually. Only the link's sha256 is stored.
       - key: INTAKE2_LINK_SECRET
         generateValue: true
+      # BHA's postal address (22 Dec 2026), carried in every pilot update email
+      # (the Pilot Resonance Stream). Unset, no update goes to a real buyer.
+      - key: BHA_POSTAL_ADDRESS
+        sync: false
       # The n8n instance API key, for the Executions page (15 Sep 2026).
       # READ ONLY: the two endpoints used are GET /api/v1/executions and
       # GET /api/v1/workflows (names only) and nothing here can write to n8n.

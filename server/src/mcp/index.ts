@@ -473,6 +473,8 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         'run_hardware_pay_sop',
         // 2026-12-07 (Jason in C0AUKTND199 1796668875.416499): approved logs still missing parts, by builder. A read.
         'read_approved_gaps',
+        // 2026-12-22 (Jason in C0AFR4BH9UH 1797967748.754029): the pilot update stream, read only. Its sends are a person's click.
+        'read_pilot_stream',
         // 2026-11-23 (Destiny, LOOP-1795365194865-CV3L): the Decision Watch pay penalty, read only.
         'read_watch_penalties',
         // 2026-12-03: Decision Watch lessons (why each class matters, why watches were missed). A read.

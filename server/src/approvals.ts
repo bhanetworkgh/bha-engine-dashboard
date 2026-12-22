@@ -47,7 +47,7 @@ import * as timers from './timers';
 
 /** Destiny and Jason. The only two people whose click decides anything. */
 export const APPROVERS: ReadonlyArray<string> = ['U0AEW3TBYH1', 'U0A9V97949F'];
-export const GATED_TOOLS: ReadonlyArray<string> = ['share_doc', 'unshare_doc', 'grant_drive_access', 'delete_record', 'move_buyer_to_form_2'];
+export const GATED_TOOLS: ReadonlyArray<string> = ['share_doc', 'unshare_doc', 'grant_drive_access', 'delete_record', 'move_buyer_to_form_2', 'send_pilot_touch'];
 /**
  * Whose card always goes to the engine alerts channel, never the thread it was asked in (2 Nov 2026,
  * Destiny): a buyer moving stage is a second check against a mistake, kept where the approvers look
@@ -91,6 +91,20 @@ export function currentApproval(): ApprovedRun | null {
 /** True when the caller is an agent and no person has approved this call. */
 export function needsApproval(): boolean {
   return currentAgent() !== null && currentApproval() === null;
+}
+
+/**
+ * Narrower approvers for one tool (22 Dec 2026, Jason in C0AFR4BH9UH 1797967748.754029: he approves the exact text of a
+ * pilot stream's first four sends). Checked before the click is claimed, so the wrong person's click leaves the card open.
+ */
+type ApproverRule = (args: Record<string, unknown>) => Promise<ReadonlyArray<string>>;
+const approverRules = new Map<string, ApproverRule>();
+export function setApproverRule(tool: string, fn: ApproverRule): void {
+  approverRules.set(tool, fn);
+}
+export async function approversFor(tool: string, args: Record<string, unknown>): Promise<ReadonlyArray<string>> {
+  const rule = approverRules.get(tool);
+  return rule ? (await rule(args)).filter((x) => APPROVERS.includes(x)) : APPROVERS;
 }
 
 /**
@@ -215,6 +229,7 @@ const TOOL_LABELS: Record<string, { action: string; target: string }> = {
   post_file: { action: 'Send a file as Bays', target: 'To' },
   post_channel_message: { action: 'Post a message as Bays', target: 'Where' },
   move_buyer_to_form_2: { action: 'Move a buyer to Form 2 (Stage 1 to 2)', target: 'Buyer' },
+  send_pilot_touch: { action: 'Send a pilot update email', target: 'Update' },
   update_record: { action: 'Change a protected record', target: 'Record' },
   archive_record: { action: 'Archive a protected record', target: 'Record' },
   write_commercial_card_fields: { action: 'Add research to a Pilot offer card', target: 'Card' },
@@ -275,13 +290,13 @@ function footer(row: Pick<ApprovalRow, 'approval_id' | 'tool'>, extra?: string):
   return { type: 'context', elements: [{ type: 'mrkdwn', text: `\`${row.approval_id}\` · \`${row.tool}\`${extra ? ` · ${extra}` : ''}` }] };
 }
 
-export function cardBlocks(row: Pick<ApprovalRow, 'approval_id' | 'summary' | 'requester_user_id' | 'expires_at' | 'tool' | 'target'> & { agent?: string | null; requires_why?: boolean }, askApprovers: boolean): unknown[] {
-  const approvers = APPROVERS.map(mention);
+export function cardBlocks(row: Pick<ApprovalRow, 'approval_id' | 'summary' | 'requester_user_id' | 'expires_at' | 'tool' | 'target'> & { agent?: string | null; requires_why?: boolean }, askApprovers: boolean, who: ReadonlyArray<string> = APPROVERS): unknown[] {
+  const approvers = who.map(mention);
   const why = row.requires_why
     ? `\n*This is a protected record, so approving needs a why.* Approve opens a box for it (${MIN_WHY} characters or more). A reply in this thread, \`approve: <why>\` or \`deny\`, works too.`
     : '';
   return [
-    { type: 'section', text: { type: 'mrkdwn', text: `:lock: *Approval needed*${askApprovers ? `\n${approvers.join(' ')}, one of you needs to decide this.` : ''}\nNothing has been done yet.${why}` } },
+    { type: 'section', text: { type: 'mrkdwn', text: `:lock: *Approval needed*${askApprovers ? `\n${approvers.join(' ')}, ${approvers.length === 1 ? 'you need' : 'one of you needs'} to decide this.` : ''}\nNothing has been done yet.${why}` } },
     { type: 'divider' },
     ...detailBlocks(row, { label: 'Expires', value: expiryText(row.expires_at) }),
     {
@@ -292,7 +307,7 @@ export function cardBlocks(row: Pick<ApprovalRow, 'approval_id' | 'summary' | 'r
         { type: 'button', action_id: ACTION_DENY, style: 'danger', text: { type: 'plain_text', text: ALERTS_ONLY_TOOLS.includes(row.tool) ? 'Cancel' : 'Deny' }, value: row.approval_id },
       ],
     },
-    footer(row, 'only Destiny or Jason can decide'),
+    footer(row, who.length === 1 ? `only ${mention(who[0])} can decide` : 'only Destiny or Jason can decide'),
   ];
 }
 
@@ -403,14 +418,15 @@ export async function request(input: RequestInput): Promise<RequestResult> {
     return { posted: false, error: `There is nowhere to post the approval card: the ask named no Slack channel and ${quota.CHANNEL_VAR} is not set on this server.`, approval_id: approvalId };
   }
 
+  const deciders = await approversFor(input.tool, input.args);
   const errors: string[] = [];
   for (const t of tries) {
     const ownThread = t.channel === origin && requester !== null && APPROVERS.includes(requester);
     const r = await slack.botCall('chat.postMessage', {
       channel: t.channel,
       thread_ts: t.thread ?? undefined,
-      text: `Approval needed: ${agentName(row.agent)} has been asked to ${row.summary.split('\n')[0]}${row.requires_why ? ' Approving needs a why: Approve opens a box for it.' : ''} Only Destiny or Jason can decide. (${approvalId})`,
-      blocks: cardBlocks(row, !ownThread),
+      text: `Approval needed: ${agentName(row.agent)} has been asked to ${row.summary.split('\n')[0]}${row.requires_why ? ' Approving needs a why: Approve opens a box for it.' : ''} Only ${deciders.length === 1 ? mention(deciders[0]) : 'Destiny or Jason'} can decide. (${approvalId})`,
+      blocks: cardBlocks(row, !ownThread, deciders),
       unfurl_links: false,
       unfurl_media: false,
     });
@@ -555,6 +571,7 @@ export function resultLine(result: Record<string, unknown>): string {
     if (result.public_link_removed === true) return `The public link is off: "anyone with the link" can no longer open it. Everyone it is shared with by name or through the domain keeps their access.${link}`;
     if (typeof result.permission_id === 'string' && typeof result.email === 'string') return `${String(result.email)} now has ${String(result.role)} access.`;
     if (typeof result.permission_id === 'string') return `Anyone with the link can now read it.${link}`;
+    if (result.pilot_touch === true) return String(result.message);
     return 'Done.';
   }
   // 18 Oct 2026 (LOOP-1792263523732-LVEA): send_nudge's failures carried their reason in
@@ -572,9 +589,10 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
   const row = await byId(input.approval_id);
   if (!row) return { status: 404, body: { ok: false, reason: 'unknown_approval', raise: false, message: `No approval request is held under ${input.approval_id}.` } };
 
-  if (!APPROVERS.includes(input.user_id)) {
+  const deciders = await approversFor(row.tool, row.arguments);
+  if (!deciders.includes(input.user_id)) {
     await query(`UPDATE engine_approvals SET attempts = attempts || $2::jsonb WHERE approval_id = $1`, [row.approval_id, JSON.stringify([{ user_id: input.user_id, decision: input.decision, at: new Date().toISOString(), refused: 'not_an_approver' }])]);
-    await ephemeral(input.channel_id ?? row.card_channel, input.user_id, row.card_thread_ts, `Only ${APPROVERS.map(mention).join(' or ')} can decide this one. Nothing was changed.`);
+    await ephemeral(input.channel_id ?? row.card_channel, input.user_id, row.card_thread_ts, `Only ${deciders.map(mention).join(' or ')} can decide this one. Nothing was changed.`);
     return { status: 200, body: { ok: false, reason: 'not_an_approver', raise: false, approval_id: row.approval_id, message: `${input.user_id} is not an approver. Nothing was changed.` } };
   }
 

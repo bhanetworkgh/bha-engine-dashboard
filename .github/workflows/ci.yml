@@ -426,6 +426,12 @@ jobs:
           npm run test:intake2 2>&1 | tee intake2.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:intake2 failed."; exit 1; }
           grep -q 'intake-2: .* passed' intake2.log || { echo "::error::test:intake2 did not finish."; exit 1; }
+      # The Pilot Resonance Stream (22 Dec 2026, JCXX): enrolment, consent, approval, one send, the immutable log.
+      - name: test:pilot-stream (database)
+        run: |
+          npm run test:pilot-stream 2>&1 | tee pilot-stream.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:pilot-stream failed."; exit 1; }
+          grep -q 'pilot-stream: .* passed' pilot-stream.log || { echo "::error::test:pilot-stream did not finish."; exit 1; }
       # One open lead per email (29 Oct 2026), and a closed lead takes no repeat (10 Dec 2026). In CI from today.
       - name: test:vfarm-lead-dedup (database)
         run: |
