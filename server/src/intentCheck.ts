@@ -200,6 +200,36 @@ export function closeLine(args: Args): string {
 }
 
 /**
+ * An object argument as the writer reads it (22 Dec 2026, Jason in C0ASMPYQLG3 1797908866.543339, IC-1797908653143-AA6C).
+ * An agent may send `append`, `fields` or `replace` as JSON text. writeTools reads that text, but the check read only an
+ * object, so it was shown a change with nothing in it and refused a P1 blocker note blind (24 refusals from 3 Dec).
+ */
+export function objectArg(v: unknown): Args | null {
+  let a = v;
+  if (typeof a === 'string' && a.trim().startsWith('{')) {
+    try {
+      a = JSON.parse(a);
+    } catch {
+      return null;
+    }
+  }
+  return a && typeof a === 'object' && !Array.isArray(a) ? (a as Args) : null;
+}
+
+/** What an update does to a loop: fields set, entries added, exact text swapped, close reasons. Never empty: a call whose change cannot be read says so. */
+export function updateView(args: Args, setLine: string): string {
+  const ap = objectArg(args.append);
+  const adds = ap ? Object.entries(ap).map(([k, v]) => `${k} gains, below everything it holds now (which stays word for word): ${shown(v, 3000)}`).join('; ') : '';
+  const rp = objectArg(args.replace);
+  const swaps = rp ? Object.entries(rp).map(([k, v]) => `in ${k}, only these exact passages change and the rest stays word for word: ${shown(v, 3000)}`).join('; ') : '';
+  const parts = [setLine, adds ? `Adds: ${adds}.` : '', swaps ? `Replaces: ${swaps}.` : '', closeLine(args)].filter(Boolean);
+  if (parts.length) return parts.join(' ');
+  const { kind: _k, natural_id: _n, natural_ids: _ns, id: _i, requester_user_id: _r, ask: _a, ...rest } = args;
+  void _k; void _n; void _ns; void _i; void _r; void _a;
+  return `The change could not be read from the call; what it sent: ${shown(rest, 3000)}.`;
+}
+
+/**
  * The action a call would take, in plain words, or null when the call is not one this check covers
  * (another kind, a dry run). Each tool's own arguments, plus what the dashboard holds for the target,
  * so a loop named only by id is still checked by what it is.
@@ -210,24 +240,17 @@ export async function describe(tool: string, args: Args): Promise<string | null>
     case 'update_record': {
       if (args.kind !== 'loops') return null;
       const l = await loopRow(args);
-      const f = (args.fields && typeof args.fields === 'object' ? args.fields : {}) as Args;
+      const f = objectArg(args.fields) ?? {};
       const verb = /^closed$/i.test(str(f.Status)) ? 'Close' : 'Change';
-      // 23 Nov 2026: append adds an entry below what a field holds and never replaces it.
-      const ap = args.append && typeof args.append === 'object' ? (args.append as Args) : null;
-      const adds = ap
-        ? Object.entries(ap).map(([k, v]) => `${k} gains, below everything it holds now (which stays word for word): ${shown(v, 3000)}`).join('; ')
-        : '';
       const set = Object.keys(f).length ? `Fields set: ${clip(fieldChanges(l ? l.fields : null, f), 2400)}.` : '';
-      return `${verb} ${loopLine(l, str(args.natural_id) || str(args.id))}. ${[set, adds ? `Adds: ${adds}.` : '', closeLine(args)].filter(Boolean).join(' ')}`;
+      return `${verb} ${loopLine(l, str(args.natural_id) || str(args.id))}. ${updateView(args, set)}`;
     }
     case 'update_records': {
       const list = Array.isArray(args.natural_ids) ? (args.natural_ids as unknown[]).map(String) : [];
       const lines = await Promise.all(list.slice(0, 25).map(async (id) => loopLine(await loopRow({ natural_id: id }), id)));
-      const f = (args.fields && typeof args.fields === 'object' ? args.fields : {}) as Args;
-      const ap = args.append && typeof args.append === 'object' ? (args.append as Args) : null;
-      const adds = ap ? Object.entries(ap).map(([k, v]) => `${k} gains, below everything it holds now (which stays word for word): ${shown(v, 3000)}`).join('; ') : '';
+      const f = objectArg(args.fields) ?? {};
       const set = Object.keys(f).length ? `Fields set on each: ${clip(JSON.stringify(f), 2400)}.` : '';
-      return `Make the same change on ${list.length} loops: ${lines.join('; ')}. ${[set, adds ? `Adds to each: ${adds}.` : '', closeLine(args)].filter(Boolean).join(' ')}`;
+      return `Make the same change on ${list.length} loops: ${lines.join('; ')}. ${updateView(args, set)}`;
     }
     case 'create_record': {
       if (args.kind !== 'loops') return null;
@@ -610,6 +633,7 @@ Rules:
 - Short directive relays (13 Dec 2026, Destiny, DW-1796223054867-DTDL, INC-BAYS.AGENT-259; Jason in C0ASMPYQLG3 1797177880.060689: a simple SOP-aligned note with no watch or reminder must not be blocked): when the message asks the assistant to pass one short directive to a named person, a DM to that person that carries the directive and the identifiers the ask or an SOP names (a Sheet id, a loop id, a rule) matches. It may be reworded or shortened, and it may name the place or account an SOP or loop record the ask points at (for example the Pilot 1 folder or the BHA account for a Sheet) without that being an added fact. A DM with empty text is still a miss. It is a miss only when it adds a deadline, a reminder, a watch or an ask of the person that nothing supports, or drops or changes the directive.
 - Governance relays (13 Dec 2026, Destiny, LOOP-1797092084100-HDVR; Jason: governance nudges to Destiny must not be refused for wording): a nudge to Destiny (U0AEW3TBYH1) that passes on a decision Jason made, tagged [GOVERNANCE], [STAGE_1] or [MEDIA_TWIN] or plainly such a relay, matches when it keeps the decision, the option chosen (A or B) and the doctrine constraints the ask states. It may be reworded, shortened, reordered or put in the assistant's own words, and it does not have to be a near-exact copy of the ask. It is a miss only when it adds a fact or a hold the ask, the thread and the listed records do not support, or drops or changes the decision or the option. A fact that conflicts with a listed record (for example a channel recorded as live that the message says is held) is a miss.
 - Nudge lane close-outs (13 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1797173810.756589: Genie must stop bouncing off the intent layer): when Jason or Destiny asked, or the thread shows they asked, for a DM to Destiny or a note on the nudge lane loop LOOP-1796999749131-8KZ0 that closes out the lane's open steps (the nudge_sweep_pass schema in SOP f3b947b3, its test, the DM and note templates), that DM or note matches when it keeps the owner and steps the thread assigned. It may add readings the assistant took itself from live records in that run (the newest nudge_sweep_pass event id and time, its window, hour, kill-switch state, cap and counts, held nudges and their guardrail reason): such a reading is a fact newer than the thread, so it is "not shown to the check" and is not a miss on its own. It is a miss only when a reading conflicts with a record shown to you, or the text takes on a step for Destiny, changes an owner or invents a decision.
+- Blocker notes on P1 loops (22 Dec 2026, Jason in C0ASMPYQLG3 1797908866.543339: "fix or clear that path so Genie and builders can write blockers on these P1 loops"): when the message says, or the thread shows Jason or Destiny said, that open items must be closed, blocked or re-dated on their loops, the assistant recording that an item is still open is a match and is not "work the message puts on a person", even when the message puts the item itself on a builder. It may write only the blocker fields (Blocked By, Blocked Tag, Blocked Why, Unblock Date) or a dated decision_log entry, on a loop that carries the item, naming what is missing, who owes it, the date missed and what it stops. A loop the message does not name is still the right loop when its title or log carries that item. It is a miss when the note states the builder's own value, measurement, rating or evidence as settled where no listed record holds it, calls an item done, sets a date as agreed that nobody named (a date marked proposed is not that), changes status or owner, or conflicts with a listed record.
 - Self-healing activation log (12 Dec 2026, Jason in #workflow-logs-kavin 1797034841.479829: "Genie can write the VR1E activation log within the lanes we've declared as builder-autonomous, with clear constraints on what it may write"): when Jason or Destiny asked, or the thread shows they asked, for activation entries on LOOP-1796928360553-VR1E for self-healing lane A, B or C, the assistant writing those entries is a match and is not "work the message puts on a person", even when the message also told Destiny to do the activation. It may write only status (enabled or disabled, with a reason when disabled), scope, activation time, first real runs and anomalies, and evidence links, added to VR1E without removing text already there. Any other field or loop, any change to lane D (drain and hardware fixes) or lane E (the charge gate, buyer intake, payment, P1 gating), and any switching of a lane on or off by the assistant, stays a miss.
 - A line of references at the end of a message ("refs", "references", record ids such as IC-, NUD-, LOOP-, EV-, DW-, INC-, audit numbers) points at records. It is metadata, not a claim to prove: an id not shown to you is "not shown to the check" and is not a miss on its own. It is a miss only when the message describes that record as something the records shown to you contradict.
 - SOP edits: the change must be the one the message asked for.

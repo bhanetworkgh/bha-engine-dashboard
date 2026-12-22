@@ -199,5 +199,16 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
     assert.deepEqual(ic.p1LoopIdFrom('nudge', ctx), { id: 'LOOP-1797781990673-V8DL', where: 'thread' }); ok('the thread id is found and labelled');
     assert.equal(ic.p1LoopIdFrom('nudge', '- Bays or another bot: LOOP-1797000000000-BOT1'), null); ok('no person id gives null');
   }
+  {
+    // 22 Dec 2026, IC-1797908653143-AA6C: the check must always see the change it judges.
+    const note = { decision_log: ['2026-12-22 (Genie, per Jason): Blocker: US fan not chosen.'] };
+    assert.deepEqual(ic.objectArg(JSON.stringify(note)), note); ok('an append sent as JSON text is read as the writer reads it');
+    assert.equal(ic.objectArg('{broken'), null); assert.equal(ic.objectArg('[1]'), null); ok('text that is not a JSON object is not an object argument');
+    const asText = ic.updateView({ kind: 'loops', append: JSON.stringify(note) }, '');
+    assert.match(asText, /US fan not chosen/); assert.equal(asText, ic.updateView({ kind: 'loops', append: note }, '')); ok('a note sent as text is shown to the check the same as one sent as an object');
+    assert.match(ic.updateView({ replace: { What: [{ find: 'old owner', with: 'new owner' }] } }, ''), /in What.*old owner.*new owner/); ok('an exact replace is shown to the check');
+    assert.match(ic.updateView({ kind: 'loops', natural_id: 'LOOP-1-AAAA', append: '{broken' }, ''), /could not be read.*broken/); ok('a change that cannot be read is said to be unreadable, never shown blank');
+    assert.match(ic.SYSTEM, /Blocker notes on P1 loops/); assert.match(ic.SYSTEM, /Blocked By, Blocked Tag, Blocked Why, Unblock Date/); assert.match(ic.SYSTEM, /calls an item done/); ok('the blocker rule and its limits are in the check');
+  }
   console.log(`intent-check: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

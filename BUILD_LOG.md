@@ -18326,6 +18326,14 @@ Fix:        `list_closed_loop_followups` (read) and `clear_closed_loop_followups
 Decision:   The class is the permission, so an agent may run it for whoever asks; the asker is recorded. Nothing outside the class is touched.
 Proof:      npm run test:closed-loop-followups (3 checks, pure). Production proof owed: one real clear after deploy, and Genie's tool refresh (10 minutes).
 
+## 2026-12-22 — Intent check: blocker notes on P1 loops
+
+Intent:    Jason (C0ASMPYQLG3 1797908866.543339): fix the path that refused a P1 blocker note (IC-1797908653143-AA6C)
+           and log the rule. The note's `append` came as JSON text, which the writer reads and the check did not.
+Files:     server/src/intentCheck.ts, server/test/intent-check.test.cjs, CLAUDE.md
+Checked:   typecheck; test:intent-check (104), intent-miss, intent-heal, multi-loop-write, genie-builder-v15, nudge-guard.
+Related:   genie PR 134 sends object arguments as objects.
+
 ## 2026-12-22 — RXRS: the milestone date engine and the P1 milestone rule (Destiny)
 
 Intent:     Jason (C0ASMPYQLG3 1797908384.025509): read the P1 goals, propose dates for the gates and key loops, one owner, one date and a proof condition on each milestone, and refuse P1 loops with no milestone. Loop LOOP-1796928375588-RXRS, Genie Builder gate BG-1797927391686-6X6L (extend RXRS, PR 54).
