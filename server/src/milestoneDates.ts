@@ -14,6 +14,8 @@
  *     and 5 more when its lane is not one of North Star's top 3;
  *   - a loop never lands before an open loop its Blocked By names: the working day after it at the earliest;
  *   - a gate or milestone lands one working day after the last open loop it waits on;
+ *   - STAGE1_PASSED never lands sooner than a whole 28-day unattended window from today (Jason, 21 Nov, on TU4O). No
+ *     record holds when a window started, so a rack part way through one can be earlier: its owner says so;
  *   - CHARGE_GATE_OPEN never lands before STAGE1_PASSED while that is open: buyers are charged after Stage 1.
  */
 import * as board from './incomeBoard';
@@ -21,7 +23,7 @@ import * as laneRanking from './laneRanking';
 import * as ms from './milestones';
 import { query } from './pg';
 
-export const RULE = { in_progress_days: 5, open_days: 10, off_top_lanes_days: 5, gate_buffer_days: 1, top_lanes: 3 } as const;
+export const RULE = { in_progress_days: 5, open_days: 10, off_top_lanes_days: 5, gate_buffer_days: 1, top_lanes: 3, stage1_window_days: 28 } as const;
 const LOOP_RE = /LOOP-\d{10,}-[A-Z0-9]{4}/g;
 
 export interface LoopFacts { loop_id: string; status: string | null; due: string | null; lane: string | null; owner: string | null; what: string; blocked_by: string[] }
@@ -36,6 +38,13 @@ export function addWorkingDays(day: string, n: number): string {
     d.setUTCDate(d.getUTCDate() + 1);
     if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) left--;
   }
+  return iso(d);
+}
+
+/** Pure: the earliest day a whole Stage 1 window started today could end, in calendar days. */
+export function stage1Floor(today: string): string {
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + RULE.stage1_window_days);
   return iso(d);
 }
 
@@ -68,12 +77,12 @@ export function loopDay(id: string, loops: Map<string, LoopFacts>, topLanes: rea
 }
 
 /** Pure: the date for a goal that waits on several loops. No open loop is no date: there is nothing to work it out from. */
-export function goalDay(ids: string[], loops: Map<string, LoopFacts>, topLanes: readonly string[], today: string, notBefore: string | null = null): { proposed_date: string | null; basis: Basis[]; why: string } {
+export function goalDay(ids: string[], loops: Map<string, LoopFacts>, topLanes: readonly string[], today: string, notBefore: string | null = null, notBeforeWhy = 'held to the STAGE1_PASSED date: it cannot come first'): { proposed_date: string | null; basis: Basis[]; why: string } {
   const open = ids.filter((id) => { const l = loops.get(id); return !l || isOpen(l); });
   const basis = open.map((id) => loopDay(id, loops, topLanes, today)).sort((a, b) => b.day.localeCompare(a.day));
   if (!basis.length) return { proposed_date: null, basis, why: ids.length ? 'every linked loop is Closed: check the proof condition rather than set a date' : 'no loop is linked, so there is nothing to work a date out from' };
   const own = addWorkingDays(basis[0].day, RULE.gate_buffer_days);
-  if (notBefore && notBefore > own) return { proposed_date: notBefore, basis, why: 'held to the STAGE1_PASSED date: it cannot come first' };
+  if (notBefore && notBefore > own) return { proposed_date: notBefore, basis, why: notBeforeWhy };
   return { proposed_date: own, basis, why: `one working day after ${basis[0].loop_id}, the last open loop it waits on` };
 }
 
@@ -119,7 +128,9 @@ export async function propose(a: { loop_ids?: string[] } = {}, now = new Date())
     const g = b.gates.find((x) => x.id === id);
     const m = gateMs(id);
     if (g && !g.open) return { gate_id: id, open: false, milestone: brief(m), proposed_date: null, basis: [], why: 'the gate is true on the records' };
-    const p = goalDay(loopsOf(id), facts, topLanes, today, id === 'CHARGE_GATE_OPEN' ? stage1 : null);
+    const p = id === 'STAGE1_PASSED'
+      ? goalDay(loopsOf(id), facts, topLanes, today, stage1Floor(today), `Stage 1 is a ${RULE.stage1_window_days}-day unattended window and none is recorded as started: a whole one from today. If one is already running, its owner gives the earlier date`)
+      : goalDay(loopsOf(id), facts, topLanes, today, stage1);
     if (id === 'STAGE1_PASSED') stage1 = p.proposed_date;
     return { gate_id: id, open: true, milestone: brief(m), current_date: g?.target_date ?? null, ...p };
   });
