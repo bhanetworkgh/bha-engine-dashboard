@@ -5,6 +5,11 @@
  * decided once (unique proposal_id); the same decision again returns the row held. Append-only except for one column,
  * record_build_outcome_id, set once when the answer is written back to the build gate (./buildOutcome.ts).
  * SIT-SELF-002's proposal hit-rate (accept + modify share of decided proposals, per UTC week) reads this table.
+ *
+ * 22 Dec 2026 (LOOP-1796547652988-N9UF, migration 256): a decision made before the store existed carries `decided_at`, when
+ * the person decided, and `source_link`, their own message; the week it counts in is decided_at, else created_at. A row
+ * without them was decided when it was written. si_proposals (append-only) holds each proposal put to a person; one with no
+ * si_decisions row is `awaiting`: named on the read, never counted as decided and never given an answer nobody gave.
  */
 import { randomUUID } from 'node:crypto';
 import { query, type Queryable } from '../pg';
@@ -56,10 +61,12 @@ export interface DecisionRow extends Decision {
   decision_id: string;
   record_build_outcome_id: string | null;
   created_at: string;
+  decided_at?: string | null;
+  source_link?: string | null;
 }
 export type Recorded = { ok: true; written: boolean; duplicate: boolean; row: DecisionRow } | { ok: false; reason: string; message: string; row?: DecisionRow };
 
-const COLS = 'decision_id, proposal_id, asker_slack_id, thread_ts, action, why, before_text, after_text, record_build_outcome_id, created_at';
+const COLS = 'decision_id, proposal_id, asker_slack_id, thread_ts, action, why, before_text, after_text, record_build_outcome_id, created_at, decided_at, source_link';
 
 export async function get(proposal_id: string, db: Queryable = { query } as Queryable): Promise<DecisionRow | null> {
   const r = await db.query<DecisionRow>(`SELECT ${COLS} FROM si_decisions WHERE proposal_id = $1`, [proposal_id]);
@@ -95,24 +102,27 @@ export async function list(o: { proposal_id?: string | null; action?: string | n
   if (o.proposal_id) { p.push(o.proposal_id); where.push(`proposal_id = $${p.length}`); }
   if (o.action) { p.push(o.action); where.push(`action = $${p.length}`); }
   p.push(Math.min(Math.max(Math.floor(o.limit || 20), 1), 100));
-  const r = await db.query<DecisionRow>(`SELECT ${COLS} FROM si_decisions ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC LIMIT $${p.length}`, p);
+  const r = await db.query<DecisionRow>(`SELECT ${COLS} FROM si_decisions ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY COALESCE(decided_at, created_at) DESC, proposal_id LIMIT $${p.length}`, p);
   return { ok: true, returned: r.rows.length, decisions: r.rows };
 }
 
-export interface WeekRate { week: string; decided: number; accepted: number; modified: number; rejected: number; hit_rate: number | null }
+export interface WeekRate { week: string; decided: number; accepted: number; modified: number; rejected: number; hit_rate: number | null; changed_rate: number | null }
 
-/** Pure. Hit-rate = (accept + modify) / decided, per UTC week starting Monday; null for a week with nothing decided. */
-export function hitRate(rows: Array<{ action: string; created_at: string | Date }>): { weeks: WeekRate[]; overall: WeekRate } {
+/**
+ * Pure. Hit-rate = (accept + modify) / decided; changed rate = modify / (accept + modify), the share of accepted proposals
+ * the person edited. Per UTC week starting Monday, by when it was decided; null where there is nothing to divide by.
+ */
+export function hitRate(rows: Array<{ action: string; created_at: string | Date; decided_at?: string | Date | null }>): { weeks: WeekRate[]; overall: WeekRate } {
   const mondayOf = (t: string | Date) => {
     const d = new Date(t);
     const day = (d.getUTCDay() + 6) % 7;
     return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day)).toISOString().slice(0, 10);
   };
-  const make = (week: string): WeekRate => ({ week, decided: 0, accepted: 0, modified: 0, rejected: 0, hit_rate: null });
+  const make = (week: string): WeekRate => ({ week, decided: 0, accepted: 0, modified: 0, rejected: 0, hit_rate: null, changed_rate: null });
   const by = new Map<string, WeekRate>();
   const overall = make('all');
   for (const r of rows) {
-    const w = mondayOf(r.created_at);
+    const w = mondayOf(r.decided_at ?? r.created_at);
     const slot = by.get(w) ?? make(w);
     by.set(w, slot);
     for (const t of [slot, overall]) {
@@ -122,11 +132,21 @@ export function hitRate(rows: Array<{ action: string; created_at: string | Date 
       else if (r.action === 'reject') t.rejected += 1;
     }
   }
-  const fin = (t: WeekRate) => ({ ...t, hit_rate: t.decided ? Math.round(((t.accepted + t.modified) / t.decided) * 1000) / 1000 : null });
+  const fin = (t: WeekRate) => ({ ...t, hit_rate: t.decided ? Math.round(((t.accepted + t.modified) / t.decided) * 1000) / 1000 : null, changed_rate: t.accepted + t.modified ? Math.round((t.modified / (t.accepted + t.modified)) * 1000) / 1000 : null });
   return { weeks: [...by.values()].sort((a, b) => a.week.localeCompare(b.week)).map(fin), overall: fin(overall) };
 }
 
+export interface Awaiting { proposal_id: string; target_record_id: string | null; lane: string | null; decider_slack_id: string | null; proposed_at: string; source_link: string | null; note: string | null }
+
+/** Remembers a proposal once it has been put to a person, so one nobody answers is named. Again is a no-op. */
+export async function propose(p: { proposal_id: string; decider_slack_id: string; source_link?: string | null }, db: Queryable = { query } as Queryable): Promise<void> {
+  await db.query(`INSERT INTO si_proposals (proposal_id, decider_slack_id, source_link) VALUES ($1,$2,$3) ON CONFLICT (proposal_id) DO NOTHING`, [p.proposal_id, p.decider_slack_id, p.source_link ?? null]);
+}
+
 export async function readHitRate(db: Queryable = { query } as Queryable) {
-  const r = await db.query<{ action: string; created_at: string }>(`SELECT action, created_at FROM si_decisions`);
-  return { ok: true, ...hitRate(r.rows) };
+  const r = await db.query<{ action: string; created_at: string; decided_at: string | null }>(`SELECT action, created_at, decided_at FROM si_decisions`);
+  const w = await db.query<Awaiting>(
+    `SELECT p.proposal_id, p.target_record_id, p.lane, p.decider_slack_id, p.proposed_at, p.source_link, p.note FROM si_proposals p
+      WHERE NOT EXISTS (SELECT 1 FROM si_decisions d WHERE d.proposal_id = p.proposal_id) ORDER BY p.proposed_at, p.proposal_id`);
+  return { ok: true, ...hitRate(r.rows), awaiting: w.rows };
 }

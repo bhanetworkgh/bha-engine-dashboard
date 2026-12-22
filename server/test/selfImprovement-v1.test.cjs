@@ -210,7 +210,13 @@ function fakeDb() {
     assert.deepEqual(h.weeks.map((w) => [w.week, w.decided, w.hit_rate]), [['2026-12-14', 3, 0.667], ['2026-12-21', 1, 0]]);
     assert.equal(h.overall.decided, 4); assert.equal(h.overall.hit_rate, 0.5);
     assert.equal(store.hitRate([]).overall.hit_rate, null);
-    ok('hit-rate: accept + modify share per UTC week (Monday), null when nothing was decided');
+    // a decision made before the store existed counts in the week it was made, not the week it was loaded (N9UF)
+    const back = store.hitRate([
+      { action: 'accept', created_at: '2026-12-22T19:00:00Z', decided_at: '2026-12-05T18:08:07Z' }, { action: 'modify', created_at: '2026-12-22T19:00:00Z', decided_at: '2026-12-05T18:08:07Z' },
+      { action: 'accept', created_at: '2026-12-22T17:16:55Z', decided_at: null },
+    ]);
+    assert.deepEqual(back.weeks.map((w) => [w.week, w.decided, w.hit_rate, w.changed_rate]), [['2026-11-30', 2, 1, 0.5], ['2026-12-21', 1, 1, 0]]);
+    ok('hit-rate: accept + modify share per UTC week (Monday), null when nothing was decided; a backfilled decision counts in the week it was made');
   }
   console.log(`\n${n} checks passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -19,12 +19,12 @@ const sv = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0,
 
 export const readSiDecisions: ToolDefinition = {
   name: 'read_si_decisions',
-  description: 'The Self-Improvement Twin decision store: every accept, reject or modify on a Self-Improvement proposal with its why, newest first, and the proposal hit-rate (accept + modify share of decided proposals, per UTC week) that SIT-SELF-002 reads. Filter by proposal_id or action. Read only.',
+  description: 'The Self-Improvement Twin decision store: every accept, reject or modify on a Self-Improvement proposal with its why, newest first, and the proposal hit-rate (accept + modify share of decided proposals, per UTC week it was decided) and changed rate (modify share of those accepted) that SIT-SELF-002 reads. awaiting names every proposal put to a person that has no decision yet: never count one as accepted. decided_at and source_link, where present, are when and where the person decided, for a decision made before the store existed. Filter by proposal_id or action. Read only.',
   inputSchema: { type: 'object', properties: { proposal_id: { type: 'string' }, action: { type: 'string', enum: [...store.ACTIONS] }, limit: { type: 'number' } }, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read Self-Improvement decisions' },
   handler: async (args) => {
     const [l, h] = await Promise.all([store.list({ proposal_id: sv(args.proposal_id, 80) || null, action: sv(args.action, 10) || null, limit: Number(args.limit) || 20 }), store.readHitRate()]);
-    return { ...l, hit_rate: { weeks: h.weeks, overall: h.overall } };
+    return { ...l, hit_rate: { weeks: h.weeks, overall: h.overall }, awaiting: h.awaiting };
   },
 };
 
@@ -91,8 +91,11 @@ export const postSiProposalCard: ToolDefinition = {
     if (!/^[CG][A-Z0-9]{8,}$/.test(p.channel_id) || !/^\d+\.\d+$/.test(p.thread_ts)) return refuse('bad_thread', 'channel_id (C... or G...) and thread_ts (1234567890.123456) are required: the card goes in the asker\'s thread.');
     if (dry) { await auditClose(audit, { outcome: 'dry_run', detail: p.proposal_id }); return { ok: true, dry_run: true, card: card.buildCard(p), audit_id: audit }; }
     const r = await card.post(p, (m, b) => slack.botCall(m, b) as Promise<{ ok?: boolean; error?: string; ts?: string }>);
+    // The card is out either way; a proposal the store could not remember is said, never swallowed.
+    let registered = false;
+    if (r.ok) try { await store.propose({ proposal_id: p.proposal_id, decider_slack_id: p.asker_slack_id, source_link: r.ts ? `https://bayshorizonnetwork.slack.com/archives/${p.channel_id}/p${r.ts.replace('.', '')}` : null }); registered = true; } catch (e) { console.error('[si] proposal not registered', p.proposal_id, e); }
     await auditClose(audit, { outcome: r.ok ? 'created' : 'refused', detail: r.ok ? `ts ${r.ts}` : r.reason, natural_id: p.proposal_id });
-    return { ...r, audit_id: audit };
+    return { ...r, registered, audit_id: audit };
   },
 };
 

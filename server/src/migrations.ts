@@ -6584,6 +6584,58 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_watch_penalties ADD CONSTRAINT engine_watch_penalties_override_by_check CHECK (override_by IS NULL OR override_by IN ('U0AEW3TBYH1','U0A9V97949F','engine'))`,
     ],
   },
+  {
+    // 22 Dec 2026, Destiny (Jason in C0ASMPYQLG3 1797785861.572699; LOOP-1796547652988-N9UF, SIT-SELF-002's done test). Jason
+    // triaged Genie's six proposals on 5 Dec, before si_decisions existed: five "accepted as a proposal", done tests as
+    // written, and DQ1P "decision-required by me". Each accept is loaded on the day he gave it, with his message as its
+    // source and no why, because he gave none; before_text is Genie's own draft. DQ1P gets no decision row: it is awaiting.
+    id: 256,
+    name: 'si_decisions: when and where a person decided; si_proposals: what still waits; the six 5 Dec proposals (N9UF)',
+    statements: [
+      `ALTER TABLE si_decisions ADD COLUMN IF NOT EXISTS decided_at timestamptz`,
+      `ALTER TABLE si_decisions ADD COLUMN IF NOT EXISTS source_link text`,
+      `ALTER TABLE si_decisions DROP CONSTRAINT IF EXISTS si_decisions_backdate_has_source`,
+      `ALTER TABLE si_decisions ADD CONSTRAINT si_decisions_backdate_has_source CHECK (decided_at IS NULL OR (source_link IS NOT NULL AND decided_at <= created_at))`,
+      `CREATE OR REPLACE FUNCTION si_decisions_guard() RETURNS trigger AS $$
+       BEGIN
+         IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'si_decisions is append-only'; END IF;
+         IF OLD.record_build_outcome_id IS NULL
+            AND (NEW.decision_id, NEW.proposal_id, NEW.asker_slack_id, NEW.thread_ts, NEW.action, NEW.why, NEW.before_text, NEW.after_text, NEW.created_at, NEW.decided_at, NEW.source_link)
+                IS NOT DISTINCT FROM (OLD.decision_id, OLD.proposal_id, OLD.asker_slack_id, OLD.thread_ts, OLD.action, OLD.why, OLD.before_text, OLD.after_text, OLD.created_at, OLD.decided_at, OLD.source_link)
+         THEN RETURN NEW; END IF;
+         RAISE EXCEPTION 'si_decisions is append-only';
+       END; $$ LANGUAGE plpgsql`,
+      `CREATE TABLE IF NOT EXISTS si_proposals (
+         proposal_id       text PRIMARY KEY,
+         target_record_id  text,
+         lane              text,
+         decider_slack_id  text,
+         proposed_at       timestamptz NOT NULL DEFAULT now(),
+         source_link       text,
+         note              text,
+         created_at        timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE OR REPLACE FUNCTION si_proposals_guard() RETURNS trigger AS $$
+       BEGIN RAISE EXCEPTION 'si_proposals is append-only'; END; $$ LANGUAGE plpgsql`,
+      `DROP TRIGGER IF EXISTS si_proposals_no_change ON si_proposals`,
+      `CREATE TRIGGER si_proposals_no_change BEFORE UPDATE OR DELETE ON si_proposals FOR EACH ROW EXECUTE FUNCTION si_proposals_guard()`,
+      `INSERT INTO si_proposals (proposal_id, target_record_id, lane, decider_slack_id, proposed_at, source_link, note)
+       VALUES ('OVYI', 'LOOP-1796486673079-OVYI', 'GENIE', 'U0A9V97949F', '2026-12-05T18:06:14Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796493974806449?thread_ts=1796490271.605749', NULL),
+              ('ZDF5', 'LOOP-1796484586788-ZDF5', 'CST', 'U0A9V97949F', '2026-12-05T18:06:14Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796493974806449?thread_ts=1796490271.605749', NULL),
+              ('70X6', 'LOOP-1796491309878-70X6', 'MEDIA', 'U0A9V97949F', '2026-12-05T18:06:14Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796493974806449?thread_ts=1796490271.605749', NULL),
+              ('DQ1P', 'DW-1793247577778-DQ1P', 'CST', 'U0A9V97949F', '2026-12-05T18:06:14Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796493974806449?thread_ts=1796490271.605749', 'Jason, 5 Dec 2026: "Status: decision-required by me. Keep this proposal open and do not attempt to fabricate the offer_approved record."'),
+              ('2JA5', 'DW-1796484734085-2JA5', 'CAPITAL', 'U0A9V97949F', '2026-12-05T18:06:14Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796493974806449?thread_ts=1796490271.605749', NULL),
+              ('WFJO', 'LOOP-1791748310785-WFJO', 'CAPITAL', 'U0A9V97949F', '2026-12-05T18:06:14Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796493974806449?thread_ts=1796490271.605749', NULL)
+       ON CONFLICT (proposal_id) DO NOTHING`,
+      `INSERT INTO si_decisions (decision_id, proposal_id, asker_slack_id, thread_ts, action, before_text, decided_at, source_link)
+       VALUES (gen_random_uuid(), 'OVYI', 'U0A9V97949F', '1796490271.605749', 'accept', 'Slack trigger is not P1-ready. Done test: an app_mention from a non-blocklisted channel triggers, and one from a blocklisted channel is refused, each with evidence ids. Severity P1-blocker.', '2026-12-05T18:08:07Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796494087182689?thread_ts=1796490271.605749'),
+              (gen_random_uuid(), 'ZDF5', 'U0A9V97949F', '1796490271.605749', 'accept', 'v1 CST shippable is still gated. Done test: a machine-readable count showing 5 real calls over 7 days, each with an acknowledged hand-off. Severity P1-blocker.', '2026-12-05T18:08:07Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796494087182689?thread_ts=1796490271.605749'),
+              (gen_random_uuid(), '70X6', 'U0A9V97949F', '1796490271.605749', 'accept', 'the read-only BEFG row guard is not built. Done test: guard location, first-failure list over current BEFG rows, and a dated backfill schedule. Severity P1-risk.', '2026-12-05T18:08:07Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796494087182689?thread_ts=1796490271.605749'),
+              (gen_random_uuid(), '2JA5', 'U0A9V97949F', '1796490271.605749', 'accept', 'Intake 2 has no dated next action. Done test: a dated next action and a named Client 2 offer step. Severity P1-risk.', '2026-12-05T18:08:07Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796494087182689?thread_ts=1796490271.605749'),
+              (gen_random_uuid(), 'WFJO', 'U0A9V97949F', '1796490271.605749', 'accept', 'the per-rack cost view has no single auditable total. Done test: one view with a per-rack USD total and its inputs. Severity P1-risk.', '2026-12-05T18:08:07Z', 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1796494087182689?thread_ts=1796490271.605749')
+       ON CONFLICT (proposal_id) DO NOTHING`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
