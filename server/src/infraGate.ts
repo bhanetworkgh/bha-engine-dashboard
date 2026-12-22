@@ -1,0 +1,24 @@
+import * as engineEvents from './engineEvents';
+import * as infraEvidence from './infraEvidence';
+import { MirrorError } from './mirror';
+
+/**
+ * SOP 56c788ee on every door: an infrastructure close with no engine-readable row is refused, or in the warn week lands
+ * with the warning on the loop and one event. A close that passes gets the rows read written on the loop.
+ */
+export async function infraGate(via: string, before: Record<string, unknown> | null, fields: Record<string, unknown>, id: string): Promise<{ fields: Record<string, unknown>; warning?: string }> {
+  const v = await infraEvidence.judge(before, fields);
+  if (!v.applies) return { fields };
+  if (!v.ok) {
+    await engineEvents.record({
+      event_type: v.mode === 'refuse' ? 'infra_close_refused' : 'infra_close_warned',
+      subject_id: id,
+      lane: String(fields.lane_tag ?? (before ?? {}).lane_tag ?? '') || null,
+      actor: 'engine',
+      detail: { sop: infraEvidence.SOP, via, missing: v.missing },
+      dedupe_key: `infra_close:${v.mode}:${id}:${new Date().toISOString().slice(0, 13)}`,
+    }).catch((e) => console.error(`[infraEvidence] event not recorded: ${e instanceof Error ? e.message : String(e)}`));
+    if (v.mode === 'refuse') throw new MirrorError(`infra_evidence_missing: ${v.message}`, 422);
+  }
+  return { fields: infraEvidence.withLine(before, fields, v.line), ...(v.ok || !v.message ? {} : { warning: v.message }) };
+}

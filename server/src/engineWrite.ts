@@ -25,6 +25,7 @@ import * as confidenceScore from './confidenceScore';
 import * as decisionClose from './decisionClose';
 import * as engineEvents from './engineEvents';
 import * as loopCloseGuard from './loopCloseGuard';
+import { infraGate } from './infraGate';
 import { query } from './pg';
 import * as mirror from './mirror';
 import * as store from './store';
@@ -171,6 +172,9 @@ export async function postRecord(kind: mirror.MirrorKind, body: mirror.MirrorInp
       const loopId = typeof f.loop_id === 'string' ? f.loop_id : '';
       const heldRow = loopId ? (await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [loopId])).rows[0] : undefined;
       closeWarning = await closeGate(ctx, heldRow?.fields ?? null, f, loopId || 'new loop');
+      const infra = await infraGate(ctx.endpoint, heldRow?.fields ?? null, f, loopId || 'new loop');
+      if (infra.fields !== f) body = { ...body, fields: infra.fields };
+      closeWarning = [closeWarning, infra.warning].filter(Boolean).join(' ') || undefined;
     }
     const result = await mirror.upsert(kind, body, 'engine');
     if (edvuFlagged && result.inserted) void buildRecordGates.flaggedEvent(edvuFlagged, body.fields as Record<string, unknown>);
@@ -253,7 +257,11 @@ export async function patchRecord(
     let closeWarning: string | undefined;
     if (kind === 'loops' && 'Status' in fields) {
       const cur = await mirror.readRow('loops', rowId);
-      closeWarning = await closeGate(ctx, (cur?.fields ?? null) as Record<string, unknown> | null, fields, String(cur?.natural_id ?? rowId));
+      const before = (cur?.fields ?? null) as Record<string, unknown> | null;
+      closeWarning = await closeGate(ctx, before, fields, String(cur?.natural_id ?? rowId));
+      const infra = await infraGate(ctx.endpoint, before, fields, String(cur?.natural_id ?? rowId));
+      fields = infra.fields;
+      closeWarning = [closeWarning, infra.warning].filter(Boolean).join(' ') || undefined;
     }
     const r = await mirror.patchFields(kind, rowId, fields, 'engine');
     // Same as a POST: the row is stored, and this dates the status it was
