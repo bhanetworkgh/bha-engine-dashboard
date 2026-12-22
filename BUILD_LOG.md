@@ -18385,3 +18385,10 @@ Files:      server/src/watchPenalty.ts (`pendingFor`, `withdrawDayPenalties`, th
 Problem:    A doctrine penalty (share 1, SOP c704ed03) stayed pending with no expiry and took 100% off whichever log the owner submitted next, on any later day, and the thread line said "comes off your next log".
 Fix:        `pendingFor` matches a share-1 penalty only to a log submitted on the UTC day of the escalation. The sweep calls `withdrawDayPenalties`: a share-1 penalty still pending once that day has ended is overridden by `engine` with the reason and one `watch_penalty_overridden` event, so it can never attach later. Migration 253 lets `override_by` be `engine`. The thread line, watch history line and card flag now say "the miss day". The 10/25/50 ladder for non-doctrine watches is unchanged (still the next log).
 Proof:      npm run test:p1p2-doctrine-db (13 checks, local Postgres 16), test:watch-penalty, test:pay.
+
+## 2026-12-22 — The penalty's thread line says "the miss day" (Destiny; Genie's read of the deployed line)
+Intent:     Jason ruled (21 Dec) that every visible text of a P1/P2 doctrine penalty says "miss day", never "next log". PR 130 changed the history line and the card flag; Genie read the deployed thread line and found it said "comes off 2026-12-21, the day it escalated" without the words "miss day", and no test covered that line.
+Files:      server/src/watchPenalty.ts (the thread line is now the pure, exported threadLine), server/test/p1p2-doctrine.test.cjs (a doctrine line says "comes off the miss day, <date> (UTC)" and "nothing carries to a later day" and never "next log"; a ladder line keeps "next log" and never says "miss day"; runs in CI's unit job).
+Problem:    The thread line was an inline template inside judge(), so nothing could pin its wording.
+Fix:        Extracted it unchanged except for the words "the miss day" and "(UTC)".
+Decision:   No migration, no change to who is docked or when; wording only.

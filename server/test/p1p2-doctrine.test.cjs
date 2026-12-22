@@ -177,6 +177,13 @@ const p1Loop = { What: 'P1 relay board', lane_tag: 'VFARM_HARDWARE', Status: 'Op
   assert.equal(wp.takeOff(1, 0, 1).credited, 0); assert.equal(wp.takeOff(0.5, 0.5, 1).taken, 1);
   assert.match(wp.cardFlag({ watch_id: 'DW-1', share: 1, level: 1, penalty_id: 'WP-1' }), /100%.*P1\/P2 doctrine, the whole miss day only/);
   assert.match(wp.cardFlag({ watch_id: 'DW-1', share: 0.25, level: 2, penalty_id: 'WP-1' }), /25%.*escalation 2/);
+  // The thread line says "the miss day" for a doctrine penalty and never "next log"; the ladder keeps its own wording.
+  const tl = wp.threadLine({ owner: 'U1', finding: 'P1P2_SILENT_MISS', logCount: 2, doctrine: true, share: 1, escalatedAt: new Date('2026-12-21T14:45:29Z'), level: 1, id: 'WP-1' });
+  assert.match(tl, /comes off the miss day, 2026-12-21 \(UTC\)/);
+  assert.match(tl, /0% pay for that day only; nothing carries to a later day/);
+  assert.doesNotMatch(tl, /next log/);
+  const ladder = wp.threadLine({ owner: 'U1', finding: 'silent', logCount: 1, doctrine: false, share: 0.25, escalatedAt: new Date('2026-12-21T14:45:29Z'), level: 2, id: 'WP-2' });
+  assert.match(ladder, /of a day comes off your next log/); assert.doesNotMatch(ladder, /miss day/);
   assert.deepEqual([1, 2, 3, 4].map(wp.shareFor), [0.1, 0.25, 0.5, 0.5]);
   ok('watchPenalty: VFARM_HARDWARE is in scope, a P1/P2 penalty takes the whole day, 10/25/50 stays for the rest');
 
