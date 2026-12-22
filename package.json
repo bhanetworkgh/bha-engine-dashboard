@@ -227,6 +227,7 @@
     "test:milestones": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/milestones.test.cjs",
     "test:nudge-sweep": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudge-sweep.test.cjs",
     "test:genie-approval-close": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-approval-close.test.cjs",
+    "test:genie-approval-contract-db": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-approval-contract-db.test.cjs",
     "test:genie-approval-edit": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-approval-edit.test.cjs",
     "test:genie-popup-followup": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-popup-followup.test.cjs",
     "test:genie-popup-failed": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-popup-failed.test.cjs",

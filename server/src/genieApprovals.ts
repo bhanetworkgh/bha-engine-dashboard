@@ -37,7 +37,7 @@ import { closeRationaleCheck } from './writeGuards';
 import { governanceWhy } from './governanceWhy';
 
 export const APPROVERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
-export const APPROVAL_EVENTS = ['genie_approval_popup_failed', 'genie_approval_popup_followup', 'genie_approval_card_reposted', 'genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
+export const APPROVAL_EVENTS = ['genie_approval_popup_failed', 'genie_approval_popup_followup', 'genie_approval_card_reposted', 'genie_approval_reopened', 'genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
 
 /**
  * The build trail (19 Nov 2026, Genie rebuild 10.9): every Genie build is plan, decision, built, rating.
@@ -509,7 +509,7 @@ export async function decide(b: Row): Promise<Row> {
   const claimed = await query<Row>(
     `UPDATE engine_genie_approvals SET status = $2, decided_by = $3, decided_at = now(), choice = $4,
             plan = jsonb_set(COALESCE(plan, '{}'::jsonb), '{patterns_used}', $5::jsonb), decision_why = $6, run_params = $7::jsonb,
-            args = COALESCE($8::jsonb, args)
+            args = COALESCE($8::jsonb, args), approval_status = $2
       WHERE id = $1 AND status = 'pending' RETURNING *`,
     [id, status, who, choice, JSON.stringify(patternsUsed), why || null, simPlan ? JSON.stringify(simPlan) : null, closeArgs ? JSON.stringify(closeArgs) : null],
   );
@@ -523,6 +523,9 @@ export async function decide(b: Row): Promise<Row> {
     }
   }
   await log('genie_approval_decided', id, who, { decision: status, choice, server: row.server, tool: row.tool, summary: row.summary, edited: Array.isArray(row.edits) && (row.edits as unknown[]).length > 0, surface: row.surface ?? 'slack', self_approved: row.surface === 'chat' && who === row.requester, ...(simPlan ? { sim_params: simPlan.params, sim_runs: simPlan.runs.length } : {}), ...(closeAdded.length ? { close_rationale_from_approver: closeAdded } : {}), ...(row.requires_why ? { protected: true, held_because: row.held_because, why: why || null } : {}) });
+  // The contract's own event name, tied to the request id (22 Dec 2026, Jason in C0ASMPYQLG3 1797907688.206299). Not in
+  // APPROVAL_EVENTS: the Controls tab already shows this decision once, as genie_approval_decided.
+  await log('approval_decided', id, who, { decision: status, approval_status: status, decided_by: who, tool: row.tool, server: row.server, why: why || null, rationale_source: row.rationale_source ?? null, reapplied: Array.isArray(row.decisions) && (row.decisions as unknown[]).length > 0 });
   const thread = row.thread_ts ? `${String(row.channel_id)}:${String(row.thread_ts)}` : null;
   // With a gate, the gate's choice is the trust vote; without one (a request from before 2 Dec 2026), the old votes.
   if (!gateAnswer) for (const p of matched) {
@@ -651,6 +654,66 @@ export async function finish(b: Row): Promise<Row> {
   return { ok: true, rate_by: r.rows[0].requester ?? null, build_id };
 }
 
+/**
+ * Reopen a request that already ran, so it is approved again through the live card and pop-up (22 Dec 2026, Jason in
+ * C0ASMPYQLG3 1797907688.206299, GAP-1797795420388-JSRN). Destiny or Jason only. Same request, same id: the earlier decision
+ * moves into `decisions`, the request goes back to pending for 24 hours, a reason is required, and Genie posts a fresh card.
+ * Approves nothing. The approved call runs again after the click, so only a dashboard update_decision_watch is reopened: run
+ * twice with the same values, it changes nothing the second time. `rationale_from` copies that watch's North Star
+ * rationale (ns_refs) onto the request, word for word. A card that cannot be posted puts the request back as it was.
+ */
+export const REOPENABLE = new Set(['dashboard:update_decision_watch']);
+
+export async function reopen(b: Row): Promise<Row> {
+  const id = str(b.id, 60);
+  const who = str(b.requester, 40);
+  const reason = str(b.reason, 2000);
+  const from = str(b.rationale_from, 60);
+  const dry = b.dry_run === true;
+  if (!APPROVERS.has(who)) return { ok: false, reason: 'not_permitted', message: 'Only Destiny or Jason can reopen an approval. Nothing was changed.' };
+  if (reason.length < MIN_WHY) return { ok: false, reason: 'reason_required', message: `Say why it is reopened, in ${MIN_WHY} characters or more. Nothing was changed.` };
+  const r = await query<Row>(`SELECT * FROM engine_genie_approvals WHERE id = $1`, [id]);
+  const row = r.rows[0];
+  if (!row) return { ok: false, reason: 'not_found', message: `No approval ${id}. Nothing was changed.` };
+  if (row.surface !== 'slack') return { ok: false, reason: 'not_slack', message: 'Only a request with a Slack card can be reopened. Nothing was changed.' };
+  if (!REOPENABLE.has(`${String(row.server)}:${String(row.tool)}`)) return { ok: false, reason: 'not_reopenable', message: `${String(row.tool)} would run a second time, so it is not reopened. Ask Genie for a new request. Nothing was changed.` };
+  if (row.status !== 'done') return { ok: false, reason: 'not_done', message: `${id} is ${String(row.status)}; only a request that was approved and ran can be reopened. Nothing was changed.` };
+  let rationale: string | null = null;
+  if (from) {
+    const w = await query<Row>(`SELECT ns_refs FROM engine_decision_watches WHERE watch_id = $1`, [from]);
+    if (!w.rows[0]) return { ok: false, reason: 'rationale_not_found', message: `No watch has the id "${from}". Nothing was changed.` };
+    rationale = String(w.rows[0].ns_refs ?? '').trim() || null;
+    if (!rationale) return { ok: false, reason: 'rationale_empty', message: `${from} holds no North Star rationale to copy. Nothing was changed.` };
+  }
+  if (dry) return { ok: true, dry_run: true, id, would: 'reopen the request, ask for a reason on approval and post a fresh card', rationale, rationale_source: from || null };
+  const earlier = { status: row.status, approval_status: row.approval_status, decided_by: row.decided_by, decided_at: row.decided_at, finished_at: row.finished_at, choice: row.choice, decision_why: row.decision_why, result: row.result, built: row.built, card_ts: row.card_ts, reopened_by: who, reopened_at: new Date().toISOString(), reopen_reason: reason };
+  const claimed = await query<Row>(
+    `UPDATE engine_genie_approvals SET status = 'pending', approval_status = NULL, decided_by = NULL, decided_at = NULL, finished_at = NULL, choice = NULL,
+            decision_why = NULL, consumed_at = NULL, result = NULL, error = NULL, built = NULL, requires_why = true,
+            held_because = $2, decisions = decisions || $3::jsonb, expires_at = now() + interval '24 hours',
+            rationale = COALESCE($4, rationale), rationale_source = COALESCE($5, rationale_source)
+      WHERE id = $1 AND status = 'done' RETURNING id`,
+    [id, 'This approval was reopened to be recorded again', JSON.stringify([earlier]), rationale, rationale ? from : null],
+  );
+  if (!claimed.rows[0]) return { ok: false, reason: 'not_done', message: 'Someone changed this a moment ago. Nothing was changed.' };
+  const thread = String(row.thread_ts ?? row.card_ts ?? '') || undefined;
+  const fresh = await genieSlack.repostApprovalCard({ id, server: String(row.server), tool: String(row.tool), args: row.args, requester: (row.requester as string | null) ?? null, plan: row.plan, channel: String(row.channel_id), ...(thread ? { thread_ts: thread } : {}), old_ts: (row.card_ts as string | null) ?? null });
+  if (!fresh.ok) {
+    await query(
+      `UPDATE engine_genie_approvals a SET status = $2, approval_status = $3, decided_by = $4, decided_at = $5, finished_at = $6, choice = $7, decision_why = $8,
+              consumed_at = $9, result = $10, error = $11, built = $12::jsonb, requires_why = $13, held_because = $14, decisions = $15::jsonb, expires_at = $16,
+              rationale = $17, rationale_source = $18
+        WHERE id = $1 AND status = 'pending'`,
+      [id, row.status, row.approval_status, row.decided_by, row.decided_at, row.finished_at, row.choice, row.decision_why, row.consumed_at, row.result, row.error, row.built == null ? null : JSON.stringify(row.built), row.requires_why, row.held_because, JSON.stringify(row.decisions ?? []), row.expires_at, row.rationale, row.rationale_source],
+    );
+    console.error(`[genie-approvals] ${id} not reopened, card not posted: ${fresh.error}`);
+    return { ok: false, reason: 'card_not_posted', message: `The fresh card could not be posted, so ${id} was put back as it was. ${fresh.error}`, raise: true };
+  }
+  await query(`UPDATE engine_genie_approvals SET card_ts = $2 WHERE id = $1`, [id, fresh.ts]);
+  await log('genie_approval_reopened', id, who, { reason, earlier_decided_by: row.decided_by, earlier_decided_at: row.decided_at, rationale_source: rationale ? from : null, card_ts: fresh.ts });
+  return { ok: true, id, status: 'pending', card: { channel_id: row.channel_id, card_ts: fresh.ts }, rationale_source: rationale ? from : null, message: `${id} is waiting for Destiny or Jason to press Approve on its fresh card and give a reason. Nothing is approved yet.` };
+}
+
 /** Where the rating message sits, so Genie can rewrite it once rated. */
 export async function setRateCard(b: Row): Promise<Row> {
   await query(`UPDATE engine_genie_approvals SET rate_ts = $2 WHERE id = $1`, [str(b.id, 60), str(b.rate_ts, 40) || null]);
@@ -714,7 +777,7 @@ export async function expire(): Promise<Row> {
 }
 
 export async function list(): Promise<Row[]> {
-  const r = await query<Row>(`SELECT id, server, tool, summary, channel_id, thread_ts, requester, status, decided_by, decided_at, result, error, created_at, finished_at,
+  const r = await query<Row>(`SELECT id, server, tool, summary, channel_id, thread_ts, requester, status, approval_status, decided_by, decided_at, result, error, created_at, finished_at,
             plan, choice, built, rating, rating_reason, rated_by, rated_at, surface
       FROM engine_genie_approvals ORDER BY created_at DESC LIMIT 100`);
   return r.rows;
