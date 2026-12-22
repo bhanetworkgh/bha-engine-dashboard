@@ -175,7 +175,7 @@ const p1Loop = { What: 'P1 relay board', lane_tag: 'VFARM_HARDWARE', Status: 'Op
   // watchPenalty: VFARM_HARDWARE is in scope; a P1/P2 penalty reads as the whole day; the ladder is untouched.
   assert.ok(wp.inScopeLane('VFARM_HARDWARE') && wp.inScopeLane('CST') && !wp.inScopeLane('CAPITAL') && !wp.inScopeLane('GENIE'));
   assert.equal(wp.takeOff(1, 0, 1).credited, 0); assert.equal(wp.takeOff(0.5, 0.5, 1).taken, 1);
-  assert.match(wp.cardFlag({ watch_id: 'DW-1', share: 1, level: 1, penalty_id: 'WP-1' }), /100%.*P1\/P2 doctrine, the whole day/);
+  assert.match(wp.cardFlag({ watch_id: 'DW-1', share: 1, level: 1, penalty_id: 'WP-1' }), /100%.*P1\/P2 doctrine, the whole miss day only/);
   assert.match(wp.cardFlag({ watch_id: 'DW-1', share: 0.25, level: 2, penalty_id: 'WP-1' }), /25%.*escalation 2/);
   assert.deepEqual([1, 2, 3, 4].map(wp.shareFor), [0.1, 0.25, 0.5, 0.5]);
   ok('watchPenalty: VFARM_HARDWARE is in scope, a P1/P2 penalty takes the whole day, 10/25/50 stays for the rest');
