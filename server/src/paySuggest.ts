@@ -835,7 +835,7 @@ export async function annotate(fields: Obj, db: Queryable = { query } as Queryab
   const trailFlag = builderTrail.cardFlag(fields);
   const flags1 = trailFlag ? [trailFlag, ...(flags0 ?? [])] : flags0;
   const flags = watch_penalty ? [String(watch_penalty.flag), ...(flags1 ?? [])] : flags1;
-  return { ...fields, 'Pay Suggestion': JSON.stringify({ ...base, flags, releases, ...(movement?.in_scope ? { p1_movement: { sop: p1move.MOVEMENT_RULE.sop, day: movement.day, events: movement.events, checked: movement.checked, no_movement: movement.applies, normal_suggestion_line: movement.applies ? sug?.line ?? null : undefined } } : {}), ...(watch_penalty ? { watch_penalty } : {}) }) };
+  return { ...fields, 'Pay Suggestion': JSON.stringify({ ...base, flags, releases, ...(movement?.in_scope ? { p1_movement: { sop: p1move.MOVEMENT_RULE.sop, day: movement.day, events: movement.events, ...(movement.not_counted.length ? { not_counted: movement.not_counted } : {}), checked: movement.checked, no_movement: movement.applies, normal_suggestion_line: movement.applies ? sug?.line ?? null : undefined } } : {}), ...(watch_penalty ? { watch_penalty } : {}) }) };
 }
 
 /** The suggestion a Codex row carries, or null. */
