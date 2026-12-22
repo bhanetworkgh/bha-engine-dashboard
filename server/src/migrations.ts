@@ -6576,6 +6576,14 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
         WHERE approval_status IS NULL AND decided_by IS NOT NULL AND status IN ('approved', 'done', 'failed', 'denied')`,
     ],
   },
+  {
+    id: 253,
+    name: 'watch penalties: the engine may withdraw a P1/P2 day penalty whose miss day has ended unlogged (Jason 21 Dec 2026, SOP c704ed03)',
+    statements: [
+      `ALTER TABLE engine_watch_penalties DROP CONSTRAINT IF EXISTS engine_watch_penalties_override_by_check`,
+      `ALTER TABLE engine_watch_penalties ADD CONSTRAINT engine_watch_penalties_override_by_check CHECK (override_by IS NULL OR override_by IN ('U0AEW3TBYH1','U0A9V97949F','engine'))`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

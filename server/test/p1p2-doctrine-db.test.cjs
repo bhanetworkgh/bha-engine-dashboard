@@ -167,22 +167,39 @@ const ts = (iso) => (new Date(iso).getTime() / 1000).toFixed(6);
     await query(`DELETE FROM engine_lane_profiles WHERE lane_id = 'GENIE' AND updated_by = 'test'`);
     ok('marking GENIE P1/P2 infra in lane metadata brings its P1 watch under the 0% rule (and nothing else does)');
 
-    // ---- cannot age out
+    // ---- attaches to the miss day only (Jason, 21 Dec 2026)
     const p = await pen('DW-TEST-P1P2-01');
     assert.equal(p.status, 'pending');
-    // The watch is closed afterwards, and 400 days pass: the penalty still stands and still takes the owner's next log.
     await query(`UPDATE engine_decision_watches SET status = 'cancelled', closed_at = now(), close_reason = 'closed later' WHERE watch_id = 'DW-TEST-P1P2-01'`);
-    const far = new Date(ESC.getTime() + 400 * 86_400_000);
-    const pending = await wp.pendingFor('UP1', far);
+    const sameDay = new Date(Date.UTC(ESC.getUTCFullYear(), ESC.getUTCMonth(), ESC.getUTCDate(), 0, 5));
+    const sameDayLate = new Date(Date.UTC(ESC.getUTCFullYear(), ESC.getUTCMonth(), ESC.getUTCDate(), 23, 59));
+    const nextDay = new Date(sameDayLate.getTime() + 120_000);
+    const pending = await wp.pendingFor('UP1', sameDay);
     assert.equal(pending.penalty_id, p.penalty_id); assert.equal(Number(pending.share), 1);
+    assert.equal((await wp.pendingFor('UP1', sameDayLate)).penalty_id, p.penalty_id);
     assert.deepEqual(wp.takeOff(1, 0, Number(pending.share)), { credited: 0, held: 0, taken: 1 });
+    assert.equal(await wp.pendingFor('UP1', nextDay), null);
+    assert.equal(await wp.pendingFor('UP1', new Date(ESC.getTime() + 400 * 86_400_000)), null);
+    // The ladder is unchanged: a 10% penalty still waits for the next log, on any later day.
+    const ladder = await pen('DW-TEST-P1P2-05');
+    assert.equal((await wp.pendingFor(ladder.owner_user_id, new Date(ESC.getTime() + 30 * 86_400_000))).penalty_id, ladder.penalty_id);
     // Judging it again changes nothing and adds no second penalty.
     r = await run('DW-TEST-P1P2-01');
     assert.equal(r.outcome, 'already_recorded');
     assert.equal((await query(`SELECT 1 FROM engine_watch_penalties WHERE watch_id = 'DW-TEST-P1P2-01'`)).rowCount, 1);
-    // A doctrine penalty never feeds or restarts the owner's ladder: the owner's next ordinary watch is escalation 1.
     assert.equal(wp.levelFor([], ESC), 1);
-    ok('cannot age out: closing the watch, or 400 days, never removes the 0% day; it waits for the owner’s next log; a repeat adds nothing');
+    ok('a 0% day attaches only to a log on the miss day (UTC); a later day, even 400 days on, is never touched; the 10/25/50 ladder still waits for the next log; a repeat adds nothing');
+
+    // ---- the miss day ended with no log: withdrawn by the engine, with the reason, and no log can ever take it
+    await query(`UPDATE engine_watch_penalties SET escalated_at = escalated_at - interval '3 days' WHERE penalty_id = $1`, [p.penalty_id]);
+    const gone = await wp.withdrawDayPenalties();
+    assert.ok(gone.includes(p.penalty_id));
+    const after = await pen('DW-TEST-P1P2-01');
+    assert.equal(after.status, 'overridden'); assert.equal(after.override_by, 'engine');
+    assert.match(after.override_reason, /miss day, \d{4}-\d\d-\d\d \(UTC\)/);
+    assert.equal(await wp.pendingFor('UP1', sameDay), null);
+    assert.equal((await pen('DW-TEST-P1P2-05')).status, 'pending');
+    ok('a doctrine penalty whose miss day has ended is withdrawn by the engine with a written reason; ladder penalties are never withdrawn');
 
     assert.ok(posts.length >= 1 && posts.some((x) => /P1\/P2 pay doctrine/.test(x.text)));
     ok('the owner is told in the watch thread, naming the doctrine');
