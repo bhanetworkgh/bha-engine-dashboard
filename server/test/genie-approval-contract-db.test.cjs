@@ -1,0 +1,134 @@
+/**
+ * The approval contract on a Genie request (22 Dec 2026, Jason in C0ASMPYQLG3 1797907688.206299, GAP-1797795420388-JSRN):
+ * a lasting approval_status, decided_by, one approval_decided event tied to the request id, the watch's rationale on the
+ * request, and a request that ran can be reopened and approved again through the live card. Needs a local _test database.
+ *
+ * Run with:  npm run test:genie-approval-contract-db
+ */
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const path = require('node:path');
+const url = process.env.DATABASE_URL || '';
+if (!/^postgres(ql)?:\/\/[^/]*@(127\.0\.0\.1|localhost)(:\d+)?\/\w*_test$/.test(url)) {
+  console.log('SKIPPED: DATABASE_URL is not a local _test database.');
+  process.exit(process.env.CI ? 1 : 0);
+}
+const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
+const D = (f) => require(path.join(DIST, 'server/src', f));
+const DESTINY = 'U0AEW3TBYH1';
+const JASON = 'U0A9V97949F';
+let n = 0;
+const ok = (m) => { n += 1; console.log('  ok  ' + m); };
+
+(async () => {
+  // Genie's repost route, answered here: no request in this test leaves the machine.
+  let cardOk = true;
+  const cards = [];
+  const genie = http.createServer((req, res) => {
+    let b = '';
+    req.on('data', (c) => { b += c; });
+    req.on('end', () => {
+      cards.push(JSON.parse(b));
+      res.writeHead(cardOk ? 200 : 502, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(cardOk ? { ok: true, ts: '1797900000.000100', old_rewritten: true } : { ok: false, error: 'channel_not_found' }));
+    });
+  });
+  await new Promise((r) => genie.listen(0, '127.0.0.1', r));
+  process.env.GENIE_URL = `http://127.0.0.1:${genie.address().port}`;
+  process.env.DASHBOARD_INBOUND_KEY = 'test';
+
+  const { query, getPool } = D('pg.js');
+  const { migrate } = D('migrations.js');
+  await migrate();
+  const ga = D('genieApprovals.js');
+  const { readRecordHistory } = D('mcp/trueHomeTools.js');
+  const { reopenGenieApproval } = D('mcp/approvalTools.js');
+  const W = 'DW-1000000000001-TEST';
+  const RATIONALE = 'North Star dimension: engine leverage.\nProblem: improvements depend on manual review.';
+  await query(`DELETE FROM engine_genie_approvals WHERE id LIKE 'GAP-1000000000%'`);
+  await query(`DELETE FROM engine_events WHERE subject_id LIKE 'GAP-1000000000%'`);
+  await query(`DELETE FROM engine_decision_watches WHERE watch_id = $1`, [W]);
+  await query(`INSERT INTO engine_decision_watches (watch_id, decision, owner_user_id, channel_id, thread_ts, created_by, ns_refs) VALUES ($1, 'a test decision', $2, 'C0TEST0001', '1.1', $2, $3)`, [W, DESTINY, RATIONALE]);
+  const add = (id, over = {}) => query(
+    `INSERT INTO engine_genie_approvals (id, server, tool, args, summary, channel_id, thread_ts, requester, digest, status, card_ts, plan)
+     VALUES ($1, 'dashboard', $2, $3::jsonb, 's', 'C0TEST0001', '1.1', $4, $1, $5, '1.2', '{}'::jsonb)`,
+    [id, over.tool || 'update_decision_watch', JSON.stringify({ watch_id: W, next_step: 'x', replace: true, requester_user_id: JASON }), JASON, over.status || 'pending'],
+  );
+  const row = async (id) => (await query(`SELECT * FROM engine_genie_approvals WHERE id = $1`, [id])).rows[0];
+  const events = async (id) => (await query(`SELECT * FROM engine_events WHERE subject_id = $1 AND event_type = 'approval_decided' ORDER BY id`, [id])).rows;
+
+  const A = 'GAP-1000000000001-AAAA';
+  await add(A);
+  assert.equal((await ga.decide({ id: A, decider: DESTINY, decision: 'approve' })).ok, true);
+  await ga.finish({ id: A, ok: true, result: 'done' });
+  let a = await row(A);
+  assert.deepEqual([a.status, a.approval_status, a.decided_by], ['done', 'approved', DESTINY]);
+  ok('approval_status stays approved, with decided_by, after the call has run');
+  let ev = await events(A);
+  assert.equal(ev.length, 1);
+  assert.deepEqual([ev[0].actor, ev[0].detail.approval_status, ev[0].detail.reapplied], [DESTINY, 'approved', false]);
+  ok('one approval_decided event carries the request id');
+
+  const B = 'GAP-1000000000002-BBBB';
+  await add(B);
+  await ga.decide({ id: B, decider: JASON, decision: 'deny' });
+  assert.equal((await row(B)).approval_status, 'denied');
+  assert.equal((await events(B))[0].detail.approval_status, 'denied');
+  ok('a denial is held and recorded the same way');
+
+  assert.equal((await ga.reopen({ id: A, requester: 'U0OTHER0001', reason: 'a long enough reason' })).reason, 'not_permitted');
+  assert.equal((await ga.reopen({ id: A, requester: DESTINY, reason: 'short' })).reason, 'reason_required');
+  assert.equal((await ga.reopen({ id: B, requester: DESTINY, reason: 'a long enough reason' })).reason, 'not_done');
+  const C = 'GAP-1000000000003-CCCC';
+  await add(C, { tool: 'update_record', status: 'done' });
+  assert.equal((await ga.reopen({ id: C, requester: DESTINY, reason: 'a long enough reason' })).reason, 'not_reopenable');
+  assert.equal((await ga.reopen({ id: A, requester: DESTINY, reason: 'a long enough reason', rationale_from: 'DW-0-NONE' })).reason, 'rationale_not_found');
+  const dry = await reopenGenieApproval.handler({ approval_id: A, requester_user_id: DESTINY, reason: 'a long enough reason', rationale_from: W, dry_run: true }, { access: 'write' });
+  assert.equal(dry.ok, true);
+  assert.equal(dry.rationale, RATIONALE);
+  assert.equal(cards.length, 0);
+  assert.equal((await row(A)).status, 'done');
+  ok('reopen is refused for anyone else, without a reason, on a denied request and on any other tool; a dry run changes nothing');
+
+  const before = await row(A);
+  cardOk = false;
+  assert.equal((await ga.reopen({ id: A, requester: DESTINY, reason: 'a long enough reason', rationale_from: W })).reason, 'card_not_posted');
+  assert.deepEqual(await row(A), before);
+  ok('a card that cannot be posted puts the whole row back as it was');
+
+  cardOk = true;
+  const re = await reopenGenieApproval.handler({ approval_id: A, requester_user_id: DESTINY, reason: 'Jason asked for it to be reapplied', rationale_from: W }, { access: 'write' });
+  assert.equal(re.ok, true);
+  a = await row(A);
+  assert.deepEqual([a.status, a.approval_status, a.decided_by, a.requires_why, a.rationale, a.rationale_source, a.card_ts], ['pending', null, null, true, RATIONALE, W, '1797900000.000100']);
+  assert.equal(a.decisions.length, 1);
+  assert.equal(a.decisions[0].decided_by, DESTINY);
+  assert.equal(cards.at(-1).old_ts, '1.2');
+  ok('reopen keeps the first decision, copies the rationale word for word and posts a fresh card');
+
+  assert.equal((await ga.decide({ id: A, decider: DESTINY, decision: 'approve' })).reason, 'why_required');
+  assert.equal((await row(A)).status, 'pending');
+  ok('approving it again without a reason is refused and leaves it pending');
+  assert.equal((await ga.decide({ id: A, decider: DESTINY, decision: 'approve', why: 'Reapplied through the live form' })).ok, true);
+  await ga.finish({ id: A, ok: true, result: 'already holds exactly this' });
+  const h = await readRecordHistory.handler({ kind: 'genie_approvals', natural_id: A }, { access: 'write' });
+  ev = await events(A);
+  assert.equal(ev.length, 2);
+  assert.equal(ev[1].detail.reapplied, true);
+  assert.deepEqual([h.status, h.approval_status, h.decided_by, h.rationale, h.rationale_source, h.approval_decided_event.id, h.earlier_decisions.length], ['done', 'approved', DESTINY, RATIONALE, W, Number(ev[1].id), 1]);
+  ok('the read-back shows approval_status, decided_by, the event id, the rationale and the earlier decision');
+
+  // The migration's own backfill, on rows as they stood before it.
+  await query(`UPDATE engine_genie_approvals SET approval_status = NULL WHERE id = ANY($1)`, [[A, B, C]]);
+  await query(`DELETE FROM schema_migrations WHERE id = 254`);
+  assert.deepEqual((await migrate()).applied, [254]);
+  assert.deepEqual([(await row(A)).approval_status, (await row(B)).approval_status, (await row(C)).approval_status], ['approved', 'denied', null]);
+  ok('the backfill marks only requests a person decided');
+
+  await query(`DELETE FROM engine_genie_approvals WHERE id LIKE 'GAP-1000000000%'`);
+  await query(`DELETE FROM engine_decision_watches WHERE watch_id = $1`, [W]);
+  genie.close();
+  await getPool().end();
+  console.log(`\n${n} genie approval contract checks passed`);
+  process.exit(0);
+})().catch((e) => { console.error(e); process.exit(1); });

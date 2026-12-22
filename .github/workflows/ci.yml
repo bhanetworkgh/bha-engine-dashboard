@@ -272,6 +272,12 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1p2-doctrine-db failed."; exit 1; }
           if grep -q 'part 2 skipped' p1p2-doctrine-db.log; then echo "::error::test:p1p2-doctrine-db skipped its database half."; exit 1; fi
           grep -q 'cannot age out' p1p2-doctrine-db.log || { echo "::error::test:p1p2-doctrine-db did not reach its last checks."; exit 1; }
+      # The approval contract on a Genie request (22 Dec 2026, Jason in C0ASMPYQLG3 1797907688.206299).
+      - name: test:genie-approval-contract-db (database must run)
+        run: |
+          npm run test:genie-approval-contract-db 2>&1 | tee genie-approval-contract.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:genie-approval-contract-db failed."; exit 1; }
+          grep -q 'genie approval contract checks passed' genie-approval-contract.log || { echo "::error::test:genie-approval-contract-db did not finish."; exit 1; }
       # "Pay only for P1 movement" (SOP c704ed03 point 1): the movement events are read from real loop history, held EV records
       # and decision watches in a real database.
       - name: test:p1-movement (database half must run)

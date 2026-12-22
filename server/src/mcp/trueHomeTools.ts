@@ -134,18 +134,25 @@ export const readRecordHistory: ToolDefinition = {
       const gid = str(args, 'natural_id') || str(args, 'id');
       if (!gid) return { ok: false, reason: 'id_required', message: 'Give the request id (GAP-...) as natural_id.' };
       const a = await query<Record<string, unknown>>(
-        `SELECT id, server, tool, status, requester, decided_by, decided_at, finished_at, args_original, args, edits, built, error, card_ts, channel_id
+        `SELECT id, server, tool, status, approval_status, decision_why, rationale, rationale_source, decisions, requester, decided_by, decided_at, finished_at, args_original, args, edits, built, error, card_ts, channel_id
            FROM engine_genie_approvals WHERE id = $1`,
         [gid],
       );
       const row = a.rows[0];
       if (!row) return { ok: false, reason: 'not_found', message: `No Genie approval request has the id "${gid}".` };
       const edits = Array.isArray(row.edits) ? row.edits : [];
+      const ev = await query<{ id: string; at: string }>(`SELECT id, at FROM engine_events WHERE subject_id = $1 AND event_type = 'approval_decided' ORDER BY id DESC LIMIT 1`, [gid]);
       return {
         ok: true,
         kind: 'genie_approvals',
         record: gid,
         status: row.status,
+        approval_status: row.approval_status,
+        approval_decided_event: ev.rows[0] ? { id: Number(ev.rows[0].id), at: ev.rows[0].at } : null,
+        decision_why: row.decision_why,
+        rationale: row.rationale,
+        rationale_source: row.rationale_source,
+        earlier_decisions: row.decisions,
         proposed_by_genie: row.args_original ?? row.args,
         approved_and_run: row.args,
         edited: edits.length > 0,

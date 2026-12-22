@@ -8,6 +8,7 @@
  * may be the requester, checked in approvals.decide. A Genie change request (GAP-…) is denied on Genie's own card.
  */
 import * as approvals from '../approvals';
+import * as genieApprovals from '../genieApprovals';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
 
@@ -60,4 +61,41 @@ export const rejectApproval: ToolDefinition = {
   },
 };
 
-export const APPROVAL_WRITE_TOOLS: ToolDefinition[] = [rejectApproval];
+/**
+ * reopen_genie_approval (22 Dec 2026, Jason in C0ASMPYQLG3 1797907688.206299): a Genie request that ran is put back to
+ * pending with a fresh card, so it is approved again through the live pop-up. For a person on the connector; in no agent's
+ * scope, so Genie cannot reopen its own request.
+ */
+export const reopenGenieApproval: ToolDefinition = {
+  name: 'reopen_genie_approval',
+  description: `Reopen one Genie change request (GAP-...) that was approved and ran, so Destiny (U0AEW3TBYH1) or Jason (U0A9V97949F) approves it again on a fresh card, with a reason. Same id: the earlier decision is kept in its history. Approves nothing. Only a dashboard update_decision_watch request, because the call runs again after the click. rationale_from (DW-...) copies that watch's North Star rationale onto the request, word for word. If the card cannot be posted the request is put back as it was. In no agent's scope. Audited on engine_mcp_writes (kind approvals).`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      approval_id: { type: 'string', description: 'GAP-...' },
+      reason: { type: 'string', description: 'Why it is reopened.' },
+      rationale_from: { type: 'string', description: 'Optional. DW-...: the watch whose North Star rationale goes onto the request.' },
+      requester_user_id: { type: 'string', description: 'Destiny or Jason, the person who asked.' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['approval_id', 'reason', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true, title: 'Reopen a Genie approval' },
+  handler: async (args, deps) => {
+    const dry = args.dry_run === true;
+    const requester = typeof args.requester_user_id === 'string' ? args.requester_user_id.trim() : '';
+    const audit = await auditOpen({ tool: 'reopen_genie_approval', args, access: deps.access, kind: 'approvals', requester: requester || null, dry_run: dry });
+    try {
+      const r = await genieApprovals.reopen({ id: args.approval_id, requester, reason: args.reason, rationale_from: args.rationale_from, dry_run: dry });
+      await auditClose(audit, { outcome: r.ok !== true ? 'refused' : dry ? 'dry_run' : 'applied', detail: String(r.ok === true ? `${String(r.id)} reopened` : r.reason) });
+      return { ...r, audit_id: audit };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      await auditClose(audit, { outcome: 'failed', detail: message });
+      return { ok: false, reason: 'error', message, raise: true, audit_id: audit };
+    }
+  },
+};
+
+export const APPROVAL_WRITE_TOOLS: ToolDefinition[] = [rejectApproval, reopenGenieApproval];

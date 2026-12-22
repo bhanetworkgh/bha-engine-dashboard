@@ -6561,6 +6561,21 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_milestones ADD COLUMN IF NOT EXISTS proof_condition text CHECK (proof_condition IS NULL OR length(proof_condition) >= 20)`,
     ],
   },
+  {
+    id: 254,
+    name: 'engine_genie_approvals: a lasting approval_status, the rationale on the request, and every earlier decision (GAP contract)',
+    statements: [
+      // 22 Dec 2026, Jason (C0ASMPYQLG3 1797907688.206299): status moves on to done or failed once the call has run, so the
+      // decision itself is held apart and never overwritten by the run. 253 is PR 130's.
+      `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS approval_status text CHECK (approval_status IS NULL OR approval_status IN ('approved', 'denied'))`,
+      `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS rationale text`,
+      `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS rationale_source text`,
+      `ALTER TABLE engine_genie_approvals ADD COLUMN IF NOT EXISTS decisions jsonb NOT NULL DEFAULT '[]'::jsonb`,
+      // Only rows a person decided. A card that never posted is failed with no decider, and keeps no approval_status.
+      `UPDATE engine_genie_approvals SET approval_status = CASE WHEN status = 'denied' THEN 'denied' ELSE 'approved' END
+        WHERE approval_status IS NULL AND decided_by IS NOT NULL AND status IN ('approved', 'done', 'failed', 'denied')`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
