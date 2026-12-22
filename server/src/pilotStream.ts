@@ -233,6 +233,8 @@ export async function enrol(): Promise<string[]> {
     if (!u.rowCount) continue;
     await event('pilot_stream_enrolled', { buyer_intake_id: l.buyer, stream_id: id, test: l.pilot_test_run }, 'pilot stream', { pilot_flag: l.pilot_flag, next_due: due.toISOString(), again: l.status === 'stopped' }, null);
     out.push(l.buyer);
+    const p = await slack.botCall('chat.postMessage', { channel: CHANNEL(), unfurl_links: false, text: `${l.pilot_test_run ? '*[Test]* ' : ''}\`${l.buyer}\` is in the pilot update stream (${l.pilot_flag}). First update due ${due.toISOString().slice(0, 10)}. Nothing goes without the buyer's yes and an approval.` });
+    if (!p.ok) console.error(`[pilot-stream] ${l.buyer}: the enrolment line was not posted: ${String(p.error)}`);
   }
   return out;
 }
@@ -506,7 +508,11 @@ export async function skip(buyer: string, reason: string, by: string): Promise<s
   if (s.status !== 'active') throw new PilotError(409, 'stopped', 'That stream is stopped.');
   if (s.draft?.state === 'sending') throw new PilotError(409, 'sending', 'That update is being sent right now.');
   const next = new Date(Math.max(Date.now(), s.next_due.getTime()) + (s.stage === 'after_install' ? RULE.after_install_days : RULE.before_install_days) * DAY);
-  return writeTouch(s, null, { outcome: 'skipped_with_reason', reason: why, next, actor: by });
+  const last = await query<{ outcome: string }>(`SELECT outcome FROM engine_pilot_touches WHERE stream_id = $1 ORDER BY created_at DESC LIMIT 1`, [s.stream_id]);
+  const id = await writeTouch(s, null, { outcome: 'skipped_with_reason', reason: why, next, actor: by });
+  // Spec 03417d33, cadence: two skips in a row go to Jason.
+  if (last.rows[0]?.outcome === 'skipped_with_reason') await tell(JASON, s, `was skipped twice in a row. This time: ${why}. The next one is due ${next.toISOString().slice(0, 10)}.`);
+  return id;
 }
 
 export async function recordReply(touchId: string, at: string | null, by: string): Promise<void> {

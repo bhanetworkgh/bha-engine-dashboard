@@ -103,6 +103,7 @@ const srv = http.createServer((req, res) => {
   await query(`UPDATE engine_vfarm_leads SET intake_2_completed_at = now() WHERE id = $1`, [early.id]);
   assert.ok((await p.enrol()).includes(early.buyer));
   assert.deepEqual(await p.enrol(), []);
+  assert.equal(st.posts.filter((x) => x.text.includes(early.buyer) && /is in the pilot update stream/.test(x.text)).length, 1);
   await p.clearFlag(early.buyer, p.JASON, 'done');
   assert.equal((await p.streamFor(early.buyer)).status, 'stopped');
   ok('a flagged lead with Form 2 in is enrolled once; clearing the flag stops the stream');
@@ -224,7 +225,11 @@ const srv = http.createServer((req, res) => {
   assert.deepEqual(await late(), [`${real.buyer} jason`]);
   await p.skip(real.buyer, 'nothing true to say this week', p.DESTINY);
   assert.deepEqual(await late(), []);
-  ok('24 hours late tells Destiny and 72 tells Jason, once each, retried if the DM fails; a skip with a reason clears it');
+  const toJason = () => st.posts.filter((x) => x.channel === p.JASON && /skipped twice/.test(x.text)).length;
+  assert.equal(toJason(), 0);
+  await p.skip(real.buyer, 'still nothing true to say', p.DESTINY);
+  assert.equal(toJason(), 1);
+  ok('24 hours late tells Destiny and 72 tells Jason, once each, retried if the DM fails; a skip with a reason clears it, and two in a row go to Jason');
 
   /* stop */
   await query(`UPDATE engine_pilot_streams SET next_due = now() - interval '1 minute' WHERE buyer_intake_id = $1`, [real.buyer]);
