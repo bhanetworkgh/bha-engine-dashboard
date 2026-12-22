@@ -37,6 +37,16 @@ ok('a date still ahead stands; no date or a passed one gets 5 or 10 working days
 assert.equal(day({ due: '2026-12-23', blocked_by: ['B'] }, [loop('B', { due: '2026-12-30' })]), '2026-12-31');
 assert.equal(day({ due: '2026-12-23', blocked_by: ['B'] }, [loop('B', { status: 'Closed', due: '2026-12-30' })]), '2026-12-23');
 assert.equal(day({ due: '2026-12-23', blocked_by: ['B'] }, [loop('B', { due: '2026-12-24', blocked_by: ['A'] })]), '2026-12-25');
+// P1 safety: soil rule 129d8d8d (LOOP-1797954811443-7UW6) was given 5 Jan for a switch Jason wanted the next day.
+assert.equal(day({ status: 'Open', lane: 'KIOSK', safety: true }), '2026-12-23');
+assert.equal(day({ status: 'Open', due: '2026-12-19', safety: true }), '2026-12-23');
+assert.equal(day({ due: '2026-12-24', safety: true }), '2026-12-24');
+assert.equal(day({ safety: true, blocked_by: ['B'] }, [loop('B', { due: '2026-12-30' })]), '2026-12-31');
+assert.equal(d.isSafety(undefined, 'P1 execution step: enable the rule', 'P1 safety: Soil Alerts enabled at 45%'), true);
+assert.equal(d.isSafety(true, 'anything'), true);
+assert.equal(d.isSafety(false, 'P1 safety: named so, answered no'), false);
+assert.equal(d.isSafety(undefined, 'P1 tomatoes: safety firmware flashed', null), false);
+ok('a P1 safety fix gets one working day whatever its status or lane, still waits for an open blocker, and is never guessed from the word safety alone');
 ok('a loop lands after the open loop that blocks it, a closed blocker does not count, and two loops blocking each other still end');
 
 const facts = new Map([loop('A', { due: '2026-12-24' }), loop('B', { due: '2026-12-30' }), loop('C', { status: 'Closed' })]);
@@ -101,6 +111,16 @@ if (!HAS_DB) {
     assert.ok(listed.linked_loops.includes(r.natural_id));
     assert.ok(listed.history.some((h) => h.change === 'link_added' && h.to_value === r.natural_id));
     ok('with a milestone the same loop is created, linked to it and written into its history');
+
+    // A date a person confirmed stands; the engine does not offer another beside it.
+    await run('update_milestone', { milestone_id: ms, target_date: later, proposed_ns: false, reason: 'agreed with the owner for this test', requester_user_id: DESTINY });
+    p = await run('propose_milestone_dates', { loop_ids: [H9KF] });
+    assert.equal(p.gates.find((x) => x.gate_id === 'STAGE1_PASSED').proposed_date, later);
+    assert.equal(p.loops.find((x) => x.loop_id === H9KF).proposed_date, later);
+    assert.ok(p.gates.find((x) => x.gate_id === 'CHARGE_GATE_OPEN').milestone === null);
+    assert.equal(p.p1_safety_default.proposed_date, d.addWorkingDays(new Date().toISOString().slice(0, 10), 1));
+    await run('update_milestone', { milestone_id: ms, target_date: s1.proposed_date, reason: 'back to the proposal for this test', requester_user_id: DESTINY });
+    ok('a confirmed date is given back as it stands, and a P1 safety fix not logged yet has a default');
 
     const gate = (await board.read()).gates.find((x) => x.id === 'STAGE1_PASSED');
     assert.equal(gate.target_date, s1.proposed_date);

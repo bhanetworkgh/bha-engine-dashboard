@@ -18352,6 +18352,15 @@ Fix:        STAGE1_PASSED lands no sooner than 28 calendar days from today (RULE
 Decision:   Nothing records when a window started, so the rule does not guess one: a rack part way through a window can pass earlier, and its owner gives that date. A date already set on a milestone does not move with the rule.
 Proof:      npm run test:milestone-dates (pure part locally, the database part in CI).
 
+## 2026-12-22 — RXRS: a P1 safety fix is dated the next working day (Destiny)
+
+Intent:     Jason (C0ASMPYQLG3 1797507699.928449, 22 Dec): the engine proposed 29 Dec, then 5 Jan, for switching on soil rule 129d8d8d (LOOP-1797954811443-7UW6), and he set 23 Dec by hand. Future proposals for this class must be reasonable without an override. Genie Builder gate BG-1797959399072-3VS6 (extend RXRS).
+Files:      server/src/milestoneDates.ts, server/src/mcp/milestoneTools.ts, server/test/milestone-dates.test.cjs.
+Problem:    The rule read a safety switch as planned work: 5 days In Progress, 10 when Open, 5 more off the top lanes. It also offered a second date beside one a person had already set.
+Fix:        A P1 safety fix with no date ahead gets one working day (RULE.p1_safety_days), after any open loop that blocks it. It is one when the loop says p1_safety: true (a new field name), or "P1 safety" is in its What or its milestone's name; p1_safety: false wins. The word safety alone never counts. A milestone date a person confirmed (proposed_ns false) and still ahead is given back as it stands. The answer carries p1_safety_default for a fix not logged yet.
+Decision:   A Due Date still ahead on the loop is kept, because a person set it. The tool's description tells an agent to open a decided safety fix as its own loop and milestone, never on a loop carrying other work (GOZD first sat on KN3X).
+Proof:      npm run test:milestone-dates (10 checks, 5 on local Postgres 16), test:milestones, test:build-record-gates, typecheck.
+
 ## 2026-12-22 — Infrastructure closes need engine-readable evidence, warn then refuse (Destiny)
 
 Intent:     SOP 56c788ee (ratified by Jason 19 Dec, C0ASMPYQLG3 1797007208.883139): warn for one week, refuse from 26 Dec. It was text only; no code enforced either half.
