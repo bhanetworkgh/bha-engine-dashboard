@@ -142,6 +142,7 @@
     "test:build-used": "npm run build:server --silent && node server/test/build-used.test.cjs",
     "test:proof-watch": "npm run build:server --silent && node server/test/proof-watch.test.cjs",
     "test:safety-evidence": "npm run build:server --silent && node server/test/safety-evidence.test.cjs",
+    "test:infra-evidence": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/infra-evidence.test.cjs",
     "test:closure-bar": "npm run build:server --silent && node server/test/closure-bar.test.cjs",
     "test:hardware-pay-sop": "npm run build:server --silent && node server/test/hardware-pay-sop.test.cjs",
     "test:dropped-by-ruling": "npm run build:server --silent && node server/test/dropped-by-ruling.test.cjs",

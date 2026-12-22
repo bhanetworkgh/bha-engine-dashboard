@@ -165,6 +165,7 @@ jobs:
       # The loop closure bar and the CST evidence rule (2 Dec 2026, Jason on 1YA9).
       - run: npm run test:closure-bar
       - run: npm run test:safety-evidence
+      - run: npm run test:infra-evidence
       - run: npm run test:hardware-pay-sop
       # Proof type on every close, the review card nudge and the Monday DM (5 Dec 2026, D6).
       - run: npm run test:proof-watch

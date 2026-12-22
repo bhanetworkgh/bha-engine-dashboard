@@ -36,6 +36,7 @@ import { getMeta, nowIso, setMetaIfAbsent, today } from './db';
 import * as airtable from './airtable';
 import * as codex_ from './codex';
 import * as loops_ from './loops';
+import { infraGate } from './infraGate';
 import * as mirror from './mirror';
 import { getPool, withTransaction, type Queryable } from './pg';
 import * as events from './events';
@@ -1246,7 +1247,13 @@ export async function editLoop(id: string, patch: loops_.LoopPatch, actor = 'das
 
   // 1. Postgres takes the field edits first, and they stand whatever Airtable
   //    does next. The builder is deliberately not among them — see step 3.
-  const stored = closeFields ? { ...fields, ...closeFields.fields, decision_log: loops_.withDecision(mr.fields?.decision_log, closeFields.entry(actor)) } : fields;
+  let stored: Record<string, unknown> = closeFields ? { ...fields, ...closeFields.fields, decision_log: loops_.withDecision(mr.fields?.decision_log, closeFields.entry(actor)) } : fields;
+  // SOP 56c788ee: an infrastructure close from the page meets the same evidence rule as every other door.
+  try {
+    stored = (await infraGate('ui:loops', mr.fields ?? {}, stored, loopId ?? id)).fields;
+  } catch (e) {
+    throw new StoreError(e instanceof Error ? e.message : String(e), 422);
+  }
   const m = await writeFields('loops', mr, stored);
   if (patch.status !== undefined) await recordState('loops', m, 'ui', nowIso(), await lastEventFor('loops', id));
 
