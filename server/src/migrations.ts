@@ -6585,6 +6585,107 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     ],
   },
   {
+    // 22 Dec 2026, Destiny (Jason in C0AFR4BH9UH 1797967748.754029, the Pilot Resonance Stream's v1 approval; spec 03417d33).
+    id: 257,
+    name: 'pilot resonance stream: pilot flag on the lead, consent log, stream with next_due, anchors, immutable touch log',
+    statements: [
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS pilot_flag text CHECK (pilot_flag IS NULL OR pilot_flag IN ('P1', 'P2', 'EARLY_BUYER'))`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS pilot_flag_at timestamptz`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS pilot_flag_by text`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS pilot_flag_reason text`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS pilot_first_due timestamptz`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS pilot_test_run boolean NOT NULL DEFAULT false`,
+      `ALTER TABLE engine_vfarm_leads DROP CONSTRAINT IF EXISTS engine_vfarm_leads_pilot_flag_whole`,
+      `ALTER TABLE engine_vfarm_leads ADD CONSTRAINT engine_vfarm_leads_pilot_flag_whole CHECK (pilot_flag IS NULL OR
+         (pilot_flag_at IS NOT NULL AND pilot_flag_by IN ('U0AEW3TBYH1', 'U0A9V97949F') AND length(coalesce(pilot_flag_reason, '')) >= 3 AND pilot_first_due IS NOT NULL))`,
+      `CREATE TABLE IF NOT EXISTS engine_pilot_streams (
+         stream_id       text PRIMARY KEY,
+         lead_id         text NOT NULL UNIQUE,
+         buyer_intake_id text NOT NULL UNIQUE,
+         pilot_flag      text NOT NULL,
+         status          text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'stopped')),
+         stopped_reason  text,
+         stage           text NOT NULL DEFAULT 'before_install' CHECK (stage IN ('before_install', 'after_install')),
+         next_due        timestamptz NOT NULL,
+         token_sha256    text NOT NULL UNIQUE,
+         draft           jsonb,
+         alerts          jsonb NOT NULL DEFAULT '{}'::jsonb,
+         message_app     text,
+         test            boolean NOT NULL DEFAULT false,
+         enrolled_at     timestamptz NOT NULL DEFAULT now(),
+         updated_at      timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE TABLE IF NOT EXISTS engine_pilot_consents (
+         id              bigserial PRIMARY KEY,
+         lead_id         text NOT NULL,
+         buyer_intake_id text NOT NULL,
+         email           text NOT NULL,
+         state           text NOT NULL CHECK (state IN ('granted', 'stopped')),
+         source          text NOT NULL CHECK (length(source) >= 3),
+         recorded_by     text NOT NULL,
+         at              timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_pilot_consents_lead ON engine_pilot_consents (lead_id, id DESC)`,
+      `CREATE TABLE IF NOT EXISTS engine_pilot_anchors (
+         anchor_id       text PRIMARY KEY,
+         buyer_intake_id text NOT NULL,
+         change_line     text NOT NULL,
+         why_line        text NOT NULL,
+         next_line       text NOT NULL,
+         loop_id         text NOT NULL,
+         proof_id        text NOT NULL,
+         media_post_id   text,
+         cleared_by      text NOT NULL CHECK (cleared_by IN ('U0AEW3TBYH1', 'U0A9V97949F')),
+         source          text NOT NULL,
+         cleared_at      timestamptz NOT NULL DEFAULT now(),
+         retired_at      timestamptz,
+         retired_reason  text
+       )`,
+      `CREATE TABLE IF NOT EXISTS engine_pilot_touches (
+         touch_id            text PRIMARY KEY,
+         stream_id           text NOT NULL,
+         buyer_intake_id     text NOT NULL,
+         pilot_flag          text NOT NULL,
+         touch_number        integer NOT NULL,
+         stage               text NOT NULL,
+         due_at              timestamptz NOT NULL,
+         sent_at             timestamptz,
+         anchor              jsonb,
+         media_twin_post_id  text,
+         link                text,
+         exact_text_sent     text,
+         claim_check_result  text,
+         claim_check_at      timestamptz,
+         approved_by         text,
+         channel             text NOT NULL DEFAULT 'email',
+         provider_message_id text,
+         outcome             text NOT NULL CHECK (outcome IN ('sent', 'failed', 'skipped_with_reason')),
+         outcome_reason      text,
+         reply_at            timestamptz,
+         next_due            timestamptz NOT NULL,
+         pattern_ref         text NOT NULL,
+         test                boolean NOT NULL DEFAULT false,
+         created_at          timestamptz NOT NULL DEFAULT now(),
+         CHECK (outcome <> 'sent' OR (sent_at IS NOT NULL AND provider_message_id IS NOT NULL AND approved_by IS NOT NULL AND exact_text_sent IS NOT NULL AND claim_check_result = 'clean')),
+         CHECK (outcome = 'sent' OR length(coalesce(outcome_reason, '')) >= 3)
+       )`,
+      `CREATE INDEX IF NOT EXISTS engine_pilot_touches_stream ON engine_pilot_touches (stream_id, created_at)`,
+      `CREATE OR REPLACE FUNCTION engine_pilot_consents_guard() RETURNS trigger AS $$
+       BEGIN RAISE EXCEPTION 'engine_pilot_consents is append-only'; END; $$ LANGUAGE plpgsql`,
+      `DROP TRIGGER IF EXISTS engine_pilot_consents_guard ON engine_pilot_consents`,
+      `CREATE TRIGGER engine_pilot_consents_guard BEFORE UPDATE OR DELETE ON engine_pilot_consents FOR EACH ROW EXECUTE FUNCTION engine_pilot_consents_guard()`,
+      // A touch never changes once written, except that a reply may be dated once.
+      `CREATE OR REPLACE FUNCTION engine_pilot_touches_guard() RETURNS trigger AS $$
+       BEGIN
+         IF TG_OP = 'UPDATE' AND OLD.reply_at IS NULL AND NEW.reply_at IS NOT NULL
+            AND (to_jsonb(NEW) - 'reply_at') = (to_jsonb(OLD) - 'reply_at') THEN RETURN NEW; END IF;
+         RAISE EXCEPTION 'engine_pilot_touches is immutable';
+       END; $$ LANGUAGE plpgsql`,
+      `DROP TRIGGER IF EXISTS engine_pilot_touches_guard ON engine_pilot_touches`,
+      `CREATE TRIGGER engine_pilot_touches_guard BEFORE UPDATE OR DELETE ON engine_pilot_touches FOR EACH ROW EXECUTE FUNCTION engine_pilot_touches_guard()`,
+    ],
+  },
+  {
     // 22 Dec 2026, Destiny (Jason in C0ASMPYQLG3 1797785861.572699; LOOP-1796547652988-N9UF, SIT-SELF-002's done test). Jason
     // triaged Genie's six proposals on 5 Dec, before si_decisions existed: five "accepted as a proposal", done tests as
     // written, and DQ1P "decision-required by me". Each accept is loaded on the day he gave it, with his message as its

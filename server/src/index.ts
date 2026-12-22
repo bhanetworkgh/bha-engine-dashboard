@@ -92,6 +92,7 @@ import * as vfarmEntitlement from './vfarmEntitlement';
 import * as proposal from './proposal';
 import * as agreement from './agreement';
 import * as intake2 from './intake2';
+import * as pilotStream from './pilotStream';
 import * as intake2Page from './intake2Page';
 import * as systemFeeds from './systemFeeds';
 import * as genieBuilder from './genieBuilder';
@@ -4185,6 +4186,30 @@ const server = createServer((req, res) => {
     });
     return;
   }
+  /** A pilot buyer's own updates page (22 Dec 2026): yes or stop. Public by necessity; the link is the lock, and only a POST changes anything. */
+  const updatesPage = url.pathname.match(/^\/updates\/([A-Za-z0-9_-]{1,80})\/?$/);
+  if (updatesPage) {
+    const html = (status: number, body: string) => {
+      res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    };
+    const run = async () => {
+      let flash: string | null = null;
+      if (req.method === 'POST') {
+        const form = new URLSearchParams((await readRaw(req, 4 * 1024)).toString('utf8'));
+        flash = await pilotStream.act(updatesPage[1], form.get('action'), form.get('app'));
+        if (flash === null) return html(404, pilotStream.notValid());
+      } else if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { ok: false, message: 'Method not allowed.' });
+      const pg = await pilotStream.page(updatesPage[1], flash);
+      return pg ? html(200, pg) : html(404, pilotStream.notValid());
+    };
+    run().catch((e: unknown) => {
+      if (e instanceof pilotStream.PilotError) return send(res, e.status, { ok: false, message: e.message });
+      console.error('[pilot-stream] page', e);
+      html(500, pilotStream.notValid());
+    });
+    return;
+  }
   const intakePage = url.pathname.match(/^\/intake\/([A-Za-z0-9_-]{1,80})\/?$/);
   if (intakePage) {
     const html = (status: number, body: string) => {
@@ -4593,6 +4618,7 @@ async function boot(): Promise<void> {
     approvedGaps.startSweeping();
     watchSupervisor.startSweeping();
     intake2.startSweeping();
+    pilotStream.startSweeping();
     // The code review record posts of the last two days, redrawn in the current card (codeReview.ts, 14 Nov 2026).
     void codeReview.redrawRecent(2).catch((e) => console.error(`[code-review] boot redraw failed: ${e instanceof Error ? e.message : String(e)}`));
     void layer0Notice.sweepRecent().then((r) => { if (r.checked) console.log(`[layer0-notice] boot sweep: ${r.checked} completed log(s) checked, ${r.deleted} notice(s) deleted, ${r.failed} failed`); }).catch((e) => console.error(`[layer0-notice] boot sweep failed: ${e instanceof Error ? e.message : String(e)}`));

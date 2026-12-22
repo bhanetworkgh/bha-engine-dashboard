@@ -1429,6 +1429,24 @@ Early Access). `LANE-VFARM-FOUNDING_ACCESS_INTAKE` is a different product and is
 never linked. **No capital target or date is stored anywhere**: Jason's rule is
 that none is set until Hardik's two blockers clear.
 
+**The Pilot Resonance Stream, regular updates to pilot buyers** (2026-12-22, Destiny;
+Jason's approval in C0AFR4BH9UH `1797967748.754029`, spec BHARAG `03417d33`, LOOP-1797968639395-JCXX).
+`server/src/pilotStream.ts`, tools `server/src/mcp/pilotStreamTools.ts`, migration 257.
+
+- **In the stream** needs all four: Form 2 in, a pilot flag set by Jason or Destiny, the lead open and
+  not a team test, no stop from the buyer. A team test lead joins only with `test_run`, marked test throughout.
+- **Never sent without** the buyer's recorded yes for that address (`/updates/<token>`, or `record_consent` with its
+  source), `BHA_POSTAL_ADDRESS`, a clean claim check at that moment, and an Approve click on the exact text.
+  Jason alone approves a buyer's first four (`approvals.setApproverRule`), then Destiny, with Jason copied.
+- **The words are assembled from cleared lines** (`engine_pilot_anchors`), never written by a model. `HELD` in
+  `pilotStream.ts` is the list of lines Jason has not allowed yet (soil, monitored, Assist, offers, dates, test
+  rack). Lift one only on his word. Links are public BHA pages or posts only, never the dashboard, never tagged.
+- **Timer** `pilot stream`, 15 minutes: enrols, drafts two days ahead, sends an approved one when due, tells Destiny at
+  24 hours late and Jason at 72. A failed email is an incident and is never retried by itself.
+- **`engine_pilot_touches` is immutable** (one reply date may be added); consents are append-only. A reply is
+  recorded by a person: nothing reads the mailbox. The email is n8n `bVq6EF3sjn0xtOOg`, kind `pilot_update`.
+- Test: `npm run test:pilot-stream` (local Postgres).
+
 **Intake-2, the serious-buyer site specification** (2026-10-15, Destiny — Hardik's
 contract of 13 Oct and field list of 14 Oct, `VFARM_BUYER_INTAKE.v1`; Jason in
 #bha-media-twin the same day: "one opaque link per lead, not a public form; writes to

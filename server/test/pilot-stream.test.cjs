@@ -1,0 +1,284 @@
+/**
+ * The Pilot Resonance Stream (22 Dec 2026, LOOP-1797968639395-JCXX), against a local database with n8n, BHARAG and
+ * Slack stood in. Run with: npm run test:pilot-stream
+ */
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const path = require('node:path');
+if (!/@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL || '')) {
+  console.error('test:pilot-stream writes rows, so it only runs against a local DATABASE_URL.');
+  process.exit(1);
+}
+const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
+const st = { mails: [], failMail: false, posts: [], failDm: false, incidents: [] };
+const srv = http.createServer((req, res) => {
+  const chunks = [];
+  req.on('data', (c) => chunks.push(c));
+  req.on('end', () => {
+    const raw = Buffer.concat(chunks).toString('utf8');
+    const send = (code, o) => (res.writeHead(code, { 'content-type': 'application/json' }), res.end(JSON.stringify(o)));
+    const url = req.url.split('?')[0];
+    if (url === '/webhook/vfarm-intake2-invite') {
+      st.mails.push(JSON.parse(raw));
+      return st.failMail ? send(500, { ok: false, error: 'Gmail refused' }) : send(200, { ok: true, gmail_message_id: `msg-${st.mails.length}` });
+    }
+    if (url === '/incidents') {
+      st.incidents.push(JSON.parse(raw));
+      return send(200, { incident: { id: `inc-${st.incidents.length}` } });
+    }
+    if (url === '/chat.postMessage') {
+      const b = JSON.parse(raw);
+      if (st.failDm && b.channel.startsWith('U')) return send(200, { ok: false, error: 'ratelimited' });
+      st.posts.push(b);
+      return send(200, { ok: true, channel: b.channel, ts: `179800000${st.posts.length}.000100` });
+    }
+    send(200, { ok: true, permalink: 'https://slack.example/p1' });
+  });
+});
+
+(async () => {
+  const port = await new Promise((r) => srv.listen(0, '127.0.0.1', () => r(srv.address().port)));
+  const base = `http://127.0.0.1:${port}`;
+  Object.assign(process.env, { N8N_API_URL: `${base}/api/v1`, DASHBOARD_INBOUND_KEY: 'k', INTAKE2_LINK_SECRET: 'test-secret-pilot', PUBLIC_DASHBOARD_URL: 'https://dash.test', SLACK_API_URL: base, SLACK_BAYS_BOT_TOKEN: 'xoxb-bays', BHARAG_API_URL: base, BHARAG_BASE_URL: base, BHARAG_BAYS_INCIDENTS: 'b' });
+  delete process.env.BHA_POSTAL_ADDRESS;
+  const req = (m) => require(path.join(DIST, 'server/src', m));
+  await req('migrations.js').migrate();
+  const { query } = req('pg.js');
+  const p = req('pilotStream.js');
+  const approvals = req('approvals.js');
+  const tools = req('mcp/pilotStreamTools.js');
+  let passed = 0;
+  const ok = (n) => (passed++, console.log(`  ok  ${n}`));
+  const DAY = 86_400_000;
+  const T = Date.now().toString(36).toUpperCase();
+  const SAFE = { change: 'We have started mapping the parts for a US version of the NFT greens rack you picked.', why: 'It means the rack you chose is being worked out with parts that can be bought in the US.', next: 'finishing that parts map and checking each part against the design.' };
+
+  /* words */
+  assert.deepEqual(p.heldFindings(Object.values(SAFE).join('\n')), []);
+  for (const [t, rule] of [['The soil safety stop is on.', 'soil_rule'], ['Your rack is monitored.', 'monitored'], ['Call vFarm Assist.', 'assist'], ['It is available for $400.', 'offer'], ['It ships by March 3.', 'date_or_promise'], ['Your pilot is now running.', 'pilot_running'], ['On our test rack a pump stopped.', 'test_rack']])
+    assert.ok(p.heldFindings(t).some((f) => f.rule === rule), `${rule}: ${t}`);
+  ok('Jason\'s safe line passes; soil, monitored, Assist, offer, date, running-pilot and test-rack lines are held');
+  assert.equal(p.linkProblem('https://www.linkedin.com/feed/update/urn:li:share:1/'), null);
+  for (const l of ['https://dashboard.bhanetwork.org/x', 'https://bhanetwork.org/vfarm?utm_source=x', 'http://x.com/a', 'nope', 'https://linkedin.com.evil.io/a']) assert.ok(p.linkProblem(l), l);
+  ok('an internal, tagged, plain-http or lookalike link is refused');
+
+  /* rows */
+  const lead = async (tag, email, intake = true) => {
+    const buyer = `VFBUYER-FORMA-P${tag}${T}`;
+    const id = (await query(`INSERT INTO engine_vfarm_leads (full_name, email, organization_name, source_surface, form_a, intake_2_completed_at) VALUES ('Ada Buyer', $1, 'Org', 'form_a', $2::jsonb, $3) RETURNING id`, [email, JSON.stringify({ buyer_intake_id: buyer }), intake ? new Date() : null])).rows[0].id;
+    return { buyer, id };
+  };
+  const EV = `EV-${Date.now()}-AAAA`;
+  const EVT = `EV-${Date.now()}-BBBB`;
+  const LOOP = `LOOP-${Date.now()}-PILT`;
+  await query(`INSERT INTO engine_loops (natural_id, builder_id, table_id, fields, source, first_seen_at, updated_at) VALUES ($1, 'destiny', 't', '{}'::jsonb, 'engine', now(), now())`, [LOOP]);
+  for (const [id, test] of [[EV, false], [EVT, true]])
+    await query(`INSERT INTO engine_evidence (evidence_id, name, version, title, proves, author_id, saved_by, via, source_kind, file_name, content_type, file_size, file_sha256, file_bytes, text, text_chars, text_sha256, test) VALUES ($1, $2, 1, 't', 'proves a thing', 'U', 'U', 'test', 'text', 'f', 'text/plain', 1, $1, 'x', 'x', 1, 'x', $3)`, [id, `pilot-${id.toLowerCase()}`, test]);
+  const post = async (n, text, url = `https://www.linkedin.com/feed/update/${n}/`) => {
+    const id = `MTP-${Date.now()}-${n}`;
+    await query(`INSERT INTO engine_media_posts (post_id, run_date, occasion, status, platforms, claim_check_status, drafted_by, created_at) VALUES ($1, now(), 'daily', 'posted', $2::jsonb, 'clean', 'test', now() + interval '1 day')`, [id, JSON.stringify({ linkedin: { text, thread: [], decision: 'approved', posted_url: url } })]);
+    return id;
+  };
+  const good = await post('GOOD', 'Fresh produce prices rose again this month.');
+  const rack = await post('RACK', 'On our test rack the pump stopped on purpose.');
+
+  const real = await lead('R', `buyer${T}@example.org`);
+  const team = await lead('T', `test${T}@bhanetwork.org`);
+  const early = await lead('E', `early${T}@example.org`, false);
+  const rejects = (f, reason) => assert.rejects(f, (e) => e.reason === reason);
+
+  /* flag and enrolment */
+  await rejects(() => p.setFlag(real.buyer, { flag: 'P1', reason: 'first pilot', by: 'U0SOMEONE' }), 'not_permitted');
+  await rejects(() => p.setFlag(real.buyer, { flag: 'P9', reason: 'first pilot', by: p.JASON }), 'flag');
+  await rejects(() => p.setFlag(team.buyer, { flag: 'P1', reason: 'dry run', by: p.DESTINY }), 'team_test');
+  await rejects(() => p.setFlag(real.buyer, { flag: 'P1', reason: 'dry run', by: p.DESTINY, test_run: true }), 'real_buyer');
+  assert.equal(await p.setFlag(early.buyer, { flag: 'EARLY_BUYER', reason: 'asked to follow along', by: p.JASON }), null);
+  await p.enrol();
+  assert.equal(await p.streamFor(real.buyer), null);
+  ok('no flag or no Form 2 means no stream; only Jason or Destiny flag; a team lead joins only as a dry run');
+  const inDays = (n) => new Date(Date.now() + n * DAY).toISOString();
+  const s0 = await p.setFlag(real.buyer, { flag: 'P1', reason: 'first pilot', by: p.DESTINY, first_due: inDays(1) });
+  assert.equal(s0.status, 'active');
+  assert.equal(s0.test, false);
+  await query(`UPDATE engine_vfarm_leads SET intake_2_completed_at = now() WHERE id = $1`, [early.id]);
+  assert.ok((await p.enrol()).includes(early.buyer));
+  assert.deepEqual(await p.enrol(), []);
+  assert.equal(st.posts.filter((x) => x.text.includes(early.buyer) && /is in the pilot update stream/.test(x.text)).length, 1);
+  await p.clearFlag(early.buyer, p.JASON, 'done');
+  assert.equal((await p.streamFor(early.buyer)).status, 'stopped');
+  ok('a flagged lead with Form 2 in is enrolled once; clearing the flag stops the stream');
+
+  /* consent and the page */
+  assert.match((await p.draft(real.buyer)).message, /yes to these emails is not on record.*BHA_POSTAL_ADDRESS/);
+  await p.sweep();
+  await p.sweep();
+  assert.equal(st.posts.filter((x) => x.channel === p.DESTINY && x.text.includes(real.buyer)).length, 1);
+  ok('inside two days with something missing: no draft, and Destiny is told once');
+  const token = p.tokenFor(real.buyer);
+  assert.equal(await p.page('x'.repeat(43)), null);
+  assert.match(await p.page(token), /Would you like progress updates/);
+  assert.equal((await p.consentOf(String(real.id), `buyer${T}@example.org`)).state, 'none');
+  await p.act(token, 'yes', 'WhatsApp');
+  assert.equal((await p.consentOf(String(real.id), `buyer${T}@example.org`)).state, 'granted');
+  assert.equal((await p.consentOf(String(real.id), 'other@example.org')).state, 'none');
+  assert.equal((await p.streamFor(real.buyer)).message_app, 'WhatsApp');
+  await assert.rejects(() => query(`DELETE FROM engine_pilot_consents WHERE lead_id = $1`, [String(real.id)]), /append-only/);
+  ok('opening the page changes nothing; yes is recorded for that address only, and the log is append-only');
+
+  /* anchors and draft */
+  process.env.BHA_POSTAL_ADDRESS = '1 Test Street, Testville';
+  const anchor = (o = {}, buyer = real.buyer) => p.addAnchor(buyer, { ...SAFE, loop_id: LOOP, proof_id: EV, source: 'Jason, 22 Dec', by: p.JASON, ...o });
+  await rejects(() => anchor({ change: 'The soil safety stop is on and monitored.' }), 'not_allowed');
+  await rejects(() => anchor({ proof_id: EVT }), 'not_allowed');
+  await rejects(() => anchor({ proof_id: 'EV-1-NONE' }), 'not_allowed');
+  assert.equal((await p.draft(real.buyer)).reason, 'no_anchor');
+  await anchor();
+  const d1 = await p.draft(real.buyer);
+  assert.equal(d1.reason, 'waiting', d1.message);
+  assert.equal(d1.draft.media_post_id, good);
+  assert.notEqual(d1.draft.media_post_id, rack);
+  assert.ok(d1.draft.text.includes(SAFE.change) && d1.draft.text.includes('/updates/') && d1.draft.text.includes('1 Test Street'));
+  assert.ok(p.compose({ name: 'Ada', anchor: { change_line: SAFE.change, why_line: SAFE.why, next_line: SAFE.next }, link: 'https://x.com/a', stop_link: 'https://d/updates/x', address: 'a', test: false }).words < 120);
+  const card = st.posts.at(-1);
+  assert.match(JSON.stringify(card.blocks), /only <@U0A9V97949F> can decide/);
+  assert.equal(st.mails.length, 0);
+  ok('the draft holds the cleared line, a clean public post, the stop link and the address; its card asks Jason only; nothing is sent');
+
+  /* approval */
+  const appr = async (buyer) => (await p.streamFor(buyer)).draft.approval_id;
+  assert.deepEqual(await p.deciders(d1.draft.touch_id), [p.JASON]);
+  const click = async (id, user) => approvals.decide({ approval_id: id, user_id: user, decision: 'approve' });
+  const no = await click(await appr(real.buyer), p.DESTINY);
+  assert.equal(no.body.reason, 'not_an_approver');
+  assert.equal((await p.streamFor(real.buyer)).draft.state, 'waiting');
+  const bare = await tools.sendPilotTouchTool.handler({ touch_id: d1.draft.touch_id, text_sha256: d1.draft.sha }, { access: 'write' });
+  assert.equal(bare.reason, 'needs_approval_card');
+  await req('mcp/tools.js');
+  await click(await appr(real.buyer), p.JASON);
+  for (let i = 0; i < 40 && (await p.streamFor(real.buyer)).draft?.state === 'waiting'; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await p.streamFor(real.buyer)).draft.state, 'approved');
+  await p.sweep();
+  assert.equal(st.mails.length, 0);
+  ok('Destiny\'s click and a direct call send nothing on a first-four send; Jason\'s click approves; it waits for its due time');
+
+  /* send */
+  await query(`UPDATE engine_pilot_streams SET next_due = now() - interval '1 minute' WHERE buyer_intake_id = $1`, [real.buyer]);
+  await Promise.all([p.sweep(), p.sweep()]);
+  assert.equal(st.mails.length, 1);
+  assert.equal(st.mails[0].kind, 'pilot_update');
+  assert.ok(st.mails[0].update.stop_link.endsWith(token));
+  const t1 = (await query(`SELECT * FROM engine_pilot_touches WHERE touch_id = $1`, [d1.draft.touch_id])).rows[0];
+  assert.equal(t1.outcome, 'sent');
+  assert.equal(t1.approved_by, p.JASON);
+  assert.equal(t1.exact_text_sent, d1.draft.text);
+  assert.equal(t1.pattern_ref, 'Resonance: Pilot vFarm Touch');
+  const s1 = await p.streamFor(real.buyer);
+  assert.equal(s1.draft, null);
+  assert.ok(Math.abs(s1.next_due - Date.now() - 7 * DAY) < 60_000);
+  await assert.rejects(() => query(`UPDATE engine_pilot_touches SET outcome_reason = 'edited' WHERE touch_id = $1`, [t1.touch_id]), /immutable/);
+  await assert.rejects(() => query(`DELETE FROM engine_pilot_touches WHERE touch_id = $1`, [t1.touch_id]), /immutable/);
+  await p.recordReply(t1.touch_id, null, p.DESTINY);
+  await rejects(() => p.recordReply(t1.touch_id, null, p.DESTINY), 'no_touch');
+  ok('at its due time it is sent once by two passes, logged with every field, and the row can only take one reply');
+
+  /* held at the moment of sending */
+  await query(`UPDATE engine_pilot_streams SET next_due = now() + interval '1 day' WHERE buyer_intake_id = $1`, [real.buyer]);
+  assert.equal((await p.draft(real.buyer)).reason, 'no_anchor');
+  const a2 = await anchor({ media_post_id: good });
+  assert.equal((await p.draft(real.buyer)).reason, 'no_post');
+  await p.retireAnchor(a2.anchor_id, 'wrong post');
+  await post('TWO', 'Greens travel a long way before they reach a shelf.');
+  const a3 = await anchor();
+  const d2 = await p.draft(real.buyer);
+  assert.equal(d2.reason, 'waiting', d2.message);
+  await p.retireAnchor(a3.anchor_id, 'no longer true');
+  await query(`UPDATE engine_pilot_streams SET next_due = now() - interval '1 minute' WHERE buyer_intake_id = $1`, [real.buyer]);
+  const held = await p.approve(d2.draft.touch_id, d2.draft.sha, p.JASON);
+  assert.equal(held.reason, 'held');
+  assert.equal(st.mails.length, 1);
+  assert.equal((await p.approve(d2.draft.touch_id, d2.draft.sha, p.JASON)).reason, 'changed');
+  ok('a used line or post is not used again; a line retired after approval stops the send');
+
+  /* failure */
+  await anchor();
+  const d3 = await p.draft(real.buyer);
+  assert.equal((await p.approve(d3.draft.touch_id, 'wrong', p.JASON)).reason, 'changed');
+  st.failMail = true;
+  const f = await p.approve(d3.draft.touch_id, d3.draft.sha, p.JASON);
+  st.failMail = false;
+  assert.equal(f.reason, 'send_failed');
+  assert.equal((await query(`SELECT outcome FROM engine_pilot_touches WHERE touch_id = $1`, [d3.draft.touch_id])).rows[0].outcome, 'failed');
+  assert.equal(st.incidents.length, 1);
+  await p.sweep();
+  assert.equal(st.mails.length, 2);
+  ok('a failed email is logged, opens an incident, and is never retried by itself');
+
+  /* late */
+  await query(`UPDATE engine_pilot_streams SET next_due = now() - interval '25 hours' WHERE buyer_intake_id = $1`, [real.buyer]);
+  st.failDm = true;
+  await p.sweep();
+  st.failDm = false;
+  const late = async () => (await p.sweep()).late.filter((x) => x.startsWith(real.buyer));
+  assert.deepEqual(await late(), [`${real.buyer} destiny`]);
+  assert.deepEqual(await late(), []);
+  await query(`UPDATE engine_pilot_streams SET next_due = now() - interval '73 hours' WHERE buyer_intake_id = $1`, [real.buyer]);
+  assert.deepEqual(await late(), [`${real.buyer} jason`]);
+  await p.skip(real.buyer, 'nothing true to say this week', p.DESTINY);
+  assert.deepEqual(await late(), []);
+  const toJason = () => st.posts.filter((x) => x.channel === p.JASON && /skipped twice/.test(x.text)).length;
+  assert.equal(toJason(), 0);
+  await p.skip(real.buyer, 'still nothing true to say', p.DESTINY);
+  assert.equal(toJason(), 1);
+  ok('24 hours late tells Destiny and 72 tells Jason, once each, retried if the DM fails; a skip with a reason clears it, and two in a row go to Jason');
+
+  /* stop */
+  await query(`UPDATE engine_pilot_streams SET next_due = now() - interval '1 minute' WHERE buyer_intake_id = $1`, [real.buyer]);
+  const d4 = await p.draft(real.buyer);
+  assert.equal(d4.reason, 'waiting', d4.message);
+  await p.act(token, 'stop');
+  assert.equal((await p.approve(d4.draft.touch_id, d4.draft.sha, p.JASON)).ok, false);
+  await p.sweep();
+  assert.equal(st.mails.length, 2);
+  assert.equal((await p.streamFor(real.buyer)).status, 'stopped');
+  assert.match(await p.page(token), /Your updates are off/);
+  await p.act(token, 'yes');
+  assert.equal((await p.streamFor(real.buyer)).status, 'active');
+  await query(`UPDATE engine_vfarm_leads SET closed_at = now() WHERE id = $1`, [real.id]);
+  await p.sweep();
+  assert.match((await p.streamFor(real.buyer)).stopped_reason, /closed/);
+  ok('the stop link stops an approved draft too, yes turns it on again, and a closed lead stops it');
+
+  /* dry run */
+  delete process.env.BHA_POSTAL_ADDRESS;
+  const jasonBefore = st.posts.filter((x) => x.channel === p.JASON).length;
+  await p.setFlag(team.buyer, { flag: 'P1', reason: 'dry run', by: p.DESTINY, test_run: true, first_due: inDays(-4) });
+  await p.act(p.tokenFor(team.buyer), 'yes');
+  await anchor({ proof_id: EVT }, team.buyer);
+  const dt = await p.draft(team.buyer);
+  assert.equal(dt.reason, 'waiting', dt.message);
+  const sent = await p.approve(dt.draft.touch_id, dt.draft.sha, p.DESTINY);
+  assert.equal(sent.reason, 'sent', sent.message);
+  assert.equal(st.mails.at(-1).test, true);
+  assert.match(st.mails.at(-1).update.subject, /^\[Test\]/);
+  assert.equal((await query(`SELECT test FROM engine_pilot_touches WHERE touch_id = $1`, [dt.draft.touch_id])).rows[0].test, true);
+  await query(`UPDATE engine_pilot_streams SET next_due = now() - interval '80 hours' WHERE buyer_intake_id = $1`, [team.buyer]);
+  await p.sweep();
+  assert.equal(st.posts.filter((x) => x.channel === p.JASON).length, jasonBefore);
+  ok('a team test lead runs the whole path marked test, on Destiny\'s approval, and never troubles Jason');
+
+  /* tools */
+  const rd = JSON.stringify(await tools.readPilotStreamTool.handler({}, { access: 'read' }));
+  assert.ok(!rd.includes('@example.org') && !rd.includes('Ada') && !rd.includes('/updates/'));
+  const denied = await tools.pilotStreamTool.handler({ action: 'run_sweep', requester_user_id: 'U0SOMEONE' }, { access: 'write' });
+  assert.equal(denied.reason, 'not_permitted');
+  const agent = await tools.pilotStreamTool.handler({ action: 'run_sweep', requester_user_id: p.DESTINY }, { access: 'write', agent: 'genie' });
+  assert.equal(agent.ok, false);
+  ok('the read holds no name, email or stop link; the write tool is Jason\'s or Destiny\'s, never an agent\'s');
+
+  await query(`DELETE FROM engine_vfarm_leads WHERE id = ANY($1)`, [[real.id, team.id, early.id]]);
+  console.log(`pilot-stream: ${passed} passed`);
+  process.exit(0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
