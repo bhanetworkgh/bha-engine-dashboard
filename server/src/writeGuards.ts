@@ -26,6 +26,7 @@
  * n8n's POST and PATCH go through.
  */
 import * as safetyEvidence from './safetyEvidence';
+import * as infraEvidence from './infraEvidence';
 import * as proofRule from './proofRule';
 import * as sopRules from './sopRules';
 import { query } from './pg';
@@ -318,7 +319,7 @@ export interface Check {
 
 export interface Refusal {
   ok: false;
-  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused' | 'safety_evidence_missing';
+  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused' | 'safety_evidence_missing' | 'infra_evidence_missing';
   message: string;
   detail?: Record<string, unknown>;
   checks: Check[];
@@ -841,6 +842,13 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
       return refuse('safety_evidence_missing', safetyGap, checks);
     }
     if (safetyEvidence.check(row.fields, fields, requester).applies) checks.push({ guard: 'safety_evidence', result: 'pass' });
+    // SOP 56c788ee: refused here in refuse mode; the engine write itself records a warning or the rows read.
+    const infra = await infraEvidence.judge(row.fields, fields);
+    if (!infra.ok && infra.mode === 'refuse') {
+      checks.push({ guard: 'infra_evidence', result: 'fail' });
+      return refuse('infra_evidence_missing', infra.message ?? 'Infrastructure evidence is missing.', checks);
+    }
+    if (infra.applies) checks.push({ guard: 'infra_evidence', result: infra.ok ? 'pass' : 'skipped', ...(infra.message ? { note: infra.message } : {}) });
     const barGap = closureBarCheck(row.fields, fields);
     if (barGap) {
       checks.push({ guard: 'closure_bar', result: 'fail' });

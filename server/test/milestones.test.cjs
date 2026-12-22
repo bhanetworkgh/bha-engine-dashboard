@@ -15,7 +15,7 @@ const ok = (x) => { c += 1; console.log('  ok  ' + x); };
 assert.deepEqual([...m.STATUSES], ['planned', 'at_risk', 'met', 'missed', 'dropped']);
 ok('exactly the five stored statuses; on_pace and overdue are not among them');
 
-const base = { name: 'RXRS milestone model live', type: 'runway_deliverable', owner: 'U0AEW3TBYH1', target_date: '2026-12-17', linked_loops: ['LOOP-1796928375588-RXRS'] };
+const base = { name: 'RXRS milestone model live', type: 'runway_deliverable', owner: 'U0AEW3TBYH1', target_date: '2026-12-17', linked_loops: ['LOOP-1796928375588-RXRS'], proof_condition: 'RXRS Closed with an EV record of a real production run' };
 const good = m.checkCreate(base);
 assert.equal(good.ok, true);
 assert.equal(good.value.proposed_ns, true, 'a new date is a proposal until a person confirms it');
@@ -29,7 +29,10 @@ assert.equal(m.checkCreate({ ...base, target_date: undefined, window_start: '202
 assert.equal(m.checkCreate({ ...base, target_date: undefined, window_start: '2026-12-01', window_end: '2026-12-09' }).value.target.kind, 'window');
 assert.equal(m.checkCreate({ ...base, linked_loops: ['nope'] }).reason, 'bad_links');
 assert.equal(m.checkCreate({ ...base, gate_id: 'OTHER' }).reason, 'bad_gate');
-ok('a milestone needs a name, type, owner and a real target; links and gate ids are checked');
+assert.equal(m.checkCreate({ ...base, proof_condition: undefined }).reason, 'proof_condition_required');
+assert.equal(m.checkCreate({ ...base, proof_condition: 'done' }).reason, 'proof_condition_required');
+assert.equal(m.checkCreate({ ...base, type: 'pilot_gate', target_date: undefined, window_start: '2026-12-01', window_end: '2026-12-09' }).reason, 'one_date_required');
+ok('a milestone needs a name, type, owner, a real target and a proof condition; a pilot gate takes one date; links and gate ids are checked');
 
 assert.equal(m.mayChange('U0AEW3TBYH1', 'UOWNER0001'), true);
 assert.equal(m.mayChange('U0A9V97949F', 'UOWNER0001'), true);
@@ -74,12 +77,13 @@ assert.equal(m.derive({ ...ms, target_kind: 'window', target_date: null, window_
 assert.equal(m.derive(ms, [fresh], '2026-12-12').days_to_target, 5);
 ok('on_pace, at_risk (stalled loop 7+ days) and overdue are derived at read, never stored; a window ends on its last day');
 
-const row = (o) => ({ milestone_id: 'MS-1-AAAA', name: 'x gate', type: 'pilot_gate', gate_id: null, owner_slack_id: 'U0AEW3TBYH1', linked_loops: ['LOOP-1-AAAA'], status: 'planned', ...o });
+const row = (o) => ({ milestone_id: 'MS-1-AAAA', name: 'x gate', type: 'pilot_gate', gate_id: null, owner_slack_id: 'U0AEW3TBYH1', linked_loops: ['LOOP-1-AAAA'], status: 'planned', proof_condition: 'a real record that shows it passed', ...o });
 const g = m.gaps([row({ gate_id: 'STAGE1_PASSED' })]);
 assert.deepEqual(g.map((x) => `${x.kind}:${x.ref}`), ['gate_without_milestone:CHARGE_GATE_OPEN']);
 const g2 = m.gaps([row({ gate_id: 'STAGE1_PASSED' }), row({ milestone_id: 'MS-2-BBBB', gate_id: 'CHARGE_GATE_OPEN', linked_loops: [] }), row({ milestone_id: 'MS-3-CCCC', type: 'runway_deliverable', linked_loops: [] })]);
 assert.deepEqual(g2.map((x) => `${x.kind}:${x.ref}`), ['no_linked_loop:MS-2-BBBB']);
 assert.equal(m.gaps([row({ gate_id: 'STAGE1_PASSED', status: 'dropped' })]).length, 2, 'a dropped milestone no longer stands for its gate');
+assert.deepEqual(m.gaps([row({ gate_id: 'STAGE1_PASSED', proof_condition: null }), row({ gate_id: 'CHARGE_GATE_OPEN' })]).map((x) => x.kind), ['no_proof_condition']);
 ok('the gap list names each Income Board gate with no milestone, and each pilot gate or commitment with no owner or no linked loop');
 
 /* ---- the store, against a fake database handle ---- */
@@ -100,8 +104,8 @@ function fakeDb() {
       }
       if (s.startsWith('SELECT DISTINCT natural_id AS n FROM engine_loops')) return { rows: vals[0].filter((l) => l !== 'LOOP-0-GONE').map((n) => ({ n })), rowCount: 1 };
       if (s.startsWith('INSERT INTO engine_milestones ')) {
-        const [id, name, type, gate_id, target_kind, target_date, window_start, window_end, owner, loops, watches, proposed_ns, by] = vals;
-        state.ms.set(id, { milestone_id: id, name, type, gate_id, target_kind, target_date, window_start, window_end, owner_slack_id: owner, linked_loops: loops, linked_watches: watches, status: 'planned', status_reason: null, proposed_ns, created_by: by });
+        const [id, name, type, gate_id, target_kind, target_date, window_start, window_end, owner, loops, watches, proposed_ns, by, proof_condition] = vals;
+        state.ms.set(id, { milestone_id: id, name, type, gate_id, target_kind, target_date, window_start, window_end, owner_slack_id: owner, linked_loops: loops, linked_watches: watches, status: 'planned', status_reason: null, proposed_ns, created_by: by, proof_condition });
         return { rows: [], rowCount: 1 };
       }
       if (s.startsWith('INSERT INTO engine_milestone_history')) { state.hist.push({ id: vals[0], by: vals[1], change: vals[2], from: JSON.parse(vals[3]), to: JSON.parse(vals[4]), reason: vals[5] }); return { rows: [], rowCount: 1 }; }
@@ -154,6 +158,12 @@ function fakeDb() {
   assert.equal(met.ok, true);
   assert.equal(db.state.ms.get(id).status, 'met');
   ok('met is refused until the linked loop is Closed with a proof_type, then accepted; a stranger cannot change it');
+
+  const bare = (await m.create({ checked: { ...good.value, name: 'Made before proof conditions' }, by: D, auditId: 14 }, db)).milestone.milestone_id;
+  db.state.ms.get(bare).proof_condition = null;
+  assert.equal((await m.update({ milestone_id: bare, by: D, auditId: 14, target_date: '2026-12-24', reason: 'moved with the RXRS plan of 22 Dec' }, db)).reason, 'proof_condition_required');
+  assert.equal((await m.update({ milestone_id: bare, by: D, auditId: 14, target_date: '2026-12-24', reason: 'moved with the RXRS plan of 22 Dec', proof_condition: 'RXRS Closed with an EV record' }, db)).ok, true);
+  ok('an older milestone with no proof condition cannot be changed until one is written');
 
   const risk = await m.create({ checked: { ...good.value, name: 'Second milestone for risk' }, by: D, auditId: 15 }, db);
   const rid = risk.milestone.milestone_id;

@@ -131,6 +131,8 @@ jobs:
       - run: npm run test:nudge-sweep
       # 12 Dec 2026 (RXRS): the Milestone model's rules and store. Pure.
       - run: npm run test:milestones
+      # 22 Dec 2026 (RXRS): the date engine's rule. Pure here; its database half runs in the job below.
+      - run: npm run test:milestone-dates
       - run: npm run test:nudge-retry
       - run: npm run test:healing-lanes
       - run: npm run test:reading-offsets
@@ -163,6 +165,7 @@ jobs:
       # The loop closure bar and the CST evidence rule (2 Dec 2026, Jason on 1YA9).
       - run: npm run test:closure-bar
       - run: npm run test:safety-evidence
+      - run: npm run test:infra-evidence
       - run: npm run test:hardware-pay-sop
       # Proof type on every close, the review card nudge and the Monday DM (5 Dec 2026, D6).
       - run: npm run test:proof-watch
@@ -283,6 +286,14 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1-movement failed."; exit 1; }
           if grep -q 'database half skipped' p1-movement.log; then echo "::error::test:p1-movement skipped its database half."; exit 1; fi
           grep -q 'judged on the log' p1-movement.log || { echo "::error::test:p1-movement did not reach its last checks."; exit 1; }
+      # RXRS (22 Dec 2026, Jason in C0ASMPYQLG3 1797908384.025509): goals read, a date proposed per gate, a P1 loop refused with
+      # no milestone and accepted with one, and the board's gate date read from its milestone.
+      - name: test:milestone-dates (database half must run)
+        run: |
+          npm run test:milestone-dates 2>&1 | tee milestone-dates.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:milestone-dates failed."; exit 1; }
+          if grep -q 'part 2 skipped' milestone-dates.log; then echo "::error::test:milestone-dates skipped its database half."; exit 1; fi
+          grep -q 'will not take a second date' milestone-dates.log || { echo "::error::test:milestone-dates did not reach its last checks."; exit 1; }
       - name: test:charge-gate (database half must run)
         run: |
           npm run test:charge-gate 2>&1 | tee charge-gate.log
