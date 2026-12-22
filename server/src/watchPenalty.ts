@@ -422,8 +422,9 @@ export async function judge(watchId: string, escalatedAt: Date): Promise<{ outco
   // P1/P2 infra pay doctrine (20 Dec 2026, SOP c704ed03): a P1/P2-critical watch that reached 3/3 with no real answer
   // takes 0% of that day, in place of the 10/25/50 steps, for those watches only. The ladder above does not count it
   // (share 1 is excluded from `earlier`), so it neither starts nor advances a ladder for the owner's other watches.
-  // It cannot age out: the penalty is judged from the escalation event, whatever became of the watch afterwards, and a
-  // pending one waits for the owner's next log however long that takes (pendingFor has no expiry).
+  // It attaches to the miss day only (Jason, 21 Dec 2026: "penalties always attach to the failure day, not to future work
+  // that was actually done"): the UTC day of the escalation. pendingFor matches only a log submitted that day, and
+  // withdrawDayPenalties() withdraws one still pending once that day has ended with no log on it.
   const share = doctrine ? p1p2.RULE.watch_share : shareFor(level);
   const id = `WP-${escalatedAt.getTime()}-${watchId.slice(-4)}`;
   const ins = await query<PenaltyRow>(
@@ -433,11 +434,11 @@ export async function judge(watchId: string, escalatedAt: Date): Promise<{ outco
   );
   if (!ins.rows[0]) return { outcome: 'already_recorded' };
   await checked(watchId, at, 'penalty', { penalty_id: id, level, share, logs, finding: s.finding, p1p2_doctrine: doctrine }, lane);
-  await query(`UPDATE engine_decision_watches SET history = history || $2::jsonb WHERE watch_id = $1`, [watchId, JSON.stringify([{ at: new Date().toISOString(), what: `pay penalty ${id}: ${pct(share)} of a day off the owner's next log (${doctrine ? 'P1/P2 doctrine, 0% of that day' : `escalation ${level}`}; ${s.finding}; ${logs.length} log${logs.length === 1 ? '' : 's'} submitted meanwhile)` }])]);
+  await query(`UPDATE engine_decision_watches SET history = history || $2::jsonb WHERE watch_id = $1`, [watchId, JSON.stringify([{ at: new Date().toISOString(), what: `pay penalty ${id}: ${doctrine ? `0% of ${escalatedAt.toISOString().slice(0, 10)}, the miss day` : `${pct(share)} of a day off the owner's next log`} (${doctrine ? 'P1/P2 doctrine' : `escalation ${level}`}; ${s.finding}; ${logs.length} log${logs.length === 1 ? '' : 's'} submitted meanwhile)` }])]);
   // One line in the watch's thread so the builder sees it where the watch lives. A post that does not land never undoes the penalty.
   if (w.channel_id && w.thread_ts) {
     const { postAsGenie } = await import('./genieSlack');
-    const text = `:receipt: *Decision Watch pay penalty* <@${w.owner_user_id}>: this watch escalated with ${s.finding}, while ${logs.length} log${logs.length === 1 ? ' was' : 's were'} submitted. ${doctrine ? `This is a P1/P2 watch, so under the P1/P2 pay doctrine (SOP ${p1p2.RULE.sop}) the whole day, ${pct(share)}, comes off your next log (0% pay for that day).` : `Under the Decision Watch pay rule, ${pct(share)} of a day comes off your next log (escalation ${level} in 30 days).`} Destiny or Jason can override it with a written reason. (\`${id}\`)`;
+    const text = `:receipt: *Decision Watch pay penalty* <@${w.owner_user_id}>: this watch escalated with ${s.finding}, while ${logs.length} log${logs.length === 1 ? ' was' : 's were'} submitted. ${doctrine ? `This is a P1/P2 watch, so under the P1/P2 pay doctrine (SOP ${p1p2.RULE.sop}) the whole day, ${pct(share)}, comes off ${escalatedAt.toISOString().slice(0, 10)}, the day it escalated (0% pay for that day only; nothing carries to a later day).` : `Under the Decision Watch pay rule, ${pct(share)} of a day comes off your next log (escalation ${level} in 30 days).`} Destiny or Jason can override it with a written reason. (\`${id}\`)`;
     const p = await postAsGenie(w.channel_id, text, [], undefined, { thread_ts: w.thread_ts, guarded: true }).catch((e) => ({ ok: false as const, error: String(e) }));
     if (!p.ok) console.error(`[watch-penalty] ${id} recorded; the thread line was not posted: ${p.error}`);
   }
@@ -463,6 +464,8 @@ export async function sweep(): Promise<{ looked_at: number; outcomes: Record<str
     out.outcomes[j.outcome] = (out.outcomes[j.outcome] ?? 0) + 1;
     if (j.outcome === 'error' || j.outcome === 'thread_unread') console.error(`[watch-penalty] ${r.subject_id}: ${j.outcome} ${j.detail ?? ''}`);
   }
+  const withdrawn = await withdrawDayPenalties().catch((e) => { console.error(`[watch-penalty] withdraw failed: ${e instanceof Error ? e.message : String(e)}`); return [] as string[]; });
+  if (withdrawn.length) out.outcomes.withdrawn_after_miss_day = withdrawn.length;
   return out;
 }
 
@@ -484,11 +487,18 @@ export function startSweeping(): void {
 
 /* ------------------------------------------------------------------ the pay note */
 
-/** The oldest pending penalty a builder's log takes: one escalated before the log was submitted. */
+/**
+ * The oldest pending penalty a builder's log takes. The 10/25/50 ladder: one escalated before the log was submitted.
+ * A P1/P2 doctrine penalty (share 1, SOP c704ed03): only a log submitted on the UTC day of the escalation, the miss day;
+ * a log on any later day is never touched (Jason, 21 Dec 2026).
+ */
 export async function pendingFor(builder: string | null, submittedAt: Date | null, db: Queryable = { query } as Queryable, lock = false): Promise<PenaltyRow | null> {
   if (!builder || !submittedAt) return null;
   const r = await db.query<PenaltyRow>(
-    `SELECT * FROM engine_watch_penalties WHERE owner_user_id = $1 AND status = 'pending' AND escalated_at < $2::timestamptz ORDER BY escalated_at LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
+    `SELECT * FROM engine_watch_penalties WHERE owner_user_id = $1 AND status = 'pending'
+        AND ((share < 1 AND escalated_at < $2::timestamptz)
+          OR (share >= 1 AND (escalated_at AT TIME ZONE 'UTC')::date = ($2::timestamptz AT TIME ZONE 'UTC')::date))
+      ORDER BY escalated_at LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
     [builder, submittedAt.toISOString()],
   );
   return r.rows[0] ?? null;
@@ -496,12 +506,29 @@ export async function pendingFor(builder: string | null, submittedAt: Date | nul
 
 /** The card line for a pending penalty. Pure. */
 export const cardFlag = (p: Pick<PenaltyRow, 'watch_id' | 'share' | 'penalty_id' | 'level'>) =>
-  `Watch penalty: ${p.watch_id} ${pct(p.share)} (${Number(p.share) >= 1 ? 'P1/P2 doctrine, the whole day' : `escalation ${p.level}`}, ${p.penalty_id}). The engine takes it off whatever you approve; to override it, give a written reason.`;
+  `Watch penalty: ${p.watch_id} ${pct(p.share)} (${Number(p.share) >= 1 ? 'P1/P2 doctrine, the whole miss day only' : `escalation ${p.level}`}, ${p.penalty_id}). The engine takes it off whatever you approve; to override it, give a written reason.`;
 
 /** Marks a pending penalty applied to one log, inside the pay note's own transaction. */
 export async function markApplied(db: Queryable, p: PenaltyRow, submissionId: string, taken: number): Promise<void> {
   await db.query(`UPDATE engine_watch_penalties SET status = 'applied', applied_submission_id = $2, applied_share = $3, applied_at = now() WHERE penalty_id = $1 AND status = 'pending'`, [p.penalty_id, submissionId, taken]);
   await engineEvents.record({ event_type: 'watch_penalty_applied', subject_id: p.watch_id, lane: p.lane, actor: 'watch penalty', detail: { penalty_id: p.penalty_id, submission_id: submissionId, share: p.share, taken }, dedupe_key: `wp:applied:${p.penalty_id}` }, db);
+}
+
+/**
+ * Withdraws every P1/P2 doctrine penalty still pending whose miss day (the UTC day of its escalation) has ended with no
+ * pay-eligible log on it, so it can never attach to a later day (Jason, 21 Dec 2026, SOP c704ed03). Written as the engine,
+ * with the reason, and one `watch_penalty_overridden` event each. Returns the ids withdrawn.
+ */
+export async function withdrawDayPenalties(db: Queryable = { query } as Queryable): Promise<string[]> {
+  const r = await db.query<PenaltyRow>(
+    `UPDATE engine_watch_penalties SET status = 'overridden', override_by = 'engine', override_at = now(),
+            override_reason = 'P1/P2 doctrine (SOP c704ed03): 0% attaches to the miss day, ' || to_char(escalated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || ' (UTC). That day ended with no log of this builder to take it, so the penalty is withdrawn and never attaches to a later day.'
+      WHERE status = 'pending' AND share >= 1 AND (escalated_at AT TIME ZONE 'UTC')::date < (now() AT TIME ZONE 'UTC')::date RETURNING *`,
+  );
+  for (const p of r.rows) {
+    await engineEvents.record({ event_type: 'watch_penalty_overridden', subject_id: p.watch_id, lane: p.lane, actor: 'engine', detail: { penalty_id: p.penalty_id, was: 'pending', reason: 'miss day ended with no log (SOP c704ed03)' }, dedupe_key: `wp:override:${p.penalty_id}` }, db);
+  }
+  return r.rows.map((p) => p.penalty_id);
 }
 
 /** Overrides one penalty with a written reason. A pending one is never applied; an applied one is marked for the pay note to restore. */

@@ -18368,3 +18368,11 @@ Problem:    `status` moved from approved to done when the call ran, so nothing s
 Fix:        `approval_status` (approved or denied) is set by the decision and never by the run; decided rows are backfilled. Each decision also writes approval_decided on the GAP id. `reopen_genie_approval` (Destiny or Jason, in no agent's scope) moves the earlier decision into `decisions`, copies the watch's ns_refs word for word, asks for a reason and has Genie post a fresh card; if the card fails the row is put back. The read-back shows all of it with the event id.
 Decision:   Only a dashboard update_decision_watch can be reopened, because the call runs again after the click. genie_approval_decided stays, for the Controls tab. No past approval_decided event is written: only a new decision writes one. Migration 253 is left to PR 130.
 Proof:      npm run test:genie-approval-contract-db (local Postgres 16). Production proof owed: deploy, reopen JSRN, Destiny's press on the fresh card, then the read-back.
+
+## 2026-12-21 — P1/P2 watch penalty attaches to the miss day, never to a later log (Destiny)
+
+Intent:     Jason (Slack C0AFPJ5S1C1 1797865022.050139): "Silent P1/P2 miss → 0% pay on the day where the escalated miss occurred. No floating 'next log' penalty." Same pattern as the 20 Dec H3AO override (escalation day).
+Files:      server/src/watchPenalty.ts (`pendingFor`, `withdrawDayPenalties`, thread line, history line, `cardFlag`, sweep), server/src/migrations.ts (253), server/test/p1p2-doctrine-db.test.cjs.
+Problem:    A doctrine penalty (share 1, SOP c704ed03) stayed pending with no expiry and took 100% off whichever log the owner submitted next, on any later day, and the thread line said "comes off your next log".
+Fix:        `pendingFor` matches a share-1 penalty only to a log submitted on the UTC day of the escalation. The sweep calls `withdrawDayPenalties`: a share-1 penalty still pending once that day has ended is overridden by `engine` with the reason and one `watch_penalty_overridden` event, so it can never attach later. Migration 253 lets `override_by` be `engine`. The thread line, watch history line and card flag now say "the miss day". The 10/25/50 ladder for non-doctrine watches is unchanged (still the next log).
+Proof:      npm run test:p1p2-doctrine-db (13 checks, local Postgres 16), test:watch-penalty, test:pay.
