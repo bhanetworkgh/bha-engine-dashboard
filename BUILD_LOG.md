@@ -18410,3 +18410,12 @@ Problem:    Between Form 2 and install a pilot buyer heard nothing. There was no
 Fix:        A pilot flag on the lead enrols it; the buyer says yes or stops on their own page; each update is drafted two days early from a cleared line with its evidence record, approved by a person, claim-checked again at the send, and logged in an immutable row.
 Decision:   The words are assembled from cleared lines, not written by a model. No Form 2 mail path changes. Nothing is enrolled by the deploy: no lead carries a flag. A failed email is never retried by itself, since it may have gone. Replies are recorded by a person in v1. BHA_POSTAL_ADDRESS is not set yet, so no update can go to a real buyer.
 Proof:      npm run test:pilot-stream (15 checks, local Postgres 16), test:intake2, test:approvals, test:mcp-write; n8n tests 172942 (new path), 172943 (refused), 172944 (follow-up unchanged). Owed: the dry run on a team test lead in production.
+
+## 2026-12-22 — P1 movement: proof counts only while the loop is In Progress, and the label is the true state (Destiny)
+
+Intent:     Jason ruled (C0AFEAEHWR2 1797972056.776929, SOP d5677f1b): only P1 loops In Progress with a real movement event and proof count for pay; an Open loop with proof does not count until it is moved. He asked for the code change and for the label to show the true from-state. LOOP-1797809743489-F8RI.
+Files:      server/src/p1Movement.ts, server/src/paySuggest.ts (`not_counted` on `p1_movement`), server/test/p1-movement.test.cjs.
+Problem:    PR 128 never read Status for progress, so an Open loop with proof counted (Z4VC, 21 Dec), and every event was labelled from In Progress because `eventFrom` wrote a constant.
+Fix:        The loop state is read from its own history at the moment each proof landed (a proof line, a held EV by saved_at, a watch by closed_at). Only In Progress counts. Events carry the true state before and after. Proof that landed in another state is named in `not_counted` and on the card.
+Decision:   Proof that landed while Open stays uncounted even if the loop is moved later the same day, because Jason read Z4VC that way ("still Open when proof landed"). A move and its proof in one update counts. The new reading starts with log day 2026-12-22, so a rewrite of an approved 21 Dec log cannot turn it into 0% (no back-edit). The In Progress to Closed path is unchanged.
+Proof:      npm run test:p1-movement (33 checks, local Postgres 16) and test:log-precheck-p1. Production proof owed: the first real log judged after deploy.

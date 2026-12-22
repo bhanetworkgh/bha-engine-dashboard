@@ -160,6 +160,38 @@ const parts = JSON.stringify([{ what: 'relay board', kind: 'code', merged: true,
   out = await ps.annotate({ ...log({ Transcript: `Worked on ${LOOP}. PR 131 opened, 14 checks passed.` }), 'Work Parts': parts }, fakeDb({ loops: { [LOOP]: { ...p1Loop, Status: 'In Progress' } }, hist: { [LOOP]: dlh(`${DAY}T09:00:00Z`, 'no link') } }));
   assert.equal(JSON.parse(out['Pay Suggestion']).reason_tag, 'P1_NO_MOVEMENT'); ok('annotate: a PR named only in the log narration, not on the loop record, is still 0%');
 
+  // 22 Dec 2026, Jason (SOP d5677f1b): proof counts only while the loop is In Progress, and the event says the true state
+  {
+    const LINE = `${DAY} (K): PR 131 opened`;
+    const row = (at, status, add) => ({ changed_at: at, changed_keys: ['decision_log'], before_fields: { Status: status, decision_log: [] }, after_values: { decision_log: [add] } });
+    const move = (at, from, to) => h(at, ['Status'], { Status: from }, { Status: to });
+    const read = async (status, hist, extra = {}) => JSON.parse((await ps.annotate({ ...log(extra), 'Work Parts': parts }, fakeDb({ loops: { [LOOP]: { ...p1Loop, Status: status } }, hist: { [LOOP]: hist } })))['Pay Suggestion']);
+    let s = await read('Open', [row(`${DAY}T09:00:00Z`, 'Open', LINE)]);
+    assert.equal(s.reason_tag, 'P1_NO_MOVEMENT'); assert.deepEqual(s.p1_movement.events, []);
+    assert.equal(s.p1_movement.not_counted[0].from, 'Open'); assert.equal(s.p1_movement.not_counted[0].to, 'Open');
+    assert.match(s.flags[0], /had PR 131, but was Open when it landed/);
+    ok('annotate: an Open loop with a PR written to it that day is 0%, and the card says it was Open when the proof landed');
+    s = await read('In Progress', [row(`${DAY}T09:00:00Z`, 'Open', LINE), move(`${DAY}T10:00:00Z`, 'Open', 'In Progress')]);
+    assert.equal(s.reason_tag, 'P1_NO_MOVEMENT'); assert.equal(s.p1_movement.not_counted[0].to, 'Open');
+    ok('annotate: proof that landed while Open does not count because the loop moved to In Progress later that day (the Z4VC case)');
+    s = await read('In Progress', [move(`${DAY}T08:00:00Z`, 'Open', 'In Progress'), row(`${DAY}T09:00:00Z`, 'In Progress', LINE)]);
+    assert.equal(s.pay_recommendation, 'full'); assert.equal(s.p1_movement.events[0].from, 'In Progress'); assert.equal(s.p1_movement.events[0].to, 'In Progress'); assert.equal(s.p1_movement.not_counted, undefined);
+    ok('annotate: moved to In Progress first, then proof: movement');
+    s = await read('In Progress', [h(`${DAY}T09:00:00Z`, ['Status', 'decision_log'], { Status: 'Open', decision_log: [] }, { Status: 'In Progress', decision_log: [LINE] })]);
+    assert.equal(s.pay_recommendation, 'full'); assert.equal(s.p1_movement.events[0].from, 'Open'); assert.equal(s.p1_movement.events[0].to, 'In Progress');
+    ok('annotate: moved to In Progress and proof added in one update counts, labelled from Open, not a constant In Progress');
+    s = await read('Open', [row(`${DAY}T09:00:00Z`, 'In Progress', LINE), move(`${DAY}T15:00:00Z`, 'In Progress', 'Open')]);
+    assert.equal(s.pay_recommendation, 'full'); assert.equal(s.p1_movement.events[0].from, 'In Progress');
+    ok('annotate: the state is the one at the time of the proof, not what the loop is now');
+    s = await read('Closed', [row(`${DAY}T09:00:00Z`, 'Closed', LINE)]);
+    assert.equal(s.reason_tag, 'P1_NO_MOVEMENT');
+    ok('annotate: proof added to a loop already closed is not progress');
+    const old = '2026-12-21';
+    s = await read('Open', [row(`${old}T15:23:39Z`, 'Open', LINE)], { Timestamp: `${old}T16:00:00Z` });
+    assert.equal(s.pay_recommendation, 'full'); assert.equal(s.p1_movement.events[0].from, 'Open', 'the label is true there too');
+    ok('annotate: a log day before 22 Dec 2026 keeps the reading it was approved on, with the true label');
+  }
+
   // payNote: the tag is legal and the event records whether Jason followed it
   assert.ok(pn.REASON_TAGS.includes('P1_NO_MOVEMENT'));
   const noMove = { p1_movement: { sop: 'c704ed03', day: DAY, events: [], no_movement: true } };
@@ -181,7 +213,7 @@ const parts = JSON.stringify([{ what: 'relay board', kind: 'code', merged: true,
     await query(`DELETE FROM engine_record_history WHERE table_name = 'engine_loops' AND natural_id LIKE 'LOOP-17970000990%'`).catch(() => undefined);
     await query(`DELETE FROM engine_loops WHERE source = 'p1movetest'`);
     await query(`DELETE FROM engine_decision_watches WHERE watch_id LIKE 'DW-1797000099%'`);
-    await query(`DELETE FROM engine_evidence WHERE evidence_id = 'EV-1797000099001-MVAA'`).catch(() => undefined);
+    await query(`DELETE FROM engine_evidence WHERE evidence_id IN ('EV-1797000099001-MVAA', 'EV-1797000099007-MVGG')`).catch(() => undefined);
   };
   try {
     await wipe();
@@ -236,6 +268,32 @@ const parts = JSON.stringify([{ what: 'relay board', kind: 'code', merged: true,
     a = await m.assess(dbLog({ 'Builder User ID': 'UMVTEST2', Transcript: 'Worked on LOOP-1797000099004-MVDD.' }));
     assert.equal(a.events.find((e) => e.loop_id === 'LOOP-1797000099004-MVDD')?.evidence[0].kind, 'ev', 'a held non-test EV tied to the loop and saved today counts');
     ok('db: a PR line on a named In Progress loop, or a held EV tied to it, is movement that day; a comment is not; an unnamed loop gets no progress credit');
+
+    // 22 Dec 2026: In Progress only, through the real trigger-written history
+    const u3 = (id) => dbLog({ 'Builder User ID': 'UMVTEST3', Transcript: `Worked on ${id}.` });
+    await mk('LOOP-1797000099006-MVFF', { 'Assignee Slack User ID': 'UMVTEST3', Status: 'Open' });
+    await setStatus('LOOP-1797000099006-MVFF', 'Open', JSON.stringify({ decision_log: ['PR 140 opened'] }));
+    a = await m.assess(u3('LOOP-1797000099006-MVFF'));
+    assert.equal(a.applies, true); assert.equal(a.not_counted[0].from, 'Open');
+    await setStatus('LOOP-1797000099006-MVFF', 'In Progress');
+    a = await m.assess(u3('LOOP-1797000099006-MVFF'));
+    assert.equal(a.applies, true, 'moved afterwards: the earlier proof still landed while Open');
+    await setStatus('LOOP-1797000099006-MVFF', 'In Progress', JSON.stringify({ decision_log: ['PR 140 opened', 'PR 141 opened'] }));
+    a = await m.assess(u3('LOOP-1797000099006-MVFF'));
+    assert.equal(a.applies, false); assert.deepEqual(a.events[0].evidence.map((x) => x.ref), ['PR 141'], 'only the proof that landed while In Progress'); assert.equal(a.events[0].from, 'In Progress');
+    // a held EV record is read at the time it was saved
+    await mk('LOOP-1797000099007-MVGG', { 'Assignee Slack User ID': 'UMVTEST3', Status: 'Open' });
+    await query(`INSERT INTO engine_evidence (evidence_id, name, version, title, proves, loop_id, author_id, saved_by, via, source_kind, file_name, content_type, file_size, file_sha256, file_bytes, text, text_chars, text_sha256, test) VALUES ('EV-1797000099007-MVGG','mv-open-ev',1,'t','a proof of at least ten chars','LOOP-1797000099007-MVGG','UMVTEST3','UMVTEST3','test','text','a.txt','text/plain',1,'y','\\x61','a',1,'y',false)`);
+    const seven = async () => { const x = await m.assess(u3('LOOP-1797000099007-MVGG')); return [x.events, x.not_counted].map((l) => l.filter((e) => e.loop_id === 'LOOP-1797000099007-MVGG')); };
+    let [yes, no] = await seven();
+    assert.equal(yes.length, 0); assert.equal(no[0].evidence[0].kind, 'ev'); assert.equal(no[0].from, 'Open');
+    await setStatus('LOOP-1797000099007-MVGG', 'In Progress');
+    [yes, no] = await seven();
+    assert.equal(yes.length, 0, 'the EV was saved while Open'); assert.equal(no[0].from, 'Open');
+    await query(`INSERT INTO engine_decision_watches (watch_id, decision, owner_user_id, status, record_kind, record_id, closed_at, fixture) VALUES ('DW-1797000099007-MVGG','P1 relay','UMVTEST3','closed','loops','LOOP-1797000099007-MVGG', clock_timestamp(), false)`);
+    [yes] = await seven();
+    assert.deepEqual(yes[0].evidence.map((x) => x.kind), ['watch'], 'a watch closed after the move counts, the earlier EV does not');
+    ok('db: proof counts only from the moment the loop is In Progress: a PR line, a held EV and a watch are each read against the loop history');
 
     // another day, and another builder
     a = await m.assess(dbLog({ Timestamp: new Date(Date.now() + 86400e3).toISOString() }));
