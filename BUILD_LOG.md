@@ -18336,6 +18336,14 @@ Decision:   Only Destiny or Jason can write milestone_exemption or take a loop o
 After deploy: write a proof_condition on MS-1797159751190-N136, MS-1797159752187-T9ZL, MS-1797073010289-17VZ and MS-1797927821991-Y5Q0 straight away; until then a P1 loop linked only to one of them cannot be started or closed.
 Proof:      npm run test:milestone-dates (8 checks, 4 on local Postgres 16), test:milestones (13), test:build-record-gates (28); all 110 unit suites and all 25 database suites in ci.yml pass locally. Not run on GitHub yet. Production proof owed: one real propose, one real refused P1 loop, and Genie's read-back.
 
+## 2026-12-22 — RXRS: Stage 1 is never dated sooner than its 28-day window (Destiny)
+
+Intent:     The first dates worked out on the live records put STAGE1_PASSED at 6 Jan 2027. Jason's Stage 1 spec on TU4O (21 Nov 2026) is 28 consecutive unattended days, and no record says a window is running, so 6 Jan is not a reasonable default.
+Files:      server/src/milestoneDates.ts, server/test/milestone-dates.test.cjs.
+Fix:        STAGE1_PASSED lands no sooner than 28 calendar days from today (RULE.stage1_window_days, stage1Floor), and its `why` says so. CHARGE_GATE_OPEN follows it, as before.
+Decision:   Nothing records when a window started, so the rule does not guess one: a rack part way through a window can pass earlier, and its owner gives that date. A date already set on a milestone does not move with the rule.
+Proof:      npm run test:milestone-dates (pure part locally, the database part in CI).
+
 ## 2026-12-22 — Infrastructure closes need engine-readable evidence, warn then refuse (Destiny)
 
 Intent:     SOP 56c788ee (ratified by Jason 19 Dec, C0ASMPYQLG3 1797007208.883139): warn for one week, refuse from 26 Dec. It was text only; no code enforced either half.

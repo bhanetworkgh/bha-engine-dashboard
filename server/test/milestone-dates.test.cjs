@@ -46,6 +46,9 @@ assert.deepEqual(g.basis.map((b) => b.loop_id), ['B', 'A']);
 assert.equal(d.goalDay(['A'], facts, TOP, TODAY, '2026-12-31').proposed_date, '2026-12-31');
 assert.equal(d.goalDay(['C'], facts, TOP, TODAY).proposed_date, null);
 assert.equal(d.goalDay([], facts, TOP, TODAY).proposed_date, null);
+assert.equal(d.stage1Floor(TODAY), '2027-01-19'); // 28 calendar days: Jason's Stage 1 window on TU4O
+const held = d.goalDay(['A'], facts, TOP, TODAY, d.stage1Floor(TODAY), 'the window');
+assert.deepEqual([held.proposed_date, held.why], ['2027-01-19', 'the window']);
 ok('a gate lands one working day after its last open loop, never before the gate it follows, and has no date with nothing open');
 
 if (!HAS_DB) {
