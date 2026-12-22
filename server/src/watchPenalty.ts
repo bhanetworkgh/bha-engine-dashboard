@@ -438,11 +438,23 @@ export async function judge(watchId: string, escalatedAt: Date): Promise<{ outco
   // One line in the watch's thread so the builder sees it where the watch lives. A post that does not land never undoes the penalty.
   if (w.channel_id && w.thread_ts) {
     const { postAsGenie } = await import('./genieSlack');
-    const text = `:receipt: *Decision Watch pay penalty* <@${w.owner_user_id}>: this watch escalated with ${s.finding}, while ${logs.length} log${logs.length === 1 ? ' was' : 's were'} submitted. ${doctrine ? `This is a P1/P2 watch, so under the P1/P2 pay doctrine (SOP ${p1p2.RULE.sop}) the whole day, ${pct(share)}, comes off ${escalatedAt.toISOString().slice(0, 10)}, the day it escalated (0% pay for that day only; nothing carries to a later day).` : `Under the Decision Watch pay rule, ${pct(share)} of a day comes off your next log (escalation ${level} in 30 days).`} Destiny or Jason can override it with a written reason. (\`${id}\`)`;
+    const text = threadLine({ owner: w.owner_user_id, finding: s.finding, logCount: logs.length, doctrine, share, escalatedAt, level, id });
     const p = await postAsGenie(w.channel_id, text, [], undefined, { thread_ts: w.thread_ts, guarded: true }).catch((e) => ({ ok: false as const, error: String(e) }));
     if (!p.ok) console.error(`[watch-penalty] ${id} recorded; the thread line was not posted: ${p.error}`);
   }
   return { outcome: 'penalty', penalty: ins.rows[0] };
+}
+
+/**
+ * The line posted in the watch's thread when a penalty is recorded. For a P1/P2 doctrine penalty it says "the miss day" in
+ * those words (Jason, 21 Dec 2026: the visible text says the miss day, never "next log"); the ladder keeps its own wording.
+ */
+export function threadLine(a: { owner: string; finding: string; logCount: number; doctrine: boolean; share: number; escalatedAt: Date; level: number; id: string }): string {
+  const day = a.escalatedAt.toISOString().slice(0, 10);
+  const rule = a.doctrine
+    ? `This is a P1/P2 watch, so under the P1/P2 pay doctrine (SOP ${p1p2.RULE.sop}) the whole day, ${pct(a.share)}, comes off the miss day, ${day} (UTC), the day it escalated. It is 0% pay for that day only; nothing carries to a later day.`
+    : `Under the Decision Watch pay rule, ${pct(a.share)} of a day comes off your next log (escalation ${a.level} in 30 days).`;
+  return `:receipt: *Decision Watch pay penalty* <@${a.owner}>: this watch escalated with ${a.finding}, while ${a.logCount} log${a.logCount === 1 ? ' was' : 's were'} submitted. ${rule} Destiny or Jason can override it with a written reason. (\`${a.id}\`)`;
 }
 
 /** Every escalation since the switch that has not been judged yet. */
