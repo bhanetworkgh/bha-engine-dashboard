@@ -6551,6 +6551,16 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ALTER TABLE engine_pay_notes ADD CONSTRAINT engine_pay_notes_reason_tag_check CHECK (reason_tag IS NULL OR reason_tag IN ('LOCAL_ONLY', 'RELOG_OLD_WORK', 'PARTIAL_SCOPE', 'TEST_ONLY', 'OTHER', 'INSUFFICIENT_PROOF', 'AWAITING_REVIEW', 'BLOCKED_EXTERNAL', 'NEEDS_LIVE_EVENT', 'WAITING_ON_CUSTOMER', 'EXTRA_LOG', 'WATCH_PENALTY', 'P1P2_SILENT_MISS', 'P1_NO_MOVEMENT'))`,
     ],
   },
+  {
+    // 22 Dec 2026, Destiny (Jason in C0ASMPYQLG3 1797908384.025509, LOOP-1796928375588-RXRS): every milestone states what
+    // has to be on record for it to be met. Nullable: the rows made before this are written by a person, and until then
+    // milestones.update refuses to change them. 253 is taken by PR 130.
+    id: 255,
+    name: 'engine_milestones.proof_condition: one owner, one date, one proof condition (22 Dec 2026, Destiny; RXRS)',
+    statements: [
+      `ALTER TABLE engine_milestones ADD COLUMN IF NOT EXISTS proof_condition text CHECK (proof_condition IS NULL OR length(proof_condition) >= 20)`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

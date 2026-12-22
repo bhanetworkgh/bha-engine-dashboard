@@ -9,10 +9,15 @@ const path = require('node:path');
 const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
 const HELD = new Set(['LOOP-1796000000000-AAAA', 'TASK-ENGINE-0001']);
 const events = [];
+const PROOF = 'a real Stage 1 record passed for both racks';
+const MS = { milestone_id: 'MS-1797159751190-N136', name: 'STAGE1_PASSED', status: 'at_risk', owner_slack_id: 'U0AF011R821', target_kind: 'date', target_date: '2026-12-30', linked_loops: ['LOOP-1'], proof_condition: PROOF };
+const MILESTONES = [MS, { ...MS, milestone_id: 'MS-1797159752187-BARE', linked_loops: ['LOOP-3'], proof_condition: null }];
 const stub = {
   query: async (sql, params = []) => {
     if (/FROM engine_loops WHERE natural_id = \$1/.test(sql) || /FROM engine_lane_backlog WHERE natural_id = \$1/.test(sql)) return { rows: HELD.has(params[0]) ? [{ '?column?': 1 }] : [] };
     if (/count\(\*\) n FROM/.test(sql)) return { rows: [{ n: '4' }] };
+    if (/FROM engine_milestones WHERE milestone_id/.test(sql)) return { rows: MILESTONES.filter((m) => m.milestone_id === params[0]) };
+    if (/FROM engine_milestones WHERE \$1 = ANY/.test(sql)) return { rows: MILESTONES.filter((m) => m.linked_loops.includes(params[0])) };
     if (/INSERT INTO engine_events/i.test(sql)) { events.push(params); return { rows: [{ id: 1 }] }; }
     return { rows: [] };
   },
@@ -104,9 +109,23 @@ const AHAD = 'U0AG9AHAD00';
   assert.equal(c.reason, 'this_slips_not_found');
   ok('create_record: this_slips naming an item not held is refused');
 
-  c = await g.onCreate('loops', { What: 'P1 tomatoes: build the dosing alarm', ...NEW, this_slips: 'TASK-ENGINE-0001 moves a week' }, AHAD);
-  assert.equal(c.ok, true); assert.ok(c.checks.some((k) => k.guard === 'wry3_p1_this_slips'));
-  ok('create_record: a P1 build with a held this_slips passes both gates');
+  c = await g.onCreate('loops', { What: 'P1 tomatoes: build the dosing alarm', ...NEW, this_slips: 'TASK-ENGINE-0001 moves a week', milestone_id: MS.milestone_id }, AHAD);
+  assert.equal(c.ok, true); assert.equal(c.attach, MS.milestone_id); assert.ok(c.checks.some((k) => k.guard === 'wry3_p1_this_slips'));
+  ok('create_record: a P1 build with a held this_slips and a milestone passes every gate');
+
+  // RXRS: no milestone, no P1 loop
+  const P1 = { What: 'P1 tomatoes: build the dosing alarm', ...NEW, this_slips: 'TASK-ENGINE-0001 moves a week' };
+  const seen = events.length;
+  c = await g.onCreate('loops', P1, AHAD);
+  assert.equal(c.ok, false); assert.equal(c.gate, 'RXRS'); assert.equal(c.reason, 'p1_loop_needs_milestone'); assert.match(c.message, /propose_milestone_dates/); assert.equal(events.length, seen + 1);
+  ok('create_record: a P1 loop with no milestone is refused, says how to fix it, and writes one event');
+  assert.match((await g.onCreate('loops', { ...P1, milestone_id: 'MS-1-NONE' }, AHAD)).message, /not a milestone on record/);
+  assert.match((await g.onCreate('loops', { ...P1, milestone_id: 'MS-1797159752187-BARE' }, AHAD)).message, /no proof condition/);
+  assert.equal((await g.onCreate('loops', { ...P1, milestone_exemption: 'please let me through' }, AHAD)).ok, false);
+  assert.equal((await g.onCreate('loops', { ...P1, milestone_exemption: 'one-off, tracked in the thread' }, DESTINY)).ok, true);
+  assert.equal((await g.onCreate('loops', { ...P1, p1: false }, AHAD)).ok, false);
+  assert.equal((await g.onCreate('loops', { ...P1, p1: false }, DESTINY)).ok, true);
+  ok('a milestone that is unknown or has no proof condition does not count; only Destiny or Jason exempt a loop or take it off P1');
 
   const before = events.length;
   await g.onCreate('loops', { What: 'Build x thing' }, AHAD, { dry_run: true });
@@ -114,7 +133,7 @@ const AHAD = 'U0AG9AHAD00';
   ok('a dry run refusal writes no event');
 
   // onUpdate
-  assert.deepEqual(await g.onUpdate('loops', { What: 'P1 pump', 'Assignee Slack User ID': 'A' }, { 'Progress Note': 'x' }, 'LOOP-1', AHAD), { ok: true });
+  assert.deepEqual(await g.onUpdate('loops', { What: 'P1 pump', 'Assignee Slack User ID': 'A' }, { 'Progress Note': 'x' }, 'LOOP-1', AHAD), { ok: true, checks: [], attach: null });
   ok('update_record: a P1 note that does not reassign is not gated (no backfill)');
   let u = await g.onUpdate('loops', { What: 'P1 pump', 'Assignee Slack User ID': 'A' }, { 'Assignee Slack User ID': 'B' }, 'LOOP-1', AHAD);
   assert.equal(u.ok, false); assert.equal(u.gate, 'WRY3');
@@ -125,8 +144,20 @@ const AHAD = 'U0AG9AHAD00';
   u = await g.onUpdate('loops', { What: 'pump' }, { What: 'P1 pump' }, 'LOOP-1', AHAD);
   assert.equal(u.ok, false);
   ok('update_record: making a loop P1 needs this_slips');
-  assert.deepEqual(await g.onUpdate('loops', { What: 'not p one' }, { 'Assignee Slack User ID': 'B' }, 'LOOP-1', AHAD), { ok: true });
+  assert.deepEqual(await g.onUpdate('loops', { What: 'not p one' }, { 'Assignee Slack User ID': 'B' }, 'LOOP-1', AHAD), { ok: true, checks: [], attach: null });
   ok('update_record: a non-P1 reassignment is not gated');
+
+  const open = { What: 'P1 pump', Status: 'Open' };
+  u = await g.onUpdate('loops', open, { Status: 'In Progress' }, 'LOOP-2', AHAD);
+  assert.equal(u.reason, 'p1_loop_needs_milestone'); assert.match(u.message, /LOOP-2 is P1 and cannot be started/);
+  assert.match((await g.onUpdate('loops', open, { Status: 'Closed' }, 'LOOP-2', AHAD)).message, /cannot be closed/);
+  assert.equal((await g.onUpdate('loops', open, { Status: 'Closed' }, 'LOOP-3', AHAD)).ok, false);
+  assert.equal((await g.onUpdate('loops', open, { Status: 'Closed' }, 'LOOP-1', AHAD)).ok, true);
+  u = await g.onUpdate('loops', open, { Status: 'In Progress', milestone_id: MS.milestone_id }, 'LOOP-2', AHAD);
+  assert.equal(u.ok, true); assert.equal(u.attach, MS.milestone_id);
+  assert.equal((await g.onUpdate('loops', open, { 'Due Date': '2026-12-30', decision_log: ['x'] }, 'LOOP-2', AHAD)).ok, true);
+  assert.equal((await g.onUpdate('loops', { ...open, p1: false }, { Status: 'Closed' }, 'LOOP-2', AHAD)).ok, true);
+  ok('update_record: starting or closing a P1 loop needs its milestone; notes and dates do not, nor a loop already taken off P1');
 
   console.log(`${passed} build-record-gates checks passed.`);
 })().catch((e) => { console.error(e); process.exit(1); });

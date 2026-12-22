@@ -179,6 +179,8 @@ type GateSet = { owner: string | null; target_date: string | null; set_by: strin
 /**
  * Who owns each gate and when it is due. Whether a gate is true is still read from the records only; the owner and
  * the date are set by Destiny or Jason, append-only, newest wins, with the reason kept (engine_income_board_gate_sets).
+ * From 22 Dec 2026 (RXRS, Jason in C0ASMPYQLG3 1797908384.025509) a gate with a live milestone takes both from it, so a
+ * gate has one owner and one date; the gate sets stand for a gate with no milestone.
  */
 export async function gateSets(): Promise<Record<string, GateSet>> {
   const r = await query<GateSet & { gate_id: string }>(
@@ -186,7 +188,12 @@ export async function gateSets(): Promise<Record<string, GateSet>> {
        FROM engine_income_board_gate_sets WHERE board_key = $1 ORDER BY gate_id, set_at DESC, id DESC`,
     [BOARD_KEY],
   );
-  return Object.fromEntries(r.rows.map((x) => [x.gate_id, x]));
+  const ms = await query<GateSet & { gate_id: string }>(
+    `SELECT gate_id, owner_slack_id AS owner, COALESCE(target_date, window_end)::text AS target_date, created_by AS set_by,
+            to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS set_at, 'from ' || milestone_id AS reason
+       FROM engine_milestones WHERE gate_id IS NOT NULL AND status NOT IN ('dropped', 'missed')`,
+  );
+  return Object.fromEntries([...r.rows, ...ms.rows].map((x) => [x.gate_id, x]));
 }
 
 function gateRow(id: string, title: string, open: boolean, status: string, reason: string, lane: string, link: string | null, today: string, set?: GateSet): Blocker {
@@ -457,6 +464,8 @@ async function setGate(i: SetInput & { reason: string }, dryRun: boolean): Promi
   if (!f.ok) return f;
   if (owner === undefined && i.target_date === undefined) return { ok: false, reason: 'nothing_to_change', message: 'Send owner, target_date or both.' };
   const before = (await gateSets())[i.record_id] ?? null;
+  const from = before?.reason.match(/^from (MS-\S+)$/)?.[1];
+  if (from) return { ok: false, reason: 'use_update_milestone', message: `${i.record_id} takes its owner and date from ${from}. Change them there with update_milestone, which keeps the date history.` };
   const next = { owner: owner === undefined ? before?.owner ?? null : owner, target_date: i.target_date === undefined ? before?.target_date ?? null : (f.set.target_date ?? null) };
   if (dryRun) return { ok: true, dry_run: true, would: `set ${i.record_id}`, before, after: next };
   await query(

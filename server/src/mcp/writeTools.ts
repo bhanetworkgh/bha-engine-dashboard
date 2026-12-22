@@ -36,6 +36,7 @@ import * as approvals from '../approvals';
 import * as protectedRecords from '../protectedRecords';
 import * as genieApprovals from '../genieApprovals';
 import * as buildGates from '../buildRecordGates';
+import * as milestones from '../milestones';
 import * as droppedByRuling from '../droppedByRuling';
 import { McpError } from './source';
 import { currentAgent } from './caller';
@@ -654,10 +655,22 @@ const listWritableKinds: ToolDefinition = {
   },
 };
 
+/** Links a P1 loop to the milestone its write named (RXRS), after the save; a link that fails is said, never hidden. */
+async function linkMilestone(milestoneId: string | null, loopId: string, requester: string | null, audit: number | null): Promise<Record<string, unknown>> {
+  if (!milestoneId) return {};
+  try {
+    const r = await milestones.attachLoop({ milestone_id: milestoneId, loop_id: loopId, by: requester ?? 'unknown', auditId: audit });
+    if (r.ok) return { milestone: { milestone_id: milestoneId, linked: true } };
+    return { milestone: { milestone_id: milestoneId, linked: false, message: `The loop is saved but NOT linked: ${r.message} Link it with link_milestone.` } };
+  } catch (e) {
+    return { milestone: { milestone_id: milestoneId, linked: false, message: `The loop is saved but NOT linked to ${milestoneId}: ${e instanceof Error ? e.message : String(e)}. Link it with link_milestone.` } };
+  }
+}
+
 const createRecord: ToolDefinition = {
   name: 'create_record',
   description:
-    'Create one record. Runs every guard for the kind first — for loops the lane set, lane-owner rule and duplicate gate — and writes nothing if one refuses, returning ok:false with the reason (possible_duplicate, missing_required, invalid_value, already_exists) and what to send to proceed. A loop is assigned to its lane owner: an assignee who is not the lane owner is recorded as working_builder and the owner becomes the assignee (Jason, 2 Dec 2026); pass confirmed_assignee only when Jason or Destiny explicitly override that. Never overwrites: a natural id already held is refused. On success returns the stored row, its id and natural_id. For codex, patterns and commercial the new record is also ingested into its BHARAG workspace, reported separately as ingested_to_bharag. A pattern also gets its Google Doc (title "Build Pattern -- <pattern_name> -- <drafted_by>", the same text BHARAG receives, in the build patterns Drive folder), reported as doc_created and doc_id — a Doc that fails never undoes the record. The Doc’s id and link are then kept on the pattern row as doc_id and doc_link (doc_link_saved), so find_records can hand the link back later.',
+    'Create one record. Runs every guard for the kind first — for loops the lane set, lane-owner rule and duplicate gate — and writes nothing if one refuses, returning ok:false with the reason (possible_duplicate, missing_required, invalid_value, already_exists) and what to send to proceed. A P1 loop (its text names P1 or Pilot 1, or p1: true) is refused p1_loop_needs_milestone unless milestone_id (in fields) names a live milestone with one owner, one date and a proof condition; it is then linked to it. A loop is assigned to its lane owner: an assignee who is not the lane owner is recorded as working_builder and the owner becomes the assignee (Jason, 2 Dec 2026); pass confirmed_assignee only when Jason or Destiny explicitly override that. Never overwrites: a natural id already held is refused. On success returns the stored row, its id and natural_id. For codex, patterns and commercial the new record is also ingested into its BHARAG workspace, reported separately as ingested_to_bharag. A pattern also gets its Google Doc (title "Build Pattern -- <pattern_name> -- <drafted_by>", the same text BHARAG receives, in the build patterns Drive folder), reported as doc_created and doc_id — a Doc that fails never undoes the record. The Doc’s id and link are then kept on the pattern row as doc_id and doc_link (doc_link_saved), so find_records can hand the link back later.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -681,6 +694,7 @@ const createRecord: ToolDefinition = {
     const requester = s(args, 'requester_user_id');
     const audit = await auditOpen({ tool: 'create_record', args, access: deps.access, kind: spec.kind, requester, dry_run: dry });
 
+    let attachTo: string | null = null;
     const plan = await guards.planCreate(spec.kind, fields, {
       natural_id: s(args, 'natural_id'),
       builder_id: s(args, 'builder_id'),
@@ -709,6 +723,7 @@ const createRecord: ToolDefinition = {
       }
       plan.input.fields = gate.fields;
       plan.checks.push(...gate.checks);
+      attachTo = gate.attach ?? null;
     }
     const drafter = s(args, 'drafted_by') ?? 'Bays';
     if (dry) {
@@ -729,6 +744,7 @@ const createRecord: ToolDefinition = {
       return { ok: false, written: false, reason: 'rejected_by_store', message, checks: plan.checks, audit_id: audit };
     }
     let row = await mirror.readRow(spec.kind, written.id);
+    const milestone = await linkMilestone(attachTo, String(written.natural_id ?? ''), requester, audit);
 
     let ingest: { attempted: boolean; ok: boolean; detail: string } | null = null;
     if (spec.ingest && row) {
@@ -819,6 +835,7 @@ const createRecord: ToolDefinition = {
       natural_id: written.natural_id,
       outcome: written.outcome,
       row,
+      ...milestone,
       checks: plan.checks,
       audit_id: audit,
       ...(notes.length ? { note: `The record is saved. ${notes.join(' ')} This is not full success.` } : {}),
@@ -915,6 +932,7 @@ const updateRecord: ToolDefinition = {
       }
     }
     const replaced: Record<string, number[]> = {};
+    let attachTo: string | null = null;
     if (replace) {
       for (const [k, edits] of Object.entries(replace)) {
         const r = replaceIn(row.fields?.[k], edits);
@@ -940,7 +958,8 @@ const updateRecord: ToolDefinition = {
         await auditClose(audit, { outcome: 'refused', detail: `${gate.reason}: ${gate.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: gate });
         return { ok: false, written: false, reason: gate.reason, message: gate.message, gate: gate.gate, id: row.id, natural_id: row.natural_id, audit_id: audit };
       }
-      if (gate.check) plan.checks.push(gate.check);
+      plan.checks.push(...gate.checks);
+      attachTo = gate.attach;
     }
     if (dry) {
       const preview = { ...row.fields };
@@ -976,6 +995,7 @@ const updateRecord: ToolDefinition = {
       // never able to undo it, and reported apart from it.
       const reingest = spec.kind === 'patterns' && r.changed && touchesPatternText(plan.fields) ? await reingestPattern(row.id, `mcp:update_record`, deps) : null;
       const after = await mirror.readRow(spec.kind, row.id);
+      const milestone = await linkMilestone(attachTo, String(row.natural_id ?? ''), requester, audit);
       if (r.changed) await recordSopRule('allowed', plan.sop_rule, row, requester, deps.agent ?? null, audit);
       await auditClose(audit, {
         outcome: r.changed ? 'updated' : 'unchanged',
@@ -997,6 +1017,7 @@ const updateRecord: ToolDefinition = {
         row: after,
         ...(appended.length ? { appended } : {}),
         ...replacedOut,
+        ...milestone,
         checks: plan.checks,
         ...(reingest ? { reingested_to_bharag: reingest.ok, bharag: reingest } : {}),
         ...(r.decisions ? { decisions: r.decisions } : {}),
