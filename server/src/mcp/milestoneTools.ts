@@ -7,6 +7,7 @@
  * The rules are in ../milestones.ts and are pure.
  */
 import * as ms from '../milestones';
+import * as dates from '../milestoneDates';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
 
@@ -16,17 +17,17 @@ const noRequester = { ok: false, reason: 'requester_required', message: 'request
 
 export const createMilestone: ToolDefinition = {
   name: 'create_milestone',
-  description: 'Create one milestone: name, type (pilot_gate, external_commitment, runway_deliverable), a target (target_date, or window_start and window_end), owner (Slack id) and optional linked_loops (LOOP- ids), linked_watches (DW- ids) and gate_id (STAGE1_PASSED or CHARGE_GATE_OPEN). It starts planned, with proposed_ns true until a person confirms the date (proposed_ns: false only for a date a person has confirmed). A pilot gate or external commitment cannot be created without a target and an owner. Every loop and watch must exist. requester_user_id is Destiny, Jason or the owner. dry_run checks and writes nothing.',
+  description: 'Create one milestone: name, type (pilot_gate, external_commitment, runway_deliverable), a target (target_date, or window_start and window_end), owner (Slack id) and optional linked_loops (LOOP- ids), linked_watches (DW- ids) and gate_id (STAGE1_PASSED or CHARGE_GATE_OPEN). It starts planned, with proposed_ns true until a person confirms the date (proposed_ns: false only for a date a person has confirmed). A pilot gate or external commitment cannot be created without a target and an owner. Every loop and watch must exist. proof_condition is required (20+ characters): what has to be on record for it to be met. A pilot gate takes one target_date, never a window. For a default date read propose_milestone_dates first. requester_user_id is Destiny, Jason or the owner. dry_run checks and writes nothing.',
   inputSchema: {
     type: 'object',
     properties: {
       name: { type: 'string' }, type: { type: 'string', enum: [...ms.TYPES] }, owner: { type: 'string' },
       target_date: { type: 'string', description: 'YYYY-MM-DD' }, window_start: { type: 'string' }, window_end: { type: 'string' },
       linked_loops: { type: 'array', items: { type: 'string' } }, linked_watches: { type: 'array', items: { type: 'string' } },
-      gate_id: { type: 'string', enum: ['STAGE1_PASSED', 'CHARGE_GATE_OPEN'] }, proposed_ns: { type: 'boolean' },
+      gate_id: { type: 'string', enum: ['STAGE1_PASSED', 'CHARGE_GATE_OPEN'] }, proposed_ns: { type: 'boolean' }, proof_condition: { type: 'string' },
       requester_user_id: { type: 'string' }, dry_run: { type: 'boolean' },
     },
-    required: ['name', 'type', 'owner', 'requester_user_id'],
+    required: ['name', 'type', 'owner', 'proof_condition', 'requester_user_id'],
     additionalProperties: false,
   },
   annotations: ANN('Create a milestone'),
@@ -56,13 +57,13 @@ export const createMilestone: ToolDefinition = {
 
 export const updateMilestone: ToolDefinition = {
   name: 'update_milestone',
-  description: 'Change one milestone (milestone_id MS-...). status is one of planned, at_risk, met, missed, dropped: at_risk, missed and dropped need a reason (15+ characters); met is refused unless every linked loop is Closed with evidence and a proof_type on record; missed is for a person to set, never inferred; a dropped milestone is final. A changed target (target_date, or window_start and window_end) is a slip and needs a reason, and is kept in date history. Also name, owner and proposed_ns (false = a person confirmed the date). on_pace and overdue are never stored. requester_user_id is Destiny, Jason or the owner. dry_run is not offered: read list_milestones first.',
+  description: 'Change one milestone (milestone_id MS-...). status is one of planned, at_risk, met, missed, dropped: at_risk, missed and dropped need a reason (15+ characters); met is refused unless every linked loop is Closed with evidence and a proof_type on record; missed is for a person to set, never inferred; a dropped milestone is final. A changed target (target_date, or window_start and window_end) is a slip and needs a reason, and is kept in date history. Also name, owner, proof_condition and proposed_ns (false = a person confirmed the date). A milestone with no proof_condition cannot be changed, except to missed or dropped, until one is sent. The Income Board reads the owner and date of a gate from its milestone, so changing them here changes the board. on_pace and overdue are never stored. requester_user_id is Destiny, Jason or the owner. dry_run is not offered: read list_milestones first.',
   inputSchema: {
     type: 'object',
     properties: {
       milestone_id: { type: 'string' }, status: { type: 'string', enum: [...ms.STATUSES] }, reason: { type: 'string' },
       target_date: { type: 'string' }, window_start: { type: 'string' }, window_end: { type: 'string' },
-      name: { type: 'string' }, owner: { type: 'string' }, proposed_ns: { type: 'boolean' }, requester_user_id: { type: 'string' },
+      name: { type: 'string' }, owner: { type: 'string' }, proposed_ns: { type: 'boolean' }, proof_condition: { type: 'string' }, requester_user_id: { type: 'string' },
     },
     required: ['milestone_id', 'requester_user_id'],
     additionalProperties: false,
@@ -73,7 +74,7 @@ export const updateMilestone: ToolDefinition = {
     if (!requester) return noRequester;
     const id = String(args.milestone_id ?? '').trim();
     const audit = await auditOpen({ tool: 'update_milestone', args, access: deps.access, kind: 'milestones', requester, dry_run: false });
-    const r = await ms.update({ milestone_id: id, by: requester, auditId: audit, status: args.status, reason: args.reason, name: args.name, owner: args.owner, proposed_ns: args.proposed_ns, target_date: args.target_date, window_start: args.window_start, window_end: args.window_end });
+    const r = await ms.update({ milestone_id: id, by: requester, auditId: audit, status: args.status, reason: args.reason, name: args.name, owner: args.owner, proposed_ns: args.proposed_ns, proof_condition: args.proof_condition, target_date: args.target_date, window_start: args.window_start, window_end: args.window_end });
     await auditClose(audit, { outcome: r.ok ? 'updated' : 'refused', detail: r.ok ? r.changes.join('; ') : r.reason, natural_id: id });
     return { ...r, written: r.ok, audit_id: audit };
   },
@@ -116,5 +117,13 @@ export const listMilestones: ToolDefinition = {
     }),
 };
 
+export const proposeMilestoneDates: ToolDefinition = {
+  name: 'propose_milestone_dates',
+  description: 'The date engine: default target dates for the P1 goals, worked out now and written nowhere. It reads the goals (goals_read: the Production-Income Board question, its gates STAGE1_PASSED and CHARGE_GATE_OPEN, the open loops that block Pilot 1, and North Star\'s top 3 lanes) and answers, for each gate and each blocking loop, the milestone that stands for it (or none), its current date, the proposed_date and the basis: the loops it waits on with the day used for each and why. Pass loop_ids to ask about other loops. A proposed date is a proposal, never a calendar fact: to use one, call create_milestone or update_milestone with it (proposed_ns stays true until a person confirms). Read only.',
+  inputSchema: { type: 'object', properties: { loop_ids: { type: 'array', items: { type: 'string' }, description: 'Other loops to propose a date for, LOOP-... (at most 20).' } }, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Propose milestone dates' },
+  handler: async (args) => dates.propose({ loop_ids: Array.isArray(args.loop_ids) ? args.loop_ids.map(String).slice(0, 20) : [] }),
+};
+
 export const MILESTONE_WRITE_TOOLS: ToolDefinition[] = [createMilestone, updateMilestone, linkMilestone];
-export const MILESTONE_READ_TOOLS: ToolDefinition[] = [listMilestones];
+export const MILESTONE_READ_TOOLS: ToolDefinition[] = [listMilestones, proposeMilestoneDates];

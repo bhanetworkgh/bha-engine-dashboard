@@ -21,13 +21,20 @@
  * this_slips: the existing LOOP- or TASK- that slips if no second pair of hands is added, held and not this loop,
  * or "nothing slips: <why>". No backfill: an update that does not reassign is never gated.
  *
- * Every refusal writes one engine event (edvu_build_blocked, p1_this_slips_blocked) so the first blocked attempts
+ * RXRS, P1 needs a milestone (22 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1797908384.025509): a P1 loop that is created,
+ * made P1, reassigned, started or closed must sit under a live milestone with one owner, one date and a proof
+ * condition: already linked to it, or named in milestone_id, which links it. Without one it is refused
+ * p1_loop_needs_milestone. A note, a date or any other edit is never gated. Destiny or Jason may write
+ * milestone_exemption with a reason. A loop they took off P1 (p1: false on the record) is not P1 here.
+ *
+ * Every refusal writes one engine event (edvu_build_blocked, p1_this_slips_blocked, p1_milestone_blocked) so the first blocked attempts
  * can be read, as Jason asked. The rules are pure functions; only the reuse check and the id lookup read the
  * database.
  */
 import { query } from './pg';
 import * as reuse from './reuseCheck';
 import * as engineEvents from './engineEvents';
+import * as milestones from './milestones';
 import type { Check } from './writeGuards';
 
 export const RULE = {
@@ -44,8 +51,8 @@ const APPROVERS = ['U0AEW3TBYH1', 'U0A9V97949F'];
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 
-export interface GateRefusal { ok: false; gate: 'EDVU' | 'WRY3'; reason: string; message: string; missing?: string[] }
-export type GateResult = { ok: true; fields: Record<string, unknown>; checks: Array<Check> } | GateRefusal;
+export interface GateRefusal { ok: false; gate: 'EDVU' | 'WRY3' | 'RXRS'; reason: string; message: string; missing?: string[] }
+export type GateResult = { ok: true; fields: Record<string, unknown>; checks: Array<Check>; attach?: string | null } | GateRefusal;
 
 const BUILD_WORDS = /\b(build|builds|building|implement\w*|wire|wiring|integrat\w*|automat\w*|ship|deploy\w*|develop\w*|prototyp\w*|refactor\w*|migrat\w*|firmware|pcb|fabricat\w*|assembl\w*|3d[- ]?print\w*|new (?:tool|route|endpoint|page|tab|workflow|gate|feature|agent|service|table|migration)s?)\b/i;
 /** Pure: does a record's text read as build work? */
@@ -137,6 +144,58 @@ export function reassigns(before: Record<string, unknown>, change: Record<string
   return false;
 }
 
+/** Pure: does the milestone rule treat this loop as P1? p1: false counts only once it is on the record, or from Destiny or Jason. */
+export function needsMilestone(before: Record<string, unknown> | null, after: Record<string, unknown>, requester: string): boolean {
+  const off = (f: Record<string, unknown> | null) => f !== null && (f.p1 === false || str(f.p1).toLowerCase() === 'false');
+  if (off(after) && (off(before) || APPROVERS.includes(requester))) return false;
+  return isP1(after);
+}
+
+/** Pure: the update that the milestone rule gates, in words, or null. */
+export function milestoneMoment(before: Record<string, unknown>, change: Record<string, unknown>): string | null {
+  const after = { ...before, ...change };
+  if (!isP1(before) && isP1(after)) return 'made P1';
+  if (reassigns(before, change)) return 'reassigned';
+  const to = str(change.Status);
+  if (to && to !== str(before.Status) && (to === 'In Progress' || to === 'Closed')) return to === 'Closed' ? 'closed' : 'started';
+  return null;
+}
+
+const MS_HOW = 'Link it to one with link_milestone, or send milestone_id (MS-...) in this same call. If none fits, read propose_milestone_dates for a default date and make one with create_milestone (one owner, one date, a proof_condition). Destiny or Jason can write milestone_exemption with a reason instead. Nothing was written.';
+
+/** Pure: may this P1 loop go ahead, given the milestones it is linked to and the one it names? */
+export function judgeMilestone(
+  loop: string, how: string, fields: Record<string, unknown>, sentExemption: unknown, requester: string,
+  linked: milestones.Milestone[], named: { id: string; row: milestones.Milestone | null } | null,
+): { ok: true; note: string; attach: string | null } | GateRefusal {
+  const refuse = (why: string): GateRefusal => ({ ok: false, gate: 'RXRS', reason: 'p1_loop_needs_milestone', message: `${loop || 'This loop'} is P1 and cannot be ${how} without a milestone: ${why}. ${MS_HOW}` });
+  const ex = str(sentExemption);
+  if (ex) {
+    if (APPROVERS.includes(requester) && ex.length >= RULE.exemption_min) return { ok: true, note: `exemption by ${requester}: ${ex.slice(0, 120)}`, attach: null };
+    return refuse(`only Destiny or Jason can write milestone_exemption, with a reason of ${RULE.exemption_min}+ characters`);
+  }
+  if (named) {
+    if (!named.row) return refuse(`${named.id} is not a milestone on record`);
+    const no = milestones.cannotStand(named.row);
+    return no ? refuse(no) : { ok: true, note: `${how} under ${named.id}`, attach: named.id };
+  }
+  const good = linked.find((m) => !milestones.cannotStand(m));
+  if (good) return { ok: true, note: `${how} under ${good.milestone_id}`, attach: null };
+  if (str(fields.milestone_exemption)) return { ok: true, note: 'exempted earlier by Destiny or Jason', attach: null };
+  return refuse(linked.length ? linked.map((m) => milestones.cannotStand(m)).join('; ') : 'none is linked to it');
+}
+
+async function milestoneCheck(loop: string, how: string, fields: Record<string, unknown>, sent: Record<string, unknown>, requester: string, opts: { dry_run?: boolean }): Promise<{ ok: true; check: Check; attach: string | null } | GateRefusal> {
+  const id = str(sent.milestone_id);
+  const [linked, row] = await Promise.all([loop ? milestones.forLoop(loop) : [], id ? milestones.get(id) : null]);
+  const j = judgeMilestone(loop, how, fields, sent.milestone_exemption, requester, linked, id ? { id, row } : null);
+  if (!j.ok) {
+    if (!opts.dry_run) await blocked('p1_milestone_blocked', j, loop || 'new-loop', requester, { how });
+    return j;
+  }
+  return { ok: true, check: { guard: 'rxrs_p1_milestone', result: 'pass', note: j.note }, attach: j.attach };
+}
+
 async function held(id: string): Promise<boolean> {
   if (id.startsWith('TASK-')) {
     const r = await query(`SELECT 1 FROM engine_lane_backlog WHERE natural_id = $1 LIMIT 1`, [id]);
@@ -170,6 +229,7 @@ async function blocked(type: string, r: GateRefusal, subject: string, requester:
 /** On create_record (loops, commercial). Returns the fields to write (reuse_check added) or a refusal. */
 export async function onCreate(kind: string, fields: Record<string, unknown>, requester: string, opts: { dry_run?: boolean } = {}): Promise<GateResult> {
   const checks: Array<Check> = [];
+  let attach: string | null = null;
   const out = { ...fields };
   if (kind !== 'loops' && kind !== 'commercial') return { ok: true, fields: out, checks };
   const text = workText(kind, out);
@@ -198,7 +258,13 @@ export async function onCreate(kind: string, fields: Record<string, unknown>, re
     if (!r.ok) return r;
     checks.push(r.check);
   }
-  return { ok: true, fields: out, checks };
+  if (kind === 'loops' && needsMilestone(null, out, requester)) {
+    const m = await milestoneCheck(str(out.loop_id), 'opened', out, out, requester, opts);
+    if (!m.ok) return m;
+    checks.push(m.check);
+    attach = m.attach;
+  }
+  return { ok: true, fields: out, checks, attach };
 }
 
 async function p1Check(fields: Record<string, unknown>, selfId: string, requester: string, opts: { dry_run?: boolean }, how: string): Promise<{ ok: true; check: Check } | GateRefusal> {
@@ -215,15 +281,28 @@ async function p1Check(fields: Record<string, unknown>, selfId: string, requeste
   return { ok: true, check: { guard: 'wry3_p1_this_slips', result: 'pass', note: `${how}: ${str(fields.this_slips).slice(0, 120)}` } };
 }
 
-/** On update_record of a loop: gates only a P1 loop being reassigned, or an update that makes it P1. */
-export async function onUpdate(kind: string, before: Record<string, unknown>, change: Record<string, unknown>, selfId: string, requester: string, opts: { dry_run?: boolean } = {}): Promise<{ ok: true; check?: Check } | GateRefusal> {
-  if (kind !== 'loops') return { ok: true };
+/** On update_record of a loop: this_slips when a P1 loop is reassigned or made P1; a milestone then and when it is started or closed. */
+export async function onUpdate(kind: string, before: Record<string, unknown>, change: Record<string, unknown>, selfId: string, requester: string, opts: { dry_run?: boolean } = {}): Promise<{ ok: true; checks: Check[]; attach: string | null } | GateRefusal> {
+  const checks: Check[] = [];
+  let attach: string | null = null;
+  if (kind !== 'loops') return { ok: true, checks, attach };
   const after: Record<string, unknown> = { ...before, ...change };
-  if (!isP1(after)) return { ok: true };
+  if (!isP1(after)) return { ok: true, checks, attach };
   const becameP1 = !isP1(before);
-  if (!reassigns(before, change) && !becameP1) return { ok: true };
-  const slips = 'this_slips' in change ? change.this_slips : undefined;
-  return p1Check({ ...after, this_slips: slips }, selfId, requester, opts, becameP1 ? 'made P1' : 'reassigned');
+  if (reassigns(before, change) || becameP1) {
+    const slips = 'this_slips' in change ? change.this_slips : undefined;
+    const r = await p1Check({ ...after, this_slips: slips }, selfId, requester, opts, becameP1 ? 'made P1' : 'reassigned');
+    if (!r.ok) return r;
+    checks.push(r.check);
+  }
+  const how = needsMilestone(before, after, requester) ? milestoneMoment(before, change) : null;
+  if (how || str(change.milestone_id) || str(change.milestone_exemption)) {
+    const m = await milestoneCheck(selfId, how ?? 'changed', before, change, requester, opts);
+    if (!m.ok) return m;
+    checks.push(m.check);
+    attach = m.attach;
+  }
+  return { ok: true, checks, attach };
 }
 
 

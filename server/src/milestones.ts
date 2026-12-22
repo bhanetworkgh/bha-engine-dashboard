@@ -15,6 +15,11 @@
  * on_pace and overdue are DERIVED at read, never stored. proposed_ns is a separate boolean: a proposed date is never read
  * as a calendar fact. Slips (a changed target) go into date history, not into status. The gap list is a view.
  * New statuses (blocked, superseded, proposed) are added only on a recorded real case.
+ *
+ * 22 Dec 2026 (Jason, C0ASMPYQLG3 1797908384.025509): one owner, one date, one explicit proof condition. Every new
+ * milestone states its proof_condition; one that has none cannot be changed (except to missed or dropped) until it is
+ * written; a pilot gate takes one date, never a window. The default dates are in milestoneDates.ts and the refusal of
+ * a P1 loop with no milestone is in buildRecordGates.ts.
  */
 import { query, type Queryable } from './pg';
 import { GATE_IDS } from './incomeBoard';
@@ -29,6 +34,8 @@ export const ADMINS: readonly string[] = [DESTINY, JASON];
 /** A linked loop with no dated update for this many days shows the milestone as at risk (the SG2N stall definition). */
 export const STALL_DAYS = 7;
 const MIN_REASON = 15;
+/** The shortest proof condition: what has to be on record for the milestone to be met. */
+export const MIN_PROOF = 20;
 
 const SLACK_ID = /^U[A-Z0-9]{8,}$/;
 const LOOP_ID = /^LOOP-\d+-[A-Z0-9]{4}$/;
@@ -54,6 +61,7 @@ export type Milestone = {
   status: MilestoneStatus;
   status_reason: string | null;
   proposed_ns: boolean;
+  proof_condition: string | null;
   created_by: string;
   created_at: string | Date;
   updated_at: string | Date;
@@ -96,9 +104,12 @@ export const targetEnd = (m: { target_kind: string; target_date: string | Date |
 
 export type CreateInput = {
   name?: unknown; type?: unknown; gate_id?: unknown; owner?: unknown; target_date?: unknown; window_start?: unknown; window_end?: unknown;
-  linked_loops?: unknown; linked_watches?: unknown; proposed_ns?: unknown;
+  linked_loops?: unknown; linked_watches?: unknown; proposed_ns?: unknown; proof_condition?: unknown;
 };
-export type Checked = { name: string; type: MilestoneType; gate_id: string | null; owner: string; target: Target; loops: string[]; watches: string[]; proposed_ns: boolean };
+export type Checked = { name: string; type: MilestoneType; gate_id: string | null; owner: string; target: Target; loops: string[]; watches: string[]; proposed_ns: boolean; proof_condition: string };
+
+const PROOF_MESSAGE = `A milestone states its proof_condition: what has to be on record for it to be met, in ${MIN_PROOF} characters or more.`;
+const proofText = (v: unknown): string => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');
 
 const ids = (v: unknown): string[] | null => {
   if (v === undefined || v === null || v === '') return [];
@@ -120,6 +131,9 @@ export function checkCreate(i: CreateInput): { ok: true; value: Checked } | Refu
   if (!SLACK_ID.test(owner)) return { ok: false, reason: 'owner_required', message: 'A milestone needs an owner: a Slack user id (U...).' };
   const t = parseTarget(i);
   if (!t.ok) return t;
+  if (type === 'pilot_gate' && t.target.kind === 'window') return { ok: false, reason: 'one_date_required', message: 'A pilot gate has one target_date, not a window.' };
+  const proof_condition = proofText(i.proof_condition);
+  if (proof_condition.length < MIN_PROOF) return { ok: false, reason: 'proof_condition_required', message: PROOF_MESSAGE };
   const loops = ids(i.linked_loops);
   const watches = ids(i.linked_watches);
   if (!loops || !watches) return { ok: false, reason: 'bad_links', message: 'linked_loops and linked_watches are lists of LOOP- and DW- ids.' };
@@ -131,7 +145,7 @@ export function checkCreate(i: CreateInput): { ok: true; value: Checked } | Refu
     gate_id = String(i.gate_id).trim().toUpperCase();
     if (!(GATE_IDS as readonly string[]).includes(gate_id)) return { ok: false, reason: 'bad_gate', message: `gate_id is one of the Income Board gates: ${GATE_IDS.join(', ')}.` };
   }
-  return { ok: true, value: { name, type: type as MilestoneType, gate_id, owner, target: t.target, loops, watches, proposed_ns: i.proposed_ns === false ? false : true } };
+  return { ok: true, value: { name, type: type as MilestoneType, gate_id, owner, target: t.target, loops, watches, proposed_ns: i.proposed_ns === false ? false : true, proof_condition } };
 }
 
 /** Pure: who may change a milestone: Destiny, Jason, or its owner. */
@@ -205,14 +219,15 @@ export function derive(m: Pick<Milestone, 'status' | 'target_kind' | 'target_dat
   return { position: 'on_pace', days_to_target: days, stalled_loops: [], why: 'no linked loop is stalled and the target has not passed.' };
 }
 
-export type Gap = { kind: 'gate_without_milestone' | 'no_owner' | 'no_linked_loop'; ref: string; message: string };
+export type Gap = { kind: 'gate_without_milestone' | 'no_owner' | 'no_linked_loop' | 'no_proof_condition'; ref: string; message: string };
 
 /** Pure: the gap list, a view. Every Income Board gate needs a live milestone; a pilot gate or external commitment needs an owner and a linked loop. */
-export function gaps(rows: Pick<Milestone, 'milestone_id' | 'name' | 'type' | 'gate_id' | 'owner_slack_id' | 'linked_loops' | 'status'>[], gateIds: readonly string[] = GATE_IDS): Gap[] {
+export function gaps(rows: Pick<Milestone, 'milestone_id' | 'name' | 'type' | 'gate_id' | 'owner_slack_id' | 'linked_loops' | 'status' | 'proof_condition'>[], gateIds: readonly string[] = GATE_IDS): Gap[] {
   const live = rows.filter((r) => r.status !== 'dropped');
   const out: Gap[] = [];
   for (const g of gateIds) if (!live.some((r) => r.gate_id === g)) out.push({ kind: 'gate_without_milestone', ref: g, message: `${g} has no milestone. Create one with gate_id ${g}.` });
   for (const r of live) {
+    if (!r.proof_condition && r.status !== 'met' && r.status !== 'missed') out.push({ kind: 'no_proof_condition', ref: r.milestone_id, message: `${r.milestone_id} (${r.name}) has no proof condition.` });
     if (r.type === 'runway_deliverable') continue;
     if (!r.owner_slack_id) out.push({ kind: 'no_owner', ref: r.milestone_id, message: `${r.milestone_id} (${r.name}) has no owner.` });
     if (!r.linked_loops.length) out.push({ kind: 'no_linked_loop', ref: r.milestone_id, message: `${r.milestone_id} (${r.name}) has no linked loop.` });
@@ -223,7 +238,7 @@ export function gaps(rows: Pick<Milestone, 'milestone_id' | 'name' | 'type' | 'g
 /* ------------------------------------------------------------------ store */
 
 const COLS = `milestone_id, name, type, gate_id, target_kind, to_char(target_date,'YYYY-MM-DD') AS target_date, to_char(window_start,'YYYY-MM-DD') AS window_start,
-  to_char(window_end,'YYYY-MM-DD') AS window_end, owner_slack_id, linked_loops, linked_watches, status, status_reason, proposed_ns, created_by, created_at, updated_at, last_checked_at`;
+  to_char(window_end,'YYYY-MM-DD') AS window_end, owner_slack_id, linked_loops, linked_watches, status, status_reason, proposed_ns, proof_condition, created_by, created_at, updated_at, last_checked_at`;
 
 const newId = (): string => `MS-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
@@ -280,18 +295,18 @@ export async function create(
   const id = newId();
   const t = c.target;
   await q(
-    `INSERT INTO engine_milestones (milestone_id, name, type, gate_id, target_kind, target_date, window_start, window_end, owner_slack_id, linked_loops, linked_watches, status, proposed_ns, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'planned',$12,$13)`,
-    [id, c.name, c.type, c.gate_id, t.kind, t.kind === 'date' ? t.date : null, t.kind === 'window' ? t.from : null, t.kind === 'window' ? t.to : null, c.owner, c.loops, c.watches, c.proposed_ns, a.by],
+    `INSERT INTO engine_milestones (milestone_id, name, type, gate_id, target_kind, target_date, window_start, window_end, owner_slack_id, linked_loops, linked_watches, status, proposed_ns, created_by, proof_condition)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'planned',$12,$13,$14)`,
+    [id, c.name, c.type, c.gate_id, t.kind, t.kind === 'date' ? t.date : null, t.kind === 'window' ? t.from : null, t.kind === 'window' ? t.to : null, c.owner, c.loops, c.watches, c.proposed_ns, a.by, c.proof_condition],
   );
-  await history(q, id, a.by, 'created', null, { name: c.name, type: c.type, target: t, owner: c.owner, loops: c.loops, proposed_ns: c.proposed_ns, status: 'planned' }, null, a.auditId);
+  await history(q, id, a.by, 'created', null, { name: c.name, type: c.type, target: t, owner: c.owner, loops: c.loops, proposed_ns: c.proposed_ns, proof_condition: c.proof_condition, status: 'planned' }, null, a.auditId);
   const m = await get(id, q);
   return m ? { ok: true, milestone: m } : { ok: false, reason: 'read_back_failed', message: `${id} was written but could not be read back.` };
 }
 
 export type UpdateInput = {
   milestone_id: string; by: string; auditId: number | null;
-  status?: unknown; reason?: unknown; name?: unknown; owner?: unknown; proposed_ns?: unknown;
+  status?: unknown; reason?: unknown; name?: unknown; owner?: unknown; proposed_ns?: unknown; proof_condition?: unknown;
   target_date?: unknown; window_start?: unknown; window_end?: unknown;
 };
 
@@ -309,10 +324,24 @@ export async function update(a: UpdateInput, db: Db | null = null): Promise<{ ok
   const set = (col: string, v: unknown) => { vals.push(v); sets.push(`${col} = $${vals.length}`); };
   const pending: Array<[string, unknown, unknown, string | null]> = [];
 
+  const nextStatus = String(a.status ?? '').trim().toLowerCase();
+  if (a.proof_condition !== undefined && a.proof_condition !== null && a.proof_condition !== '') {
+    const p = proofText(a.proof_condition);
+    if (p.length < MIN_PROOF) return { ok: false, reason: 'proof_condition_required', message: PROOF_MESSAGE };
+    if (p !== cur.proof_condition) {
+      set('proof_condition', p);
+      pending.push(['proof_condition', cur.proof_condition, p, reason || null]);
+      changes.push('proof condition');
+    }
+  } else if (!cur.proof_condition && nextStatus !== 'missed' && nextStatus !== 'dropped') {
+    return { ok: false, reason: 'proof_condition_required', message: `${a.milestone_id} has no proof condition yet; send proof_condition with this change. ${PROOF_MESSAGE}` };
+  }
+
   const hasTarget = ['target_date', 'window_start', 'window_end'].some((k) => (a as Record<string, unknown>)[k] !== undefined && (a as Record<string, unknown>)[k] !== null && (a as Record<string, unknown>)[k] !== '');
   if (hasTarget) {
     const t = parseTarget(a);
     if (!t.ok) return t;
+    if (cur.type === 'pilot_gate' && t.target.kind === 'window') return { ok: false, reason: 'one_date_required', message: 'A pilot gate has one target_date, not a window.' };
     const before: Target = cur.target_kind === 'window' ? { kind: 'window', from: cur.window_start as string, to: cur.window_end as string } : { kind: 'date', date: cur.target_date as string };
     if (JSON.stringify(before) !== JSON.stringify(t.target)) {
       if (reason.length < MIN_REASON) return { ok: false, reason: 'reason_required', message: `A changed target is a slip and is kept in date history with its reason; send a reason of ${MIN_REASON} characters or more.` };
@@ -357,7 +386,7 @@ export async function update(a: UpdateInput, db: Db | null = null): Promise<{ ok
     pending.push(['proposed_ns', cur.proposed_ns, a.proposed_ns, reason || null]);
     changes.push(a.proposed_ns ? 'date marked proposed' : 'date confirmed by a person');
   }
-  if (!sets.length) return { ok: false, reason: 'no_change', message: 'Nothing to change: send a status, a target, a name, an owner or proposed_ns that differs from what is on record.' };
+  if (!sets.length) return { ok: false, reason: 'no_change', message: 'Nothing to change: send a status, a target, a name, an owner, a proof_condition or proposed_ns that differs from what is on record.' };
   sets.push(`last_checked_at = now()`, `updated_at = now()`);
   await q(`UPDATE engine_milestones SET ${sets.join(', ')} WHERE milestone_id = $1`, vals);
   for (const [change, from, to, why] of pending) await history(q, a.milestone_id, a.by, change, from, to, why, a.auditId);
@@ -394,6 +423,36 @@ export async function link(
   await history(q, a.milestone_id, a.by, a.action === 'add' ? 'link_added' : 'link_removed', null, id, (a.reason ?? '').trim() || null, a.auditId);
   const m = await get(a.milestone_id, q);
   return m ? { ok: true, milestone: m } : { ok: false, reason: 'read_back_failed', message: 'Written but not read back.' };
+}
+
+/** Why a milestone cannot stand for a P1 loop, or null when it can. Pure. */
+export function cannotStand(m: Pick<Milestone, 'milestone_id' | 'status' | 'owner_slack_id' | 'proof_condition' | 'target_kind' | 'target_date' | 'window_end'>): string | null {
+  if (m.status === 'missed' || m.status === 'dropped') return `${m.milestone_id} is ${m.status}`;
+  if (!m.owner_slack_id) return `${m.milestone_id} has no owner`;
+  if (!targetEnd(m)) return `${m.milestone_id} has no date`;
+  if (!m.proof_condition) return `${m.milestone_id} has no proof condition`;
+  return null;
+}
+
+/** Every milestone a loop is linked to. */
+export async function forLoop(loopId: string, q: Db['query'] = query): Promise<Milestone[]> {
+  return (await q<Milestone>(`SELECT ${COLS} FROM engine_milestones WHERE $1 = ANY(linked_loops) ORDER BY created_at`, [loopId])).rows;
+}
+
+/**
+ * Ties a P1 loop to the milestone it was opened or changed under. The write that names the milestone is what is
+ * permitted, by the loop's own rule, so this does not ask for the milestone owner's yes. Already linked is fine.
+ */
+export async function attachLoop(a: { milestone_id: string; loop_id: string; by: string; auditId: number | null }, db: Db | null = null): Promise<{ ok: true; added: boolean } | Refusal> {
+  const q = db ? db.query.bind(db) : query;
+  const r = await q(`UPDATE engine_milestones SET linked_loops = array_append(linked_loops, $2), updated_at = now() WHERE milestone_id = $1 AND status NOT IN ('missed','dropped') AND NOT ($2 = ANY(linked_loops))`, [a.milestone_id, a.loop_id]);
+  if (r.rowCount) {
+    await history(q, a.milestone_id, a.by, 'link_added', null, a.loop_id, 'the P1 loop named this milestone', a.auditId);
+    return { ok: true, added: true };
+  }
+  const cur = await get(a.milestone_id, q);
+  if (cur?.linked_loops.includes(a.loop_id)) return { ok: true, added: false };
+  return { ok: false, reason: 'milestone_not_live', message: `${a.milestone_id} is not a live milestone, so ${a.loop_id} was not linked to it.` };
 }
 
 export type Listed = Milestone & { derived: Derived; target: string; history?: unknown[] };
