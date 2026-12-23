@@ -4,7 +4,7 @@
  *
  * Jason, 15 Dec 2026 (Slack 1797361923.016159, DW-1797354599510-7AJX): Postgres stays the record and the bucket holds
  * bytes only; up to 25 MB goes to the evidence store, over 25 MB and up to 500 MB here by multipart upload, over
- * 500 MB is refused with a reason; a signed link lasts about 5 minutes; an upload that never finished is cleared after 30
+ * 500 MB is refused with a reason; a signed link lasts about 5 minutes; an upload nobody linked is removed after 30
  * days; a video counts as proof only with the uploader's caption and a text EV, and once linked it is immutable. Keys
  * live in the environment (Render) and nowhere in this repository.
  *
@@ -30,8 +30,8 @@ export const RULE = {
   part_size: 16 * 1024 * 1024,
   /** A signed link never lasts longer than this. */
   link_ttl_s: 300,
-  /** An upload that never finished is cleared after this many days. A finished one is kept (23 Dec 2026). */
-  unfinished_days: 30,
+  /** An upload nobody linked is removed after this many days. */
+  unlinked_days: 30,
   /** Presigned part URLs for a resumable upload. */
   part_url_ttl_s: 3600,
   caption_min: 20,
@@ -571,25 +571,21 @@ export async function link(input: LinkInput): Promise<Record<string, unknown>> {
 
 /* ------------------------------------------------------------------------------------------------ the sweep */
 
-/**
- * Clear uploads that never finished within 30 days. A finished upload is kept, linked or not (23 Dec 2026):
- * every Slack photo and video goes to the bucket for the Media Twin to read, and a copy made by hand does not
- * record that it came from Slack, so there is no safe way to tell which finished ones to delete.
- */
+/** Remove every upload nobody linked within 30 days (pending or uploaded). A linked object is never touched. */
 export async function sweep(now: Date = clock()): Promise<{ checked: number; expired: string[]; failed: Array<{ object_id: string; error: string }> }> {
-  const cutoff = new Date(now.getTime() - RULE.unfinished_days * 86_400_000);
-  const r = await query(`SELECT ${COLS} FROM engine_media_objects WHERE status = 'pending' AND created_at < $1 ORDER BY created_at`, [cutoff.toISOString()]);
+  const cutoff = new Date(now.getTime() - RULE.unlinked_days * 86_400_000);
+  const r = await query(`SELECT ${COLS} FROM engine_media_objects WHERE status IN ('pending','uploaded') AND created_at < $1 ORDER BY created_at`, [cutoff.toISOString()]);
   const expired: string[] = [];
   const failed: Array<{ object_id: string; error: string }> = [];
   for (const row of r.rows) {
     const o = mapRow(row);
     try {
       const p = providerFor(o.provider);
-      if (o.upload_id) await abortMultipart(p, o.object_key, o.upload_id);
+      if (o.status === 'pending' && o.upload_id) await abortMultipart(p, o.object_key, o.upload_id);
       await deleteObject(p, o.object_key);
       const gone = await headSize(p, o.object_key);
       if (gone !== null) throw new Error('the object is still in the bucket after the delete');
-      await query(`UPDATE engine_media_objects SET status = 'expired', expired_at = $2, upload_id = NULL WHERE object_id = $1 AND status = 'pending'`, [o.object_id, now.toISOString()]);
+      await query(`UPDATE engine_media_objects SET status = 'expired', expired_at = $2, upload_id = NULL WHERE object_id = $1 AND status IN ('pending','uploaded')`, [o.object_id, now.toISOString()]);
       expired.push(o.object_id);
     } catch (e) {
       failed.push({ object_id: o.object_id, error: e instanceof Error ? e.message : String(e) });

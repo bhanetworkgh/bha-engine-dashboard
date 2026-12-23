@@ -21,7 +21,7 @@
  *    intake loop, so a file is never loose.
  *  - The object stays `uploaded`: STORED, readable by the Media Twin's own door, never proof and never approved for a
  *    post. Linking (caption of 20+ characters from the uploader and a text EV) is still `bigMedia.link`'s rule; this
- *    module never calls it. A stored object is kept, linked or not (23 Dec 2026).
+ *    module never calls it. An object nobody links is removed after 30 days by the existing sweep.
  *  - A failure is an answer, never silence: `ok: false` with the reason, and one event.
  */
 import { query } from './pg';

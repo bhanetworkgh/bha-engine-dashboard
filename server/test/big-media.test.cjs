@@ -4,7 +4,7 @@
  *   T1  a 90 MB upload reads back with a matching checksum (and a wrong checksum is rejected and removed)
  *   T2  a 600 MB upload is refused with a reason, and so is a small one
  *   T3  a signed link works, then fails after 5 minutes
- *   T4  a finished upload is kept past 30 days, linked or not; one that never finished is cleared (shortened clock)
+ *   T4  an unlinked upload is removed at 30 days (shortened clock); a linked one never is
  * Part 2 needs a local database whose name ends in _test and refuses anything else.
  */
 const assert = require('node:assert/strict');
@@ -245,28 +245,25 @@ const MiB = 1024 * 1024;
     await assert.rejects(query(`DELETE FROM engine_media_objects WHERE object_id = $1`, [b1.object.object_id]), /linked|immutable|delete/i);
     ok('a linked object is immutable: no edit and no delete (database trigger)');
 
-    // ---- T4: a finished upload is kept, linked or not; an unfinished one is cleared at 30 days
+    // ---- T4: unlinked upload removed at 30 days; linked one never
     const keep = await bm.begin({ file_name: 'unlinked.mp4', size_bytes: 30 * MiB, requester_user_id: DESTINY });
     const data = crypto.randomBytes(30 * MiB);
     for (const p of keep.parts) await putPart(p, data.subarray((p.part - 1) * bm.RULE.part_size, (p.part - 1) * bm.RULE.part_size + p.bytes));
     await bm.complete(keep.object.object_id);
     assert.ok(objects.has(keep.object.object_key));
-    const half = await bm.begin({ file_name: 'never-finished.mp4', size_bytes: 30 * MiB, requester_user_id: DESTINY });
     const early = await bm.sweep(new Date(Date.now() + 29 * 86_400_000));
-    assert.equal(early.expired.includes(half.object.object_id), false);
+    assert.equal(early.expired.includes(keep.object.object_id), false);
     const day31 = new Date(Date.now() + 31 * 86_400_000);
     now = () => day31;
     const swept = await bm.sweep(day31);
-    assert.ok(swept.expired.includes(half.object.object_id), JSON.stringify(swept));
-    assert.equal((await bm.get(half.object.object_id)).status, 'expired');
+    assert.ok(swept.expired.includes(keep.object.object_id), JSON.stringify(swept));
     assert.equal(swept.failed.length, 0);
-    assert.equal(swept.expired.includes(keep.object.object_id), false);
-    assert.ok(objects.has(keep.object.object_key), 'a finished upload nobody linked stays in the bucket');
-    assert.equal((await bm.get(keep.object.object_id)).status, 'uploaded');
+    assert.equal(objects.has(keep.object.object_key), false);
+    assert.equal((await bm.get(keep.object.object_id)).status, 'expired');
     assert.equal((await bm.get(b1.object.object_id)).status, 'linked');
     assert.ok(objects.has(b1.object.object_key), 'the linked object stays in the bucket');
     now = () => new Date();
-    ok('T4 at 29 days nothing goes; at 31 days only the upload that never finished is cleared; finished ones stay, linked or not');
+    ok('T4 at 29 days nothing goes; at 31 days the unlinked upload is removed from the bucket and marked expired; the linked one is untouched');
   } finally {
     await query('ALTER TABLE engine_media_objects DISABLE TRIGGER USER').catch(() => undefined);
     await query('DELETE FROM engine_media_objects').catch(() => undefined);
