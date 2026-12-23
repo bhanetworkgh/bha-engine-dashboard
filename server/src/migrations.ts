@@ -6585,6 +6585,16 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     ],
   },
   {
+    // 23 Dec 2026, Destiny (Jason in C0AFR4BH9UH 1798054825.561189, SOP 4dc711f9, LOOP-1798055378398-GZ9J): an email the
+    // P1 client email gate stopped is on the immutable touch log too, with its reason.
+    id: 260,
+    name: 'pilot touches: an attempt the P1 email gate blocked',
+    statements: [
+      `ALTER TABLE engine_pilot_touches DROP CONSTRAINT IF EXISTS engine_pilot_touches_outcome_check`,
+      `ALTER TABLE engine_pilot_touches ADD CONSTRAINT engine_pilot_touches_outcome_check CHECK (outcome IN ('sent', 'failed', 'skipped_with_reason', 'blocked'))`,
+    ],
+  },
+  {
     // 23 Dec 2026, Destiny: the name a pilot goes by, where it is not the first name on their form.
     id: 258,
     name: 'pilot resonance stream: the name the buyer is greeted by',

@@ -41,6 +41,7 @@ import * as events from './events';
 import * as google from './google';
 import * as slack from './slack';
 import * as n8n from './n8n';
+import * as p1EmailGate from './p1EmailGate';
 import { getMeta, setMeta } from './db';
 import * as timers from './timers';
 import { noticeText, noticeKey, noticeDue, kindOfSendId, type NoticeKind } from './form2SendNotice';
@@ -300,6 +301,9 @@ export interface PilotUpdateMail { subject: string; before: string[]; button: st
 export async function sendEmail(a: { kind?: MailKind; send_id: string; invite_id: string; to: string; name: string; organisation: string | null; link: string; by: string; test?: boolean; update?: PilotUpdateMail }): Promise<Intake2Send> {
   const at = new Date().toISOString();
   const out = (outcome: 'sent' | 'failed', gmail: string | null, error: string | null): Intake2Send => ({ send_id: a.send_id, at, by: a.by, to: a.to, outcome, gmail_message_id: gmail, error });
+  // The P1 client email gate, before anything leaves: a P1 pilot buyer is emailed only with a yes, a postal address and an approved card.
+  const gate = await p1EmailGate.guard({ kind: a.kind ?? 'invite', send_id: a.send_id, to: a.to, link: a.link, update: a.update ?? null }, 'intake2.sendEmail');
+  if (!gate.allow) return out('failed', null, `${p1EmailGate.PREFIX}${gate.reasons.join('; ')}.`);
   const key = process.env.DASHBOARD_INBOUND_KEY?.trim();
   if (!key) return out('failed', null, 'DASHBOARD_INBOUND_KEY is not set on this server, and the invite email webhook is authenticated by it.');
   const ctl = new AbortController();
