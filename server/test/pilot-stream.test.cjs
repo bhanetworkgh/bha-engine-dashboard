@@ -346,6 +346,16 @@ const srv = http.createServer((req, res) => {
   assert.equal((await run({ action: 'request_consent' })).reason, 'preview', 'no word to post means a preview');
   assert.equal((await run({ action: 'request_consent', source: 'POST CARD VFBUYER-OTHER' })).reason, 'preview');
   assert.equal((await p.streamFor(asker.buyer)).consent_request, null);
+  await run({ action: 'request_consent', source: `POST CARD ${asker.buyer}` });
+  const wrong = (await p.streamFor(asker.buyer)).consent_request;
+  await query(`UPDATE engine_pilot_streams SET test = false WHERE buyer_intake_id = $1`, [asker.buyer]);
+  assert.equal((await approvals.decide({ approval_id: wrong.approval_id, user_id: p.DESTINY, decision: 'deny' })).body.reason, 'not_an_approver');
+  assert.equal((await run({ action: 'withdraw_consent_request', reason: 'posted too early' })).ok, true);
+  assert.equal((await c.approve(wrong.touch_id, wrong.sha, p.JASON)).reason, 'changed');
+  assert.equal((await approvals.decide({ approval_id: wrong.approval_id, user_id: p.DESTINY, decision: 'deny' })).body.ok, true);
+  assert.equal((await run({ action: 'withdraw_consent_request', reason: 'again' })).reason, 'nothing_waiting');
+  await query(`UPDATE engine_pilot_streams SET test = true WHERE buyer_intake_id = $1`, [asker.buyer]);
+  assert.equal(st.mails.length, m0);
   const rq = await run({ action: 'request_consent', source: `POST CARD ${asker.buyer}` });
   assert.equal(rq.ok, true, rq.message);
   assert.match(JSON.stringify(st.posts.at(-1).blocks), /CONSENT REQUEST/);

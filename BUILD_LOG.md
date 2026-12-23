@@ -18588,3 +18588,4 @@ Problem:    A `preview: true` call for Client 2 went through a connector holding
 Fix:        `request_consent` previews unless `source` is exactly `POST CARD <buyer_intake_id>`, a field every schema already has.
 Decision:   An action that posts or sends must fail safe when an argument is missing: the default is the harmless one.
 Proof:      npm run test:pilot-stream (22 checks).
+Also:       `withdraw_consent_request`. Destiny could not deny that card, because only Jason decides on a real buyer. Withdrawing clears the request, so the card can send nothing and either of them can deny it.

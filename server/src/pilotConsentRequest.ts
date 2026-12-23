@@ -102,6 +102,21 @@ export async function request(buyer: string, a: { intro?: string; reason?: strin
   return { ok: true, reason: 'waiting', message: `Waiting for approval: ${r.link}`, text: masked, card: r.link, touch_id: touch };
 }
 
+/** Takes back a consent request nobody has decided. Its card can then send nothing, and either approver may clear it. */
+export async function withdraw(buyer: string, reason: string, by: string): Promise<Result> {
+  const why = reason.replace(/\s+/g, ' ').trim().slice(0, 1000);
+  if (why.length < 3) return { ok: false, reason: 'reason', message: 'Say why it is withdrawn.' };
+  const u = await query<{ stream_id: string; test: boolean; was: pilot.ConsentRequest }>(
+    `WITH old AS (SELECT stream_id, consent_request AS was FROM engine_pilot_streams WHERE buyer_intake_id = $1 AND consent_request->>'state' = 'waiting' FOR UPDATE)
+     UPDATE engine_pilot_streams s SET consent_request = NULL, updated_at = now() FROM old WHERE s.stream_id = old.stream_id RETURNING s.stream_id, s.test, old.was`,
+    [buyer],
+  );
+  const s = u.rows[0];
+  if (!s) return { ok: false, reason: 'nothing_waiting', message: 'No consent request is waiting for this buyer.' };
+  await engineEvents.record({ event_type: 'pilot_consent_request_withdrawn', subject_id: buyer, lane: 'VFARM', actor: by, source_ref: s.was.touch_id, detail: { touch_id: s.was.touch_id, approval_id: s.was.approval_id ?? null, reason: why, test: s.test, sop: SOP } });
+  return { ok: true, reason: 'withdrawn', message: `Withdrawn. ${s.was.approval_id} can no longer send anything; deny it to clear its buttons.`, touch_id: s.was.touch_id };
+}
+
 const setState = (streamId: string, touch: string, from: string, patch: Record<string, unknown>) =>
   query(`UPDATE engine_pilot_streams SET consent_request = consent_request || $4::jsonb, updated_at = now() WHERE stream_id = $1 AND consent_request->>'touch_id' = $2 AND consent_request->>'state' = $3 RETURNING stream_id`, [streamId, touch, from, JSON.stringify(patch)]);
 
