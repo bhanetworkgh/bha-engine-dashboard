@@ -18562,3 +18562,21 @@ Fix:        One gate at the one sender. It reads the consent, the address in the
 Decision:   A test send now needs the postal address too. A Form 2 or proposal email to a P1 buyer is refused until it has a card of its own: that is the SOP as written.
 Decision:   A blocked send is not a failed send, so it opens no incident; Destiny is told and the row is immutable.
 Proof:      npm run test:pilot-stream (20 checks, local Postgres 16). Production attempts owed.
+
+## 2026-12-23 — The one email that asks a P1 buyer for their yes, on its own card (Destiny)
+
+Intent:     Jason, C0AFR4BH9UH 1798061920.754429 and 1798062163.495709: a CONSENT_REQUEST card type and gate branch (SOP 3255c0a9, under 4dc711f9), then one team-lead test, before anything goes to Client 2. LOOP-1798055378398-GZ9J.
+Files:      server/src/pilotConsentRequest.ts (new), p1EmailGate.ts, pilotStream.ts, intake2.ts (kind, `stop_label`), mcp/pilotStreamTools.ts (`request_consent`, more gate attempts), migrations.ts (261), test, CLAUDE.md.
+Problem:    The email that asks for the yes could never pass the gate, because the gate asks for the yes.
+Fix:        One new kind with its own state on the stream. The gate takes the type from the approval card, so naming an email "consent_request" lifts nothing. Address, stop link, exact words and approver are unchanged. Once per buyer, by the gate and by a unique index.
+Decision:   It is sent from admin@bhanetwork.org through the engine, not by hand: Jason's rule wants the card, the gate and the touch row.
+Decision:   A failed one may have gone, so it blocks a second until a person says what the Sent folder shows.
+Decision:   Jason approves a real buyer's, always. It is not counted in the first four updates.
+Proof:      npm run test:pilot-stream (22 checks, local Postgres 16), npm run test:intake2 (18). Production test on a team lead owed.
+
+## 2026-12-23 — n8n: every workflow that emails a buyer asks the P1 gate (Destiny)
+
+Intent:     LOOP-1798055378398-GZ9J. Four published workflows send buyer emails outside this server.
+Fix:        Ask The P1 Gate, Read Gate Answer, Gate Allows? before Gmail. Anything but a clear yes stops the email.
+Restore:    bVq6EF3sjn0xtOOg ec23f19c-f829-43d2-87f6-ff71377be054; htd65Aw7lpgDbt2e d4c8c9b8-f480-434e-9c84-abe188d0735a; iEwbsBPrapYacJNy 23e7dff1-10b7-4346-ba9a-d0c3b0b5716e; xxME1VLRkPdlLpaV 01fe0f65-2564-49c5-9616-fe6793e166fb.
+Proof:      EV-1798059178621-7TJD: five attempts blocked in production on a team test lead, one approved email sent.

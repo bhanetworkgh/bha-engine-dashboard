@@ -292,10 +292,10 @@ async function retryNotices(row: Row, now: number): Promise<void> {
   }
 }
 
-export type MailKind = 'invite' | 'followup_1' | 'followup_2' | 'received' | 'proposal' | 'pilot_update';
+export type MailKind = 'invite' | 'followup_1' | 'followup_2' | 'received' | 'proposal' | 'pilot_update' | 'consent_request';
 
 /** The words of a pilot update (22 Dec 2026, the Pilot Resonance Stream): the workflow only lays them out, so what is approved is what is sent. */
-export interface PilotUpdateMail { subject: string; before: string[]; button: string; after: string[]; stop_link: string; address: string }
+export interface PilotUpdateMail { subject: string; before: string[]; button: string; after: string[]; stop_link: string; stop_label?: string; address: string }
 
 /** Also used by the Stage 3 proposal email (6 Dec 2026, NJJU): same workflow, kind 'proposal'. */
 export async function sendEmail(a: { kind?: MailKind; send_id: string; invite_id: string; to: string; name: string; organisation: string | null; link: string; by: string; test?: boolean; update?: PilotUpdateMail }): Promise<Intake2Send> {

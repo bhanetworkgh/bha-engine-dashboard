@@ -6595,6 +6595,19 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     ],
   },
   {
+    // 23 Dec 2026, Destiny (GZ9J; Jason in C0AFR4BH9UH 1798061920.754429, SOP 3255c0a9).
+    id: 261,
+    name: 'pilot stream: the one consent request email, and the kind, card and stop link of every touch',
+    statements: [
+      `ALTER TABLE engine_pilot_streams ADD COLUMN IF NOT EXISTS consent_request jsonb`,
+      `ALTER TABLE engine_pilot_touches ADD COLUMN IF NOT EXISTS touch_kind text NOT NULL DEFAULT 'update' CHECK (touch_kind IN ('update', 'consent_request'))`,
+      `ALTER TABLE engine_pilot_touches ADD COLUMN IF NOT EXISTS approval_id text`,
+      `ALTER TABLE engine_pilot_touches ADD COLUMN IF NOT EXISTS stop_link_id text`,
+      `ALTER TABLE engine_pilot_touches ADD CONSTRAINT engine_pilot_touches_consent_whole CHECK (touch_kind <> 'consent_request' OR outcome <> 'sent' OR (approval_id IS NOT NULL AND stop_link_id IS NOT NULL))`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_pilot_touches_one_ask ON engine_pilot_touches (buyer_intake_id) WHERE touch_kind = 'consent_request' AND outcome = 'sent'`,
+    ],
+  },
+  {
     // 23 Dec 2026, Destiny: the name a pilot goes by, where it is not the first name on their form.
     id: 258,
     name: 'pilot resonance stream: the name the buyer is greeted by',
