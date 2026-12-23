@@ -18428,3 +18428,12 @@ Problem:    vFarm can hold a CAD version on a config, but neither the snapshot n
 Fix:        `cad_revision` is a fourth optional identity field, read from the snapshot and null with "not sent by vFarm yet" until it is sent. A device on a different config never takes its farm's.
 Decision:   Nothing is pinned. Onshape V2 (2f3705ba6059057e0a087d12) is the NFT rack's drawing and the only live cabinet, VFARM-CAB-001, is the tomato rack; the write in vFarm is set-once. It waits on Jegan's serial and config for the NFT rack.
 Proof:      npm run test:twin-envelope (9 checks, local Postgres 16), typecheck. Production proof owed: a real pinned config read on the twin.
+
+## 2026-12-23 — Pilot updates link only a build update that carries no tagged sign-up link (Destiny)
+
+Intent:     Found in the dry run of the Pilot Resonance Stream (LOOP-1797968639395-JCXX, EV-1798018581489-8XLH).
+Files:      server/src/pilotStream.ts (`pickPost`), server/test/pilot-stream.test.cjs.
+Problem:    With no post named, the picker chose MTP-1797780753232-8J6P, a weekend post. The spec allows build updates and plain explanations only. That post, like every one since late November, carries the tagged Early Access link in its text, so a pilot who followed it could be counted as the first outside buyer (QI6J). The old check read only the email's own link.
+Fix:        Without a named post only `build_update` posts are picked. A post whose text carries a utm_ link is never used, named or not.
+Decision:   A person can still name another kind of post on the anchor. If nothing qualifies there is no draft, and Destiny is told, as before.
+Proof:      npm run test:pilot-stream (15 checks, local Postgres 16; weekend, tagged and named-tagged posts refused).
