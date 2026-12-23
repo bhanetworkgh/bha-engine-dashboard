@@ -18512,3 +18512,14 @@ Problem:    The email greeted a buyer by the first name on their form, not the o
 Fix:        `schedule` takes `greeting`. The button says "See our post". `read_pilot_stream` returns `next_text`, the next email as it would be drafted now, with the name and stop link masked.
 Decision:   The form's own name is never rewritten.
 Proof:      npm run test:pilot-stream (15 checks, local Postgres 16).
+
+## 2026-12-23 — The bucket keeps every finished upload (Destiny)
+
+Intent:     Jason approved the change on 23 Dec (C0ASMPYQLG3 1796385562.991359): keep every upload that finished, clear only partial or broken ones, and log the old rule, the new rule and the date it takes effect.
+Old rule:   "Unlinked uploads auto-delete after 30 days" (Jason, 15 Dec, C0ASMPYQLG3 1797361923.016159), written when the bucket held only large proof files.
+New rule:   A finished upload is kept, linked or not. Only an upload that never finished is cleared, after 30 days. The 500 MB limit, the 5-minute links and "a video needs a caption and a text EV before it counts as proof" are unchanged.
+Effective:  23 Dec 2026, when this deploys. Nothing had been deleted under the old rule; its first delete would have been 16 Jan 2027.
+Files:      server/src/bigMedia.ts (`sweep`, `RULE.unfinished_days`), server/src/mediaIntake.ts (comment), server/test/big-media.test.cjs (T4), CLAUDE.md.
+Problem:    Since 18 Dec every Slack photo and video enters the bucket for the Media Twin, and most are never linked to a proof record. 44 finished files were unlinked on 23 Dec.
+Decision:   Not limited to Slack intake: files copied in by hand (Kavin's four of 18 Dec) carry no Slack mark, so a Slack-only rule would still have deleted them.
+Proof:      npm run test:big-media (local Postgres 16, in-process S3 stand-in).
