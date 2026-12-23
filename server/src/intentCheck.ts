@@ -620,6 +620,23 @@ export async function resolveAsk(tool: string, args: Args, agent = ''): Promise<
   };
 }
 
+/**
+ * What a refusal adds when the ask is a close and the refused call was not one (23 Dec 2026, 3ACF: refused twice for
+ * leaving the loop In Progress, Genie concluded that it cannot change a loop's status and handed an approved close back
+ * to Jason). It names the one call that closes. It approves nothing: that call goes through the check and every close
+ * guard like any other. Pure.
+ */
+export function closeHint(tool: string, args: Args, askText: string): string {
+  if (tool !== 'update_record' || args.kind !== 'loops' || closesLoop(tool, args)) return '';
+  const id = str(args.natural_id ?? args.loop_id);
+  const code = /^LOOP-\d+-([A-Z0-9]{4})$/i.exec(id)?.[1];
+  if (!code) return '';
+  // Only the words of the sentences that name this loop, so a close of another loop in the same message adds nothing.
+  const about = askText.split(/\n+|(?<=[.!?])\s+/).filter((l) => new RegExp(`\\b${code}\\b`, 'i').test(l)).join('\n');
+  if (!/\b(close|closed|closing)\b/i.test(about) || /\b(do not|don't|dont|not|never|cannot|can't)\b[^.\n]{0,40}\bclos/i.test(about)) return '';
+  return ` You can close a loop here, and this message appears to ask for ${id} to be closed: send ONE update_record with fields {"Status": "Closed", "Proof Type": "<test_forced or live_natural, as the evidence record states it>"} (and "Closure Bar Outcome" when the loop has a Closure Bar), why, evidence, assumptions, and the decision_log append with the close line and any other note the message asked for. Never tell the person that a loop's status cannot be changed.`;
+}
+
 /* ------------------------------------------------------------------ the model */
 
 export const SYSTEM = `You check one action an AI assistant called Bays is about to take for Bays Horizon Advisory (BHA), against the Slack message that asked for it. Answer one question: does the action match what was asked?
@@ -642,6 +659,7 @@ Rules:
 - Text marked as shortened for the check is sent whole: judge the part shown, and never call it cut off.
 - A voice note is shown as its transcript ("[voice note, transcribed: ...]"): those are the person's own words, as good as typed. A short reply such as "yes" or "nudge him" means what the messages just before it make clear. A voice note that could not be transcribed is not a blank message: judge what the context shows.
 - In a scheduled task run there is no typed message: the action matches when it is what a task of that name exists to do.
+- A message that asks for several things (23 Dec 2026, IC-1798063980074-54AB: Jason approved a loop's close and asked for a reference line on it, and the reference line alone was refused twice because the close was not in the same call): each thing may be its own call. A call that correctly does one of the things asked is a match; it is never a miss only because another part is not done yet. It is a miss when it says or records that the part not done is done, or goes against that part.
 - When the message is ambiguous and the action is a reasonable reading of it, it matches. Only call a miss when the action is clearly not what was asked: a different loop or person, a different action, or words the message does not support.
 
 Return exactly one JSON object and nothing else: {"match": true or false, "reason": "one short sentence", "asked": "what the message asked for, in a few words"}.`;
@@ -1175,12 +1193,13 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
     return {
       refusal: {
         ok: false, reason: 'intent_mismatch', written: false, check_id: id,
-        message: `Nothing was written. The check read the ask and found this is not what was asked: ${v.reason} What was asked: ${v.asked || '(see the message)'}. Re-read the message and correct the call once. A second miss on this ask raises an incident. Note: the check sees the ask, the thread and the loops named by full id or short code; if it calls a fact missing, that fact may only be not shown to it, so name the loop id that holds it and tell the person what the check could not see.`,
+        message: `Nothing was written. The check read the ask and found this is not what was asked: ${v.reason} What was asked: ${v.asked || '(see the message)'}. Re-read the message and correct the call once. A second miss on this ask raises an incident. Note: the check sees the ask, the thread and the loops named by full id or short code; if it calls a fact missing, that fact may only be not shown to it, so name the loop id that holds it and tell the person what the check could not see.${closeHint(tool, args, ask.text)}`,
         asked: v.asked, why: v.reason,
       },
       args,
     };
   }
+  const hint = closeHint(tool, args, ask.text);
   const reasons = (await query<{ reason: string }>(`SELECT reason FROM engine_intent_checks WHERE agent = $1 AND tool = $2 AND ask_key = $3 AND verdict = 'mismatch' ORDER BY at DESC LIMIT 3`, [agent, tool, ask.key])).rows.map((r) => r.reason);
   const incident = await raiseIncident(tool, ask, action, [v.reason, ...reasons]);
   const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: v.reason, asked: v.asked, provider: v.provider, attempt: before + 1, incident_id: incident });
@@ -1188,7 +1207,7 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
   return {
     refusal: {
       ok: false, reason: 'intent_mismatch_repeated', written: false, raise: true, check_id: id, incident_id: incident,
-      message: `Nothing was written. This is the second miss on this ask: ${v.reason} ${incident ? `Incident ${incident} is open` : 'The incident could not be opened and the engine alerts channel was told'}. Do not try ${tool} again for this ask: tell the person what you were going to do, that it did not match what they asked, and ask them to say exactly what they want.`,
+      message: `Nothing was written. This is the second miss on this ask: ${v.reason} ${incident ? `Incident ${incident} is open` : 'The incident could not be opened and the engine alerts channel was told'}. ${hint ? `${hint.trim()} Send that call once if the message asks for the close; otherwise tell the person what did not match and ask what they want.` : `Do not try ${tool} again for this ask: tell the person what you were going to do, that it did not match what they asked, and ask them to say exactly what they want.`}`,
       asked: v.asked, why: v.reason,
     },
     args,
