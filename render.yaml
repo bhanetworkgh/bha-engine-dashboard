@@ -44,6 +44,9 @@ services:
         sync: false
       - key: RENDER_READ_KEY
         sync: false
+      # vFarm's read-only `dashboard-verify` service key, v-farm only (LOOP-1797861489159-3ACF).
+      - key: VFARM_VERIFY_KEY
+        sync: false
       - key: TWILIO_ACCOUNT_SID
         sync: false
       - key: TWILIO_READ_KEY_SID
