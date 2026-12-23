@@ -1451,6 +1451,11 @@ Jason's approval in C0AFR4BH9UH `1797967748.754029`, spec BHARAG `03417d33`, LOO
   leaving. Any kind but `pilot_update` has no card, so it is refused. Every refusal is a `p1_email_blocked` event and a
   `blocked` row in the touch log (migration 260). A gate that cannot answer refuses. `gate_attempt` proves it on a team test
   lead. **A new way to email a buyer goes through `sendEmail` or asks the route.** It cannot see a person's own mailbox.
+- **The one consent request** (23 Dec 2026, Jason in C0AFR4BH9UH 1798061920.754429, SOP 3255c0a9): `server/src/pilotConsentRequest.ts`,
+  `pilot_stream` action `request_consent` (`preview` first), migration 261. The one email a P1 buyer may get before their yes. The
+  gate reads `card_type: CONSENT_REQUEST` from the approval card, never from the sender, and lifts the yes for that card only: the
+  address, the stop link, the exact words and Jason's click still hold. It says "You are not subscribed yet", opens the yes / no
+  page, goes once per buyer, and its touch row is `touch_kind` `consent_request` with `approval_id` and `stop_link_id` (the hash, never the link).
 - **`engine_pilot_touches` is immutable** (one reply date may be added); consents are append-only. A reply is
   recorded by a person: nothing reads the mailbox. The email is n8n `bVq6EF3sjn0xtOOg`, kind `pilot_update`.
 - Test: `npm run test:pilot-stream` (local Postgres).

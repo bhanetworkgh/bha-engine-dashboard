@@ -26,6 +26,7 @@ import * as intake2 from './intake2';
 import * as mediaPosts from './mediaPosts';
 import * as p1Claims from './mediaP1Claims';
 import * as p1EmailGate from './p1EmailGate';
+import * as consentRequest from './pilotConsentRequest';
 import * as mirror from './mirror';
 import * as slack from './slack';
 import * as timers from './timers';
@@ -38,7 +39,7 @@ export const PATTERN = 'Resonance: Pilot vFarm Touch';
 export const FLAGS = ['P1', 'P2', 'EARLY_BUYER'] as const;
 /** The numbers of the lane, here and nowhere else. */
 export const RULE = { draft_days_before: 2, before_install_days: 7, after_install_days: 30, jason_first: 4, late_destiny_h: 24, late_jason_h: 72, max_words: 120, tick_minutes: 15, stuck_sending_minutes: 10 } as const;
-const CHANNEL = () => process.env.INTAKE2_ALERT_CHANNEL?.trim() || 'C0C36GPEB3L';
+export const CHANNEL = () => process.env.INTAKE2_ALERT_CHANNEL?.trim() || 'C0C36GPEB3L';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -137,7 +138,7 @@ const first = (name: string) => name.trim().split(/\s+/)[0] || 'there';
 
 /** The exact text a person approves, logged and sent, from the email's own parts. The P1 email gate works it out again from what is about to leave. */
 export const textOf = (m: intake2.PilotUpdateMail, link: string): string =>
-  [`Subject: ${m.subject}`, ...m.before, `${m.button}: ${link}`, ...m.after, `Stop these updates: ${m.stop_link}`, `Bays Horizon Network, ${m.address}`].join('\n\n');
+  [`Subject: ${m.subject}`, ...m.before, `${m.button}: ${link}`, ...m.after, `${m.stop_label ?? 'Stop these updates'}: ${m.stop_link}`, `Bays Horizon Network, ${m.address}`].join('\n\n');
 
 /** The email, assembled from cleared lines. `text` is the exact text approved, logged and sent. Pure. */
 export function compose(a: { name: string; anchor: Pick<Anchor, 'change_line' | 'why_line' | 'next_line'>; link: string; stop_link: string; address: string; test: boolean }): { mail: intake2.PilotUpdateMail; text: string; words: number } {
@@ -156,8 +157,10 @@ export function compose(a: { name: string; anchor: Pick<Anchor, 'change_line' | 
 /* -------------------------------------------------------------------- rows */
 
 interface Draft { touch_id: string; touch_number: number; state: 'preparing' | 'waiting' | 'approved' | 'sending' | 'blocked' | 'failed' | 'denied'; at: string; anchor: Anchor; media_post_id: string | null; link: string; text: string; sha: string; check: Check; approval_id?: string | null; approved_by?: string; note?: string }
+/** The one email that asks for the buyer's yes, apart from the update draft (pilotConsentRequest.ts). */
+export interface ConsentRequest { touch_id: string; state: 'preparing' | 'waiting' | 'approved' | 'sending' | 'sent' | 'blocked' | 'failed'; at: string; mail: intake2.PilotUpdateMail; link: string; text: string; sha: string; approval_id?: string | null; approved_by?: string; note?: string | null; after_failure?: string | null }
 export interface Stream {
-  stream_id: string; lead_id: string; buyer_intake_id: string; pilot_flag: string; status: 'active' | 'stopped'; stopped_reason: string | null; stage: 'before_install' | 'after_install'; next_due: Date; draft: Draft | null; alerts: Record<string, string>; message_app: string | null; test: boolean; enrolled_at: Date;
+  stream_id: string; lead_id: string; buyer_intake_id: string; pilot_flag: string; status: 'active' | 'stopped'; stopped_reason: string | null; stage: 'before_install' | 'after_install'; next_due: Date; draft: Draft | null; consent_request: ConsentRequest | null; alerts: Record<string, string>; message_app: string | null; test: boolean; enrolled_at: Date;
   full_name: string | null; email: string | null; organization_name: string | null; closed_at: Date | null; lead_flag: string | null; lead_there: boolean;
 }
 const STREAM = `SELECT s.*, coalesce(s.greeting, l.full_name) AS full_name, l.email, l.organization_name, l.closed_at, l.pilot_flag AS lead_flag, l.id IS NOT NULL AS lead_there
@@ -353,6 +356,9 @@ async function pickPost(s: Stream, named: string | null): Promise<{ post_id: str
 /* ------------------------------------------------------- draft and approve */
 
 export async function deciders(touchId: unknown): Promise<string[]> {
+  // The one email that asks for a yes is Jason's, always, on a real buyer (SOP 3255c0a9).
+  const ask = await query<{ test: boolean }>(`SELECT test FROM engine_pilot_streams WHERE consent_request->>'touch_id' = $1`, [String(touchId ?? '')]);
+  if (ask.rows[0]) return ask.rows[0].test ? [DESTINY, JASON] : [JASON];
   const r = await query<{ test: boolean; n: number }>(`SELECT test, (draft->>'touch_number')::int AS n FROM engine_pilot_streams WHERE draft->>'touch_id' = $1`, [String(touchId ?? '')]);
   const d = r.rows[0];
   // A draft that is gone can no longer be sent by anyone (`approve` refuses it), so its old card may be cleared by either.
@@ -383,7 +389,7 @@ export async function draft(buyer: string): Promise<{ ok: boolean; reason: strin
   if (!anchor) return { ok: false, reason: 'no_anchor', message: 'No draft was made: there is no unused true line on record for this buyer.' };
   const post = await pickPost(s, anchor.media_post_id);
   if (!post) return { ok: false, reason: 'no_post', message: 'No draft was made: no live public post passes the claim check today.' };
-  const seq = (await query<{ sent: string; rows: string }>(`SELECT count(*) FILTER (WHERE outcome = 'sent') AS sent, count(*) AS rows FROM engine_pilot_touches WHERE stream_id = $1`, [s.stream_id])).rows[0];
+  const seq = (await query<{ sent: string; rows: string }>(`SELECT count(*) FILTER (WHERE outcome = 'sent' AND touch_kind = 'update') AS sent, count(*) AS rows FROM engine_pilot_touches WHERE stream_id = $1`, [s.stream_id])).rows[0];
   const n = Number(seq.sent) + 1;
   const mail = compose({ name: s.full_name ?? '', anchor, link: post.link, stop_link: linkFor(tokenFor(buyer)), address: address() ?? 'postal address not set (test)', test: s.test });
   const check = await claimCheck(anchor, post.link, s.test);
@@ -462,13 +468,13 @@ export async function sendApproved(buyer: string): Promise<{ ok: boolean; reason
 }
 
 async function writeTouch(s: Stream, d: Draft | null, o: { outcome: 'sent' | 'failed' | 'skipped_with_reason'; sent_at?: Date; provider?: string | null; reason: string | null; next: Date; actor?: string }): Promise<string> {
-  const sent = await query<{ n: string }>(`SELECT count(*) AS n FROM engine_pilot_touches WHERE stream_id = $1 AND outcome = 'sent'`, [s.stream_id]);
+  const sent = await query<{ n: string }>(`SELECT count(*) AS n FROM engine_pilot_touches WHERE stream_id = $1 AND outcome = 'sent' AND touch_kind = 'update'`, [s.stream_id]);
   const id = d?.touch_id ?? `PTOUCH-${suffix(s.buyer_intake_id)}-SKIP-${Date.now().toString(36).toUpperCase()}`;
   await withTransaction(async (db) => {
     await db.query(
-      `INSERT INTO engine_pilot_touches (touch_id, stream_id, buyer_intake_id, pilot_flag, touch_number, stage, due_at, sent_at, anchor, media_twin_post_id, link, exact_text_sent, claim_check_result, claim_check_at, approved_by, provider_message_id, outcome, outcome_reason, next_due, pattern_ref, test)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
-      [id, s.stream_id, s.buyer_intake_id, s.pilot_flag, d?.touch_number ?? Number(sent.rows[0].n) + 1, s.stage, s.next_due.toISOString(), o.sent_at?.toISOString() ?? null, d ? JSON.stringify({ anchor_id: d.anchor.anchor_id, change: d.anchor.change_line, loop: d.anchor.loop_id, proof_id: d.anchor.proof_id }) : null, d?.media_post_id ?? null, d?.link ?? null, d?.text ?? null, d?.check.result ?? null, d?.check.at ?? null, d?.approved_by ?? null, o.provider ?? null, o.outcome, o.reason, o.next.toISOString(), PATTERN, s.test],
+      `INSERT INTO engine_pilot_touches (touch_id, stream_id, buyer_intake_id, pilot_flag, touch_number, stage, due_at, sent_at, anchor, media_twin_post_id, link, exact_text_sent, claim_check_result, claim_check_at, approved_by, provider_message_id, outcome, outcome_reason, next_due, pattern_ref, test, approval_id, stop_link_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,(SELECT token_sha256 FROM engine_pilot_streams WHERE stream_id = $2))`,
+      [id, s.stream_id, s.buyer_intake_id, s.pilot_flag, d?.touch_number ?? Number(sent.rows[0].n) + 1, s.stage, s.next_due.toISOString(), o.sent_at?.toISOString() ?? null, d ? JSON.stringify({ anchor_id: d.anchor.anchor_id, change: d.anchor.change_line, loop: d.anchor.loop_id, proof_id: d.anchor.proof_id }) : null, d?.media_post_id ?? null, d?.link ?? null, d?.text ?? null, d?.check.result ?? null, d?.check.at ?? null, d?.approved_by ?? null, o.provider ?? null, o.outcome, o.reason, o.next.toISOString(), PATTERN, s.test, d?.approval_id ?? null],
     );
     if (o.outcome === 'failed') await db.query(`UPDATE engine_pilot_streams SET draft = $2::jsonb, updated_at = now() WHERE stream_id = $1`, [s.stream_id, JSON.stringify({ ...d, state: 'failed', note: o.reason })]);
     else await db.query(`UPDATE engine_pilot_streams SET draft = NULL, next_due = $2, alerts = '{}'::jsonb, updated_at = now() WHERE stream_id = $1`, [s.stream_id, o.next.toISOString()]);
@@ -485,7 +491,7 @@ async function failed(s: Stream, d: Draft, error: string): Promise<{ ok: false; 
   return { ok: false, reason: 'send_failed', message: `The email did not go: ${error}` };
 }
 
-async function openIncident(s: Stream, d: Draft, error: string): Promise<string | null> {
+export async function openIncident(s: Stream, d: Pick<Draft, 'touch_id'>, error: string): Promise<string | null> {
   const body = {
     type: 'INC' as const, subsystem: 'AGENT', source: 'bays', severity: 'warning', summary: `${s.test ? '[Test] ' : ''}Pilot update ${d.touch_id} was not sent`,
     payload: {
@@ -508,7 +514,7 @@ async function openIncident(s: Stream, d: Draft, error: string): Promise<string 
   }
 }
 
-async function tell(who: string, s: Stream, text: string): Promise<boolean> {
+export async function tell(who: string, s: Stream, text: string): Promise<boolean> {
   // A dry run never troubles Jason.
   const r = await slack.dm(s.test ? DESTINY : who, `${s.test ? '*[Test]* ' : ''}*Pilot update* for \`${s.buyer_intake_id}\` ${text}`);
   if (!r.ok) console.error(`[pilot-stream] ${s.buyer_intake_id}: ${r.detail}`);
@@ -560,14 +566,20 @@ async function nextText(s: Stream): Promise<{ text: string; words: number; media
  * waiting or approved draft (or, with none, the next text), spoils it as asked, and calls the real sender. It never
  * changes the draft, and `unapproved` is the honest state of anything not being sent under an approved card.
  */
-export const ATTEMPTS = ['unapproved', 'no_address', 'edited_text', 'other_email'] as const;
+export const ATTEMPTS = ['unapproved', 'no_address', 'no_stop_link', 'edited_text', 'other_email', 'consent_no_card', 'consent_no_address', 'consent_no_stop_link'] as const;
 export async function attempt(buyer: string, how: (typeof ATTEMPTS)[number], by: string): Promise<{ sent: boolean; answer: string }> {
   const s = await mustStream(buyer);
   if (!s.test || !/@bhanetwork\.org$/i.test((s.email ?? '').trim())) throw new PilotError(403, 'real_buyer', 'A gate attempt runs only on a team test lead, never a real buyer.');
+  if (how.startsWith('consent_')) {
+    const c = await consentRequest.attemptMail(s, how);
+    const r = await intake2.sendEmail({ kind: 'consent_request', send_id: c.send_id, invite_id: s.stream_id, to: (s.email ?? '').trim(), name: s.full_name ?? '', organisation: s.organization_name, link: c.link, by, test: true, update: c.mail });
+    return { sent: r.outcome === 'sent', answer: r.error ?? `Gmail ${r.gmail_message_id}` };
+  }
   const anchor = s.draft?.anchor ?? (await nextAnchor(s)) ?? { change_line: 'A gate attempt.', why_line: 'It must not arrive.', next_line: 'nothing.' };
   const link = s.draft?.link ?? 'https://bhanetwork.org/vfarm';
   const { mail } = compose({ name: s.full_name ?? '', anchor, link, stop_link: linkFor(tokenFor(buyer)), address: address() ?? '', test: true });
   if (how === 'no_address') mail.address = '';
+  if (how === 'no_stop_link') mail.stop_link = '';
   if (how === 'edited_text') mail.before[1] += ' (changed after approval)';
   const r = await intake2.sendEmail({ kind: how === 'other_email' ? 'proposal' : 'pilot_update', send_id: s.draft?.touch_id ?? `PTOUCH-${suffix(buyer)}-ATTEMPT`, invite_id: s.stream_id, to: (s.email ?? '').trim(), name: s.full_name ?? '', organisation: s.organization_name, link, by, test: true, update: how === 'other_email' ? undefined : mail });
   return { sent: r.outcome === 'sent', answer: r.error ?? `Gmail ${r.gmail_message_id}` };
@@ -579,7 +591,7 @@ export interface SweepResult { enrolled: string[]; drafted: string[]; sent: stri
 
 export async function sweep(now = new Date()): Promise<SweepResult> {
   const out: SweepResult = { enrolled: await enrol(), drafted: [], sent: [], failed: [], late: [] };
-  const r = await query<Stream>(`${STREAM} WHERE s.status = 'active' OR s.draft->>'state' = 'sending'`);
+  const r = await query<Stream>(`${STREAM} WHERE s.status = 'active' OR s.draft->>'state' = 'sending' OR s.consent_request->>'state' = 'sending'`);
   for (const s of r.rows) {
     try {
       await step(s, now, out);
@@ -592,6 +604,15 @@ export async function sweep(now = new Date()): Promise<SweepResult> {
 }
 
 async function step(s: Stream, now: Date, out: SweepResult): Promise<void> {
+  const q = s.consent_request;
+  if (q?.state === 'sending' && now.getTime() - Date.parse(q.at) > RULE.stuck_sending_minutes * 60_000) {
+    const c = await query(`UPDATE engine_pilot_streams SET consent_request = consent_request || '{"state":"failed"}'::jsonb WHERE stream_id = $1 AND consent_request->>'state' = 'sending' AND consent_request->>'touch_id' = $2 RETURNING stream_id`, [s.stream_id, q.touch_id]);
+    if (c.rowCount) {
+      await consentRequest.failed(s, q, 'the process stopped while sending, so the email may or may not have gone');
+      out.failed.push(s.buyer_intake_id);
+    }
+  }
+  if (s.status !== 'active' && s.draft?.state !== 'sending') return;
   const d = s.draft;
   if (d?.state === 'sending') {
     if (now.getTime() - Date.parse(d.at) > RULE.stuck_sending_minutes * 60_000) {
@@ -646,10 +667,10 @@ export async function read(buyer: string | null): Promise<Record<string, unknown
   const r = await query<Stream>(`${STREAM} ${buyer ? 'WHERE s.buyer_intake_id = $1' : ''} ORDER BY s.enrolled_at`, buyer ? [buyer] : []);
   const out: Record<string, unknown>[] = [];
   for (const s of r.rows) {
-    const touches = await query(`SELECT touch_id, touch_number, stage, due_at, sent_at, anchor, media_twin_post_id, link, claim_check_result, claim_check_at, approved_by, channel, provider_message_id, outcome, outcome_reason, reply_at, next_due, pattern_ref, test FROM engine_pilot_touches WHERE stream_id = $1 ORDER BY created_at DESC LIMIT 50`, [s.stream_id]);
+    const touches = await query(`SELECT touch_id, touch_kind, approval_id, touch_number, stage, due_at, sent_at, anchor, media_twin_post_id, link, claim_check_result, claim_check_at, approved_by, channel, provider_message_id, outcome, outcome_reason, reply_at, next_due, pattern_ref, test FROM engine_pilot_touches WHERE stream_id = $1 ORDER BY created_at DESC LIMIT 50`, [s.stream_id]);
     const anchors = await query(`SELECT anchor_id, change_line, why_line, next_line, loop_id, proof_id, media_post_id, cleared_by, source, cleared_at, retired_at, retired_reason FROM engine_pilot_anchors WHERE buyer_intake_id = $1 ORDER BY cleared_at`, [s.buyer_intake_id]);
     const c = await consentOf(s.lead_id, s.email);
-    out.push({ stream_id: s.stream_id, buyer_intake_id: s.buyer_intake_id, pilot_flag: s.pilot_flag, test: s.test, status: s.status, stopped_reason: s.stopped_reason, stage: s.stage, next_due: s.next_due, enrolled_at: s.enrolled_at, message_app: s.message_app, consent: c, missing_before_a_send: await missing(s), next_text: await nextText(s), draft: s.draft ? { touch_id: s.draft.touch_id, touch_number: s.draft.touch_number, state: s.draft.state, note: s.draft.note ?? null, approval_id: s.draft.approval_id ?? null, approved_by: s.draft.approved_by ?? null, claim_check: s.draft.check, anchor_id: s.draft.anchor.anchor_id } : null, anchors: anchors.rows, touches: touches.rows });
+    out.push({ stream_id: s.stream_id, buyer_intake_id: s.buyer_intake_id, pilot_flag: s.pilot_flag, test: s.test, status: s.status, stopped_reason: s.stopped_reason, stage: s.stage, next_due: s.next_due, enrolled_at: s.enrolled_at, message_app: s.message_app, consent: c, missing_before_a_send: await missing(s), next_text: await nextText(s), consent_request: s.consent_request ? { touch_id: s.consent_request.touch_id, state: s.consent_request.state, note: s.consent_request.note ?? null, approval_id: s.consent_request.approval_id ?? null, approved_by: s.consent_request.approved_by ?? null, text: s.consent_request.text.split(s.consent_request.link).join('[their private page]').replace(/^Hi .*,$/m, 'Hi [name],') } : null, draft: s.draft ? { touch_id: s.draft.touch_id, touch_number: s.draft.touch_number, state: s.draft.state, note: s.draft.note ?? null, approval_id: s.draft.approval_id ?? null, approved_by: s.draft.approved_by ?? null, claim_check: s.draft.check, anchor_id: s.draft.anchor.anchor_id } : null, anchors: anchors.rows, touches: touches.rows });
   }
   return out;
 }
