@@ -343,7 +343,10 @@ const srv = http.createServer((req, res) => {
   }
   const askRows = async () => (await query(`SELECT * FROM engine_pilot_touches WHERE buyer_intake_id = $1 AND touch_kind = 'consent_request' ORDER BY created_at`, [asker.buyer])).rows;
   assert.deepEqual((await askRows()).map((x) => x.outcome), ['blocked', 'blocked', 'blocked']);
-  const rq = await run({ action: 'request_consent' });
+  assert.equal((await run({ action: 'request_consent' })).reason, 'preview', 'no word to post means a preview');
+  assert.equal((await run({ action: 'request_consent', source: 'POST CARD VFBUYER-OTHER' })).reason, 'preview');
+  assert.equal((await p.streamFor(asker.buyer)).consent_request, null);
+  const rq = await run({ action: 'request_consent', source: `POST CARD ${asker.buyer}` });
   assert.equal(rq.ok, true, rq.message);
   assert.match(JSON.stringify(st.posts.at(-1).blocks), /CONSENT REQUEST/);
   const A = () => p.streamFor(asker.buyer);
