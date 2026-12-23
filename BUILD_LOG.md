@@ -18492,3 +18492,14 @@ Fix:        baseline 173 to 300 s, window 270 to 360 s (step + the Pi's default 
 Decision:   300 s is the step fdbc4719 ran on every scheduled 17:00 run on record from 15 to 22 Dec (299,393 to 300,319 ms). It does not say how long the water takes to leave.
 Problem:    With this baseline the rule opens at 375 s and the safety stop closes the valve at 360 s, so it can no longer open on a normal cycle. A real slow drain needs a level signal or a stopwatch time at the present 4 min fill.
 Proof:      npm run test:drain-rules on the real rows of 17, 18 and 22 Dec. Production proof owed: the Drain rules tab after deploy.
+
+## 2026-12-23 — read_vfarm_history reads the alerts vFarm fired, "device silent" included (Destiny)
+
+Intent:     Asked in the sandbox how many "device silent" alerts had fired since 22 Dec, Genie answered 0. The dashboard held 11 silences and 10 returns.
+Files:      server/src/vfarmHistory.ts (`readAlertEvents`), server/src/mcp/tools.ts, server/src/mcp/agentDescriptions.ts, server/test/vfarm-history.test.cjs, .github/workflows/ci.yml, CLAUDE.md.
+Problem:    Those alerts are in engine_vfarm_alert_events. No tool Genie holds read that table, and the section it asked for, `alerts`, does not exist, so an empty answer read as "none fired".
+Fix:        A section `alert_events` on the tool Genie already holds, also reached as `alerts`, with counts per rule and kind over every match.
+Decision:   No new tool, so no scope or allow-list changes. An alert naming no farm is counted unless a farm is asked for; a simulated farm's only when named.
+Problem:    test:vfarm-history no longer ran on main: "Class extends value undefined is not a constructor or null", payNote loading before systemFeeds had finished. It was in no CI job, so nobody saw it.
+Fix:        The test loads paySync first, as test:vfarm-presence does, and now runs in CI. test:vfarm-readings fails the same way and is left as it is.
+Proof:      npm run test:vfarm-history (10 checks, local Postgres 16), typecheck, build. Production proof owed: Genie's count against the table after deploy.
