@@ -18429,6 +18429,15 @@ Fix:        One check that reads the pull requests, CI, evidence store, sign-off
 Decision:   No new close rule and no autonomous close (Jason, 12 and 15 Dec). The model can only stop a proposal, never make one. A bare "yes" does not close, because those threads carry other questions. At most 3 new proposals a weekday, so builders are not flooded. No migration: the proposal is an engine event.
 Proof:      npm run test:loop-closure (12 checks, TLW9's own log, local Postgres 16). Production proof owed: the survey on real loops, and one real close through it.
 
+## 2026-12-23 — The Monitoring Twin reads the CAD version beside the config (Destiny)
+
+Intent:     LOOP-1793394539473-UMP6 asks for cad_revision on the snapshot and the Monitoring Twin reading it (C0A90TS44T1 1793394257.722039).
+Files:      server/src/monitoringTwin.ts (`identityOf`, the farm envelope, the field list), src/data/types.ts, src/screens/MonitoringTwin.tsx, docs/contracts/vfarm.md, server/test/twin-envelope.test.cjs, CLAUDE.md.
+Problem:    vFarm can hold a CAD version on a config, but neither the snapshot nor the twin carried it, so a pin would not have shown anywhere.
+Fix:        `cad_revision` is a fourth optional identity field, read from the snapshot and null with "not sent by vFarm yet" until it is sent. A device on a different config never takes its farm's.
+Decision:   Nothing is pinned. Onshape V2 (2f3705ba6059057e0a087d12) is the NFT rack's drawing and the only live cabinet, VFARM-CAB-001, is the tomato rack; the write in vFarm is set-once. It waits on Jegan's serial and config for the NFT rack.
+Proof:      npm run test:twin-envelope (9 checks, local Postgres 16), typecheck. Production proof owed: a real pinned config read on the twin.
+
 ## 2026-12-23 — verify_vfarm_deploy: CI job steps and vFarm's stats check in one audited run (Destiny)
 
 Intent:     Jason (C0AFEAEHWR2 1795565723.267269, 21 Dec) wants vFarm hardware claims checked by the engine, not from pasted results. LOOP-1797861489159-3ACF: Jegan's Leg B went live on 22 Dec (bhavfarm PR 179); the wiring of both legs is Destiny's.

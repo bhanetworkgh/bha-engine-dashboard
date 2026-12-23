@@ -65,17 +65,18 @@ Where each field comes from:
 | `open_alerts[]` | `alerts.alert_state` where `cleared_at IS NULL`, joined for names. `id` is the alert_state id. |
 | `alert_pipeline` | The same object `GET /api/v1/alerts/threshold/health` returns. |
 
-### Three optional identity fields (11 Oct 2026, LOOP-1789426955094-3FP4)
+### Four optional identity fields (11 Oct 2026, LOOP-1789426955094-3FP4; `cad_revision` from 23 Dec 2026, LOOP-1793394539473-UMP6)
 
-Jason asked that the twin envelope carry the cabinet, its config and its burn-in state, so Monitoring Twin, Slack Genie, North Star and Research Twin can say which cabinet and which spec they are talking about. The dashboard now reads three optional fields. Send them on a farm, on a device, or both; a device without its own takes its farm's.
+Jason asked that the twin envelope carry the cabinet, its config and its burn-in state, so Monitoring Twin, Slack Genie, North Star and Research Twin can say which cabinet and which spec they are talking about. The dashboard now reads four optional fields. Send them on a farm, on a device, or both; a device without its own takes its farm's.
 
 | Field | On | Value |
 |---|---|---|
 | `cabinet_id` | `farms[]`, `devices[]` | the cabinet's own id, as vFarm names it |
 | `config_hash` | `farms[]`, `devices[]` | the config identity hash from the config identity spine |
+| `cad_revision` | `farms[]`, `devices[]` | the CAD version pinned on that `config_hash`, once one is set. A device on a different config never takes its farm's |
 | `burn_in_state` | `farms[]`, `devices[]` | exactly `not_started`, `burn_in` or `passed`. Anything else is refused with `422` naming the field |
 
-All three are optional. Until they are sent the twin reads `null` and says "not sent by vFarm yet"; nothing is guessed. Worker health needs nothing new: it is read from `alert_pipeline.status` (`ok` is healthy, anything else unhealthy).
+All four are optional. Until they are sent the twin reads `null` and says "not sent by vFarm yet"; nothing is guessed. Worker health needs nothing new: it is read from `alert_pipeline.status` (`ok` is healthy, anything else unhealthy).
 
 Rules:
 
