@@ -18420,6 +18420,15 @@ Fix:        The loop state is read from its own history at the moment each proof
 Decision:   Proof that landed while Open stays uncounted even if the loop is moved later the same day, because Jason read Z4VC that way ("still Open when proof landed"). A move and its proof in one update counts. The new reading starts with log day 2026-12-22, so a rewrite of an approved 21 Dec log cannot turn it into 0% (no back-edit). The In Progress to Closed path is unchanged.
 Proof:      npm run test:p1-movement (33 checks, local Postgres 16) and test:log-precheck-p1. Production proof owed: the first real log judged after deploy.
 
+## 2026-12-23 — The loop-closure helper's last check had too little room to answer (Destiny)
+
+Intent:     First live run of check_loop_closure through Genie (sandbox C0ATTFED35E 1798025349.018119), replaying TLW9 and surveying the open loops.
+Files:      server/src/loopClosure.ts (`MODEL_TOKENS`, the error shown at 400 characters), server/test/loop-closure.test.cjs.
+Problem:    Every fact on TLW9 passed, then "the finished-work check could not run (anthropic HTTP 400: credit balance too low; openrouter also failed)". OpenRouter had $10.56 and answered the intent check on the same model minutes earlier, which asks for 1,500 tokens; this check asked for 700, and the message was cut before the backup's own reason. The same fault was fixed on the intent check on 13 Nov.
+Fix:        3,000 tokens, and enough of the error shown to read both routes' reasons.
+Decision:   It failed closed, as built: nothing was proposed. No other rule changed.
+Proof:      npm run test:loop-closure, typecheck. Production proof owed: the same replay after deploy.
+
 ## 2026-12-23 — The loop-closure helper: a finished loop is found, proposed with its proof, and closed on its owner's yes (Destiny)
 
 Intent:     Jason asked for it on 12 Dec with TLW9 as the reference (C0BN30RU3UK 1796930429.232239): PRs, CI, EV and sign-off all present, then propose a close with the proof list, then update the loop once approved. LOOP-1797098375588-JQBA, DW-1797098589919-TYYR, Genie Builder gate BG-1798018711527-S33M (extend).
