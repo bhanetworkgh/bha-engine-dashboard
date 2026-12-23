@@ -18534,3 +18534,12 @@ Decision:   One offer per person a day however many nudges it covers, and one op
 Problem:    Genie put CI run 49780025747 on 6I43 as Jason asked and the close check still did not read it. It now does, only where a ruling names the run and its commit.
 Problem:    `ci_run_ids` is one of the safety fields, so writing it alone made 6I43 a safety loop that owes a primary evidence id, SOP ids and a sign-off link. Left as it is; those are facts to record on the loop.
 Proof:      npm run test:p1-nudge-flow (11 checks), npm run test:loop-closure (14), local Postgres 16. Production proof owed: the first huddle offer, due from Thu 24 Dec 12:00 UTC.
+
+## 2026-12-23 — The finished-work check gets room to answer on a long loop (Destiny)
+
+Intent:     6I43, the first real loop to go through the close check, with Destiny's sign-off on record.
+Files:      server/src/loopClosure.ts (`MODEL_TOKENS`, `askModel`).
+Problem:    "openrouter: no answer text (finish length)" at 3,000 tokens, on a log of 30 long entries. The same check a minute later read ready. The close is checked again when the owner says yes, so an empty answer then would refuse a good close.
+Fix:        8,000 tokens, and one more call when no answer came back at all.
+Decision:   Only an empty answer is asked again, never a "no".
+Proof:      npm run test:loop-closure (14 checks). Live: LOOP-1796989712991-6I43 read ready at 18:30 UTC, with CI run 49780025747 counted by Jason's ruling.
