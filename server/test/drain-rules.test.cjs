@@ -26,6 +26,17 @@ const between = dr.slowDrain([cyc('2026-12-06T11:45:00Z', 230000), cyc('2026-12-
 assert.equal(between.open, true, 'between 1.1x and 1.25x stays as it was');
 ok('R-DRAIN-2 opens over 1.25 x the baseline, closes under 1.1 x, and reads normal cycles only');
 
+// Q34J (23 Dec 2026): the real 17:00 runs of 15 to 22 Dec read as normal on the live numbers, and none counts as late.
+const A = dr.RULE.trays[0];
+const real = [['2026-12-17T11:44:00.031Z', 300247], ['2026-12-18T11:44:00.062Z', 300238], ['2026-12-22T11:44:00.621Z', 300303]].map(([at, ms]) => cyc(at, ms));
+const realNow = Date.parse('2026-12-23T10:00:00Z');
+const live = dr.slowDrain(real, A.baseline_ms, TZ, realNow);
+assert.equal(live.open, false); assert.deepEqual(live.days.map((d) => d.ratio), [1, 1, 1]);
+assert.equal(dr.slowDrain(real, 173000, TZ, realNow).open, true, 'the old stopwatch baseline read the same runs as slow');
+const d22 = dr.missedDrain(real, A, TZ, realNow).find((d) => d.day === '2026-12-22');
+assert.equal(d22.drained, true); assert.equal(d22.late_after, '2026-12-22T11:55:00.000Z');
+ok('Q34J: the real 300 s runs read 1.0 x on the live baseline; 22 Dec is on time (deadline 17:25)');
+
 // R-DRAIN-5: a drain at 17:14 IST is on time (deadline 17:00 + 1,020 s + 270 s = 17:21:30); none is late.
 const t = { schedule: '17:00', program_run_ms: 1_020_000, window_ms: 270_000 };
 const days = dr.missedDrain([cyc('2026-12-09T11:44:00Z', 170000)], t, TZ, now, 2);
