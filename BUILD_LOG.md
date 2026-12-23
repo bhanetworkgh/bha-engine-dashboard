@@ -18419,3 +18419,12 @@ Problem:    PR 128 never read Status for progress, so an Open loop with proof co
 Fix:        The loop state is read from its own history at the moment each proof landed (a proof line, a held EV by saved_at, a watch by closed_at). Only In Progress counts. Events carry the true state before and after. Proof that landed in another state is named in `not_counted` and on the card.
 Decision:   Proof that landed while Open stays uncounted even if the loop is moved later the same day, because Jason read Z4VC that way ("still Open when proof landed"). A move and its proof in one update counts. The new reading starts with log day 2026-12-22, so a rewrite of an approved 21 Dec log cannot turn it into 0% (no back-edit). The In Progress to Closed path is unchanged.
 Proof:      npm run test:p1-movement (33 checks, local Postgres 16) and test:log-precheck-p1. Production proof owed: the first real log judged after deploy.
+
+## 2026-12-23 — verify_vfarm_deploy: CI job steps and vFarm's stats check in one audited run (Destiny)
+
+Intent:     Jason (C0AFEAEHWR2 1795565723.267269, 21 Dec) wants vFarm hardware claims checked by the engine, not from pasted results. LOOP-1797861489159-3ACF: Jegan's Leg B went live on 22 Dec (bhavfarm PR 179); the wiring of both legs is Destiny's.
+Files:      server/src/vfarmVerify.ts, server/src/mcp/vfarmVerifyTools.ts, server/src/mcp/tools.ts, server/src/mcp/index.ts (Bays' scope), render.yaml, server/test/vfarm-verify.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md.
+Problem:    Genie could read a deploy run's result but not its job steps in one answer (the jobs run past the 30,000-character cut), could not run vFarm's check, and had nowhere to put the two together.
+Fix:        One tool reads the job steps by merge commit, runs vFarm's check and reads it back, and saves both as one evidence record with the run id, the time and the audit id.
+Decision:   A leg that cannot be read is builder_verified and saves no evidence. Leg B checks today's data on today's build, so the tool also reads from GitHub whether the running build contains the commit; a build that does not is a fail.
+Proof:      npm run test:vfarm-verify (9 checks, local Postgres 16). Production proof owed: one run on 0d6f3197 once VFARM_VERIFY_KEY is set on Render.
