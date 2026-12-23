@@ -18552,3 +18552,13 @@ Problem:    rack1_ph fell from about 5.6 on 22 Dec to 0.02 on 23 Dec 15:15 UTC. 
 Fix:        The device carries a hold. Its note now says the readings are not usable, why, and what lifts it; the farm's evidence status takes it out of reportable_devices.
 Decision:   Nothing was built for pH_corrected (board minus 0.25). That number was measured on the 10 Dec calibration, which is gone; a correction needs the new calibration's own points. Readings are still stored and the out-of-range incident still opens.
 Proof:      npm run test:reading-offsets, npm run test:vfarm-evidence.
+
+## 2026-12-23 — The P1 client email gate: no P1 buyer is emailed without a yes, a postal address and an approved card (Destiny)
+
+Intent:     Jason, C0AFR4BH9UH 1798054825.561189: enforce SOP 4dc711f9 in code as P1 safety, prove it with controlled attempts, and send nothing to Client 2 before that. LOOP-1798055378398-GZ9J, gate BG-1798055354717-RTJJ.
+Files:      server/src/p1EmailGate.ts (new), intake2.ts (`sendEmail` asks it first), pilotStream.ts (`textOf`, `attempt`, blocked rows), mcp/pilotStreamTools.ts (`gate_attempt`), index.ts (`/api/engine/p1-email-gate`), migrations.ts (260), test, CLAUDE.md.
+Problem:    The checks lived in `sendApproved` only. Form 2, reminder, receipt and proposal emails went through `intake2.sendEmail` with none. The approval was a state on the draft and the card was never looked up. A blocked send left no touch row. In n8n, `vFarm — Early Access Update Email` (htd65Aw7lpgDbt2e) could email Client 2's address directly.
+Fix:        One gate at the one sender. It reads the consent, the address in the email, the card by id, its approver, and hashes the words leaving against the card's. n8n's senders ask the same gate.
+Decision:   A test send now needs the postal address too. A Form 2 or proposal email to a P1 buyer is refused until it has a card of its own: that is the SOP as written.
+Decision:   A blocked send is not a failed send, so it opens no incident; Destiny is told and the row is immutable.
+Proof:      npm run test:pilot-stream (20 checks, local Postgres 16). Production attempts owed.

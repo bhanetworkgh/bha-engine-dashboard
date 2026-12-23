@@ -25,6 +25,7 @@ import * as events from './events';
 import * as intake2 from './intake2';
 import * as mediaPosts from './mediaPosts';
 import * as p1Claims from './mediaP1Claims';
+import * as p1EmailGate from './p1EmailGate';
 import * as mirror from './mirror';
 import * as slack from './slack';
 import * as timers from './timers';
@@ -134,6 +135,10 @@ async function proofFindings(loopId: string, proofId: string, test: boolean): Pr
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
 const first = (name: string) => name.trim().split(/\s+/)[0] || 'there';
 
+/** The exact text a person approves, logged and sent, from the email's own parts. The P1 email gate works it out again from what is about to leave. */
+export const textOf = (m: intake2.PilotUpdateMail, link: string): string =>
+  [`Subject: ${m.subject}`, ...m.before, `${m.button}: ${link}`, ...m.after, `Stop these updates: ${m.stop_link}`, `Bays Horizon Network, ${m.address}`].join('\n\n');
+
 /** The email, assembled from cleared lines. `text` is the exact text approved, logged and sent. Pure. */
 export function compose(a: { name: string; anchor: Pick<Anchor, 'change_line' | 'why_line' | 'next_line'>; link: string; stop_link: string; address: string; test: boolean }): { mail: intake2.PilotUpdateMail; text: string; words: number } {
   const mail: intake2.PilotUpdateMail = {
@@ -145,7 +150,7 @@ export function compose(a: { name: string; anchor: Pick<Anchor, 'change_line' | 
     address: a.address,
   };
   const body = [...mail.before, `${mail.button}: ${a.link}`, ...mail.after, `Stop these updates: ${a.stop_link}`];
-  return { mail, text: [`Subject: ${mail.subject}`, ...body, `Bays Horizon Network, ${a.address}`].join('\n\n'), words: words(body.join(' ')) };
+  return { mail, text: textOf(mail, a.link), words: words(body.join(' ')) };
 }
 
 /* -------------------------------------------------------------------- rows */
@@ -364,7 +369,7 @@ export async function missing(s: Stream): Promise<string[]> {
   if (!s.lead_flag) out.push('the lead has no pilot flag');
   const c = await consentOf(s.lead_id, s.email);
   if (c.state !== 'granted') out.push(c.state === 'stopped' ? 'the buyer asked to stop' : "the buyer's yes to these emails is not on record");
-  if (!address() && !s.test) out.push('BHA_POSTAL_ADDRESS is not set, and every update must carry it');
+  if (!address()) out.push('BHA_POSTAL_ADDRESS is not set, and every update must carry it');
   return out;
 }
 
@@ -435,12 +440,19 @@ export async function sendApproved(buyer: string): Promise<{ ok: boolean; reason
   const why = [...gaps, ...check.findings.map((f) => f.why)].join('; ');
   if (why) {
     await query(`UPDATE engine_pilot_streams SET draft = $2::jsonb, updated_at = now() WHERE stream_id = $1 AND draft->>'state' = 'approved'`, [s.stream_id, JSON.stringify({ ...d, state: 'blocked', check, note: why })]);
+    await p1EmailGate.recordBlock({ kind: 'pilot_update', send_id: d.touch_id }, buyer, [why], 'pilotStream.sendApproved', mail.text);
     await tell(DESTINY, s, `was approved but not sent: ${why}. Fix it, then draft it again.`);
     return { ok: false, reason: 'held', message: `Not sent: ${why}.` };
   }
   const claim = await query(`UPDATE engine_pilot_streams SET draft = $2::jsonb, updated_at = now() WHERE stream_id = $1 AND status = 'active' AND draft->>'touch_id' = $3 AND draft->>'state' = 'approved' RETURNING stream_id`, [s.stream_id, JSON.stringify({ ...d, state: 'sending', at: new Date().toISOString(), check }), d.touch_id]);
   if (!claim.rowCount) return { ok: false, reason: 'already', message: 'Another pass is already sending this one.' };
   const r = await intake2.sendEmail({ kind: 'pilot_update', send_id: d.touch_id, invite_id: s.stream_id, to: (s.email ?? '').trim(), name: s.full_name ?? '', organisation: s.organization_name, link: d.link, by: d.approved_by, test: s.test, update: mail.mail });
+  if (r.error?.startsWith(p1EmailGate.PREFIX)) {
+    // Nothing left the building, so this is a block and not a failed send: no incident, and the gate has written its row.
+    await query(`UPDATE engine_pilot_streams SET draft = $2::jsonb, updated_at = now() WHERE stream_id = $1 AND draft->>'touch_id' = $3 AND draft->>'state' = 'sending'`, [s.stream_id, JSON.stringify({ ...d, state: 'blocked', check, note: r.error }), d.touch_id]);
+    await tell(DESTINY, s, `was not sent. ${r.error} Fix it, then draft it again.`);
+    return { ok: false, reason: 'held', message: `Not sent. ${r.error}` };
+  }
   if (r.outcome !== 'sent') return failed(s, { ...d, check }, r.error ?? 'no reason given');
   const now = new Date();
   const next = new Date(Math.max(now.getTime(), s.next_due.getTime()) + (s.stage === 'after_install' ? RULE.after_install_days : RULE.before_install_days) * DAY);
@@ -510,7 +522,7 @@ export async function skip(buyer: string, reason: string, by: string): Promise<s
   if (s.status !== 'active') throw new PilotError(409, 'stopped', 'That stream is stopped.');
   if (s.draft?.state === 'sending') throw new PilotError(409, 'sending', 'That update is being sent right now.');
   const next = new Date(Math.max(Date.now(), s.next_due.getTime()) + (s.stage === 'after_install' ? RULE.after_install_days : RULE.before_install_days) * DAY);
-  const last = await query<{ outcome: string }>(`SELECT outcome FROM engine_pilot_touches WHERE stream_id = $1 ORDER BY created_at DESC LIMIT 1`, [s.stream_id]);
+  const last = await query<{ outcome: string }>(`SELECT outcome FROM engine_pilot_touches WHERE stream_id = $1 AND outcome <> 'blocked' ORDER BY created_at DESC LIMIT 1`, [s.stream_id]);
   const id = await writeTouch(s, null, { outcome: 'skipped_with_reason', reason: why, next, actor: by });
   // Spec 03417d33, cadence: two skips in a row go to Jason.
   if (last.rows[0]?.outcome === 'skipped_with_reason') await tell(JASON, s, `was skipped twice in a row. This time: ${why}. The next one is due ${next.toISOString().slice(0, 10)}.`);
@@ -541,6 +553,24 @@ async function nextText(s: Stream): Promise<{ text: string; words: number; media
   const post = await pickPost(s, anchor.media_post_id);
   const m = compose({ name: '[name]', anchor, link: post?.link ?? '[no post passes the claim check today]', stop_link: '[their private link]', address: address() ?? '[postal address not set]', test: s.test });
   return { text: m.text, words: m.words, media_post_id: post?.post_id ?? null };
+}
+
+/**
+ * A controlled attempt to send past the gate, for proof (LOOP-1798055378398-GZ9J). Team test leads only. It takes the
+ * waiting or approved draft (or, with none, the next text), spoils it as asked, and calls the real sender. It never
+ * changes the draft, and `unapproved` is the honest state of anything not being sent under an approved card.
+ */
+export const ATTEMPTS = ['unapproved', 'no_address', 'edited_text', 'other_email'] as const;
+export async function attempt(buyer: string, how: (typeof ATTEMPTS)[number], by: string): Promise<{ sent: boolean; answer: string }> {
+  const s = await mustStream(buyer);
+  if (!s.test || !/@bhanetwork\.org$/i.test((s.email ?? '').trim())) throw new PilotError(403, 'real_buyer', 'A gate attempt runs only on a team test lead, never a real buyer.');
+  const anchor = s.draft?.anchor ?? (await nextAnchor(s)) ?? { change_line: 'A gate attempt.', why_line: 'It must not arrive.', next_line: 'nothing.' };
+  const link = s.draft?.link ?? 'https://bhanetwork.org/vfarm';
+  const { mail } = compose({ name: s.full_name ?? '', anchor, link, stop_link: linkFor(tokenFor(buyer)), address: address() ?? '', test: true });
+  if (how === 'no_address') mail.address = '';
+  if (how === 'edited_text') mail.before[1] += ' (changed after approval)';
+  const r = await intake2.sendEmail({ kind: how === 'other_email' ? 'proposal' : 'pilot_update', send_id: s.draft?.touch_id ?? `PTOUCH-${suffix(buyer)}-ATTEMPT`, invite_id: s.stream_id, to: (s.email ?? '').trim(), name: s.full_name ?? '', organisation: s.organization_name, link, by, test: true, update: how === 'other_email' ? undefined : mail });
+  return { sent: r.outcome === 'sent', answer: r.error ?? `Gmail ${r.gmail_message_id}` };
 }
 
 /* ------------------------------------------------------------------ sweep */

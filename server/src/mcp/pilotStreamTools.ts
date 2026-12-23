@@ -24,12 +24,12 @@ export const readPilotStreamTool: ToolDefinition = {
   },
 };
 
-const ACTIONS = ['set_flag', 'clear_flag', 'updates_link', 'record_consent', 'add_anchor', 'retire_anchor', 'draft', 'skip', 'record_reply', 'schedule', 'run_sweep'] as const;
+const ACTIONS = ['set_flag', 'clear_flag', 'updates_link', 'record_consent', 'add_anchor', 'retire_anchor', 'draft', 'skip', 'record_reply', 'schedule', 'run_sweep', 'gate_attempt'] as const;
 
 export const pilotStreamTool: ToolDefinition = {
   name: 'pilot_stream',
   description:
-    'Run the Pilot Resonance Stream (progress updates to pilot and early vFarm buyers). Jason or Destiny only; it never sends an email itself. Actions: set_flag (flag P1, P2 or EARLY_BUYER, reason, first_due; test_run true only for a team test lead) puts the flag on the lead and enrols it once Form 2 is in; clear_flag; updates_link (the buyer\'s own page, where they say yes or stop: a person sends it to them); record_consent (state granted or stopped, source: how they said it and where it can be seen); add_anchor (change, why, next, loop_id, proof_id as an EV- record, source, optional media_post_id) puts one true line on record; retire_anchor (anchor_id, reason); draft (make the next draft now and post its approval card); skip (reason); record_reply (touch_id, at); schedule (next_due, stage, or greeting: the name the buyer goes by, where it is not the first name on their form); run_sweep (one pass of the timer now). Audited on engine_mcp_writes.',
+    'Run the Pilot Resonance Stream (progress updates to pilot and early vFarm buyers). Jason or Destiny only; it never sends an email itself. Actions: set_flag (flag P1, P2 or EARLY_BUYER, reason, first_due; test_run true only for a team test lead) puts the flag on the lead and enrols it once Form 2 is in; clear_flag; updates_link (the buyer\'s own page, where they say yes or stop: a person sends it to them); record_consent (state granted or stopped, source: how they said it and where it can be seen); add_anchor (change, why, next, loop_id, proof_id as an EV- record, source, optional media_post_id) puts one true line on record; retire_anchor (anchor_id, reason); draft (make the next draft now and post its approval card); skip (reason); record_reply (touch_id, at); schedule (next_due, stage, or greeting: the name the buyer goes by, where it is not the first name on their form); run_sweep (one pass of the timer now); gate_attempt (attempt: unapproved, no_address, edited_text or other_email) tries to send past the P1 email gate on a team test lead, for proof: each must be blocked and logged. Audited on engine_mcp_writes.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -54,6 +54,7 @@ export const pilotStreamTool: ToolDefinition = {
       next_due: { type: 'string' },
       stage: { type: 'string', enum: ['before_install', 'after_install'] },
       greeting: { type: 'string' },
+      attempt: { type: 'string', enum: [...pilot.ATTEMPTS] },
     },
     required: ['action', 'requester_user_id'],
     additionalProperties: false,
@@ -93,7 +94,11 @@ export const pilotStreamTool: ToolDefinition = {
       } else if (a === 'skip') out = { touch_id: await pilot.skip(buyer, str(args.reason), by) };
       else if (a === 'record_reply') await pilot.recordReply(str(args.touch_id), str(args.at) || null, by);
       else if (a === 'schedule') await pilot.schedule(buyer, { next_due: str(args.next_due) || null, stage: str(args.stage) || null, greeting: str(args.greeting) || null });
-      else out = { sweep: await pilot.sweep() };
+      else if (a === 'gate_attempt') {
+        const how = str(args.attempt) as (typeof pilot.ATTEMPTS)[number];
+        if (!pilot.ATTEMPTS.includes(how)) return refuse('attempt', `attempt is one of ${pilot.ATTEMPTS.join(', ')}.`);
+        out = { attempt: how, ...(await pilot.attempt(buyer, how, by)) };
+      } else out = { sweep: await pilot.sweep() };
       await auditClose(audit, { outcome: 'applied', detail: `${a} ${buyer}`.trim(), natural_id: buyer || undefined });
       return { ok: true, action: a, ...out, audit_id: audit };
     } catch (e) {

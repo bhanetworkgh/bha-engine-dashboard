@@ -153,6 +153,11 @@ const srv = http.createServer((req, res) => {
   /* approval */
   const appr = async (buyer) => (await p.streamFor(buyer)).draft.approval_id;
   assert.deepEqual(await p.deciders(d1.draft.touch_id), [p.JASON]);
+  // The card's own approval, then the send it runs: the gate reads the card, so a bare approve() is not enough.
+  const approveOnCard = async (buyer, d, user) => {
+    await query(`UPDATE engine_approvals SET status = 'approved', decided_by = $2, decided_at = now() WHERE approval_id = $1`, [await appr(buyer), user]);
+    return p.approve(d.touch_id, d.sha, user);
+  };
   const click = async (id, user) => approvals.decide({ approval_id: id, user_id: user, decision: 'approve' });
   const no = await click(await appr(real.buyer), p.DESTINY);
   assert.equal(no.body.reason, 'not_an_approver');
@@ -202,10 +207,13 @@ const srv = http.createServer((req, res) => {
   assert.equal(d2.reason, 'waiting', d2.message);
   await p.retireAnchor(a3.anchor_id, 'no longer true');
   await query(`UPDATE engine_pilot_streams SET next_due = now() - interval '1 minute' WHERE buyer_intake_id = $1`, [real.buyer]);
-  const held = await p.approve(d2.draft.touch_id, d2.draft.sha, p.JASON);
+  const held = await approveOnCard(real.buyer, d2.draft, p.JASON);
   assert.equal(held.reason, 'held');
   assert.equal(st.mails.length, 1);
   assert.equal((await p.approve(d2.draft.touch_id, d2.draft.sha, p.JASON)).reason, 'changed');
+  const heldRow = (await query(`SELECT outcome, outcome_reason FROM engine_pilot_touches WHERE stream_id = (SELECT stream_id FROM engine_pilot_streams WHERE buyer_intake_id = $1) AND outcome = 'blocked'`, [real.buyer])).rows;
+  assert.equal(heldRow.length, 1);
+  assert.match(heldRow[0].outcome_reason, /retired/);
   ok('a used line or post is not used again; a line retired after approval stops the send');
 
   /* failure */
@@ -213,7 +221,7 @@ const srv = http.createServer((req, res) => {
   const d3 = await p.draft(real.buyer);
   assert.equal((await p.approve(d3.draft.touch_id, 'wrong', p.JASON)).reason, 'changed');
   st.failMail = true;
-  const f = await p.approve(d3.draft.touch_id, d3.draft.sha, p.JASON);
+  const f = await approveOnCard(real.buyer, d3.draft, p.JASON);
   st.failMail = false;
   assert.equal(f.reason, 'send_failed');
   assert.equal((await query(`SELECT outcome FROM engine_pilot_touches WHERE touch_id = $1`, [d3.draft.touch_id])).rows[0].outcome, 'failed');
@@ -258,14 +266,94 @@ const srv = http.createServer((req, res) => {
   ok('the stop link stops an approved draft too, yes turns it on again, and a closed lead stops it');
 
   /* dry run */
-  delete process.env.BHA_POSTAL_ADDRESS;
   const jasonBefore = st.posts.filter((x) => x.channel === p.JASON).length;
   await p.setFlag(team.buyer, { flag: 'P1', reason: 'dry run', by: p.DESTINY, test_run: true, first_due: inDays(-4) });
   await p.act(p.tokenFor(team.buyer), 'yes');
   await anchor({ proof_id: EVT }, team.buyer);
   const dt = await p.draft(team.buyer);
   assert.equal(dt.reason, 'waiting', dt.message);
-  const sent = await p.approve(dt.draft.touch_id, dt.draft.sha, p.DESTINY);
+  
+  /* the P1 email gate: controlled attempts on the team lead, before its card is approved */
+  const gate = req('p1EmailGate.js');
+  const intake2 = req('intake2.js');
+  const blockedRows = async (buyer) => (await query(`SELECT touch_id, outcome_reason FROM engine_pilot_touches WHERE buyer_intake_id = $1 AND outcome = 'blocked' ORDER BY created_at`, [buyer])).rows;
+  const mailsBefore = st.mails.length;
+  for (const [how, why] of [['unapproved', /\(c\) no approved draft/], ['no_address', /\(b\) this email does not carry the BHA postal address/], ['edited_text', /\(c\)/], ['other_email', /\(c\) a "proposal" email has no approval card/]]) {
+    const a = await p.attempt(team.buyer, how, p.DESTINY);
+    assert.equal(a.sent, false);
+    assert.match(a.answer, why);
+  }
+  assert.equal(st.mails.length, mailsBefore, 'nothing reached n8n');
+  const rows4 = await blockedRows(team.buyer);
+  assert.equal(rows4.length, 4);
+  assert.equal(Number((await query(`SELECT count(*) AS n FROM engine_events WHERE event_type = 'p1_email_blocked' AND subject_id = $1`, [team.buyer])).rows[0].n), 4);
+  await assert.rejects(() => query(`DELETE FROM engine_pilot_touches WHERE touch_id = $1`, [rows4[0].touch_id]), /immutable/);
+  assert.equal((await p.streamFor(team.buyer)).draft.state, 'waiting', 'an attempt never changes the draft');
+  await rejects(() => p.attempt(real.buyer, 'unapproved', p.DESTINY), 'real_buyer');
+  ok('gate: four controlled attempts are blocked before n8n, each with its reason in an immutable row and an event; never on a real buyer');
+
+  /* the three conditions, one at a time, on a draft that is really being sent */
+  const T1 = await p.streamFor(team.buyer);
+  const mail = p.compose({ name: T1.full_name, anchor: T1.draft.anchor, link: T1.draft.link, stop_link: p.linkFor(p.tokenFor(team.buyer)), address: p.address(), test: true }).mail;
+  const m = { kind: 'pilot_update', send_id: T1.draft.touch_id, to: T1.email, link: T1.draft.link, update: mail };
+  const card1 = await appr(team.buyer);
+  const setDraft = (state) => query(`UPDATE engine_pilot_streams SET draft = draft || jsonb_build_object('state', $2::text) WHERE buyer_intake_id = $1`, [team.buyer, state]);
+  const setCard = (status, by) => query(`UPDATE engine_approvals SET status = $2, decided_by = $3 WHERE approval_id = $1`, [card1, status, by]);
+  const why = async (x = m) => (await gate.check(x)).reasons.join(' | ');
+  await setDraft('sending');
+  assert.match(await why(), /is pending, not approved/);
+  await setCard('denied', p.JASON);
+  assert.match(await why(), /is denied, not approved/);
+  await setCard('approved', 'U0SOMEONE');
+  assert.match(await why(), /cannot approve/);
+  await setCard('approved', p.DESTINY);
+  assert.deepEqual(await gate.check(m), { allow: true, applies: true, buyer_intake_id: team.buyer, reasons: [] });
+  assert.match(await why({ ...m, update: { ...mail, after: ['One more word.', ...mail.after] } }), /not the ones approved/);
+  assert.match(await why({ ...m, link: 'https://x.com/other' }), /not the ones approved/);
+  assert.match(await why({ ...m, to: 'someone@else.org' }), /\(a\) no pilot stream/);
+  assert.match(await why({ ...m, update: { ...mail, stop_link: 'https://dash.test/updates/x' } }), /own stop link/);
+  const addr = process.env.BHA_POSTAL_ADDRESS;
+  delete process.env.BHA_POSTAL_ADDRESS;
+  assert.match(await why(), /\(b\) BHA_POSTAL_ADDRESS is not set/);
+  process.env.BHA_POSTAL_ADDRESS = addr;
+  await query(`INSERT INTO engine_pilot_consents (lead_id, buyer_intake_id, email, state, source, recorded_by) VALUES ($1, $2, $3, 'stopped', 'test stop', 'test')`, [T1.lead_id, team.buyer, T1.email.toLowerCase()]);
+  assert.match(await why(), /\(a\) the buyer asked to stop/);
+  await query(`INSERT INTO engine_pilot_consents (lead_id, buyer_intake_id, email, state, source, recorded_by) VALUES ($1, $2, $3, 'granted', 'test yes', 'test')`, [T1.lead_id, team.buyer, T1.email.toLowerCase()]);
+  await setCard('pending', null);
+  await setDraft('waiting');
+  ok('gate: consent, postal address, stop link, card, approver and exact words are each enough to block on their own; all three together pass');
+
+  /* every other email to a P1 buyer, by any address they are known by; and nobody else */
+  await query(`UPDATE engine_vfarm_leads SET form_a = form_a || '{"email_corrections":[{"from":"Old@Example.org","to":"x"}]}'::jsonb WHERE id = $1`, [real.id]);
+  const n0 = st.mails.length;
+  for (const kind of ['invite', 'followup_1', 'followup_2', 'received', 'proposal']) {
+    const r = await intake2.sendEmail({ kind, send_id: `T-${kind}`, invite_id: 'i', to: 'old@example.org', name: 'Ada', organisation: null, link: 'https://dash.test/intake/x', by: 'test' });
+    assert.equal(r.outcome, 'failed');
+    assert.ok(r.error.startsWith(gate.PREFIX), r.error);
+  }
+  assert.equal(st.mails.length, n0);
+  assert.equal((await intake2.sendEmail({ kind: 'invite', send_id: 'T-other', invite_id: 'i', to: `nobody-${T}@example.com`.toLowerCase(), name: 'No', organisation: null, link: 'https://dash.test/intake/x', by: 'test' })).outcome, 'sent');
+  ok('gate: a Form 2, reminder, receipt or proposal email to a P1 buyer is blocked at any address on their record; another lead is not touched');
+
+  /* a gate that cannot read refuses */
+  await query(`ALTER TABLE engine_pilot_consents RENAME TO engine_pilot_consents_away`);
+  const broken = await gate.guard(m, 'test');
+  await query(`ALTER TABLE engine_pilot_consents_away RENAME TO engine_pilot_consents`);
+  assert.equal(broken.allow, false);
+  assert.match(broken.reasons[0], /could not check/);
+  ok('gate: a gate that cannot read its records refuses');
+
+  /* one door: nothing else in the server posts to the email webhook or Gmail */
+  const fs = require('node:fs');
+  const src = path.join(__dirname, '../src');
+  const files = fs.readdirSync(src, { recursive: true }).filter((x) => String(x).endsWith('.ts'));
+  const doors = files.filter((x) => /webhook\/vfarm-intake2-invite|\$\{INVITE_PATH\}|webhook\/vfarm-early-access-update|gmail\.googleapis|nodemailer/.test(fs.readFileSync(path.join(src, String(x)), 'utf8')) && String(x) !== 'registrySeed.ts');
+  assert.deepEqual(doors, ['intake2.ts']);
+  const sender = fs.readFileSync(path.join(src, 'intake2.ts'), 'utf8').split('export async function sendEmail')[1];
+  assert.ok(sender.indexOf('p1EmailGate.guard') > 0 && sender.indexOf('p1EmailGate.guard') < sender.indexOf('await fetch('));
+  ok('gate: intake2.sendEmail is the only door to the mailbox, and it asks the gate before it opens');
+
+  const sent = await approveOnCard(team.buyer, dt.draft, p.DESTINY);
   assert.equal(sent.reason, 'sent', sent.message);
   assert.equal(st.mails.at(-1).test, true);
   assert.match(st.mails.at(-1).update.subject, /^\[Test\]/);
