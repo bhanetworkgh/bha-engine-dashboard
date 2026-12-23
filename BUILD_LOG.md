@@ -18492,3 +18492,14 @@ Fix:        baseline 173 to 300 s, window 270 to 360 s (step + the Pi's default 
 Decision:   300 s is the step fdbc4719 ran on every scheduled 17:00 run on record from 15 to 22 Dec (299,393 to 300,319 ms). It does not say how long the water takes to leave.
 Problem:    With this baseline the rule opens at 375 s and the safety stop closes the valve at 360 s, so it can no longer open on a normal cycle. A real slow drain needs a level signal or a stopwatch time at the present 4 min fill.
 Proof:      npm run test:drain-rules on the real rows of 17, 18 and 22 Dec. Production proof owed: the Drain rules tab after deploy.
+
+## 2026-12-23 — The bucket keeps every finished upload (Destiny)
+
+Intent:     Jason approved the change on 23 Dec (C0ASMPYQLG3 1796385562.991359): keep every upload that finished, clear only partial or broken ones, and log the old rule, the new rule and the date it takes effect.
+Old rule:   "Unlinked uploads auto-delete after 30 days" (Jason, 15 Dec, C0ASMPYQLG3 1797361923.016159), written when the bucket held only large proof files.
+New rule:   A finished upload is kept, linked or not. Only an upload that never finished is cleared, after 30 days. The 500 MB limit, the 5-minute links and "a video needs a caption and a text EV before it counts as proof" are unchanged.
+Effective:  23 Dec 2026, when this deploys. Nothing had been deleted under the old rule; its first delete would have been 16 Jan 2027.
+Files:      server/src/bigMedia.ts (`sweep`, `RULE.unfinished_days`), server/src/mediaIntake.ts (comment), server/test/big-media.test.cjs (T4), CLAUDE.md.
+Problem:    Since 18 Dec every Slack photo and video enters the bucket for the Media Twin, and most are never linked to a proof record. 44 finished files were unlinked on 23 Dec.
+Decision:   Not limited to Slack intake: files copied in by hand (Kavin's four of 18 Dec) carry no Slack mark, so a Slack-only rule would still have deleted them.
+Proof:      npm run test:big-media (local Postgres 16, in-process S3 stand-in).
