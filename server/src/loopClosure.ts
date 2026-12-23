@@ -202,8 +202,8 @@ export function parseMeaning(text: string): Meaning {
   }
 }
 
-/** Room for the model to think and still answer: at 700 the first live run (TLW9, 23 Dec 2026) came back with no answer from the backup. */
-export const MODEL_TOKENS = 3000;
+/** Room for the model to think and still answer. At 700 TLW9 got no answer from the backup, and at 3000 6I43's long log got one on the second try only (23 Dec 2026). */
+export const MODEL_TOKENS = 8000;
 
 async function askModel(fields: Obj, v: Verdict): Promise<Meaning> {
   const user = JSON.stringify({
@@ -216,7 +216,9 @@ async function askModel(fields: Obj, v: Verdict): Promise<Meaning> {
     merged_pull_requests: v.prs.map((p) => `${p.repo} PR ${p.number}`),
     sign_off: v.sign_off,
   });
-  const r = await intentCheck.callModel(SYSTEM, user, MODEL_TOKENS);
+  let r = await intentCheck.callModel(SYSTEM, user, MODEL_TOKENS);
+  // Asked once more only when nothing came back. A "no" is never asked again.
+  if ('error' in r) r = await intentCheck.callModel(SYSTEM, user, MODEL_TOKENS);
   return 'error' in r ? { ok: false, owed: [`the finished-work check could not run (${clip(r.error, 400)}), so nothing is proposed`] } : parseMeaning(r.text);
 }
 
