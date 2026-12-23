@@ -325,7 +325,7 @@ type PostRow = { post_id: string; card: Record<string, unknown>; platforms: Reco
 async function pickPost(s: Stream, named: string | null): Promise<{ post_id: string; link: string } | null> {
   const r = await query<PostRow>(
     `SELECT post_id, card, platforms FROM engine_media_posts p WHERE test = false AND platforms::text LIKE '%"posted_url": "http%' AND ($1::text IS NULL OR post_id = $1)
-       AND NOT EXISTS (SELECT 1 FROM engine_pilot_touches t WHERE t.stream_id = $2 AND t.outcome = 'sent' AND t.media_twin_post_id = p.post_id) ORDER BY created_at DESC LIMIT 20`,
+       AND NOT EXISTS (SELECT 1 FROM engine_pilot_touches t WHERE t.stream_id = $2 AND t.outcome = 'sent' AND t.media_twin_post_id = p.post_id) AND ($1::text IS NOT NULL OR occasion = 'build_update') ORDER BY created_at DESC LIMIT 40`,
     [named, s.stream_id],
   );
   for (const p of r.rows) {
@@ -333,7 +333,9 @@ async function pickPost(s: Stream, named: string | null): Promise<{ post_id: str
       const d = p.platforms[k];
       if (!d?.posted_url || d.decision !== 'approved' || linkProblem(d.posted_url)) continue;
       const all = [d.text ?? '', ...(d.thread ?? [])];
-      // The public post is judged by the public rules. A test-rack or system-test post is only ever used when a person names it.
+      // A post carrying the tagged sign-up link is never used: a pilot who follows it could be counted as the first outside buyer (QI6J).
+      if (all.some((t) => /[?&]utm_/i.test(t))) continue;
+      // The public post is judged by the public rules. Without a named post only a build update is picked. A test-rack or system-test post is only ever used when a person names it.
       if (!named && /\btest\s+(rack|run)\b|SYSTEM TEST/i.test(all.join(' '))) break;
       const c = await mediaPosts.settleClaims(mediaPosts.postClaimCheck(p.card, d.text ?? '', d.thread ?? []).findings);
       const p1 = p1Claims.claimsIn(all).length ? p1Claims.check(all, await p1Claims.readSnapshot()) : { ok: true };
