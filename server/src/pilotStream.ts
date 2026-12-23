@@ -139,7 +139,7 @@ export function compose(a: { name: string; anchor: Pick<Anchor, 'change_line' | 
   const mail: intake2.PilotUpdateMail = {
     subject: `${a.test ? '[Test] ' : ''}A vFarm progress update`,
     before: [`Hi ${first(a.name)},`, a.anchor.change_line, a.anchor.why_line],
-    button: 'See our latest post',
+    button: 'See our post',
     after: [`What we are working on next: ${a.anchor.next_line}`, 'You asked for these updates. To stop them, use the link below or reply to this email.'],
     stop_link: a.stop_link,
     address: a.address,
@@ -155,7 +155,7 @@ export interface Stream {
   stream_id: string; lead_id: string; buyer_intake_id: string; pilot_flag: string; status: 'active' | 'stopped'; stopped_reason: string | null; stage: 'before_install' | 'after_install'; next_due: Date; draft: Draft | null; alerts: Record<string, string>; message_app: string | null; test: boolean; enrolled_at: Date;
   full_name: string | null; email: string | null; organization_name: string | null; closed_at: Date | null; lead_flag: string | null; lead_there: boolean;
 }
-const STREAM = `SELECT s.*, l.full_name, l.email, l.organization_name, l.closed_at, l.pilot_flag AS lead_flag, l.id IS NOT NULL AS lead_there
+const STREAM = `SELECT s.*, coalesce(s.greeting, l.full_name) AS full_name, l.email, l.organization_name, l.closed_at, l.pilot_flag AS lead_flag, l.id IS NOT NULL AS lead_there
   FROM engine_pilot_streams s LEFT JOIN engine_vfarm_leads l ON l.id::text = s.lead_id`;
 
 export async function streamFor(buyer: string): Promise<Stream | null> {
@@ -525,13 +525,22 @@ export async function recordReply(touchId: string, at: string | null, by: string
   await event('pilot_touch_replied', u.rows[0], by, { touch_id: touchId, reply_at: when.toISOString() }, `pilot_touch_replied:${touchId}`);
 }
 
-export async function schedule(buyer: string, a: { next_due?: string | null; stage?: string | null }): Promise<void> {
+export async function schedule(buyer: string, a: { next_due?: string | null; stage?: string | null; greeting?: string | null }): Promise<void> {
   const s = await mustStream(buyer);
   const due = a.next_due ? new Date(a.next_due) : s.next_due;
   if (Number.isNaN(due.getTime())) throw new PilotError(422, 'next_due', 'next_due must be a date and time.');
   const stage = a.stage || s.stage;
   if (stage !== 'before_install' && stage !== 'after_install') throw new PilotError(422, 'stage', 'stage is before_install or after_install.');
-  await query(`UPDATE engine_pilot_streams SET next_due = $2, stage = $3, alerts = '{}'::jsonb, updated_at = now() WHERE stream_id = $1`, [s.stream_id, due.toISOString(), stage]);
+  await query(`UPDATE engine_pilot_streams SET next_due = $2, stage = $3, greeting = coalesce($4, greeting), alerts = CASE WHEN next_due = $2 AND stage = $3 THEN alerts ELSE '{}'::jsonb END, updated_at = now() WHERE stream_id = $1`, [s.stream_id, due.toISOString(), stage, clean(a.greeting, 40) || null]);
+}
+
+/** The next email as it would be drafted now, with the name and the stop link masked. Stores and sends nothing. */
+async function nextText(s: Stream): Promise<{ text: string; words: number; media_post_id: string | null } | null> {
+  const anchor = s.lead_there && s.status === 'active' ? await nextAnchor(s) : null;
+  if (!anchor) return null;
+  const post = await pickPost(s, anchor.media_post_id);
+  const m = compose({ name: '[name]', anchor, link: post?.link ?? '[no post passes the claim check today]', stop_link: '[their private link]', address: address() ?? '[postal address not set]', test: s.test });
+  return { text: m.text, words: m.words, media_post_id: post?.post_id ?? null };
 }
 
 /* ------------------------------------------------------------------ sweep */
@@ -610,7 +619,7 @@ export async function read(buyer: string | null): Promise<Record<string, unknown
     const touches = await query(`SELECT touch_id, touch_number, stage, due_at, sent_at, anchor, media_twin_post_id, link, claim_check_result, claim_check_at, approved_by, channel, provider_message_id, outcome, outcome_reason, reply_at, next_due, pattern_ref, test FROM engine_pilot_touches WHERE stream_id = $1 ORDER BY created_at DESC LIMIT 50`, [s.stream_id]);
     const anchors = await query(`SELECT anchor_id, change_line, why_line, next_line, loop_id, proof_id, media_post_id, cleared_by, source, cleared_at, retired_at, retired_reason FROM engine_pilot_anchors WHERE buyer_intake_id = $1 ORDER BY cleared_at`, [s.buyer_intake_id]);
     const c = await consentOf(s.lead_id, s.email);
-    out.push({ stream_id: s.stream_id, buyer_intake_id: s.buyer_intake_id, pilot_flag: s.pilot_flag, test: s.test, status: s.status, stopped_reason: s.stopped_reason, stage: s.stage, next_due: s.next_due, enrolled_at: s.enrolled_at, message_app: s.message_app, consent: c, missing_before_a_send: await missing(s), draft: s.draft ? { touch_id: s.draft.touch_id, touch_number: s.draft.touch_number, state: s.draft.state, note: s.draft.note ?? null, approval_id: s.draft.approval_id ?? null, approved_by: s.draft.approved_by ?? null, claim_check: s.draft.check, anchor_id: s.draft.anchor.anchor_id } : null, anchors: anchors.rows, touches: touches.rows });
+    out.push({ stream_id: s.stream_id, buyer_intake_id: s.buyer_intake_id, pilot_flag: s.pilot_flag, test: s.test, status: s.status, stopped_reason: s.stopped_reason, stage: s.stage, next_due: s.next_due, enrolled_at: s.enrolled_at, message_app: s.message_app, consent: c, missing_before_a_send: await missing(s), next_text: await nextText(s), draft: s.draft ? { touch_id: s.draft.touch_id, touch_number: s.draft.touch_number, state: s.draft.state, note: s.draft.note ?? null, approval_id: s.draft.approval_id ?? null, approved_by: s.draft.approved_by ?? null, claim_check: s.draft.check, anchor_id: s.draft.anchor.anchor_id } : null, anchors: anchors.rows, touches: touches.rows });
   }
   return out;
 }

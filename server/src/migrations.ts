@@ -6585,6 +6585,12 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     ],
   },
   {
+    // 23 Dec 2026, Destiny: the name a pilot goes by, where it is not the first name on their form.
+    id: 258,
+    name: 'pilot resonance stream: the name the buyer is greeted by',
+    statements: [`ALTER TABLE engine_pilot_streams ADD COLUMN IF NOT EXISTS greeting text`],
+  },
+  {
     // 22 Dec 2026, Destiny (Jason in C0AFR4BH9UH 1797967748.754029, the Pilot Resonance Stream's v1 approval; spec 03417d33).
     id: 257,
     name: 'pilot resonance stream: pilot flag on the lead, consent log, stream with next_due, anchors, immutable touch log',
