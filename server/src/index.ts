@@ -142,6 +142,7 @@ import * as drainNudge from './drainNudge';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
 import * as proofWatch from './proofWatch';
+import * as loopClosure from './loopClosure';
 import * as p1Failure from './p1Failure';
 import * as codexAlerting from './codexAlerting';
 import * as acceptanceCheckTools from './mcp/acceptanceCheckTools';
@@ -4604,6 +4605,7 @@ async function boot(): Promise<void> {
     intentHeal.startSweeping();
     incidentVerify.startSweeping();
     loopConvergence.startSweeping();
+    loopClosure.startSweeping();
     closedEvidence.startSweeping();
     patternTrust.startSweeping();
     genieApprovals.startSweeping();

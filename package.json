@@ -222,6 +222,7 @@
     "test:outside-sources": "npm run build:server --silent && node server/test/outside-sources.test.cjs",
     "test:genie-note-only": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-note-only.test.cjs",
     "test:sop-append": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/sop-append.test.cjs",
+    "test:loop-closure": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/loop-closure.test.cjs",
     "test:closed-loop-followups": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/closed-loop-followups.test.cjs",
     "test:nudges": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudges.test.cjs",
     "test:dashboard-close": "node server/test/dashboard-close.test.cjs",

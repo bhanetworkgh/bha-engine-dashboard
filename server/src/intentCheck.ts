@@ -1315,7 +1315,7 @@ export function parseAnswer(raw: string): { answers: boolean; reason: string } |
 
 /* ------------------------------------------- loop closes from a log review (Submit Actions) */
 
-async function callModel(system: string, user: string, maxTokens: number): Promise<{ text: string; provider: string } | { error: string }> {
+export async function callModel(system: string, user: string, maxTokens: number): Promise<{ text: string; provider: string } | { error: string }> {
   const errors: string[] = [];
   const routes = [
     { provider: 'anthropic', key: process.env.ANTHROPIC_API_KEY?.trim(), url: `${(process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com/v1').replace(/\/+$/, '')}/messages` },

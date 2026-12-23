@@ -18420,6 +18420,15 @@ Fix:        The loop state is read from its own history at the moment each proof
 Decision:   Proof that landed while Open stays uncounted even if the loop is moved later the same day, because Jason read Z4VC that way ("still Open when proof landed"). A move and its proof in one update counts. The new reading starts with log day 2026-12-22, so a rewrite of an approved 21 Dec log cannot turn it into 0% (no back-edit). The In Progress to Closed path is unchanged.
 Proof:      npm run test:p1-movement (33 checks, local Postgres 16) and test:log-precheck-p1. Production proof owed: the first real log judged after deploy.
 
+## 2026-12-23 — The loop-closure helper: a finished loop is found, proposed with its proof, and closed on its owner's yes (Destiny)
+
+Intent:     Jason asked for it on 12 Dec with TLW9 as the reference (C0BN30RU3UK 1796930429.232239): PRs, CI, EV and sign-off all present, then propose a close with the proof list, then update the loop once approved. LOOP-1797098375588-JQBA, DW-1797098589919-TYYR, Genie Builder gate BG-1798018711527-S33M (extend).
+Files:      server/src/loopClosure.ts, server/src/mcp/loopClosureTools.ts, server/src/mcp/tools.ts, server/src/mcp/index.ts (Bays' and so Genie's scope), server/src/intentCheck.ts (`callModel` exported), server/src/engineEvents.ts (`loop_close_proposed` in process only), server/src/timers.ts, server/src/index.ts, server/test/loop-closure.test.cjs, package.json, .github/workflows/ci.yml.
+Problem:    Closes were checked only once somebody had written one. Nothing looked at an open loop and said it was finished, or what it lacked, so TLW9 sat open for days after its pull requests merged while its evidence was gathered by hand.
+Fix:        One check that reads the pull requests, CI, evidence store, sign-off and cited watches, previews the existing close rules, and asks a model last whether the proof covers the whole ask. A ready loop is put to its owner once in its own thread; the owner's reply naming the loop closes it through update_record.
+Decision:   No new close rule and no autonomous close (Jason, 12 and 15 Dec). The model can only stop a proposal, never make one. A bare "yes" does not close, because those threads carry other questions. At most 3 new proposals a weekday, so builders are not flooded. No migration: the proposal is an engine event.
+Proof:      npm run test:loop-closure (12 checks, TLW9's own log, local Postgres 16). Production proof owed: the survey on real loops, and one real close through it.
+
 ## 2026-12-23 — The Monitoring Twin reads the CAD version beside the config (Destiny)
 
 Intent:     LOOP-1793394539473-UMP6 asks for cad_revision on the snapshot and the Monitoring Twin reading it (C0A90TS44T1 1793394257.722039).
