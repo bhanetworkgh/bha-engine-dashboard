@@ -451,3 +451,9 @@ jobs:
           npm run test:vfarm-lead-dedup 2>&1 | tee lead-dedup.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:vfarm-lead-dedup failed."; exit 1; }
           grep -q 'CLOSED lead makes a new open lead' lead-dedup.log || { echo "::error::test:vfarm-lead-dedup did not reach the closed-lead check."; exit 1; }
+      # What vFarm sends, read back, and the alerts it fired (23 Dec 2026). It had stopped loading and nobody knew. In CI from today.
+      - name: test:vfarm-history (database)
+        run: |
+          npm run test:vfarm-history 2>&1 | tee vfarm-history.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:vfarm-history failed."; exit 1; }
+          grep -q 'checks passed' vfarm-history.log || { echo "::error::test:vfarm-history did not finish."; exit 1; }

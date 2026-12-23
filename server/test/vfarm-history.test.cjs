@@ -64,6 +64,7 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   ok('roverSignals: a run with its budget is compared and its end on the budget counted; no schedule means expected unknown, no rover means no heartbeat');
 
   // 2. the database
+  req('paySync.js'); // loaded first: it extends systemFeeds' FeedError, and systemFeeds reaches it through mirror
   const { migrate } = req('migrations.js');
   const { query, closePool } = req('pg.js');
   const sf = req('systemFeeds.js');
@@ -73,7 +74,8 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
     await query(`DELETE FROM engine_vfarm_history WHERE farm_id IN ('HIS-A', 'HIS-X') OR source_id LIKE 'his-%'`);
     await query(`DELETE FROM engine_vfarm_readings WHERE farm_id IN ('HIS-A')`);
     for (const t of ['engine_monitoring_incidents', 'engine_monitoring_device_state', 'engine_vfarm_devices', 'engine_vfarm_open_alerts', 'engine_monitoring_watch']) await query(`DELETE FROM ${t} WHERE farm_id IN ('HIS-A')`);
-    await query(`DELETE FROM engine_vfarm_farms WHERE farm_id IN ('HIS-A')`);
+    await query(`DELETE FROM engine_vfarm_farms WHERE farm_id IN ('HIS-A', 'HIS-SIM')`);
+    await query(`DELETE FROM engine_vfarm_alert_events WHERE event_id LIKE 'his-%'`);
   };
   await clean();
   const newest = await query(`SELECT max(taken_at) AS t FROM engine_vfarm_snapshots WHERE synthetic = false`);
@@ -182,6 +184,35 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.equal(out.matched, 1);
   ok('hw_events found by relay event id and log_excerpts found by request id or status');
   ok('read_vfarm_history: readings by farm code with a cap that says so, gone setup on request, an unknown farm named');
+
+  // 23 Dec 2026: "device silent" alerts are read from the alert events, where Genie had been told 0.
+  const fire = (id, kind, farm, rule = 'device_silent', when = '2026-12-22T10:00:00Z') => query(
+    `INSERT INTO engine_vfarm_alert_events (event_id, kind, rule_id, rule_name, device_id, farm_id, fired_at, payload)
+     VALUES ($1,$2,$3,'Device silent','his-dev',$4,$5,$6) ON CONFLICT (event_id) DO NOTHING`, [id, kind, rule, farm, when, JSON.stringify({ kind, mark: 'his-mark' })]);
+  await query(`INSERT INTO engine_vfarm_farms (farm_id, code, name, fields, snapshot_at) VALUES ('HIS-SIM','his-sim','History sim','{"synthetic":true}', now()) ON CONFLICT (farm_id) DO NOTHING`);
+  await fire('his-ev-1', 'device_offline', 'HIS-A');
+  await fire('his-ev-2', 'device_offline', null);
+  await fire('his-ev-3', 'device_online', 'HIS-A');
+  await fire('his-ev-4', 'device_offline', 'HIS-SIM');
+  await fire('his-ev-5', 'single', 'HIS-A', 'his-rule');
+  await fire('his-ev-6', 'device_offline', 'HIS-A', 'device_silent', '2026-12-01T10:00:00Z');
+  const silent = (r) => Object.fromEntries(r.counts.map((c) => [c.meaning, c.count]));
+  out = await tool.handler({ section: 'alert_events', rule_id: 'device_silent', since: '2026-12-22', contains: 'HIS-MARK', limit: 1 }, { access: 'read' });
+  assert.equal(out.matched, 3);
+  assert.equal(out.returned, 1);
+  assert.deepEqual(silent(out), { 'went silent': 2, 'came back online': 1 });
+  out = await tool.handler({ section: 'alerts', farm_id: 'his-a', contains: 'his-mark' }, { access: 'read' });
+  assert.equal(out.section, 'alert_events');
+  assert.equal(out.matched, 4);
+  assert.ok(!('payload' in out.rows[0]));
+  out = await tool.handler({ section: 'alert_events', farm_id: 'his-sim' }, { access: 'read' });
+  assert.equal(out.matched, 1);
+  out = await tool.handler({ section: 'alert_events', row_id: 'his-ev-5' }, { access: 'read' });
+  assert.equal(out.rows[0].rule_id, 'his-rule');
+  out = await tool.handler({ section: 'alert_firings', farm_id: 'his-a' }, { access: 'read' });
+  assert.equal(out.matched, 0);
+  assert.match(out.note, /alert_events/);
+  ok('alert_events: silent-device alerts counted whole past the limit, one naming no farm included, a simulated farm only when named; "alerts" reads them and an empty alert section points there');
 
   // A section name that is not one is refused before anything is written.
   await assert.rejects(() => sf.storeVfarmSnapshot({ ...body(iso()), history: { sections: { 'Bad Name': { rows: [] } } } }), /not a section name/);

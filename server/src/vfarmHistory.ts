@@ -371,6 +371,46 @@ export async function readRows(opts: { farm_ids: string[]; section: string; sinc
   return { matched: Number(count.rows[0]?.n ?? 0), rows: rows.rows };
 }
 
+/**
+ * The alerts vFarm fired, as it posted each one (23 Dec 2026, Destiny): engine_vfarm_alert_events, the only place a
+ * "device silent" alert is held. Genie asked for those got 0 from the history sections while 11 were here. With no farm
+ * named, an alert that names no farm or one no longer listed still counts; only a simulated farm's is left out.
+ * `counts` covers every match, so "how many" never depends on the limit.
+ */
+export interface AlertEventCount { rule_id: string | null; rule_name: string | null; kind: string | null; meaning: string; count: number }
+const alertMeaning = (kind: string | null): string =>
+  kind === 'device_offline' ? 'went silent' : kind === 'device_online' ? 'came back online' : kind === 'clear' ? 'cleared' : 'fired';
+
+export async function readAlertEvents(opts: { farm_ids: string[] | null; exclude_farm_ids?: string[]; rule_id?: string | null; since?: string | null; until?: string | null; device_ids?: string[] | null; limit: number; row_id?: string | null; contains?: string | null }, db: Queryable = { query }) {
+  const params: unknown[] = [];
+  const where = ['true'];
+  const add = (v: unknown, clause: (n: string) => string) => { params.push(v); where.push(clause(`$${params.length}`)); };
+  if (opts.farm_ids) add(opts.farm_ids, (n) => `farm_id = ANY(${n}::text[])`);
+  else if (opts.exclude_farm_ids?.length) add(opts.exclude_farm_ids, (n) => `(farm_id IS NULL OR NOT (farm_id = ANY(${n}::text[])))`);
+  if (opts.rule_id) add(opts.rule_id, (n) => `rule_id = ${n}`);
+  if (opts.since) add(opts.since, (n) => `fired_at >= ${n}::timestamptz`);
+  if (opts.until) add(opts.until, (n) => `fired_at <= ${n}::timestamptz`);
+  if (opts.device_ids?.length) add(opts.device_ids, (n) => `device_id = ANY(${n}::text[])`);
+  if (opts.row_id) add(opts.row_id, (n) => `event_id = ${n}`);
+  if (opts.contains) add(opts.contains.toLowerCase(), (n) => `strpos(lower(payload::text), ${n}) > 0`);
+  const counts = await db.query<{ rule_id: string | null; rule_name: string | null; kind: string | null; n: number }>(
+    `SELECT rule_id, max(rule_name) AS rule_name, kind, count(*)::int AS n FROM engine_vfarm_alert_events
+      WHERE ${where.join(' AND ')} GROUP BY rule_id, kind ORDER BY n DESC, rule_id, kind`,
+    params,
+  );
+  const rows = await db.query(
+    `SELECT event_id, rule_id, rule_name, kind, severity, metric, value, device_id, farm_id, farm, place_path,
+            to_char(fired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS fired_at
+       FROM engine_vfarm_alert_events WHERE ${where.join(' AND ')} ORDER BY fired_at DESC, event_id LIMIT $${params.length + 1}`,
+    [...params, opts.limit],
+  );
+  return {
+    matched: counts.rows.reduce((t, r) => t + r.n, 0),
+    counts: counts.rows.map((r): AlertEventCount => ({ rule_id: r.rule_id, rule_name: r.rule_name, kind: r.kind, meaning: alertMeaning(r.kind), count: r.n })),
+    rows: rows.rows,
+  };
+}
+
 export async function readReadings(opts: { farm_ids: string[]; since?: string | null; until?: string | null; device_id?: string | null; device_ids?: string[] | null; metric?: string | null; limit: number }, db: Queryable = { query }) {
   const params: unknown[] = [opts.farm_ids];
   const where = ['farm_id = ANY($1::text[])', 'synthetic = false'];
