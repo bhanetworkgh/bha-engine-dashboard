@@ -18492,3 +18492,12 @@ Fix:        baseline 173 to 300 s, window 270 to 360 s (step + the Pi's default 
 Decision:   300 s is the step fdbc4719 ran on every scheduled 17:00 run on record from 15 to 22 Dec (299,393 to 300,319 ms). It does not say how long the water takes to leave.
 Problem:    With this baseline the rule opens at 375 s and the safety stop closes the valve at 360 s, so it can no longer open on a normal cycle. A real slow drain needs a level signal or a stopwatch time at the present 4 min fill.
 Proof:      npm run test:drain-rules on the real rows of 17, 18 and 22 Dec. Production proof owed: the Drain rules tab after deploy.
+
+## 2026-12-23 — Pilot updates: the name a buyer goes by, an honest post button, and the next email readable (Destiny)
+
+Intent:     Jason approved the three Client 2 lines (C0AFR4BH9UH 1798036569.987619) and wants the final copy to be the one in the template before any send.
+Files:      server/src/pilotStream.ts, server/src/mcp/pilotStreamTools.ts, server/src/migrations.ts (258, `engine_pilot_streams.greeting`), server/test/pilot-stream.test.cjs.
+Problem:    The email greeted a buyer by the first name on their form, not the one they go by. The button said "See our latest post" when the post named can be weeks old. Nobody could read the next email before it was drafted.
+Fix:        `schedule` takes `greeting`. The button says "See our post". `read_pilot_stream` returns `next_text`, the next email as it would be drafted now, with the name and stop link masked.
+Decision:   The form's own name is never rewritten.
+Proof:      npm run test:pilot-stream (15 checks, local Postgres 16).
