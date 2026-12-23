@@ -11,7 +11,7 @@
  *
  *   1. criteria  every pull request linked on the loop is merged with green CI on its head (ciStatus, the IHWH rule); at
  *                least one held, non-test EV record states its proof type; the work is signed off (a DECISION by Jason or
- *                Destiny on the log, or signoff_by + signoff_ref); no open Decision Watch the loop cites is unsettled.
+ *                Destiny on the log, or signoff_by naming one of them + signoff_ref); no open Decision Watch the loop cites is unsettled.
  *   2. guards    writeGuards.planUpdate is asked, writing nothing, whether the drafted close would be accepted.
  *   3. meaning   merged code and a held EV do not show the loop's own ask was met, so a model reads the ask against the
  *                proof. It can only say no: it is asked last, and unreachable means not proposed.
@@ -80,9 +80,12 @@ export function refsOf(fields: Obj): { prs: PrRef[]; evs: string[]; watches: str
 
 const logOf = (f: Obj): string[] => (Array.isArray(f.decision_log) ? f.decision_log.map(str) : str(f.decision_log) ? [str(f.decision_log)] : []);
 
+/** Only Jason or Destiny sign work off, by Slack id or by name, as the safety close rule reads it (safetyEvidence.ts). */
+const SIGNER = /^(?:<@)?(?:U0AEW3TBYH1|U0A9V97949F)>?$|^(?:destiny(?: arupi)?|jason(?: bays)?)$/i;
+
 /** Who accepted the work, from the loop's own record, or null. Pure. */
 export function signOff(fields: Obj): { by: string; text: string } | null {
-  if (str(fields.signoff_by).trim() && str(fields.signoff_ref).trim()) return { by: str(fields.signoff_by).trim(), text: `sign-off ${str(fields.signoff_ref).trim()}` };
+  if (SIGNER.test(str(fields.signoff_by).trim()) && str(fields.signoff_ref).trim()) return { by: str(fields.signoff_by).trim(), text: `sign-off ${str(fields.signoff_ref).trim()}` };
   const d = decisionClose.decisionsOf(fields).filter((x) => x.name.toLowerCase() !== 'closure bar').pop();
   return d ? { by: d.by, text: `${d.date}, DECISION ${d.name}: ${d.text}` } : null;
 }

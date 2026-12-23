@@ -55,6 +55,8 @@ lacks(/decisions still owed: Fix 2/, { ...tlw9(), 'Decisions Needed': ['Fix 2'] 
 lacks(/U850 is still open/, tlw9([DECISION, EVIDENCE]), [pr(80)], EVS, WS);
 ok('take away the merge, the CI, the evidence, the sign-off or the decision and it is not ready, each named');
 
+for (const by of ['Jason', 'Jason Bays', 'Destiny Arupi', 'U0A9V97949F', '<@U0AEW3TBYH1>']) assert.ok(m.signOff({ signoff_by: by, signoff_ref: 'https://x' }), by);
+for (const by of ['Claude, for this sandbox test only (not a sign-off by Destiny or Jason)', 'Genie, per Jason', 'Kavin', '']) assert.equal(m.signOff({ signoff_by: by, signoff_ref: 'https://x' }), null, by);
 assert.ok(m.MODEL_TOKENS >= 1500, 'the model needs room to think and still answer (23 Dec 2026)');
 assert.match(m.SYSTEM, /paperwork of closing[^;]*;\s*the work itself always needs its own proof/, 'TLW9 asked for its own close message; a sign-off settles that and nothing else');
 assert.equal(m.parseMeaning('{"delivered": true, "accepted": true, "owed": []}').ok, true);
