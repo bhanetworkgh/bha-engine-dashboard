@@ -55,6 +55,7 @@ lacks(/decisions still owed: Fix 2/, { ...tlw9(), 'Decisions Needed': ['Fix 2'] 
 lacks(/U850 is still open/, tlw9([DECISION, EVIDENCE]), [pr(80)], EVS, WS);
 ok('take away the merge, the CI, the evidence, the sign-off or the decision and it is not ready, each named');
 
+assert.ok(m.MODEL_TOKENS >= 1500, 'the model needs room to think and still answer (23 Dec 2026)');
 assert.equal(m.parseMeaning('{"delivered": true, "accepted": true, "owed": []}').ok, true);
 for (const t of ['{"delivered": true, "accepted": true, "owed": ["the pH log"]}', '{"delivered": "true", "accepted": true}', 'yes', '{"delivered": true']) assert.equal(m.parseMeaning(t).ok, false, t);
 ok('the finished-work check passes only on two plain trues with nothing owed');

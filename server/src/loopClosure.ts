@@ -183,6 +183,9 @@ export function parseMeaning(text: string): Meaning {
   }
 }
 
+/** Room for the model to think and still answer: at 700 the first live run (TLW9, 23 Dec 2026) came back with no answer from the backup. */
+export const MODEL_TOKENS = 3000;
+
 async function askModel(fields: Obj, v: Verdict): Promise<Meaning> {
   const user = JSON.stringify({
     asked: str(fields.What).slice(0, 6000),
@@ -194,8 +197,8 @@ async function askModel(fields: Obj, v: Verdict): Promise<Meaning> {
     merged_pull_requests: v.prs.map((p) => `${p.repo} PR ${p.number}`),
     sign_off: v.sign_off,
   });
-  const r = await intentCheck.callModel(SYSTEM, user, 700);
-  return 'error' in r ? { ok: false, owed: [`the finished-work check could not run (${clip(r.error, 160)}), so nothing is proposed`] } : parseMeaning(r.text);
+  const r = await intentCheck.callModel(SYSTEM, user, MODEL_TOKENS);
+  return 'error' in r ? { ok: false, owed: [`the finished-work check could not run (${clip(r.error, 400)}), so nothing is proposed`] } : parseMeaning(r.text);
 }
 
 /* --------------------------------------------------------------- the reads */
