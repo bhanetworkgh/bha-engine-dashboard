@@ -10,12 +10,15 @@
  *   own senders ask the same question on `POST /api/engine/p1-email-gate` before Gmail. A gate that cannot answer is a no.
  * - A pilot update is always gated, whatever the flag. Any other email to a P1 buyer has no approval card, so (c) refuses it.
  * - Every refusal is one `p1_email_blocked` event, and one immutable `blocked` row in the touch log where the buyer has a stream.
+ * - One exception (SOP 3255c0a9, Jason 23 Dec): the one email that asks for the yes. It needs no yes first, and everything
+ *   else still. Only a card of type CONSENT_REQUEST makes it that email; what the sender calls it changes nothing.
  * - What it cannot see: a person writing from their own mailbox.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { query, withTransaction } from './pg';
 import * as engineEvents from './engineEvents';
 import * as pilot from './pilotStream';
+import * as ask from './pilotConsentRequest';
 import type { PilotUpdateMail } from './intake2';
 
 export const SOP = '4dc711f9-7097-4e3b-b1f2-ba309eee5349';
@@ -24,6 +27,8 @@ export const PREFIX = 'Blocked by the P1 client email gate: ';
 export interface Outgoing { kind: string; send_id: string; to: string; link?: string; update?: PilotUpdateMail | null }
 export interface Verdict { allow: boolean; applies: boolean; buyer_intake_id: string | null; reasons: string[] }
 
+/** The kinds that have an approval card. */
+const CARDED = ['pilot_update', 'consent_request'];
 const norm = (s: unknown) => String(s ?? '').trim().toLowerCase();
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -42,17 +47,27 @@ async function p1Lead(to: string): Promise<LeadRow | null> {
 
 /** Reads the records and decides. Writes nothing. */
 export async function check(m: Outgoing): Promise<Verdict> {
-  const isUpdate = m.kind === 'pilot_update';
+  const isUpdate = CARDED.includes(m.kind);
+  const field = m.kind === 'consent_request' ? 'consent_request' : 'draft';
   const lead = await p1Lead(m.to);
-  const byDraft = isUpdate ? (await query<{ buyer_intake_id: string }>(`SELECT buyer_intake_id FROM engine_pilot_streams WHERE draft->>'touch_id' = $1`, [m.send_id])).rows[0]?.buyer_intake_id : undefined;
+  const byDraft = isUpdate ? (await query<{ buyer_intake_id: string }>(`SELECT buyer_intake_id FROM engine_pilot_streams WHERE ${field}->>'touch_id' = $1`, [m.send_id])).rows[0]?.buyer_intake_id : undefined;
   const buyer = byDraft ?? lead?.buyer ?? null;
   if (!isUpdate && !lead) return { allow: true, applies: false, buyer_intake_id: null, reasons: [] };
 
   const reasons: string[] = [];
   const s = buyer ? await pilot.streamFor(buyer) : null;
+  const d = m.kind === 'consent_request' ? s?.consent_request : s?.draft;
+  const card = d?.touch_id === m.send_id && d.approval_id ? ((await query<Card>(`SELECT tool, status, decided_by, arguments AS args FROM engine_approvals WHERE approval_id = $1`, [d.approval_id])).rows[0] ?? null) : null;
+  const isAsk = m.kind === 'consent_request' && card?.args?.card_type === ask.CARD_TYPE;
 
-  // (a) consent, for the address this email is going to
+  // (a) consent, for the address this email is going to; or, for the one email that asks for it, that it may be asked
   if (!s || norm(s.email) !== norm(m.to)) reasons.push('(a) no pilot stream holds a yes for this address');
+  else if (isAsk) {
+    const no = await ask.askProblem(s, s.consent_request?.after_failure ?? null);
+    if (no) reasons.push(`(a) ${no}`);
+    if (!m.update?.before?.includes(ask.NOT_SUBSCRIBED)) reasons.push('(a) the email does not say the buyer is not subscribed yet');
+    if (m.link !== pilot.linkFor(pilot.tokenFor(s.buyer_intake_id))) reasons.push("(a) the email does not open the buyer's own yes or no page");
+  }
   else {
     const c = await pilot.consentOf(s.lead_id, m.to);
     if (c.state !== 'granted' || !c.source?.trim()) reasons.push(c.state === 'stopped' ? '(a) the buyer asked to stop' : "(a) the buyer's yes to these emails is not on record");
@@ -65,18 +80,18 @@ export async function check(m: Outgoing): Promise<Verdict> {
   if (!buyer || m.update?.stop_link !== pilot.linkFor(pilot.tokenFor(buyer))) reasons.push("(b) this email does not carry the buyer's own stop link");
 
   // (c) the card, and the words on it
-  const why = await cardProblem(m, s);
+  const why = await cardProblem(m, d ?? null, card);
   if (why) reasons.push(`(c) ${why}`);
   return { allow: reasons.length === 0, applies: true, buyer_intake_id: buyer, reasons };
 }
 
-async function cardProblem(m: Outgoing, s: pilot.Stream | null): Promise<string | null> {
-  if (m.kind !== 'pilot_update') return `a "${m.kind}" email has no approval card, so it cannot go to a P1 buyer`;
-  const d = s?.draft;
+type Card = { tool: string; status: string; decided_by: string | null; args: Record<string, unknown> };
+async function cardProblem(m: Outgoing, d: { touch_id: string; state: string; approval_id?: string | null } | null, card: Card | null): Promise<string | null> {
+  if (!CARDED.includes(m.kind)) return `a "${m.kind}" email has no approval card, so it cannot go to a P1 buyer`;
   if (!d || d.touch_id !== m.send_id || d.state !== 'sending') return 'no approved draft is being sent under this id';
   if (!d.approval_id) return 'the draft names no approval card';
-  const card = (await query<{ tool: string; status: string; decided_by: string | null; args: Record<string, unknown> }>(`SELECT tool, status, decided_by, arguments AS args FROM engine_approvals WHERE approval_id = $1`, [d.approval_id])).rows[0];
   if (!card || card.tool !== 'send_pilot_touch' || card.args?.touch_id !== m.send_id) return `${d.approval_id} is not the approval card for this email`;
+  if ((m.kind === 'consent_request') !== (card.args.card_type === ask.CARD_TYPE)) return `the card ${d.approval_id} is not for this type of email`;
   if (card.status !== 'approved' || !card.decided_by) return `the approval card ${d.approval_id} is ${card.status}, not approved`;
   if (!(await pilot.deciders(m.send_id)).includes(card.decided_by)) return `${card.decided_by} cannot approve this email`;
   if (!m.update || !m.link || sha(pilot.textOf(m.update, m.link)) !== card.args.text_sha256) return `the words are not the ones approved on ${d.approval_id}`;
@@ -90,13 +105,13 @@ export async function recordBlock(m: Pick<Outgoing, 'kind' | 'send_id'>, buyer: 
   await withTransaction(async (db) => {
     if (s) {
       await db.query(
-        `INSERT INTO engine_pilot_touches (touch_id, stream_id, buyer_intake_id, pilot_flag, touch_number, stage, due_at, exact_text_sent, outcome, outcome_reason, next_due, pattern_ref, test)
-         VALUES ($1, $2, $3, $4, (SELECT count(*) + 1 FROM engine_pilot_touches WHERE stream_id = $2 AND outcome = 'sent'), $5, $6, NULL, 'blocked', $7, $6, $8, $9)`,
-        [id, s.stream_id, s.buyer_intake_id, s.pilot_flag, s.stage, s.next_due.toISOString(), `${reasons.join('; ')} [${m.kind} ${m.send_id}, stopped at ${where}]`, pilot.PATTERN, s.test],
+        `INSERT INTO engine_pilot_touches (touch_id, stream_id, buyer_intake_id, pilot_flag, touch_number, stage, due_at, exact_text_sent, outcome, outcome_reason, next_due, pattern_ref, test, touch_kind)
+         VALUES ($1, $2, $3, $4, (SELECT count(*) + 1 FROM engine_pilot_touches WHERE stream_id = $2 AND outcome = 'sent' AND touch_kind = 'update'), $5, $6, NULL, 'blocked', $7, $6, $8, $9, $10)`,
+        [id, s.stream_id, s.buyer_intake_id, s.pilot_flag, s.stage, s.next_due.toISOString(), `${reasons.join('; ')} [${m.kind} ${m.send_id}, stopped at ${where}]`, pilot.PATTERN, s.test, m.kind === 'consent_request' ? 'consent_request' : 'update'],
       );
     }
     await engineEvents.record(
-      { event_type: 'p1_email_blocked', subject_id: buyer ?? m.send_id, lane: 'VFARM', actor: 'p1 email gate', source_ref: id ?? m.send_id, detail: { kind: m.kind, send_id: m.send_id, reasons, where, touch_id: id, test: s?.test ?? null, text_sha256: text ? sha(text) : null, sop: SOP } },
+      { event_type: 'p1_email_blocked', subject_id: buyer ?? m.send_id, lane: 'VFARM', actor: 'p1 email gate', source_ref: id ?? m.send_id, detail: { kind: m.kind, send_id: m.send_id, reasons, where, touch_id: id, test: s?.test ?? null, text_sha256: text ? sha(text) : null, sop: m.kind === 'consent_request' ? ask.SOP : SOP } },
       db,
     );
   });

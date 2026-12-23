@@ -323,6 +323,84 @@ const srv = http.createServer((req, res) => {
   await setDraft('waiting');
   ok('gate: consent, postal address, stop link, card, approver and exact words are each enough to block on their own; all three together pass');
 
+  /* the one email that asks for the yes (SOP 3255c0a9) */
+  const c = req('pilotConsentRequest.js');
+  const asker = await lead('A', `ask${T}@bhanetwork.org`);
+  await p.setFlag(asker.buyer, { flag: 'P1', reason: 'dry run', by: p.DESTINY, test_run: true, first_due: inDays(20) });
+  const run = (args) => tools.pilotStreamTool.handler({ requester_user_id: p.DESTINY, buyer_intake_id: asker.buyer, ...args }, { access: 'write' });
+  const m0 = st.mails.length;
+  const posts0 = st.posts.length;
+  const pre = await run({ action: 'request_consent', preview: true });
+  assert.equal(pre.ok, true, pre.message);
+  assert.ok(pre.text.includes('You are not subscribed yet') && pre.text.includes('No, thank you') && pre.text.includes('1 Test Street') && !pre.text.includes('/updates/'));
+  assert.equal((await p.streamFor(asker.buyer)).consent_request, null);
+  assert.equal(st.posts.length, posts0);
+  assert.equal((await run({ action: 'request_consent', intro: 'Your rack is available for $400.' })).reason, 'not_ready');
+  for (const [how, why2] of [['consent_no_card', /\(c\)/], ['consent_no_address', /\(b\) this email does not carry the BHA postal/], ['consent_no_stop_link', /\(b\).*own stop link/]]) {
+    const x = await run({ action: 'gate_attempt', attempt: how });
+    assert.equal(x.sent, false);
+    assert.match(x.answer, why2);
+  }
+  const askRows = async () => (await query(`SELECT * FROM engine_pilot_touches WHERE buyer_intake_id = $1 AND touch_kind = 'consent_request' ORDER BY created_at`, [asker.buyer])).rows;
+  assert.deepEqual((await askRows()).map((x) => x.outcome), ['blocked', 'blocked', 'blocked']);
+  const rq = await run({ action: 'request_consent' });
+  assert.equal(rq.ok, true, rq.message);
+  assert.match(JSON.stringify(st.posts.at(-1).blocks), /CONSENT REQUEST/);
+  const A = () => p.streamFor(asker.buyer);
+  const cr = (await A()).consent_request;
+  const card2 = (await query(`SELECT arguments FROM engine_approvals WHERE approval_id = $1`, [cr.approval_id])).rows[0].arguments;
+  assert.equal(card2.card_type, 'CONSENT_REQUEST');
+  const cm = { kind: 'consent_request', send_id: cr.touch_id, to: (await A()).email, link: cr.link, update: cr.mail };
+  const setAsk = (state) => query(`UPDATE engine_pilot_streams SET consent_request = consent_request || jsonb_build_object('state', $2::text) WHERE buyer_intake_id = $1`, [asker.buyer, state]);
+  const setCard2 = (status, by, args = card2) => query(`UPDATE engine_approvals SET status = $2, decided_by = $3, arguments = $4::jsonb WHERE approval_id = $1`, [cr.approval_id, status, by, JSON.stringify(args)]);
+  await setAsk('sending');
+  await setCard2('approved', p.DESTINY);
+  assert.deepEqual(await gate.check(cm), { allow: true, applies: true, buyer_intake_id: asker.buyer, reasons: [] });
+  assert.match(await why({ ...cm, update: { ...cr.mail, before: cr.mail.before.slice(0, -1) } }), /not subscribed yet/);
+  assert.match(await why({ ...cm, link: 'https://x.com/a' }), /yes or no page/);
+  assert.match(await why({ ...cm, update: { ...cr.mail, after: ['More.'] } }), /not the ones approved/);
+  assert.match(await why({ ...cm, kind: 'pilot_update' }), /\(a\).*yes to these emails/);
+  await setCard2('approved', p.DESTINY, { ...card2, card_type: undefined });
+  assert.match(await why(cm), /\(a\) the buyer's yes to these emails is not on record.*not for this type of email/, 'the sender cannot make it a consent request; the card does');
+  await setCard2('pending', null);
+  await setAsk('waiting');
+  await query(`UPDATE engine_pilot_streams SET test = false WHERE buyer_intake_id = $1`, [asker.buyer]);
+  assert.deepEqual(await p.deciders(cr.touch_id), [p.JASON]);
+  await query(`UPDATE engine_pilot_streams SET test = true WHERE buyer_intake_id = $1`, [asker.buyer]);
+  assert.equal(st.mails.length, m0);
+  await click(cr.approval_id, p.DESTINY);
+  for (let i = 0; i < 60 && (await A()).consent_request.state !== 'sent'; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await A()).consent_request.state, 'sent', (await A()).consent_request.note);
+  assert.equal(st.mails.length, m0 + 1);
+  assert.equal(st.mails.at(-1).kind, 'consent_request');
+  const sentAsk = (await askRows()).at(-1);
+  assert.equal(sentAsk.outcome, 'sent');
+  assert.equal(sentAsk.approval_id, cr.approval_id);
+  assert.equal(sentAsk.exact_text_sent, cr.text);
+  assert.ok(sentAsk.stop_link_id && !cr.link.includes(sentAsk.stop_link_id));
+  assert.match((await run({ action: 'request_consent' })).message, /already been sent/);
+  assert.match((await run({ action: 'gate_attempt', attempt: 'consent_no_card' })).answer, /already been sent/);
+  assert.match((await p.draft(asker.buyer)).message, /yes to these emails is not on record/, 'asking is not a yes');
+  await p.act(p.tokenFor(asker.buyer), 'yes');
+  assert.match((await run({ action: 'request_consent' })).message, /already said yes/);
+  ok('consent request: only its own card type lifts the yes, never the address, stop link, exact words or approver; once per buyer, logged as consent_request; asking is not a yes');
+
+  const asker2 = await lead('B', `ask2${T}@bhanetwork.org`);
+  await p.setFlag(asker2.buyer, { flag: 'P1', reason: 'dry run', by: p.DESTINY, test_run: true, first_due: inDays(20) });
+  await c.request(asker2.buyer, {});
+  const cr2 = (await p.streamFor(asker2.buyer)).consent_request;
+  await query(`UPDATE engine_approvals SET status = 'approved', decided_by = $2 WHERE approval_id = $1`, [cr2.approval_id, p.DESTINY]);
+  st.failMail = true;
+  const inc0 = st.incidents.length;
+  assert.equal((await c.approve(cr2.touch_id, cr2.sha, p.DESTINY)).reason, 'send_failed');
+  st.failMail = false;
+  assert.equal(st.incidents.length, inc0 + 1);
+  assert.match((await c.request(asker2.buyer, {})).message, /Sent folder/);
+  await p.act(p.tokenFor(asker2.buyer), 'stop');
+  assert.match((await c.request(asker2.buyer, { reason: 'Sent folder checked, nothing there' })).message, /asked to stop/);
+  await query(`DELETE FROM engine_vfarm_leads WHERE id = ANY($1)`, [[asker.id, asker2.id]]);
+  ok('consent request: a failed one opens an incident and is not repeated until the Sent folder is checked; never after a no');
+
   /* every other email to a P1 buyer, by any address they are known by; and nobody else */
   await query(`UPDATE engine_vfarm_leads SET form_a = form_a || '{"email_corrections":[{"from":"Old@Example.org","to":"x"}]}'::jsonb WHERE id = $1`, [real.id]);
   const n0 = st.mails.length;
