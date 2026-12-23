@@ -18428,3 +18428,12 @@ Problem:    vFarm can hold a CAD version on a config, but neither the snapshot n
 Fix:        `cad_revision` is a fourth optional identity field, read from the snapshot and null with "not sent by vFarm yet" until it is sent. A device on a different config never takes its farm's.
 Decision:   Nothing is pinned. Onshape V2 (2f3705ba6059057e0a087d12) is the NFT rack's drawing and the only live cabinet, VFARM-CAB-001, is the tomato rack; the write in vFarm is set-once. It waits on Jegan's serial and config for the NFT rack.
 Proof:      npm run test:twin-envelope (9 checks, local Postgres 16), typecheck. Production proof owed: a real pinned config read on the twin.
+
+## 2026-12-23 — The bucket keeps every finished upload (Destiny)
+
+Intent:     Destiny's rule of 18 Dec is that every Slack photo and video enters the bucket so the Media Twin can read it. The 30-day delete of unlinked uploads predates it. "Keep them all" was picked by the project coordinator (Claude), not by Destiny; it can be switched back.
+Files:      server/src/bigMedia.ts (`sweep`, `RULE.unfinished_days`), server/src/mediaIntake.ts (comment), server/test/big-media.test.cjs (T4), CLAUDE.md.
+Problem:    44 finished files were unlinked on 23 Dec and would have been deleted from 16 Jan 2027, among them the board photos posted that day.
+Fix:        The sweep clears only uploads that never finished (pending) after 30 days.
+Decision:   Not limited to Slack intake: files copied in by hand (Kavin's four of 18 Dec) carry no Slack mark, so a Slack-only rule would still have deleted them. Nothing about proof or posting changes.
+Proof:      npm run test:big-media (local Postgres 16, in-process S3 stand-in).
