@@ -18437,3 +18437,13 @@ Problem:    With no post named, the picker chose MTP-1797780753232-8J6P, a weeke
 Fix:        Without a named post only `build_update` posts are picked. A post whose text carries a utm_ link is never used, named or not.
 Decision:   A person can still name another kind of post on the anchor. If nothing qualifies there is no draft, and Destiny is told, as before.
 Proof:      npm run test:pilot-stream (15 checks, local Postgres 16; weekend, tagged and named-tagged posts refused).
+
+## 2026-12-23 — Tray A's slow-drain rule reads the step the program runs, 300 s (Destiny)
+
+Intent:     LOOP-1797431226263-Q34J: R-DRAIN-2 has read every normal run as 1.74 x slow since 14 Dec.
+Files:      server/src/drainRules.ts (RULE, Tray A), server/test/drain-rules.test.cjs, CLAUDE.md.
+Problem:    The baseline was a stopwatch time to an empty tray (173 s, 27 Nov). The row's duration is how long the drain relay was held on, which is the program's step.
+Fix:        baseline 173 to 300 s, window 270 to 360 s (step + the Pi's default 60 s grace), program run 1,020 to 1,140 s (4 + 10 + 5 min), so R-DRAIN-5's deadline moves from 17:21:30 to 17:25.
+Decision:   300 s is the step fdbc4719 ran on every scheduled 17:00 run on record from 15 to 22 Dec (299,393 to 300,319 ms). It does not say how long the water takes to leave.
+Problem:    With this baseline the rule opens at 375 s and the safety stop closes the valve at 360 s, so it can no longer open on a normal cycle. A real slow drain needs a level signal or a stopwatch time at the present 4 min fill.
+Proof:      npm run test:drain-rules on the real rows of 17, 18 and 22 Dec. Production proof owed: the Drain rules tab after deploy.
