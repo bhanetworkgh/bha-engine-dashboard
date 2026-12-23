@@ -1161,7 +1161,7 @@ export function workerHealth(pipeline: unknown): { state: 'healthy' | 'unhealthy
 
 /**
  * The identity half of the envelope for a farm or a device: cabinet_id,
- * config_hash and burn-in state, read from what vFarm sent and never guessed.
+ * config_hash, cad_revision and burn-in state, read from what vFarm sent and never guessed.
  * A device falls back to its farm's value, and says which of the two answered.
  */
 export function identityOf(own: unknown, farm?: unknown) {
@@ -1175,12 +1175,17 @@ export function identityOf(own: unknown, farm?: unknown) {
   };
   const cabinet = pick('cabinet_id', text);
   const hash = pick('config_hash', text);
+  // A CAD version belongs to one config. A device on another config never takes its farm's.
+  const cad = text(o.config_hash) !== null && farm !== undefined && text(o.config_hash) !== text(f.config_hash)
+    ? { value: text(o.cad_revision), source: text(o.cad_revision) === null ? NOT_SENT : 'snapshot (device)' }
+    : pick('cad_revision', text);
   const burn = pick('burn_in_state', burnInState);
   return {
     cabinet_id: cabinet.value,
     config_hash: hash.value,
+    cad_revision: cad.value,
     burn_in_state: burn.value as BurnInState | null,
-    sources: { cabinet_id: cabinet.source, config_hash: hash.source, burn_in_state: burn.source },
+    sources: { cabinet_id: cabinet.source, config_hash: hash.source, cad_revision: cad.source, burn_in_state: burn.source },
   };
 }
 
@@ -1413,6 +1418,7 @@ export async function monitoringData(db: Queryable = { query }) {
         farm_id: f.farm_id,
         cabinet_id: identity.cabinet_id,
         config_hash: identity.config_hash,
+        cad_revision: identity.cad_revision,
         burn_in_state: identity.burn_in_state,
         worker_health: { ...workerHealth(pipe?.pipeline), as_of: pipe?.taken_at ?? null },
         retry_envelope: { ...retryCounts, window: 'open now, and closed in the last 7 days (the newest 50)' },
@@ -1553,7 +1559,7 @@ export async function monitoringData(db: Queryable = { query }) {
       downstream: 'Engine health holds every incident the ledger took, written at the moment it was opened and marked closed when it clears, under the same ledger id.',
     },
     envelope: {
-      fields: ['farm_id', 'cabinet_id', 'config_hash', 'burn_in_state', 'worker_health', 'retry_envelope'],
+      fields: ['farm_id', 'cabinet_id', 'config_hash', 'cad_revision', 'burn_in_state', 'worker_health', 'retry_envelope'],
       burn_in_states: BURN_IN_STATES,
       retry_states: {
         self_healed: 'it cleared on its own, or the healer or the recovery watcher recovered it',
@@ -1562,7 +1568,7 @@ export async function monitoringData(db: Queryable = { query }) {
         manually_resolved: 'a person closed it, the one human-resolution signal',
         not_listed: 'vFarm stopped listing the device or farm (removed or retired there); it did not recover and is not counted as healed',
       },
-      note: 'Every farm carries envelope; every device carries cabinet_id, config_hash and burn_in_state (its own, else its farm\'s); every incident carries retry_envelope. cabinet_id, config_hash and burn_in_state are read from the vFarm snapshot and are null, with the source saying so, until vFarm sends them. Nothing here is guessed.',
+      note: 'Every farm carries envelope; every device carries cabinet_id, config_hash, cad_revision and burn_in_state (its own, else its farm\'s); every incident carries retry_envelope. cabinet_id, config_hash, cad_revision and burn_in_state are read from the vFarm snapshot and are null, with the source saying so, until vFarm sends them. Nothing here is guessed.',
     },
     evidence: evidenceBlock(),
     recurrence: await recurrence.recent(),

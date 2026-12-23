@@ -149,6 +149,7 @@ function EnvelopeLine({ e }: { e: NonNullable<MonitoringFarm['envelope']> }) {
     <p className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-dim">
       <span>Cabinet {e.cabinet_id ? <RecordId>{e.cabinet_id}</RecordId> : missing}</span>
       <span>Config {e.config_hash ? <RecordId>{e.config_hash}</RecordId> : missing}</span>
+      <span>CAD version {e.cad_revision ? <RecordId>{e.cad_revision}</RecordId> : missing}</span>
       <span>Burn-in {e.burn_in_state ? burn[e.burn_in_state] : missing}</span>
       <span title={e.worker_health.note}>
         Alert worker{' '}
