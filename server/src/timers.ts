@@ -28,6 +28,7 @@ const KNOWN: Array<{ name: string; what: string; every: string }> = [
   { name: 'approvals why', what: 'Reads the threads of protected-record approval cards for an approver\'s "approve: <why>" or "deny" reply', every: '1 minute' },
   { name: 'vfarm gate sweep', what: 'Fills sensor-backed gate checks and sends the gate cards', every: '2 minutes' },
   { name: 'loop closure', what: 'Reads answers to proposed loop closes, and once a weekday proposes up to 3 finished loops to their owners', every: '5 minutes' },
+  { name: 'p1 nudge flow', what: 'For P1 and waterfall loops: Genie asks the owner with a need-by, offers a huddle when it passes, and tells Jason when the offer is ignored', every: '1 hour' },
   { name: 'lane blocker sweep', what: 'Writes an event when a loop blocking a lane is closed', every: '5 minutes' },
   { name: 'quality alert', what: 'Checks the agents\' answer quality against its alert line', every: '15 minutes' },
   { name: 'bharag2 db watch', what: 'Reads BHARAG2\'s /ready and alarms once when its database is down or slow, with an incident on Engine health', every: '1 minute' },

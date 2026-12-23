@@ -11,6 +11,7 @@
 import * as nudges from '../nudges';
 import * as sweepMod from '../nudgeSweep';
 import * as nudgeRetry from '../nudgeRetry';
+import * as p1NudgeFlow from '../p1NudgeFlow';
 import * as intentCheck from '../intentCheck';
 import { sendNudge } from './slackTools';
 import { ADMIN_IDS } from '../writeGuards';
@@ -80,6 +81,18 @@ export const runNudgeSweep: ToolDefinition = {
     const r = await sweepMod.sweep({ dry_run: dry });
     await auditClose(audit, { outcome: dry ? 'dry_run' : 'updated', detail: JSON.stringify({ would_send: r.would_send.length, held: r.held_by_guardrail.length, sent: r.sent.length, failed: r.failed.length }).slice(0, 400) });
     return { ...r, audit_id: audit };
+  },
+};
+
+export const readP1NudgeFlow: ToolDefinition = {
+  name: 'read_p1_nudge_flow',
+  description: 'Where the five-step P1 and waterfall pattern stands (Jason, 23 Dec 2026, SOP e8688a56): what the engine would do right now, or at a later moment with at (an ISO time), for every nudge it follows. opened: the need-by DMs it would send. offered: huddle offers for a need-by that passed with no movement from the owner. escalated: what would go to Jason because an offer was ignored. answered, held (with why) and the exact text of each post. It also gives the last passes. The timer does the real thing each weekday hour from 06:00 to 17:00 UTC; this reads and sends nothing.',
+  inputSchema: { type: 'object', properties: { at: { type: 'string', description: 'Read the plan as it would stand at this time, e.g. 2026-12-24T12:30:00Z.' } }, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true, title: 'Read the P1 nudge, huddle and escalation plan' },
+  handler: async (args) => {
+    const at = typeof args.at === 'string' && args.at.trim() ? new Date(args.at) : null;
+    if (at && Number.isNaN(at.getTime())) return { ok: false, reason: 'bad_time', message: 'at is an ISO time, e.g. 2026-12-24T12:30:00Z.' };
+    return { ok: true, switch: process.env.P1_NUDGE_FLOW || 'on', not_acting_now: p1NudgeFlow.idle(process.env.P1_NUDGE_FLOW || 'on', at ?? new Date()), rule: p1NudgeFlow.RULE, plan: await p1NudgeFlow.plan(at), last_passes: await p1NudgeFlow.lastPasses() };
   },
 };
 
@@ -200,4 +213,4 @@ export const forceNudgeRetry: ToolDefinition = {
 };
 
 export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, snoozeNudge, runNudgeSweep, recordNudgeOutcome, runNudgeRetries, forceNudgeRetry];
-export const NUDGE_STORE_READ_TOOLS: ToolDefinition[] = [readNudgeOutcomes, readNudgeRetries];
+export const NUDGE_STORE_READ_TOOLS: ToolDefinition[] = [readNudgeOutcomes, readNudgeRetries, readP1NudgeFlow];
