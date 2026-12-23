@@ -224,6 +224,7 @@
     "test:sop-append": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/sop-append.test.cjs",
     "test:loop-closure": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/loop-closure.test.cjs",
     "test:closed-loop-followups": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/closed-loop-followups.test.cjs",
+    "test:p1-nudge-flow": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/p1-nudge-flow.test.cjs",
     "test:nudges": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudges.test.cjs",
     "test:dashboard-close": "node server/test/dashboard-close.test.cjs",
     "test:reading-offsets": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/reading-offsets.test.cjs",

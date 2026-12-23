@@ -26,6 +26,7 @@ import { query } from '../pg';
 import * as approvals from '../approvals';
 import { isFormerBuilder } from '../sources';
 import * as nudges from '../nudges';
+import * as p1NudgeFlow from '../p1NudgeFlow';
 import * as sopRules from '../sopRules';
 import { recordRuling } from '../sopRuleEvents';
 import { auditClose, auditOpen } from './writeTools';
@@ -147,7 +148,7 @@ export const sendNudge: ToolDefinition = {
       resend: { type: 'boolean', description: 'Only when the person asked for the same nudge again: lets an identical nudge to the same person within 30 minutes through.' },
       loop_ids: { description: 'Tracked nudge (SOP 38e146fc): the LOOP- ids this nudge is about, an array or one string. A checklist left out is read from the first sentence of the text (the answer says checklist_from_text). A recipient who already has an open nudge on the same checklist for any of these loops is skipped, not sent a second.', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
       checklist: { type: 'string', description: 'Tracked nudge: the checklist this nudge carries, by name. Left out, it is read from the text. Given without loop_ids, the LOOP- ids in the text are used, or the nudge is sent untracked and the answer says so (tracking_note).' },
-      due_date: { type: 'string', description: 'Tracked nudge: when the work is due (YYYY-MM-DD or a timestamp with its zone). The 24, 72 and 168 hour cadence counts from it.' },
+      due_date: { type: 'string', description: 'Tracked nudge: when the work is due (YYYY-MM-DD or a timestamp with its zone). The 24, 72 and 168 hour cadence counts from it. On a P1, vFarm hardware or waterfall loop it is the need-by; left out, 12:00 UTC on the next weekday is set and written in the DM.' },
       owner: { type: 'string', description: 'Tracked nudge: the builder id who owns the work.' },
       escalation_target: { type: 'string', description: 'Tracked nudge: Slack id told if it stays open at 168 hours. Defaults to Jason.' },
       cc: {
@@ -177,7 +178,7 @@ export const sendNudge: ToolDefinition = {
       const invalid = [...parsed.invalid, ...ccParsed.invalid];
       const total = parsed.total + ccParsed.total;
       const body = typeof args.text === 'string' ? args.text.trim() : '';
-      const text = nudgeText(body, str(args, 'thread_link'));
+      let text = nudgeText(body, str(args, 'thread_link'));
       // 20 Nov 2026 (Destiny): on Genie's token the DM is Genie's, made by Genie's own bot, with no Bays in it.
       const asGenie = deps.agent === 'genie';
       const sender = asGenie ? 'Genie' : 'Bays';
@@ -227,6 +228,12 @@ export const sendNudge: ToolDefinition = {
         return { outcome: 'refused', detail: `bad_tracked_nudge: ${trackedIn.error}`, target: valid.join(','), answer: { ok: false, reason: 'bad_tracked_nudge', sent_count: 0, failed_count: 0, results: invalidLines, summary: trackedIn.error } };
       }
       const tracked = trackedIn.tracked;
+      // 23 Dec 2026 (Jason, SOP e8688a56 step 2): a P1 or waterfall nudge always carries a need-by. A relayed directive
+      // goes as written, so nothing is added to one.
+      if (tracked && !tracked.due_date && !str(args, 'relay_of')) {
+        const need = await p1NudgeFlow.defaultNeedBy(tracked.loop_ids, nowToAll).catch(() => null);
+        if (need) { tracked.due_date = need.due; text = nudgeText(`${body}\n\n${need.line}`, str(args, 'thread_link')); }
+      }
       const openNudges = tracked ? await nudges.openFor(nowToAll, tracked) : new Map<string, { nudge_id: string; status: string; loop_ids: string[] }>();
       const nowTo = nowToAll.filter((u) => !openNudges.has(u));
       const skippedOpen = [...openNudges.entries()].map(([u, o]) => ({ recipient: `<@${u}>`, user_id: u, nudge_id: o.nudge_id, status: o.status, loop_ids: o.loop_ids }));

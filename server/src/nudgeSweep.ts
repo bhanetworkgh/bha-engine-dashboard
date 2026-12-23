@@ -14,6 +14,7 @@
  *   - The step is claimed on the row before the DM and given back if Slack refuses. One engine event per outcome.
  *   - Reminders 1 and 2 go to the recipient; the escalation goes to escalation_target.
  *   - Closed and snoozed nudges get nothing (cadenceStep).
+ *   - A P1 or waterfall nudge is not here: p1NudgeFlow.ts runs it (23 Dec 2026, SOP e8688a56) and marks it `flow`.
  */
 import { query } from './pg';
 import * as engineEvents from './engineEvents';
@@ -98,7 +99,7 @@ export type SweepDeps = {
 const COLS = `nudge_id, recipient_slack_id, owner, loop_ids, checklist, due_date, status, reminders_sent, escalated_at, snoozed_until, escalation_after_hours, escalation_target, thread_link`;
 
 export const defaultDeps: SweepDeps = {
-  load: async () => (await query<SweepRow>(`SELECT ${COLS} FROM engine_nudges WHERE status IN ('pending','sent','acked') AND due_date IS NOT NULL ORDER BY due_date LIMIT 500`)).rows,
+  load: async () => (await query<SweepRow>(`SELECT ${COLS} FROM engine_nudges WHERE status IN ('pending','sent','acked') AND due_date IS NOT NULL AND flow IS DISTINCT FROM 'p1_waterfall' ORDER BY due_date LIMIT 500`)).rows,
   claim: async (n, step) => {
     if (step === 'escalate') {
       const r = await query(`UPDATE engine_nudges SET escalated_at = now() WHERE nudge_id = $1 AND escalated_at IS NULL AND status <> 'closed'`, [n.nudge_id]);

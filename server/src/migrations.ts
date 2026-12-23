@@ -6591,6 +6591,19 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     statements: [`ALTER TABLE engine_pilot_streams ADD COLUMN IF NOT EXISTS greeting text`],
   },
   {
+    // 23 Dec 2026, Destiny (Jason in C0BN30RU3UK 1798048451.086529, SOP e8688a56).
+    id: 259,
+    name: 'engine_nudges: the P1 and waterfall flow (huddle offer, its thread, and when it was answered)',
+    statements: [
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS flow text`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS huddle_at timestamptz`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS huddle_channel text`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS huddle_root text`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS huddle_link text`,
+      `ALTER TABLE engine_nudges ADD COLUMN IF NOT EXISTS answered_at timestamptz`,
+    ],
+  },
+  {
     // 22 Dec 2026, Destiny (Jason in C0AFR4BH9UH 1797967748.754029, the Pilot Resonance Stream's v1 approval; spec 03417d33).
     id: 257,
     name: 'pilot resonance stream: pilot flag on the lead, consent log, stream with next_due, anchors, immutable touch log',

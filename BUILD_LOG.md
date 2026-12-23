@@ -18523,3 +18523,14 @@ Files:      server/src/bigMedia.ts (`sweep`, `RULE.unfinished_days`), server/src
 Problem:    Since 18 Dec every Slack photo and video enters the bucket for the Media Twin, and most are never linked to a proof record. 44 finished files were unlinked on 23 Dec.
 Decision:   Not limited to Slack intake: files copied in by hand (Kavin's four of 18 Dec) carry no Slack mark, so a Slack-only rule would still have deleted them.
 Proof:      npm run test:big-media (local Postgres 16, in-process S3 stand-in).
+
+## 2026-12-23 — The five-step P1 nudge pattern runs in the engine, and a ruled CI run counts in the close check (Destiny)
+
+Intent:     Jason approved the pattern as the engine's default for P1 and waterfall loops (C0BN30RU3UK 1798048451.086529, SOP e8688a56) and asked Destiny to define it and make sure Genie runs it. Genie Builder gate BG-1798048788112-G02O, loop LOOP-1796999749131-8KZ0.
+Files:      server/src/p1NudgeFlow.ts, server/src/loopClosure.ts (`ruledRuns`), server/src/decisionClose.ts (`byDecider`), server/src/nudgeSweep.ts, server/src/migrations.ts (259), server/src/mcp/nudgeTools.ts, slackTools.ts, index.ts, server/src/index.ts, timers.ts, tests, package.json, ci.yml, CLAUDE.md.
+Problem:    Nothing acted when a need-by passed. The nudge sweep waits 24 hours, escalates after 7 days and is barred from Jegan and Kavin, who own nearly every vFarm hardware loop.
+Fix:        One hourly pass: need-by DM, one huddle offer in the thread, then one DM to Jason. The owner moving in any recorded way stops it.
+Decision:   One offer per person a day however many nudges it covers, and one opening DM a day with five loops at most: Jegan held eleven open nudges on 23 Dec. The two Stage 1 gate loops are never opened by the engine, only followed where a person asked.
+Problem:    Genie put CI run 49780025747 on 6I43 as Jason asked and the close check still did not read it. It now does, only where a ruling names the run and its commit.
+Problem:    `ci_run_ids` is one of the safety fields, so writing it alone made 6I43 a safety loop that owes a primary evidence id, SOP ids and a sign-off link. Left as it is; those are facts to record on the loop.
+Proof:      npm run test:p1-nudge-flow (11 checks), npm run test:loop-closure (14), local Postgres 16. Production proof owed: the first huddle offer, due from Thu 24 Dec 12:00 UTC.

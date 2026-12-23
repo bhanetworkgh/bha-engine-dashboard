@@ -217,6 +217,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'list_closed_loop_followups', 'clear_closed_loop_followups',
         // 2026-12-23 (Destiny; Jason in C0BN30RU3UK 1796930429.232239, JQBA): is a loop finished, and put its close to its owner.
         'check_loop_closure', 'propose_loop_close',
+        // 2026-12-23 (Jason, C0BN30RU3UK 1798048451.086529, SOP e8688a56): where the five-step P1 nudge pattern stands.
+        'read_p1_nudge_flow',
         // 2026-10-01: what may be said about vFarm (T0NO).
         'read_media_doctrine', 'read_publication_decision', 'read_doctrine_gap_summary',
         // 2026-10-08: the candidate flow from Slack. Granted to the write connection on 25 Sep and
