@@ -18428,3 +18428,12 @@ Problem:    Genie could read a deploy run's result but not its job steps in one 
 Fix:        One tool reads the job steps by merge commit, runs vFarm's check and reads it back, and saves both as one evidence record with the run id, the time and the audit id.
 Decision:   A leg that cannot be read is builder_verified and saves no evidence. Leg B checks today's data on today's build, so the tool also reads from GitHub whether the running build contains the commit; a build that does not is a fail.
 Proof:      npm run test:vfarm-verify (9 checks, local Postgres 16). Production proof owed: one run on 0d6f3197 once VFARM_VERIFY_KEY is set on Render.
+
+## 2026-12-23 — Pilot updates link only a build update that carries no tagged sign-up link (Destiny)
+
+Intent:     Found in the dry run of the Pilot Resonance Stream (LOOP-1797968639395-JCXX, EV-1798018581489-8XLH).
+Files:      server/src/pilotStream.ts (`pickPost`), server/test/pilot-stream.test.cjs.
+Problem:    With no post named, the picker chose MTP-1797780753232-8J6P, a weekend post. The spec allows build updates and plain explanations only. That post, like every one since late November, carries the tagged Early Access link in its text, so a pilot who followed it could be counted as the first outside buyer (QI6J). The old check read only the email's own link.
+Fix:        Without a named post only `build_update` posts are picked. A post whose text carries a utm_ link is never used, named or not.
+Decision:   A person can still name another kind of post on the anchor. If nothing qualifies there is no draft, and Destiny is told, as before.
+Proof:      npm run test:pilot-stream (15 checks, local Postgres 16; weekend, tagged and named-tagged posts refused).
