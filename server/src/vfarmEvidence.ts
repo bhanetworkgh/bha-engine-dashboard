@@ -15,6 +15,8 @@
  *   4. Honest fallback: one plain sentence a twin can say instead of a reading.
  */
 
+import * as readingOffsets from './readingOffsets';
+
 export type EvidenceState = 'live' | 'degraded' | 'absent' | 'simulated';
 
 export interface FarmLike {
@@ -34,7 +36,7 @@ export interface EvidenceStatus {
   degraded: boolean;
   reportable: boolean;
   reportable_devices: string[];
-  not_reportable_devices: Array<{ device_id: string; state: string | null }>;
+  not_reportable_devices: Array<{ device_id: string; state: string | null; hold?: string }>;
   reasons: string[];
   incidents: string[];
   instruction: string;
@@ -46,7 +48,13 @@ const LIVE = new Set(['LIVE']);
 export function evidenceStatus(f: FarmLike): EvidenceStatus {
   const label = f.name || f.farm_id;
   const incidents = f.open_incidents.map((i) => i.canonical_id ?? i.ledger_id ?? i.incident_id ?? '').filter(Boolean);
-  const live = f.devices.filter((d) => d.state && LIVE.has(d.state)).map((d) => d.device_id);
+  // A LIVE device whose readings are on hold (readingOffsets) is reporting, and what it reports may not be used.
+  const onHold = f.devices.flatMap((d) => {
+    const h = d.state && LIVE.has(d.state) ? readingOffsets.holdFor(f.farm_id, d.device_id) : null;
+    return h ? [{ device_id: d.device_id, state: d.state, hold: `${h.why}; lifts when ${h.lifts_when}` }] : [];
+  });
+  const held = new Set(onHold.map((d) => d.device_id));
+  const live = f.devices.filter((d) => d.state && LIVE.has(d.state) && !held.has(d.device_id)).map((d) => d.device_id);
   const notLive = f.devices.filter((d) => !d.state || !LIVE.has(d.state)).map((d) => ({ device_id: d.device_id, state: d.state }));
 
   if (f.synthetic) {
@@ -89,6 +97,17 @@ export function evidenceStatus(f: FarmLike): EvidenceStatus {
       reasons: ['The feed is arriving, but vFarm lists no devices on this farm.'], incidents,
       instruction: 'There is nothing on this farm to read. Do not report any reading, state, health or uptime for it, and do not call it healthy, live or empty; say vFarm lists no devices on it.',
       fallback: `${label}'s feed is arriving, but vFarm lists no devices on it, so there is nothing to report.`,
+    };
+  }
+  if (onHold.length) {
+    const cannot = notLive.length + onHold.length;
+    return {
+      state: 'degraded', degraded: true, reportable: live.length > 0, reportable_devices: live, not_reportable_devices: [...notLive, ...onHold],
+      reasons: [...(notLive.length ? [`${notLive.length} of ${f.devices.length} device(s) are not LIVE.`] : []), ...onHold.map((d) => `${d.device_id} is reporting, but its readings are on hold: ${d.hold}.`)], incidents,
+      instruction: 'Report readings only from the devices named in reportable_devices. A device with a hold is reporting, but its readings are not trusted: never quote its value, raw or corrected, and never dose or decide on it; say its readings are on hold and why. For every other device say it is not reporting, with its state; never quote its last value as current and never read its silence as a healthy or empty reading.',
+      fallback: live.length
+        ? `${label} is reporting, but I can't rely on ${cannot} of its ${f.devices.length} devices right now, so I can only speak for ${live.length}.`
+        : `${label}'s feed is arriving, but I can't rely on any of its ${f.devices.length} devices right now, so I have no readings to give.`,
     };
   }
   if (notLive.length) {

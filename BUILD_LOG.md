@@ -18543,3 +18543,12 @@ Problem:    "openrouter: no answer text (finish length)" at 3,000 tokens, on a l
 Fix:        8,000 tokens, and one more call when no answer came back at all.
 Decision:   Only an empty answer is asked again, never a "no".
 Proof:      npm run test:loop-closure (14 checks). Live: LOOP-1796989712991-6I43 read ready at 18:30 UTC, with CI run 49780025747 counted by Jason's ruling.
+
+## 2026-12-23 — The pH probe's offset note goes on hold (Destiny)
+
+Intent:     LOOP-1796137546803-G3VH, Destiny's half (the Twin's side of the pH doctrine). Genie Builder gate BG-1798055424891-KUNZ.
+Files:      server/src/readingOffsets.ts (`Hold`, `holdFor`), server/src/vfarmEvidence.ts, server/test/reading-offsets.test.cjs, server/test/vfarm-evidence.test.cjs, CLAUDE.md.
+Problem:    rack1_ph fell from about 5.6 on 22 Dec to 0.02 on 23 Dec 15:15 UTC. Kavin says it was the probe and recalibrated it on 23 Dec. The Twin still told Genie "stable but offset, trend and delta reliable, no drift" on every reading, and listed the probe as reportable because it was LIVE.
+Fix:        The device carries a hold. Its note now says the readings are not usable, why, and what lifts it; the farm's evidence status takes it out of reportable_devices.
+Decision:   Nothing was built for pH_corrected (board minus 0.25). That number was measured on the 10 Dec calibration, which is gone; a correction needs the new calibration's own points. Readings are still stored and the out-of-range incident still opens.
+Proof:      npm run test:reading-offsets, npm run test:vfarm-evidence.

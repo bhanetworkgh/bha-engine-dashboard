@@ -21,6 +21,7 @@ assert.equal(q.calibration.offset_id, 'PH4502C-2026-12-10');
 assert.match(q.calibration.summary, /reads about \+0\.25 pH high near neutral/);
 assert.match(q.calibration.claim_rule, /do not state an absolute pH near neutral as exact/);
 assert.match(q.calibration.trend, /trend and delta are reliable/);
+assert.equal(q.calibration.status, 'in_force');
 assert.ok(q.calibration.sources.includes('EV-1796984792803-THZ8'));
 ok('a pH check on the mapped device carries the offset note and its sources; the reading is unchanged');
 
@@ -36,6 +37,19 @@ assert.equal(ro.qualify(check, '21dde23e-f7f6-46bc-9b54-e97fabaaafd7', 'rack1_ph
 assert.equal(ro.qualify(check, '21dde23e-f7f6-46bc-9b54-e97fabaaafd7', 'rack1_soil').calibration, undefined);
 assert.equal(ro.qualify(check, 'F1', 'rack1_ph').calibration, undefined);
 ok('production MAPPED holds only farm 21dde23e device rack1_ph; that device is qualified, its neighbours and other farms are not');
+
+// 23 Dec 2026: the probe failed and was recalibrated, so the old note may not be said any more.
+const held = ro.qualify({ ...check, value: 5.38 }, '21dde23e-f7f6-46bc-9b54-e97fabaaafd7', 'rack1_ph');
+assert.equal(held.value, 5.38);
+assert.equal(held.calibration.status, 'on_hold');
+assert.match(held.calibration.summary, /Not usable since 2026-12-22/);
+assert.match(held.calibration.trend, /not reliable/);
+assert.match(held.calibration.claim_rule, /quote no pH value .* raw or corrected, and dose nothing/);
+assert.doesNotMatch(JSON.stringify(held.calibration), /trend and delta are reliable|no drift|Stable but offset/);
+assert.equal(ro.holdFor('21dde23e-f7f6-46bc-9b54-e97fabaaafd7', 'rack1_soil'), null);
+assert.equal(ro.holdFor('F1', 'rack1_ph'), null);
+assert.equal(ro.holdFor('F1', 'ph_a', mapped), null);
+ok('a device on hold never says its trend is reliable or its offset is known, and only that device is held');
 
 assert.equal(ro.PH_4502C_10DEC.offset, 0.25);
 assert.match(ro.PH_4502C_10DEC.checked_at_4, /not measured above pH 7/);

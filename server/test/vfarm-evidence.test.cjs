@@ -42,6 +42,17 @@ assert.equal(s.state, 'absent'); assert.equal(s.reportable, false); assert.deepE
 assert.match(s.fallback, /lists no devices/); assert.doesNotMatch(s.fallback, /reporting on all/);
 ok('a feed arriving with no devices on the farm is absent, never live (an empty farm never looks green)');
 
+// 23 Dec 2026 (G3VH): the pH probe reports and is LIVE, but its readings are on hold.
+const FARM = '21dde23e-f7f6-46bc-9b54-e97fabaaafd7';
+s = ev.evidenceStatus(farm({ farm_id: FARM, devices: [{ device_id: 'rack1_soil', state: 'LIVE' }, { device_id: 'rack1_ph', state: 'LIVE' }] }));
+assert.equal(s.state, 'degraded'); assert.deepEqual(s.reportable_devices, ['rack1_soil']);
+assert.equal(s.not_reportable_devices[0].device_id, 'rack1_ph'); assert.match(s.not_reportable_devices[0].hold, /it was the probe/);
+assert.match(s.instruction, /never quote its value, raw or corrected/); assert.match(s.fallback, /can't rely on 1 of its 2 devices/);
+assert.doesNotMatch(s.fallback, /reporting on all|rack1_ph/);
+s = ev.evidenceStatus(farm({ farm_id: FARM, devices: [{ device_id: 'rack1_soil', state: 'LIVE' }, { device_id: 'rack1_ph', state: 'OFFLINE' }] }));
+assert.deepEqual(s.not_reportable_devices, [{ device_id: 'rack1_ph', state: 'OFFLINE' }]);
+ok('a LIVE device whose readings are on hold is never reportable, says why, and an offline one still reads offline');
+
 // 29 Nov 2026 (Jason's Rule-1 checklist ask on the 28 Nov log): a partly wired farm is never smoothed over.
 s = ev.evidenceStatus(farm({ devices: [{ device_id: 'a', state: 'LIVE' }, { device_id: 'b', state: 'NOT_WIRED' }, { device_id: 'c', state: null }] }));
 assert.equal(s.state, 'degraded'); assert.equal(s.degraded, true); assert.equal(s.reportable, true);
