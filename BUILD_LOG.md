@@ -18420,6 +18420,15 @@ Fix:        The loop state is read from its own history at the moment each proof
 Decision:   Proof that landed while Open stays uncounted even if the loop is moved later the same day, because Jason read Z4VC that way ("still Open when proof landed"). A move and its proof in one update counts. The new reading starts with log day 2026-12-22, so a rewrite of an approved 21 Dec log cannot turn it into 0% (no back-edit). The In Progress to Closed path is unchanged.
 Proof:      npm run test:p1-movement (33 checks, local Postgres 16) and test:log-precheck-p1. Production proof owed: the first real log judged after deploy.
 
+## 2026-12-23 — Pilot updates link only a build update that carries no tagged sign-up link (Destiny)
+
+Intent:     Found in the dry run of the Pilot Resonance Stream (LOOP-1797968639395-JCXX, EV-1798018581489-8XLH).
+Files:      server/src/pilotStream.ts (`pickPost`), server/test/pilot-stream.test.cjs.
+Problem:    With no post named, the picker chose MTP-1797780753232-8J6P, a weekend post. The spec allows build updates and plain explanations only. That post, like every one since late November, carries the tagged Early Access link in its text, so a pilot who followed it could be counted as the first outside buyer (QI6J). The old check read only the email's own link.
+Fix:        Without a named post only `build_update` posts are picked. A post whose text carries a utm_ link is never used, named or not.
+Decision:   A person can still name another kind of post on the anchor. If nothing qualifies there is no draft, and Destiny is told, as before.
+Proof:      npm run test:pilot-stream (15 checks, local Postgres 16; weekend, tagged and named-tagged posts refused).
+
 ## 2026-12-23 — Tray A's slow-drain rule reads the step the program runs, 300 s (Destiny)
 
 Intent:     LOOP-1797431226263-Q34J: R-DRAIN-2 has read every normal run as 1.74 x slow since 14 Dec.
