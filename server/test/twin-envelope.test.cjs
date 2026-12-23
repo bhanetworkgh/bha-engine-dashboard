@@ -62,12 +62,13 @@ const req = (m) => require(path.join(DIST, 'server/src', m));
     taken_at: takenAt,
     farms: [
       { id: BARE, name: 'Envelope test, bare', synthetic: true },
-      { id: FULL, name: 'Envelope test, full', synthetic: true, cabinet_id: 'CAB-P1-001', config_hash: 'sha256:abc123', burn_in_state: 'burn_in', ...extra },
+      { id: FULL, name: 'Envelope test, full', synthetic: true, cabinet_id: 'CAB-P1-001', config_hash: 'sha256:abc123', cad_revision: 'cad-v2', burn_in_state: 'burn_in', ...extra },
     ],
     devices: [
       { id: `${BARE}-d1`, farm_id: BARE, last_reading_at: takenAt },
       { id: `${FULL}-d1`, farm_id: FULL, last_reading_at: takenAt },
       { id: `${FULL}-d2`, farm_id: FULL, last_reading_at: takenAt, cabinet_id: 'CAB-P1-002', burn_in_state: 'passed' },
+      { id: `${FULL}-d3`, farm_id: FULL, last_reading_at: takenAt, cabinet_id: 'CAB-P1-003', config_hash: 'sha256:other' },
     ],
     open_alerts: [],
     alert_pipeline: { status: 'ok', lag: 0, last_processed_age_s: 5 },
@@ -90,16 +91,18 @@ const req = (m) => require(path.join(DIST, 'server/src', m));
     const bare = out.farms.find((f) => f.farm_id === BARE);
     const full = out.farms.find((f) => f.farm_id === FULL);
 
-    assert.deepEqual(out.envelope.fields, ['farm_id', 'cabinet_id', 'config_hash', 'burn_in_state', 'worker_health', 'retry_envelope']);
+    assert.deepEqual(out.envelope.fields, ['farm_id', 'cabinet_id', 'config_hash', 'cad_revision', 'burn_in_state', 'worker_health', 'retry_envelope']);
     for (const k of out.envelope.fields) assert.ok(k in bare.envelope, `bare farm carries ${k}`);
     assert.equal(bare.envelope.cabinet_id, null);
     assert.equal(bare.envelope.config_hash, null);
+    assert.equal(bare.envelope.cad_revision, null);
     assert.equal(bare.envelope.burn_in_state, null);
     assert.match(bare.envelope.sources.cabinet_id, /not sent/);
-    ok('a farm that sends no identity carries all six fields, three of them null and saying "not sent"');
+    ok('a farm that sends no identity carries all seven fields, four of them null and saying "not sent"');
 
     assert.equal(full.envelope.cabinet_id, 'CAB-P1-001');
     assert.equal(full.envelope.config_hash, 'sha256:abc123');
+    assert.equal(full.envelope.cad_revision, 'cad-v2');
     assert.equal(full.envelope.burn_in_state, 'burn_in');
     assert.equal(full.envelope.worker_health.state, 'healthy');
     ok('a farm that sends them reads them, and the alert worker reads healthy');
@@ -112,7 +115,14 @@ const req = (m) => require(path.join(DIST, 'server/src', m));
     assert.equal(d2.burn_in_state, 'passed');
     assert.equal(d2.config_hash, 'sha256:abc123');
     assert.equal(d2.identity_sources.cabinet_id, 'snapshot (device)');
+    assert.equal(d1.cad_revision, 'cad-v2');
     ok('a device falls back to its farm, and its own value wins');
+
+    const d3 = full.devices.find((d) => d.device_id === `${FULL}-d3`);
+    assert.equal(d3.config_hash, 'sha256:other');
+    assert.equal(d3.cad_revision, null);
+    assert.match(d3.identity_sources.cad_revision, /not sent/);
+    ok("a device on another config never takes its farm's CAD version");
 
     const state = (id) => [...full.open_incidents, ...full.recent_incidents].find((i) => i.incident_id === id).retry_envelope.state;
     assert.equal(state(`INC-TEST-ENV-${t}-1`), 'self_healed');

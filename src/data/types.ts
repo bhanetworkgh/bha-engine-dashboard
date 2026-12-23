@@ -4326,10 +4326,12 @@ export interface MonitoringFarm {
     farm_id: string;
     cabinet_id: string | null;
     config_hash: string | null;
+    /** Optional: an older server does not send it. */
+    cad_revision?: string | null;
     burn_in_state: 'not_started' | 'burn_in' | 'passed' | null;
     worker_health: { state: 'healthy' | 'unhealthy' | null; status: string | null; as_of: string | null; note: string };
     retry_envelope: { self_healed: number; retrying: number; open: number; manually_resolved: number; window: string };
-    sources: { cabinet_id: string; config_hash: string; burn_in_state: string };
+    sources: { cabinet_id: string; config_hash: string; cad_revision?: string; burn_in_state: string };
   };
   state_counts: Record<string, number>;
   /** false when vFarm's snapshot no longer names this farm (migration 90). */

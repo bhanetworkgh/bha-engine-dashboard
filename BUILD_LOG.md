@@ -18419,3 +18419,12 @@ Problem:    PR 128 never read Status for progress, so an Open loop with proof co
 Fix:        The loop state is read from its own history at the moment each proof landed (a proof line, a held EV by saved_at, a watch by closed_at). Only In Progress counts. Events carry the true state before and after. Proof that landed in another state is named in `not_counted` and on the card.
 Decision:   Proof that landed while Open stays uncounted even if the loop is moved later the same day, because Jason read Z4VC that way ("still Open when proof landed"). A move and its proof in one update counts. The new reading starts with log day 2026-12-22, so a rewrite of an approved 21 Dec log cannot turn it into 0% (no back-edit). The In Progress to Closed path is unchanged.
 Proof:      npm run test:p1-movement (33 checks, local Postgres 16) and test:log-precheck-p1. Production proof owed: the first real log judged after deploy.
+
+## 2026-12-23 — The Monitoring Twin reads the CAD version beside the config (Destiny)
+
+Intent:     LOOP-1793394539473-UMP6 asks for cad_revision on the snapshot and the Monitoring Twin reading it (C0A90TS44T1 1793394257.722039).
+Files:      server/src/monitoringTwin.ts (`identityOf`, the farm envelope, the field list), src/data/types.ts, src/screens/MonitoringTwin.tsx, docs/contracts/vfarm.md, server/test/twin-envelope.test.cjs, CLAUDE.md.
+Problem:    vFarm can hold a CAD version on a config, but neither the snapshot nor the twin carried it, so a pin would not have shown anywhere.
+Fix:        `cad_revision` is a fourth optional identity field, read from the snapshot and null with "not sent by vFarm yet" until it is sent. A device on a different config never takes its farm's.
+Decision:   Nothing is pinned. Onshape V2 (2f3705ba6059057e0a087d12) is the NFT rack's drawing and the only live cabinet, VFARM-CAB-001, is the tomato rack; the write in vFarm is set-once. It waits on Jegan's serial and config for the NFT rack.
+Proof:      npm run test:twin-envelope (9 checks, local Postgres 16), typecheck. Production proof owed: a real pinned config read on the twin.
