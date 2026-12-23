@@ -18420,6 +18420,15 @@ Fix:        The loop state is read from its own history at the moment each proof
 Decision:   Proof that landed while Open stays uncounted even if the loop is moved later the same day, because Jason read Z4VC that way ("still Open when proof landed"). A move and its proof in one update counts. The new reading starts with log day 2026-12-22, so a rewrite of an approved 21 Dec log cannot turn it into 0% (no back-edit). The In Progress to Closed path is unchanged.
 Proof:      npm run test:p1-movement (33 checks, local Postgres 16) and test:log-precheck-p1. Production proof owed: the first real log judged after deploy.
 
+## 2026-12-23 — The loop-closure helper no longer waits for a loop's own close message (Destiny)
+
+Intent:     The TLW9 replay after PR 146 (sandbox C0ATTFED35E 1798027483.495119). TLW9 is the loop Jason named as the reference, so it has to read as ready.
+Files:      server/src/loopClosure.ts (the finished-work question), server/test/loop-closure.test.cjs.
+Problem:    The check ran, and answered not ready: "No log entry shows the close message being posted on TLW9". TLW9 asked for a report and its own close message, so the helper was waiting for the close it exists to propose.
+Fix:        Steps that are only the paperwork of closing are settled by a sign-off saying the loop's work is complete. The work itself still needs its own proof.
+Decision:   Narrow on purpose: pull requests, CI, evidence, sign-off and open watches are checked as before.
+Proof:      npm run test:loop-closure, typecheck. Production proof owed: the replay again after deploy, then one close end to end.
+
 ## 2026-12-23 — The loop-closure helper's last check had too little room to answer (Destiny)
 
 Intent:     First live run of check_loop_closure through Genie (sandbox C0ATTFED35E 1798025349.018119), replaying TLW9 and surveying the open loops.
