@@ -1444,6 +1444,13 @@ Jason's approval in C0AFR4BH9UH `1797967748.754029`, spec BHARAG `03417d33`, LOO
   rack). Lift one only on his word. Links are public BHA pages or posts only, never the dashboard, never tagged.
 - **Timer** `pilot stream`, 15 minutes: enrols, drafts two days ahead, sends an approved one when due, tells Destiny at
   24 hours late and Jason at 72. A failed email is an incident and is never retried by itself.
+- **The P1 client email gate** (23 Dec 2026, LOOP-1798055378398-GZ9J, SOP 4dc711f9): `server/src/p1EmailGate.ts`, asked
+  inside `intake2.sendEmail` before anything leaves, and by every n8n workflow that emails a buyer (`POST
+  /api/engine/p1-email-gate`) before Gmail. A P1 buyer, at any address on their record, is emailed only with (a) their yes
+  and its source, (b) the postal address and their stop link in the email, (c) an approved card whose words are the words
+  leaving. Any kind but `pilot_update` has no card, so it is refused. Every refusal is a `p1_email_blocked` event and a
+  `blocked` row in the touch log (migration 260). A gate that cannot answer refuses. `gate_attempt` proves it on a team test
+  lead. **A new way to email a buyer goes through `sendEmail` or asks the route.** It cannot see a person's own mailbox.
 - **`engine_pilot_touches` is immutable** (one reply date may be added); consents are append-only. A reply is
   recorded by a person: nothing reads the mailbox. The email is n8n `bVq6EF3sjn0xtOOg`, kind `pilot_update`.
 - Test: `npm run test:pilot-stream` (local Postgres).

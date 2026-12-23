@@ -93,6 +93,7 @@ import * as proposal from './proposal';
 import * as agreement from './agreement';
 import * as intake2 from './intake2';
 import * as pilotStream from './pilotStream';
+import * as p1EmailGate from './p1EmailGate';
 import * as intake2Page from './intake2Page';
 import * as systemFeeds from './systemFeeds';
 import * as genieBuilder from './genieBuilder';
@@ -2143,6 +2144,16 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
      * from here once approved. A card that could not be posted is "held_failed"
      * with raise:true. dry_run answers the verdict and stores nothing.
      */
+    if (p === '/api/engine/p1-email-gate') {
+      // n8n's email senders ask this before Gmail (GZ9J, SOP 4dc711f9). allow false: do not send. The refusal is already on record.
+      if (method !== 'POST') throw new HttpError(405, 'POST { to, kind, send_id, where, link?, update? }.');
+      const b = decodeBodyB64(await readJson(req, 128 * 1024));
+      const s1 = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+      if (!s1(b.to) || !s1(b.kind) || !s1(b.send_id)) throw new HttpError(422, 'to, kind and send_id are required.');
+      const v = await p1EmailGate.guard({ to: s1(b.to), kind: s1(b.kind), send_id: s1(b.send_id), link: s1(b.link), update: b.update && typeof b.update === 'object' ? (b.update as p1EmailGate.Outgoing['update']) : null }, `n8n: ${s1(b.where) || 'unnamed'}`);
+      await mirror.logWrite({ endpoint, kind: 'p1_email_gate', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: s1(b.send_id), outcome: v.allow ? 'read' : 'rejected', detail: v.allow ? (v.applies ? 'allowed: all three conditions met' : 'allowed: not a P1 pilot buyer') : `blocked: ${v.reasons.join('; ')}`, ms: Date.now() - t0 });
+      return send(res, 200, { ok: true, ...v });
+    }
     if (p === '/api/engine/slack-destination') {
       if (method !== 'POST') throw new HttpError(405, 'POST { channel, text, parts?, thread_ts?, dry_run? }.');
       const b = decodeBodyB64(await readJson(req, 512 * 1024));
