@@ -210,5 +210,18 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
     assert.match(ic.updateView({ kind: 'loops', natural_id: 'LOOP-1-AAAA', append: '{broken' }, ''), /could not be read.*broken/); ok('a change that cannot be read is said to be unreadable, never shown blank');
     assert.match(ic.SYSTEM, /Blocker notes on P1 loops/); assert.match(ic.SYSTEM, /Blocked By, Blocked Tag, Blocked Why, Unblock Date/); assert.match(ic.SYSTEM, /calls an item done/); ok('the blocker rule and its limits are in the check');
   }
+  {
+    // 23 Dec 2026, IC-1798063980074-54AB and IC-1798064024494-8B3E: an approved close Genie handed back to Jason.
+    const id = 'LOOP-1797861489159-3ACF';
+    const jason = `Approve the close of ${id} on EV-1798049315297-NWZP.\n\n• Mark 3ACF as closed on that EV.\n• Treat the combined run as the reference pattern.`;
+    const note = { kind: 'loops', natural_id: id, append: { decision_log: 'REFERENCE PATTERN' } };
+    assert.match(ic.closeHint('update_record', note, jason), /ONE update_record.*"Status": "Closed".*Proof Type.*why, evidence, assumptions/); ok('a refused note on a loop the message closes names the one call that closes it');
+    assert.equal(ic.closeHint('update_record', { ...note, fields: { Status: 'Closed' } }, jason), ''); ok('a call that already closes gets no hint');
+    assert.equal(ic.closeHint('update_record', note, 'Add the reference line to 3ACF.'), ''); ok('a message that asks for no close gets no hint');
+    assert.equal(ic.closeHint('update_record', note, 'Do not close 3ACF yet, add the line.'), ''); ok('"do not close" gets no hint');
+    assert.equal(ic.closeHint('update_record', note, 'Close LOOP-1795519030420-S8F7. Add the reference line to 3ACF.'), ''); ok('a close of another loop gets no hint');
+    assert.equal(ic.closeHint('send_nudge', note, jason), ''); assert.equal(ic.closeHint('update_record', { ...note, kind: 'codex' }, jason), ''); ok('only a loop update gets it');
+    assert.match(ic.SYSTEM, /each thing may be its own call/); assert.match(ic.SYSTEM, /says or records that the part not done is done/); ok('one part of a several-part ask is a match, and claiming the rest done is not');
+  }
   console.log(`intent-check: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -18562,3 +18562,12 @@ Fix:        One gate at the one sender. It reads the consent, the address in the
 Decision:   A test send now needs the postal address too. A Form 2 or proposal email to a P1 buyer is refused until it has a card of its own: that is the SOP as written.
 Decision:   A blocked send is not a failed send, so it opens no incident; Destiny is told and the row is immutable.
 Proof:      npm run test:pilot-stream (20 checks, local Postgres 16). Production attempts owed.
+
+## 2026-12-23 — An approved close is carried out: one part of an ask is a match, and a refusal says how to close (Destiny)
+
+Intent:     Jason approved closing LOOP-1797861489159-3ACF on EV-1798049315297-NWZP (C0AFEAEHWR2 1798063927.514469) and asked for a reference-pattern line on it. Genie did neither.
+Files:      server/src/intentCheck.ts (SYSTEM rule, `closeHint`, both refusals), server/test/intent-check.test.cjs, CLAUDE.md.
+Problem:    Genie sent the reference line alone. IC-1798063980074-54AB and IC-1798064024494-8B3E refused it: "leaves the loop In Progress, so the requested close is not done". The refusal told it not to try again, and it told Jason "Genie cannot change a loop's status", which is wrong: Genie closed 6EWS the same day (audit 20127).
+Fix:        A call that does one of several things asked is a match. A refusal on a loop the message closes names the one call that closes it.
+Decision:   The hint approves nothing: the close still goes through the check, the close reason, the closure bar and the proof type. A call that claims the undone part is done stays a miss.
+Proof:      npm run test:intent-check. Production proof owed: one approved close by Genie on a marked test loop.
