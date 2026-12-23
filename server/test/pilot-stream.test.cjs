@@ -74,12 +74,14 @@ const srv = http.createServer((req, res) => {
   await query(`INSERT INTO engine_loops (natural_id, builder_id, table_id, fields, source, first_seen_at, updated_at) VALUES ($1, 'destiny', 't', '{}'::jsonb, 'engine', now(), now())`, [LOOP]);
   for (const [id, test] of [[EV, false], [EVT, true]])
     await query(`INSERT INTO engine_evidence (evidence_id, name, version, title, proves, author_id, saved_by, via, source_kind, file_name, content_type, file_size, file_sha256, file_bytes, text, text_chars, text_sha256, test) VALUES ($1, $2, 1, 't', 'proves a thing', 'U', 'U', 'test', 'text', 'f', 'text/plain', 1, $1, 'x', 'x', 1, 'x', $3)`, [id, `pilot-${id.toLowerCase()}`, test]);
-  const post = async (n, text, url = `https://www.linkedin.com/feed/update/${n}/`) => {
+  const post = async (n, text, url = `https://www.linkedin.com/feed/update/${n}/`, occasion = 'build_update') => {
     const id = `MTP-${Date.now()}-${n}`;
-    await query(`INSERT INTO engine_media_posts (post_id, run_date, occasion, status, platforms, claim_check_status, drafted_by, created_at) VALUES ($1, now(), 'daily', 'posted', $2::jsonb, 'clean', 'test', now() + interval '1 day')`, [id, JSON.stringify({ linkedin: { text, thread: [], decision: 'approved', posted_url: url } })]);
+    await query(`INSERT INTO engine_media_posts (post_id, run_date, occasion, status, platforms, claim_check_status, drafted_by, created_at) VALUES ($1, now(), $3, 'posted', $2::jsonb, 'clean', 'test', now() + interval '1 day')`, [id, JSON.stringify({ linkedin: { text, thread: [], decision: 'approved', posted_url: url } }), occasion]);
     return id;
   };
   const good = await post('GOOD', 'Fresh produce prices rose again this month.');
+  const weekend = await post('WKND', 'Picture vFarm in an office.', undefined, 'weekend');
+  const tagged = await post('TAGD', 'A valve closed on time. https://bhanetwork.org/vfarm?utm_source=linkedin&utm_campaign=MTP-1');
   const rack = await post('RACK', 'On our test rack the pump stopped on purpose.');
 
   const real = await lead('R', `buyer${T}@example.org`);
@@ -136,7 +138,7 @@ const srv = http.createServer((req, res) => {
   const d1 = await p.draft(real.buyer);
   assert.equal(d1.reason, 'waiting', d1.message);
   assert.equal(d1.draft.media_post_id, good);
-  assert.notEqual(d1.draft.media_post_id, rack);
+  for (const id of [rack, weekend, tagged]) assert.notEqual(d1.draft.media_post_id, id);
   assert.ok(d1.draft.text.includes(SAFE.change) && d1.draft.text.includes('/updates/') && d1.draft.text.includes('1 Test Street'));
   assert.ok(p.compose({ name: 'Ada', anchor: { change_line: SAFE.change, why_line: SAFE.why, next_line: SAFE.next }, link: 'https://x.com/a', stop_link: 'https://d/updates/x', address: 'a', test: false }).words < 120);
   const card = st.posts.at(-1);
@@ -187,6 +189,9 @@ const srv = http.createServer((req, res) => {
   const a2 = await anchor({ media_post_id: good });
   assert.equal((await p.draft(real.buyer)).reason, 'no_post');
   await p.retireAnchor(a2.anchor_id, 'wrong post');
+  const aTag = await anchor({ media_post_id: tagged });
+  assert.equal((await p.draft(real.buyer)).reason, 'no_post', 'a post with the tagged sign-up link is refused even when named');
+  await p.retireAnchor(aTag.anchor_id, 'tagged post');
   await post('TWO', 'Greens travel a long way before they reach a shelf.');
   const a3 = await anchor();
   const d2 = await p.draft(real.buyer);
