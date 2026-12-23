@@ -25,6 +25,13 @@
  * 3 min, 1,020 s in all, Jegan's 8 Dec read of the automation), so "17:00 + window" read literally falls
  * before the drain step even starts and would call every day late. The deadline is 17:00 + the program's
  * run + the window. A change to any number here is an edit to RULE and a BUILD_LOG line.
+ *
+ * 23 Dec 2026 (LOOP-1797431226263-Q34J): `actual_duration_ms` is how long the drain relay was held on, which is
+ * the program's step, not the time the water took to leave. The 173 s above is a stopwatch time to an empty
+ * tray, so every normal run read 1.74 x slow. The program that runs (fdbc4719) drains for 300 s, so Tray A's
+ * baseline is 300 s, the window is the step plus the Pi's default 60 s grace, and the run is 4 + 10 + 5 min.
+ * What this cannot see: a drain that empties slowly. The timer closes the valve at 300 s and the safety stop at
+ * 360 s, both under the 375 s this rule opens at; that needs a level signal or a stopwatch time.
  */
 import { query, type Queryable } from './pg';
 
@@ -34,7 +41,7 @@ export const RULE = {
   timezone: 'Asia/Kolkata',
   accepted: { by: 'Jason Bays', at: '2026-12-08', source: 'https://bayshorizonnetwork.slack.com/archives/C0CJUTHBBH8/p1796729050827769', loop: 'LOOP-1795555659627-H5VJ', evidence: 'EV-1796729298486-MF8Y' },
   trays: [
-    { label: 'Tray A', tray: 'Sub Location A', baseline_ms: 173_000, window_ms: 270_000, schedule: '17:00', interval_h: 24, program_run_ms: 1_020_000 },
+    { label: 'Tray A', tray: 'Sub Location A', baseline_ms: 300_000, window_ms: 360_000, schedule: '17:00', interval_h: 24, program_run_ms: 1_140_000 },
     { label: 'Tray B', tray: null, pending: 'pending measurement: Tray B has not been stopwatch-timed, so it has no baseline and no rule' },
   ],
   drift_open: 1.25,

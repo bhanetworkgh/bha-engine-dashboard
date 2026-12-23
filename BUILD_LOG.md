@@ -18429,6 +18429,15 @@ Fix:        One check that reads the pull requests, CI, evidence store, sign-off
 Decision:   No new close rule and no autonomous close (Jason, 12 and 15 Dec). The model can only stop a proposal, never make one. A bare "yes" does not close, because those threads carry other questions. At most 3 new proposals a weekday, so builders are not flooded. No migration: the proposal is an engine event.
 Proof:      npm run test:loop-closure (12 checks, TLW9's own log, local Postgres 16). Production proof owed: the survey on real loops, and one real close through it.
 
+## 2026-12-23 — verify_vfarm_deploy: CI job steps and vFarm's stats check in one audited run (Destiny)
+
+Intent:     Jason (C0AFEAEHWR2 1795565723.267269, 21 Dec) wants vFarm hardware claims checked by the engine, not from pasted results. LOOP-1797861489159-3ACF: Jegan's Leg B went live on 22 Dec (bhavfarm PR 179); the wiring of both legs is Destiny's.
+Files:      server/src/vfarmVerify.ts, server/src/mcp/vfarmVerifyTools.ts, server/src/mcp/tools.ts, server/src/mcp/index.ts (Bays' scope), render.yaml, server/test/vfarm-verify.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md.
+Problem:    Genie could read a deploy run's result but not its job steps in one answer (the jobs run past the 30,000-character cut), could not run vFarm's check, and had nowhere to put the two together.
+Fix:        One tool reads the job steps by merge commit, runs vFarm's check and reads it back, and saves both as one evidence record with the run id, the time and the audit id.
+Decision:   A leg that cannot be read is builder_verified and saves no evidence. Leg B checks today's data on today's build, so the tool also reads from GitHub whether the running build contains the commit; a build that does not is a fail.
+Proof:      npm run test:vfarm-verify (9 checks, local Postgres 16). Production proof owed: one run on 0d6f3197 once VFARM_VERIFY_KEY is set on Render.
+
 ## 2026-12-23 — Pilot updates link only a build update that carries no tagged sign-up link (Destiny)
 
 Intent:     Found in the dry run of the Pilot Resonance Stream (LOOP-1797968639395-JCXX, EV-1798018581489-8XLH).
@@ -18437,3 +18446,13 @@ Problem:    With no post named, the picker chose MTP-1797780753232-8J6P, a weeke
 Fix:        Without a named post only `build_update` posts are picked. A post whose text carries a utm_ link is never used, named or not.
 Decision:   A person can still name another kind of post on the anchor. If nothing qualifies there is no draft, and Destiny is told, as before.
 Proof:      npm run test:pilot-stream (15 checks, local Postgres 16; weekend, tagged and named-tagged posts refused).
+
+## 2026-12-23 — Tray A's slow-drain rule reads the step the program runs, 300 s (Destiny)
+
+Intent:     LOOP-1797431226263-Q34J: R-DRAIN-2 has read every normal run as 1.74 x slow since 14 Dec.
+Files:      server/src/drainRules.ts (RULE, Tray A), server/test/drain-rules.test.cjs, CLAUDE.md.
+Problem:    The baseline was a stopwatch time to an empty tray (173 s, 27 Nov). The row's duration is how long the drain relay was held on, which is the program's step.
+Fix:        baseline 173 to 300 s, window 270 to 360 s (step + the Pi's default 60 s grace), program run 1,020 to 1,140 s (4 + 10 + 5 min), so R-DRAIN-5's deadline moves from 17:21:30 to 17:25.
+Decision:   300 s is the step fdbc4719 ran on every scheduled 17:00 run on record from 15 to 22 Dec (299,393 to 300,319 ms). It does not say how long the water takes to leave.
+Problem:    With this baseline the rule opens at 375 s and the safety stop closes the valve at 360 s, so it can no longer open on a normal cycle. A real slow drain needs a level signal or a stopwatch time at the present 4 min fill.
+Proof:      npm run test:drain-rules on the real rows of 17, 18 and 22 Dec. Production proof owed: the Drain rules tab after deploy.

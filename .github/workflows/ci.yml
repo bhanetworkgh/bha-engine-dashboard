@@ -315,6 +315,12 @@ jobs:
           npm run test:evidence 2>&1 | tee evidence.log
           if grep -q 'part 2 skipped' evidence.log; then echo "::error::test:evidence skipped its database half."; exit 1; fi
           grep -q 'a dry run reads the document and writes nothing' evidence.log || { echo "::error::test:evidence did not reach its database checks."; exit 1; }
+      # verify_vfarm_deploy (23 Dec 2026, LOOP-1797861489159-3ACF): CI job steps and vFarm's stats check as one evidence record.
+      - name: test:vfarm-verify (database half must run)
+        run: |
+          npm run test:vfarm-verify 2>&1 | tee vfarm-verify.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:vfarm-verify failed."; exit 1; }
+          grep -q 'verify_vfarm_deploy database half ran' vfarm-verify.log || { echo "::error::test:vfarm-verify skipped its database half."; exit 1; }
       # Media / Evidence Ingestion v1 (7 Dec 2026, Jason in C0ASMPYQLG3 1796658701.755099): the deterministic file-record set.
       - name: test:file-assets (database half must run)
         run: |
