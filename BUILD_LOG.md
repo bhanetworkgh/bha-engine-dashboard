@@ -18420,6 +18420,15 @@ Fix:        The loop state is read from its own history at the moment each proof
 Decision:   Proof that landed while Open stays uncounted even if the loop is moved later the same day, because Jason read Z4VC that way ("still Open when proof landed"). A move and its proof in one update counts. The new reading starts with log day 2026-12-22, so a rewrite of an approved 21 Dec log cannot turn it into 0% (no back-edit). The In Progress to Closed path is unchanged.
 Proof:      npm run test:p1-movement (33 checks, local Postgres 16) and test:log-precheck-p1. Production proof owed: the first real log judged after deploy.
 
+## 2026-12-23 — The loop-closure helper takes a sign-off only from Jason or Destiny (Destiny)
+
+Intent:     The end-to-end sandbox test: LOOP-1798029432451-97IZ proposed at 12:37 UTC (event 521403), answered "close 97IZ" at 12:39, closed by the helper at 12:43 (audit 20115, event 521428).
+Files:      server/src/loopClosure.ts (`SIGNER`), server/test/loop-closure.test.cjs, CLAUDE.md.
+Problem:    That test loop carried signoff_by "Claude, for this sandbox test only (not a sign-off by Destiny or Jason)", and the helper counted it as a sign-off. Any text in the field passed.
+Fix:        signoff_by counts only when it names Jason or Destiny, by Slack id or name, the rule the safety close check already uses.
+Decision:   The person's "close" reply was still needed throughout, so nothing could have closed on that field alone.
+Proof:      npm run test:loop-closure, typecheck.
+
 ## 2026-12-23 — The loop-closure helper no longer waits for a loop's own close message (Destiny)
 
 Intent:     The TLW9 replay after PR 146 (sandbox C0ATTFED35E 1798027483.495119). TLW9 is the loop Jason named as the reference, so it has to read as ready.
