@@ -18503,3 +18503,12 @@ Decision:   No new tool, so no scope or allow-list changes. An alert naming no f
 Problem:    test:vfarm-history no longer ran on main: "Class extends value undefined is not a constructor or null", payNote loading before systemFeeds had finished. It was in no CI job, so nobody saw it.
 Fix:        The test loads paySync first, as test:vfarm-presence does, and now runs in CI. test:vfarm-readings fails the same way and is left as it is.
 Proof:      npm run test:vfarm-history (10 checks, local Postgres 16), typecheck, build. Production proof owed: Genie's count against the table after deploy.
+
+## 2026-12-23 — Pilot updates: the name a buyer goes by, an honest post button, and the next email readable (Destiny)
+
+Intent:     Jason approved the three Client 2 lines (C0AFR4BH9UH 1798036569.987619) and wants the final copy to be the one in the template before any send.
+Files:      server/src/pilotStream.ts, server/src/mcp/pilotStreamTools.ts, server/src/migrations.ts (258, `engine_pilot_streams.greeting`), server/test/pilot-stream.test.cjs.
+Problem:    The email greeted a buyer by the first name on their form, not the one they go by. The button said "See our latest post" when the post named can be weeks old. Nobody could read the next email before it was drafted.
+Fix:        `schedule` takes `greeting`. The button says "See our post". `read_pilot_stream` returns `next_text`, the next email as it would be drafted now, with the name and stop link masked.
+Decision:   The form's own name is never rewritten.
+Proof:      npm run test:pilot-stream (15 checks, local Postgres 16).

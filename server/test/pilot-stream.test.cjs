@@ -135,7 +135,11 @@ const srv = http.createServer((req, res) => {
   await rejects(() => anchor({ proof_id: 'EV-1-NONE' }), 'not_allowed');
   assert.equal((await p.draft(real.buyer)).reason, 'no_anchor');
   await anchor();
+  await p.schedule(real.buyer, { greeting: 'Bea' });
+  const nx = (await p.read(real.buyer))[0].next_text;
+  assert.ok(nx.text.includes(SAFE.change) && nx.text.includes('Hi [name],') && nx.media_post_id === good && !nx.text.includes('/updates/'));
   const d1 = await p.draft(real.buyer);
+  assert.ok(d1.draft.text.includes('Hi Bea,') && d1.draft.text.includes('See our post: '));
   assert.equal(d1.reason, 'waiting', d1.message);
   assert.equal(d1.draft.media_post_id, good);
   for (const id of [rack, weekend, tagged]) assert.notEqual(d1.draft.media_post_id, id);
