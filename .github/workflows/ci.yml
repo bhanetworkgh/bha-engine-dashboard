@@ -121,6 +121,7 @@ jobs:
       - run: npm run test:genie-note-only
       - run: npm run test:nudges
       - run: npm run test:closed-loop-followups
+      - run: npm run test:loop-closure
       - run: npm run test:sop-append
       # 11 Dec 2026 (OERU): a loop closes with its why, evidence and assumptions. Pure.
       - run: npm run test:close-rationale
@@ -405,6 +406,12 @@ jobs:
               .then((r) => { const row = r.rows[0]; console.log(row); if (!row.gate || !row.evidence) process.exit(1); return c.end(); })
               .catch((e) => { console.error(e); process.exit(1); });
           "
+      # The loop-closure helper (23 Dec 2026, JQBA): proposed once, closed only on the owner's yes, through update_record.
+      - name: test:loop-closure (database half must run)
+        run: |
+          npm run test:loop-closure 2>&1 | tee loop-closure.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:loop-closure failed."; exit 1; }
+          grep -q 'loop-closure: all' loop-closure.log || { echo "::error::test:loop-closure skipped its database half."; exit 1; }
       # The MCP write connection end to end (3 Dec 2026): loops, the working-builder rule and the guards. Run in
       # CI from today, it had none.
       - name: test:mcp-write (database)
