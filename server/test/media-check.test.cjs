@@ -143,6 +143,14 @@ const asker = (first, second) => {
     assert.equal(await agentClose(), 'allowed');
     ok('a passing photo check never hides an open invoice gap, and an invoice photo is covered by the invoice check');
 
+    const ask1 = [ASKS[0]];
+    const none = await t({ loop_id: L, loop_asks: ask1, statements: [] });
+    assert.equal(none.reason, 'statements_missing');
+    assert.ok(none.files.some((f) => f.file === vid && f.says === 'The valve opens when the relay clicks'));
+    assert.equal(await mc.heldWords('F0TESTM0001'), 'The valve opens when the relay clicks');
+    assert.match((await t({ loop_id: L, loop_asks: ask1, statements: [{ file: 'F0TESTM0009', ask_id: 'a1' }] })).message, /no words of the builder's are held/);
+    ok("with no words passed, the builder's held caption is used; with no files passed, the loop's own are listed");
+
     await asset(`FA-${Date.now()}-MCX4`, 'F0TESTM0003', 'video', 'The whole wet loop from start to end', 'EV-1');
     assert.equal(await agentClose(), 'allowed');
     const ours = await run({ statements: [{ ...ST, file: 'F0TESTM0404' }] });

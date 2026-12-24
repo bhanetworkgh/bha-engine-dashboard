@@ -29,7 +29,7 @@ export const DOES_NOT_PROVE = 'It does not prove when or where the photo or vide
 
 export interface Ask { id: string; ask: string }
 /** One thing the builder says one file shows, offered for one thing the loop asked for. */
-export interface Statement { file: string; ask_id: string; says: string }
+export interface Statement { file: string; ask_id: string; says: string; words_from?: 'caller' | 'held_caption' }
 export type Verdict = 'shown' | 'not_shown' | 'contradicted' | 'unclear';
 export interface Seen { verdict: Verdict; meets_ask: boolean; because: string }
 export interface Read { model: string; seen: string; answers: Map<number, Seen> }
@@ -160,6 +160,25 @@ async function open(ref: string): Promise<({ ok: true } & ProofFile) | { ok: fal
   return { ok: true, ref, file_id: id, name: f.name, content_type: f.content_type, bytes: f.bytes, sha256: f.sha256, link: f.permalink };
 }
 
+/** What the uploader said a file shows, as the engine holds it: a file record's caption, or an evidence record's text. */
+export async function heldWords(ref: string): Promise<string | null> {
+  const r = /^EV-/.test(ref)
+    ? await query<{ says: string | null }>(`SELECT text AS says FROM engine_evidence WHERE evidence_id = $1`, [ref])
+    : await query<{ says: string | null }>(`SELECT caption AS says FROM engine_file_assets WHERE (asset_id = $1 OR source_ref = $1) AND NOT coalesce(test, false) LIMIT 1`, [ref]);
+  return clip(r.rows[0]?.says, 1500) || null;
+}
+
+/** The loop's photos and videos with the uploader's words, for a caller that named none. */
+export async function filesOn(loopId: string): Promise<{ file: string; name: string | null; says: string }[]> {
+  const r = await query<{ file: string; name: string | null; says: string }>(
+    `SELECT asset_id AS file, file_name AS name, caption AS says FROM engine_file_assets
+      WHERE $1 = ANY(loop_ids) AND NOT coalesce(test, false) AND media_kind IN ('image', 'video') AND length(trim(coalesce(caption, ''))) > 0
+      ORDER BY asset_id LIMIT 20`,
+    [loopId],
+  );
+  return r.rows;
+}
+
 /** Who owes what next, one line each. Pure. */
 export function nextSteps(outcome: Outcome, rows: AskResult[], owner: string | null): string[] {
   if (outcome === 'pass') return ['Everything the loop asked to be shown is shown. The loop can go to its close with this check id as proof.'];
@@ -189,7 +208,7 @@ export async function run(a: RunInput, ask?: Asker): Promise<Record<string, unkn
   const next = nextSteps(outcome, rows, String(loop.fields.working_builder ?? loop.fields['Assignee Slack User ID'] ?? '') || null);
   const check_id = `MC-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X')}`;
   const detail = { contract: RULE.contract, kind: 'media', check_id, outcome, next, rows, statements, files: checked.map((c) => c.file) };
-  if (!a.dry_run) await engineEvents.record({ event_type: RULE.event, subject_id: a.loop_id, lane: String(loop.fields.lane_tag ?? 'UNASSIGNED'), actor: a.actor ?? 'engine', source_ref: checked[0]?.file.link ?? refs[0], dedupe_key: check_id, detail });
+  if (!a.dry_run) await engineEvents.record({ event_type: RULE.event, subject_id: a.loop_id, lane: String(loop.fields.lane_tag ?? 'UNASSIGNED'), actor: a.actor ?? 'engine', source_ref: checked[0]?.file.link ?? refs[0] ?? a.loop_id, dedupe_key: check_id, detail });
   return { ok: true, loop_id: a.loop_id, recorded: !a.dry_run, shown: `${rows.filter((r) => r.outcome === 'pass').length} of ${rows.length}`, closes_loop: false, does_not_prove: DOES_NOT_PROVE, ...detail };
 }
 
