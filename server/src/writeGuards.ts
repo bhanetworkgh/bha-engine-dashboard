@@ -27,6 +27,7 @@
  */
 import * as documentCheck from './documentCheck';
 import * as safetyEvidence from './safetyEvidence';
+import * as ciGate from './ciGate';
 import * as infraEvidence from './infraEvidence';
 import * as proofRule from './proofRule';
 import * as sopRules from './sopRules';
@@ -320,7 +321,7 @@ export interface Check {
 
 export interface Refusal {
   ok: false;
-  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused' | 'safety_evidence_missing' | 'infra_evidence_missing';
+  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused' | 'safety_evidence_missing' | 'infra_evidence_missing' | 'ci_gate_missing';
   message: string;
   detail?: Record<string, unknown>;
   checks: Check[];
@@ -850,6 +851,13 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
       return refuse('infra_evidence_missing', infra.message ?? 'Infrastructure evidence is missing.', checks);
     }
     if (infra.applies) checks.push({ guard: 'infra_evidence', result: infra.ok ? 'pass' : 'skipped', ...(infra.message ? { note: infra.message } : {}) });
+    // SOP 081b6e04 (24 Dec 2026): a close that rests on a pull request needs CI proof, held in one place, ciGate.ts.
+    const ci = await ciGate.judgeClose(str(row.fields.loop_id) || str(row.natural_id), row.fields, fields);
+    if (!ci.ok && ci.mode === 'refuse') {
+      checks.push({ guard: 'ci_gate', result: 'fail' });
+      return refuse('ci_gate_missing', ci.message ?? 'The CI proof is missing.', checks);
+    }
+    if (ci.applies) checks.push({ guard: 'ci_gate', result: ci.ok ? 'pass' : 'skipped', ...(ci.message ? { note: ci.message } : {}) });
     const barGap = closureBarCheck(row.fields, fields);
     if (barGap) {
       checks.push({ guard: 'closure_bar', result: 'fail' });

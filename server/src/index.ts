@@ -918,7 +918,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
     }
     // edit_vfarm_lead (28 Nov 2026), the same handler, for when the connector's tool list has not picked it up.
     if (p === '/api/engine/vfarm-lead-edit') {
-      if (method !== 'POST') throw new HttpError(405, 'POST {action, lead, requester_user_id, reason, close_reason | email, dry_run}.');
+      if (method !== 'POST') throw new HttpError(405, 'POST {action, lead, requester_user_id, reason, close_reason | email | waterfall_pct+buyer_pct+source, dry_run}.');
       const body = decodeBodyB64(await readJson(req, 64 * 1024));
       const out = (await leadMoveTools.editVfarmLeadTool.handler(body as Record<string, unknown>, { access: 'write' } as never)) as { ok: boolean; reason?: string; message?: string };
       await mirror.logWrite({ endpoint, kind: 'vfarm_leads', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: typeof body.lead === 'string' ? body.lead : null, outcome: out.ok ? 'updated' : 'rejected', detail: `${String(body.action)}${out.ok ? '' : `: ${out.reason ?? 'failed'} ${out.message ?? ''}`}`.slice(0, 400), ms: Date.now() - t0 });

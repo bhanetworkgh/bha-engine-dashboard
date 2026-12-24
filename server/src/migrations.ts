@@ -6814,6 +6814,26 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `ANALYZE engine_vfarm_snapshots`,
     ],
   },
+  {
+    // 24 Dec 2026, Destiny (W7H3; Jason in C0ASMPYQLG3 1797554868.072899).
+    id: 264,
+    name: 'the produce split on a pilot buyer lead: waterfall and buyer shares, who set it and where it was agreed',
+    statements: [
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS produce_waterfall_pct numeric(5,2)`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS produce_buyer_pct numeric(5,2)`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS produce_split_at timestamptz`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS produce_split_by text`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS produce_split_reason text`,
+      `ALTER TABLE engine_vfarm_leads ADD COLUMN IF NOT EXISTS produce_split_source text`,
+      `ALTER TABLE engine_vfarm_leads DROP CONSTRAINT IF EXISTS engine_vfarm_leads_produce_split_whole`,
+      `ALTER TABLE engine_vfarm_leads ADD CONSTRAINT engine_vfarm_leads_produce_split_whole CHECK (
+         (produce_waterfall_pct IS NULL AND produce_buyer_pct IS NULL) OR
+         (produce_waterfall_pct IS NOT NULL AND produce_buyer_pct IS NOT NULL AND produce_waterfall_pct >= 0 AND produce_buyer_pct >= 0
+          AND produce_waterfall_pct + produce_buyer_pct = 100 AND produce_split_at IS NOT NULL
+          AND coalesce(produce_split_by, '') IN ('U0AEW3TBYH1', 'U0A9V97949F')
+          AND length(coalesce(produce_split_reason, '')) >= 3 AND length(coalesce(produce_split_source, '')) >= 3))`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

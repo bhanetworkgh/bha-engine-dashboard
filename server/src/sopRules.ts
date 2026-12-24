@@ -45,6 +45,20 @@ export function namesDecision(ref: unknown): boolean {
   return t.length >= 12 && (SLACK_LINK.test(t) || DECISION_LINE.test(t));
 }
 
+/** What update_record and update_records say about the argument, worded once. */
+export const DECISION_REF_HELP =
+  'Loops: the decision this change rests on. An agent changing What, Due Date, lane_tag, the assignee, working_builder, scope or Closure Bar must send it: the Slack link to Jason\'s or Destiny\'s message, or a line like "DECISION <name>: <what> (Jason)". Beside "fields" or inside it, either is read.';
+
+/**
+ * The refusal asks for "decision_ref" on the write, and Genie sent it beside `fields`, where the rule never looked, so
+ * a write naming a real decision was refused again and again (24 Dec 2026, ZKO4). Moves it to where the rule reads it.
+ * One already inside `fields` stands.
+ */
+export function liftDecisionRef(args: Record<string, unknown>, fields: Record<string, unknown>): void {
+  const ref = str(args.decision_ref).trim();
+  if (ref && !str(fields.decision_ref).trim()) fields.decision_ref = ref;
+}
+
 export interface RuleVerdict {
   applies: boolean;
   allowed: boolean;

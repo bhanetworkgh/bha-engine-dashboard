@@ -17,6 +17,7 @@
  */
 import * as engineEvents from '../engineEvents';
 import * as protectedRecords from '../protectedRecords';
+import * as sopRules from '../sopRules';
 import * as approvals from '../approvals';
 import { McpError } from './source';
 import { WRITE_TOOLS, auditClose, auditOpen } from './writeTools';
@@ -101,6 +102,7 @@ export const updateRecordsTool: ToolDefinition = {
         description: 'Exact cuts or swaps inside a text field, as on update_record. A find missing from any loop fails the preflight for that loop.',
       },
       requester_user_id: { type: 'string', description: 'Slack id of the person asking. Required.' },
+      decision_ref: { type: 'string', description: sopRules.DECISION_REF_HELP },
       reason: { type: 'string', description: 'Why, in a line, for the report and the engine event.' },
       dry_run: { type: 'boolean', description: 'Run the checks on every loop and write nothing.' },
     },
@@ -115,6 +117,8 @@ export const updateRecordsTool: ToolDefinition = {
     const change: Record<string, unknown> = {};
     for (const k of ['fields', 'append', 'replace'] as const) if (args[k] !== undefined) change[k] = args[k];
     if (!Object.keys(change).length) throw new McpError('bad_argument', 'Send fields, append or replace: the change to make on every loop.');
+    // Beside the change, not part of it: update_record reads it for the SOP 8800e110 rule.
+    if (args.decision_ref !== undefined) change.decision_ref = args.decision_ref;
     const reason = typeof args.reason === 'string' ? args.reason.trim().slice(0, 500) : '';
     const dry = args.dry_run === true;
     const runId = `MLW-${Date.now()}`;

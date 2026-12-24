@@ -18721,6 +18721,35 @@ Problem:    On the first ask Genie read the pictures and left the check as a nex
 Files:      server/src/documentRead.ts, documentCheck.ts, mcp/documentCheckTools.ts, server/test/document-check.test.cjs.
 Fix:        The read tells Genie to run the check before answering. `dry_run` is honoured and the answer says `recorded`. A total explained by rows already named is not a second fault.
 
+## 2026-12-24 — Genie's decision link is read where Genie sends it (Destiny)
+
+Intent:     Destiny asked Genie to date LOOP-1798121008289-ZKO4 and add the canopy reading (C0AFEAEHWR2 1798122932.723199). It was refused five times, the last after Destiny approved the card (GAP-1798122985987-LBAF, audit 21109).
+Files:      server/src/sopRules.ts, server/src/mcp/writeTools.ts, server/src/mcp/multiLoopTools.ts, server/test/sop-rules.test.cjs, CLAUDE.md.
+Problem:    The refusal says 'Add "decision_ref" to the write'. Genie did, with Destiny's Slack link, beside "fields" (audits 21029, 21031). The rule read it only inside "fields", so it was dropped and the write refused with the same words. Genie then posted a card with no decision on it, which could only fail.
+Fix:        update_record and update_records list decision_ref as an argument and read it beside "fields" or inside it (`sopRules.liftDecisionRef`).
+Decision:   The rule itself is unchanged: an agent still needs a Slack link or a DECISION line by Jason or Destiny. An approved card with no decision on it is still refused.
+Proof:      npm run test:sop-rules, through the tools' own handlers. ZKO4 itself was put right through the connector (audit 21113). Live proof owed: Genie's next dated loop change that names a decision.
+
+## 2026-12-24 — The P2 label and the 65/35 split are fields on the buyer's lead (Destiny)
+
+Intent:     W7H3. Jason (C0ASMPYQLG3 1797554868.072899, 19 Dec): the P2 designation and the 65/35 produce split must be on VFBUYER-WEB-1BBGLD0, not only in Slack and a loop.
+Files:      server/src/produceSplit.ts (new), migrations.ts (264), leadFlow.ts, earlyAccess.ts, mcp/leadMoveTools.ts, mcp/buyerFlowTools.ts, mcp/agentDescriptions.ts, index.ts, src/screens/VFarm/EarlyAccess.tsx, src/data/types.ts, server/test/buyer-flow.test.cjs, .github/workflows/ci.yml, docs/contracts/engine-surfaces-buyer-flow.md, CLAUDE.md.
+Problem:    The label already had a home (`pilot_flag`, migration 257) but no read showed it. The split had no field at all.
+Fix:        Two percentages on the lead, set with `edit_vfarm_lead` action `set_produce_split`, held at 100 by the code and by the table. `read_buyer_flow` and the lead page show both.
+Decision:   The existing label is reused, not a second one. The split needs a label first, and records where it was agreed.
+Decision:   It is a record, not an offer: it moves no stage, sends nothing and never opens the charge gate.
+Proof:      npm run test:buyer-flow (local Postgres). Writing it on the real lead is owed until this is live.
+
+## 2026-12-24 — One CI rule for closing loops, as code (SOP 081b6e04, Destiny)
+
+Intent:     Jason (C0BN30RU3UK 1798131707.687139): SOP 081b6e04 is the bar, its seven-step check must block at the first missing proof and name it, and there must not be two CI rulebooks. Destiny ratified it on the decision card, 17:36 UTC.
+Files:      server/src/ciGate.ts (new), infraGate.ts, writeGuards.ts, loopClosure.ts, ciStatus.ts, serviceReads.ts (`readJson`), mcp/loopClosureTools.ts, server/test/ci-gate.test.cjs (new), loop-closure.test.cjs, ci.yml, CLAUDE.md.
+Problem:    The close helper asked for CI on the PR head only, so G3VH read as blocked after it was rightly signed off. The write doors asked for no CI proof at all. GitHub reads were cut at 30,000 characters before being parsed, so a long commit or a commit with several runs read as "no runs".
+Fix:        The seven steps in ciGate.ts, used by the helper and by every door that closes a loop. GitHub is read whole. Containment is GitHub's compare on page 2, because the full compare of bc7a435 and 02ddd54 answers 422.
+Decision:   The 23 Dec exception for a run named in a ruling is removed: 6I43 passes on the rule itself. A PR that changed only documents passes, because the SOP is about code being live (8DJV closed on a plan). An evidence record needs a date, a device and the exact VERSION; a unit test report is not a deploy record. Where a PR changed two components and one is shown running, it passes and the other is named.
+Decision:   A close waits on GitHub, so the search stops at 15 commits or 20 seconds and says so. CI_CLOSE_GUARD=warn is the rollback.
+Proof:      npm run test:ci-gate (local Postgres 16), and the real rule run on eight real loops (ten pull requests) before merge: G3VH blocks until its 0.4.9 record is named and then passes; 6I43, GBR8, TLW9, HJG7, 8DJV, V0UG and 7J5W pass. Live proof owed after deploy.
+
 ## 2026-12-24 — A typed APPROVE GAP-... is recorded, not acted on (Destiny)
 
 Intent:     Jason asked on 19 Dec (C0ASMPYQLG3 1797703057.243389) for a text approval of a Genie card with labelled fields. It was specified and never built. LOOP-1797623981983-3H8B, gate BG-1798133291569-XFLO.
