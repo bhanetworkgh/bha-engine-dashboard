@@ -18610,6 +18610,15 @@ Decision:   A change too long to show whole gets no card at all.
 Decision:   Failed and Not yet on a gate card need no why: they allow nothing.
 Proof:      test:pilot-stream (23), test:approvals (21), test:vfarm-gate-auto (10), test:governance-why (7), test:genie-approval-contract-db. Production click owed.
 
+## 2026-12-24 — A Render setting change on a protected service needs a why (Destiny)
+
+Intent:     Jason, C0AD3PM603T 1798075914.384179: GAP-1798074876254-5OH2 turned on bha-cst's STOP and START replies on a bare Approve. LOOP-1797623981983-3H8B.
+Files:      server/src/governanceWhy.ts, approvalDoctrine.ts, genieApprovals tests, CLAUDE.md.
+Problem:    PR 159 reads pilot, consent and pricing words from the call. This call holds only a service id and a setting name, so nothing matched and it would still have gone through after that merge. Its ask also named the loop only as "PY34", so a why would have been filed on no loop.
+Fix:        `update_environment_variables` is held by service id. A short code in the ask resolves to the one loop that ends in it; a code two loops share resolves to neither.
+Decision:   A settings call whose service cannot be read is held. Logs, media and the feed reader are not on the list: their settings switch no consent, pricing or gate.
+Proof:      test:governance-why (8) and test:genie-approval-contract-db, both on that card's own call. A real card is owed.
+
 ## 2026-12-24 — The same ask reworded within minutes is one nudge (Destiny)
 
 Intent:     Genie messaged Kavin and Jegan three times each about LOOP-1797971773688-XE9Z in 13 minutes. Stop the repeats.

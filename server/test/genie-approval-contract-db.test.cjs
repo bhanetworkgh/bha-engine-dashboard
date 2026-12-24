@@ -45,7 +45,7 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   const { reopenGenieApproval } = D('mcp/approvalTools.js');
   const W = 'DW-1000000000001-TEST';
   const RATIONALE = 'North Star dimension: engine leverage.\nProblem: improvements depend on manual review.';
-  await query(`DELETE FROM engine_genie_approvals WHERE id LIKE 'GAP-1000000000%'`);
+  await query(`DELETE FROM engine_genie_approvals WHERE id LIKE 'GAP-1000000000%' OR (tool = 'update_environment_variables' AND thread_ts = '1.9')`);
   await query(`DELETE FROM engine_events WHERE subject_id LIKE 'GAP-1000000000%'`);
   await query(`DELETE FROM engine_decision_watches WHERE watch_id = $1`, [W]);
   await query(`INSERT INTO engine_decision_watches (watch_id, decision, owner_user_id, channel_id, thread_ts, created_by, ns_refs) VALUES ($1, 'a test decision', $2, 'C0TEST0001', '1.1', $2, $3)`, [W, DESTINY, RATIONALE]);
@@ -122,6 +122,26 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.equal(ev[1].detail.reapplied, true);
   assert.deepEqual([h.status, h.approval_status, h.decided_by, h.rationale, h.rationale_source, h.approval_decided_event.id, h.earlier_decisions.length], ['done', 'approved', DESTINY, RATIONALE, W, Number(ev[1].id), 1]);
   ok('the read-back shows approval_status, decided_by, the event id, the rationale and the earlier decision');
+
+  // Jason, 24 Dec 2026 (C0AD3PM603T 1798075914.384179): GAP-1798074876254-5OH2's own call, through the real request route.
+  const L = 'LOOP-1000000000001-QZ94';
+  await query(`DELETE FROM engine_loops WHERE natural_id = $1`, [L]);
+  await query(`INSERT INTO engine_loops (natural_id, builder_id, source, fields, first_seen_at, updated_at) VALUES ($1, 'destiny', 'engine', $2::jsonb, now(), now())`, [L, JSON.stringify({ loop_id: L, What: 'STOP and START replies', Status: 'In Progress' })]);
+  const env = await ga.request({ server: 'render', tool: 'update_environment_variables', args: { deploy: true, envVars: [{ key: 'CST_SMS_KEYWORD_REPLIES', value: 'service' }], serviceId: 'srv-db8hepqvcj2c73adpus0' }, summary: 'render: update_environment_variables', goal: 'Both QZ94 dates stand, turn it on', channel_id: 'C0TEST0001', thread_ts: '1.9', requester: JASON });
+  assert.equal(env.ok, true, JSON.stringify(env));
+  assert.equal(env.requires_why, true);
+  assert.match(env.held_because, /live setting on bha-cst/);
+  assert.equal((await ga.decide({ id: env.id, decider: JASON, decision: 'approve' })).reason, 'why_required');
+  assert.equal((await row(env.id)).status, 'pending');
+  const yes = await ga.decide({ id: env.id, decider: JASON, decision: 'approve', why: 'North Star: customer safety\nProblem: Our side owns the replies while Twilio is off\nAlternative rejected: waiting leaves STOP unanswered for Pilot 1\nPieces: 1\nLanes: CST\nUsed in: every text line we run' });
+  assert.equal(yes.ok, true, JSON.stringify(yes));
+  const filed = await ga.finish({ id: env.id, ok: true, result: 'Environment variables updated' });
+  assert.deepEqual(filed.why_filed_on, [L]);
+  const logLine = (await query(`SELECT fields->'decision_log' AS l FROM engine_loops WHERE natural_id = $1`, [L])).rows[0].l;
+  assert.match(JSON.stringify(logLine), /Our side owns the replies while Twilio is off/);
+  ok('a Render setting change on bha-cst refuses a bare Approve, and its why lands on the loop the ask names by its short code');
+  await query(`DELETE FROM engine_genie_approvals WHERE id = $1`, [env.id]);
+  await query(`DELETE FROM engine_loops WHERE natural_id = $1`, [L]);
 
   // The migration's own backfill, on rows as they stood before it.
   await query(`UPDATE engine_genie_approvals SET approval_status = NULL WHERE id = ANY($1)`, [[A, B, C]]);

@@ -40,6 +40,20 @@ export function loopsFor(d: Pick<Decision, 'tool' | 'args' | 'target'>, words = 
   return [];
 }
 
+/** Loops named the short way people write them ("PY34"), read only when no full id is there. Other records' ids are not loops. Pure. */
+export function shortCodes(words: string): string[] {
+  const rest = words.replace(/\b[A-Z][A-Z0-9]*-\d{6,}-[A-Z0-9]{4}\b/g, ' ');
+  return [...new Set(rest.match(/\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4}\b/g) ?? [])].slice(0, 20);
+}
+
+/** The loops those short codes name. A code two loops share names neither. */
+async function loopsByShortCode(words: string): Promise<string[]> {
+  const codes = shortCodes(words);
+  if (!codes.length) return [];
+  const r = await query<{ id: string }>(`SELECT min(natural_id) AS id FROM engine_loops WHERE natural_id LIKE 'LOOP-%' AND right(natural_id, 4) = ANY($1) GROUP BY right(natural_id, 4) HAVING count(DISTINCT natural_id) = 1`, [codes]);
+  return r.rows.map((x) => x.id).slice(0, 3);
+}
+
 /** One line of the loop's log. Pure. */
 export function lineFor(d: Decision, at: Date): string {
   const one = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -52,7 +66,15 @@ export async function file(d: Decision, words = ''): Promise<{ filed_on: string[
   const problems: string[] = [];
   const line = lineFor(d, new Date());
   const [engineWrite, earlyAccess, { appendTo }] = await Promise.all([import('./engineWrite'), import('./earlyAccess'), import('./mcp/writeTools')]);
-  for (const id of loopsFor(d, words)) {
+  let ids = loopsFor(d, words);
+  if (!ids.length) {
+    try {
+      ids = await loopsByShortCode(words);
+    } catch (e) {
+      problems.push(`loop lookup: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  for (const id of ids) {
     try {
       const row = (await query<{ id: string; fields: Record<string, unknown> }>(`SELECT id::text AS id, fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1`, [id])).rows[0];
       if (!row) continue;
@@ -64,6 +86,7 @@ export async function file(d: Decision, words = ''): Promise<{ filed_on: string[
       problems.push(`${id}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  if (!filed.length && !problems.length && /update_environment_variables$/.test(d.tool)) problems.push('the ask names no loop, so the why is on the approval and its event only');
   if (d.tool === 'move_buyer_to_form_2' && d.target) {
     try {
       const lead = (await query<{ id: string }>(`SELECT id::text AS id FROM engine_vfarm_leads WHERE form_a->>'buyer_intake_id' = $1`, [d.target])).rows[0];

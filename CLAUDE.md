@@ -1457,6 +1457,9 @@ Jason's approval in C0AFR4BH9UH `1797967748.754029`, spec BHARAG `03417d33`, LOO
   passing a vFarm gate check or Stage 1. Cards show every word (`approvals.pieces`; over 12,000 characters no card is posted).
   After the action the why goes on its loop's `decision_log` with the engine's own constraints, and one `approval_why_recorded`
   event. Pilot touches file on ZTDV. The P1 email gate refuses a card approved with no why.
+  **A Render setting change is held too** (24 Dec 2026, Jason in C0AD3PM603T 1798075914.384179): `update_environment_variables` on
+  a service in `governanceWhy.PROTECTED_SERVICES` (bha-cst, the dashboard, Genie, bhanetwork-site), or on one the call does not
+  name. A new live service goes on that list. An ask that names its loop by its last four ("PY34") files on that loop.
 - **The one consent request** (23 Dec 2026, Jason in C0AFR4BH9UH 1798061920.754429, SOP 3255c0a9): `server/src/pilotConsentRequest.ts`,
   `pilot_stream` action `request_consent` (a preview unless `source` is `POST CARD <buyer_intake_id>`), migration 261. The one email a P1 buyer may get before their yes. The
   gate reads `card_type: CONSENT_REQUEST` from the approval card, never from the sender, and lifts the yes for that card only: the
