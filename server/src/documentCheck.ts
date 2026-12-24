@@ -191,7 +191,9 @@ export function settleAll(claims: ClaimResult[], bom: BomRow[], expectedTotal: n
     for (const c of claims) if (!bom.some((b) => clean(b.row) === clean(c.claim.bom_row))) problems.push(`${c.claim.part} names parts-list row "${c.claim.bom_row ?? 'none'}", which is not on the list`);
   } else problems.push('no parts list was given, so nothing maps a claim to a parts-list row');
   const total = claims.reduce((n, c) => n + c.claim.amount, 0);
-  if (expectedTotal !== null && !near(total, expectedTotal)) problems.push(`the claims add up to ${money(total)}, not ${money(expectedTotal)}`);
+  // The whole list's total is often given: rows already named as having no invoice are not a second fault.
+  const unclaimed = rows.filter((r) => r.claimed === 0).reduce((n, r) => n + r.amount, 0);
+  if (expectedTotal !== null && !near(total, expectedTotal) && !near(total + unclaimed, expectedTotal)) problems.push(`the claims add up to ${money(total)}, not ${money(expectedTotal)}`);
   return { outcome: worst([...claims.map((c) => c.outcome), ...rows.map((r) => r.outcome), ...(problems.length ? (['gaps'] as const) : [])]), rows, problems };
 }
 
@@ -243,6 +245,8 @@ export interface RunInput extends Omit<CheckInput, 'bytes' | 'content_type' | 'n
   file_id: string;
   bom_source: string | null;
   actor: string | null;
+  /** Check without putting the result on record. */
+  dry_run?: boolean;
 }
 
 /** Fetch the Slack file, check it, and put the result on record as one event. */
@@ -261,10 +265,10 @@ export async function run(a: RunInput, ask?: Asker): Promise<Record<string, unkn
     rows: r.rows, claims: r.claims, problems: r.problems, pages_not_read: r.pages_not_read,
     bom_source: a.bom_source, pictures: r.pictures, second_read: r.second_read,
   };
-  await engineEvents.record({ event_type: RULE.event, subject_id: a.loop_id, lane: String(loop.fields.lane_tag ?? 'UNASSIGNED'), actor: a.actor ?? 'engine', source_ref: f.permalink ?? a.file_id, dedupe_key: check_id, detail });
+  if (!a.dry_run) await engineEvents.record({ event_type: RULE.event, subject_id: a.loop_id, lane: String(loop.fields.lane_tag ?? 'UNASSIGNED'), actor: a.actor ?? 'engine', source_ref: f.permalink ?? a.file_id, dedupe_key: check_id, detail });
   return {
     // What a reader needs first: an agent may see only the start of a long answer.
-    ok: true, loop_id: a.loop_id,
+    ok: true, loop_id: a.loop_id, recorded: !a.dry_run,
     rows_backed: `${r.rows.filter((x) => x.outcome === 'pass').length} of ${r.rows.length}`,
     closes_loop: false, does_not_prove: DOES_NOT_PROVE,
     ...detail,

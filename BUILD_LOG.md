@@ -18696,3 +18696,11 @@ Decision:   While the newest check on a loop is not a pass, an agent's close is 
 Decision:   No new service and no new dependency. The evidence store never saves a model's read as a record's text: a caption is still a person's.
 Not done:   Pictures inside a Word file are counted, not read. Fax (CCITT), JBIG2, JPEG 2000 and LZW pictures are named with the fix, not read. The parts list is passed in by the caller: this server's Google login cannot open Jegan's sheet.
 Proof:      npm run test:document-check (11, synthetic files, no model). The reader run by hand on Jegan's two real PDFs: 9 pages and 6 pages, all text, 4 and 5 photos found. Production proof on W7JF's invoices owed.
+
+## 2026-12-24 — The document check on Jegan's real invoices, and three things it showed (Destiny)
+
+Intent:     Prove ERC2 in production on W7JF's invoices (F0CV7TVA1FV), through Genie.
+Proof:      Genie read all 9 pages and 4 photos and ran the check: DC-1798125868958-MAU4, event 542964, 15:24 UTC. Rows 1 to 4 backed (8,647.04), rows 5 and 6 (1,320.42) a named gap for Jegan: no Mahalakshmi invoice is in the file.
+Problem:    On the first ask Genie read the pictures and left the check as a next step. It passed `dry_run`, which the tool ignored, then said nothing was recorded when it was. Given the whole list's total, the check named the same two missing rows a third time as a wrong total.
+Files:      server/src/documentRead.ts, documentCheck.ts, mcp/documentCheckTools.ts, server/test/document-check.test.cjs.
+Fix:        The read tells Genie to run the check before answering. `dry_run` is honoured and the answer says `recorded`. A total explained by rows already named is not a second fault.
