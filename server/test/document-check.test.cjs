@@ -179,6 +179,8 @@ const change = (i, x) => CLAIMS.map((c, k) => (k === i ? { ...c, ...x } : c));
   assert.deepEqual(row.rows.map((r) => r.outcome), ['pass', 'pass', 'pass', 'gaps']);
   assert.deepEqual(check.nextSteps(row, 'U0TEST'), ['<@U0TEST>: row 5, no invoice is claimed for row 5 (Plumbing, 1156.4)']);
   assert.equal((await run({ bom_rows: [] })).outcome, 'gaps');
+  // The whole list's total given with a row already named as a gap is not a second fault.
+  assert.deepEqual((await run({ bom_rows: row.rows, expected_total: 6322.44 })).problems, []);
   assert.match((await run({ expected_total: 6000 })).problems.join(), /add up to 5166\.04, not 6000/);
   const twice = await run({ claims: [...CLAIMS, { ...CLAIMS[2], bom_row: '4' }], bom_rows: [...BOM, { row: '4', item: 'Pump 2', amount: 885 }], expected_total: null });
   assert.match(twice.problems.join(), /sold 1 and the claims use 2/);
@@ -219,6 +221,9 @@ const change = (i, x) => CLAIMS.map((c, k) => (k === i ? { ...c, ...x } : c));
   assert.equal(await check.closeGap('LOOP-1'), null);
   const first = await check.run(input, asker());
   assert.deepEqual([first.ok, first.outcome, first.rows_backed, first.closes_loop], [true, 'gaps', '3 of 4', false]);
+  assert.equal(first.recorded, true);
+  assert.equal((await check.run({ ...input, dry_run: true }, asker())).recorded, false);
+  assert.equal(events.length, 1);
   assert.equal(events[0].file.sha256, 'abc');
   assert.equal(events[0].claims[0].read.line.rate, 405);
   assert.match(await check.closeGap('LOOP-1'), /reads gaps, not pass.*row 5/);
