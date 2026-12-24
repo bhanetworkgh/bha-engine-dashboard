@@ -18729,3 +18729,13 @@ Problem:    The refusal says 'Add "decision_ref" to the write'. Genie did, with 
 Fix:        update_record and update_records list decision_ref as an argument and read it beside "fields" or inside it (`sopRules.liftDecisionRef`).
 Decision:   The rule itself is unchanged: an agent still needs a Slack link or a DECISION line by Jason or Destiny. An approved card with no decision on it is still refused.
 Proof:      npm run test:sop-rules, through the tools' own handlers. ZKO4 itself was put right through the connector (audit 21113). Live proof owed: Genie's next dated loop change that names a decision.
+
+## 2026-12-24 — The P2 label and the 65/35 split are fields on the buyer's lead (Destiny)
+
+Intent:     W7H3. Jason (C0ASMPYQLG3 1797554868.072899, 19 Dec): the P2 designation and the 65/35 produce split must be on VFBUYER-WEB-1BBGLD0, not only in Slack and a loop.
+Files:      server/src/produceSplit.ts (new), migrations.ts (264), leadFlow.ts, earlyAccess.ts, mcp/leadMoveTools.ts, mcp/buyerFlowTools.ts, mcp/agentDescriptions.ts, index.ts, src/screens/VFarm/EarlyAccess.tsx, src/data/types.ts, server/test/buyer-flow.test.cjs, .github/workflows/ci.yml, docs/contracts/engine-surfaces-buyer-flow.md, CLAUDE.md.
+Problem:    The label already had a home (`pilot_flag`, migration 257) but no read showed it. The split had no field at all.
+Fix:        Two percentages on the lead, set with `edit_vfarm_lead` action `set_produce_split`, held at 100 by the code and by the table. `read_buyer_flow` and the lead page show both.
+Decision:   The existing label is reused, not a second one. The split needs a label first, and records where it was agreed.
+Decision:   It is a record, not an offer: it moves no stage, sends nothing and never opens the charge gate.
+Proof:      npm run test:buyer-flow (local Postgres). Writing it on the real lead is owed until this is live.
