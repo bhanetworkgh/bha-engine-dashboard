@@ -3206,6 +3206,9 @@ export interface VfarmLead {
   source_surface: string;
   source_page: string | null;
   source_campaign: string | null;
+  /** The pilot label (P1, P2, EARLY_BUYER) and how produce revenue is shared, both set by Jason or Destiny (24 Dec 2026). */
+  pilot_flag: string | null;
+  produce_split: { waterfall_pct: number; buyer_pct: number; set_at: string; set_by: string; reason: string; source: string } | null;
   page_contract_version: string | null;
   mechanics_contract_version: string | null;
   claim_state: string | null;

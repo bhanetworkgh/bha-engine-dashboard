@@ -18721,6 +18721,16 @@ Problem:    On the first ask Genie read the pictures and left the check as a nex
 Files:      server/src/documentRead.ts, documentCheck.ts, mcp/documentCheckTools.ts, server/test/document-check.test.cjs.
 Fix:        The read tells Genie to run the check before answering. `dry_run` is honoured and the answer says `recorded`. A total explained by rows already named is not a second fault.
 
+## 2026-12-24 — The P2 label and the 65/35 split are fields on the buyer's lead (Destiny)
+
+Intent:     W7H3. Jason (C0ASMPYQLG3 1797554868.072899, 19 Dec): the P2 designation and the 65/35 produce split must be on VFBUYER-WEB-1BBGLD0, not only in Slack and a loop.
+Files:      server/src/produceSplit.ts (new), migrations.ts (264), leadFlow.ts, earlyAccess.ts, mcp/leadMoveTools.ts, mcp/buyerFlowTools.ts, mcp/agentDescriptions.ts, index.ts, src/screens/VFarm/EarlyAccess.tsx, src/data/types.ts, server/test/buyer-flow.test.cjs, .github/workflows/ci.yml, docs/contracts/engine-surfaces-buyer-flow.md, CLAUDE.md.
+Problem:    The label already had a home (`pilot_flag`, migration 257) but no read showed it. The split had no field at all.
+Fix:        Two percentages on the lead, set with `edit_vfarm_lead` action `set_produce_split`, held at 100 by the code and by the table. `read_buyer_flow` and the lead page show both.
+Decision:   The existing label is reused, not a second one. The split needs a label first, and records where it was agreed.
+Decision:   It is a record, not an offer: it moves no stage, sends nothing and never opens the charge gate.
+Proof:      npm run test:buyer-flow (local Postgres). Writing it on the real lead is owed until this is live.
+
 ## 2026-12-24 — One CI rule for closing loops, as code (SOP 081b6e04, Destiny)
 
 Intent:     Jason (C0BN30RU3UK 1798131707.687139): SOP 081b6e04 is the bar, its seven-step check must block at the first missing proof and name it, and there must not be two CI rulebooks. Destiny ratified it on the decision card, 17:36 UTC.
