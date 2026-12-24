@@ -256,17 +256,17 @@ export async function run(a: RunInput, ask?: Asker): Promise<Record<string, unkn
   const next = nextSteps(r, owner);
   const check_id = `DC-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X')}`;
   const detail = {
-    contract: RULE.contract, check_id, outcome: r.outcome,
+    contract: RULE.contract, check_id, outcome: r.outcome, next,
     file: { file_id: a.file_id, name: f.name, sha256: f.sha256, permalink: f.permalink },
-    rows: r.rows, claims: r.claims, problems: r.problems, pages_not_read: r.pages_not_read, next,
+    rows: r.rows, claims: r.claims, problems: r.problems, pages_not_read: r.pages_not_read,
     bom_source: a.bom_source, pictures: r.pictures, second_read: r.second_read,
   };
   await engineEvents.record({ event_type: RULE.event, subject_id: a.loop_id, lane: String(loop.fields.lane_tag ?? 'UNASSIGNED'), actor: a.actor ?? 'engine', source_ref: f.permalink ?? a.file_id, dedupe_key: check_id, detail });
   return {
     // What a reader needs first: an agent may see only the start of a long answer.
-    ok: true, outcome: r.outcome, check_id, loop_id: a.loop_id,
+    ok: true, loop_id: a.loop_id,
     rows_backed: `${r.rows.filter((x) => x.outcome === 'pass').length} of ${r.rows.length}`,
-    next, closes_loop: false, does_not_prove: DOES_NOT_PROVE,
+    closes_loop: false, does_not_prove: DOES_NOT_PROVE,
     ...detail,
   };
 }
