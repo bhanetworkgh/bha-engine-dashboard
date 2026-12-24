@@ -18674,3 +18674,12 @@ Problem:    "[p1-nudge-flow] pass failed: timeout exceeded when trying to connec
 Fix:        `timers.every` gives each timer its own place inside its period, spaced by the golden ratio, at most 5 minutes late. All 57 background intervals use it.
 Decision:   The pool size and its 10 second limit are left alone. A longer wait would hold page requests behind the same queue.
 Proof:      npm run test:timer-spread: 55 timers due together, at most 8 start in any 5 seconds. Production proof owed: an hour with none of these errors, and a P1 nudge flow pass on record.
+
+## 2026-12-24 — No P1 chasing on Christmas Day (Destiny)
+
+Intent:     The first huddle offers went to Jegan (10:50 UTC) and Kavin (12:41 UTC) today. With no answer in a day, the engine would tell Jason on 25 Dec.
+Files:      server/src/p1NudgeFlow.ts (`RULE.off_days`), server/test/p1-nudge-flow.test.cjs, CLAUDE.md.
+Problem:    The rule skipped weekends and nothing else.
+Fix:        A day on `off_days` counts like a weekend: no post that day, no need-by set on it, and an answer time that ends on it moves to the next working day.
+Decision:   Destiny, 24 Dec: pause 25 Dec only. Any other day is a new line in the list.
+Proof:      npm run test:p1-nudge-flow (local Postgres 16). Live proof owed: no P1 nudge pass that posts on 25 Dec.
