@@ -6,7 +6,15 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
-require.cache[require.resolve(path.join(DIST, 'server/src/pg.js'))] = { exports: { query: async () => ({ rows: [] }), withTransaction: async (fn) => fn({ query: async () => ({ rows: [] }) }) } };
+// One loop is held; every other read finds nothing. Enough for update_record's own handler to run dry.
+const HELD = { id: '7', natural_id: 'LOOP-1797029647059-AAAA', airtable_record_id: null, builder_id: 'destiny', table_id: null, created_time: null, source: 'engine', updated_at: new Date().toISOString(), fields: { loop_id: 'LOOP-1797029647059-AAAA', Status: 'Open', 'Due Date': '2026-12-20', lane_tag: 'GENIE', 'Assignee Slack User ID': 'U0AEW3TBYH1', What: 'Measure the airflow', 'Raised By': 'Jason Bays' } };
+const stubQuery = async (sql) => {
+  if (/information_schema/.test(sql)) return { rows: ['id', 'natural_id', 'airtable_record_id', 'builder_id', 'table_id'].map((column_name) => ({ column_name, table_name: 'engine_loops' })) };
+  if (/INSERT INTO engine_mcp_writes/.test(sql)) return { rows: [{ id: 1 }] };
+  if (/FROM engine_loops\b/.test(sql)) return { rows: [{ ...HELD, total: '1' }] };
+  return { rows: [] };
+};
+require.cache[require.resolve(path.join(DIST, 'server/src/pg.js'))] = { exports: { query: stubQuery, withTransaction: async (fn) => fn({ query: stubQuery }), afterCommit: () => {}, tx: async (fn) => fn({ query: stubQuery }) } };
 const sop = require(path.join(DIST, 'server/src/sopRules.js'));
 const guards = require(path.join(DIST, 'server/src/writeGuards.js'));
 
@@ -64,6 +72,41 @@ ok('notes, status moves and a write that changes nothing governed are never aske
   assert.equal(plan.ok, true); assert.equal(plan.sop_rule, undefined);
   ok('planUpdate leaves a person alone');
 
+  // --- 24 Dec 2026: decision_ref sent beside "fields", the way the refusal reads (ZKO4, audits 21029 and 21031) ---
+  let f = { 'Due Date': '2026-12-28' };
+  sop.liftDecisionRef({ decision_ref: LINK }, f);
+  assert.equal(f.decision_ref, LINK);
+  f = { decision_ref: LINK };
+  sop.liftDecisionRef({ decision_ref: 'something else' }, f);
+  assert.equal(f.decision_ref, LINK);
+  f = {};
+  sop.liftDecisionRef({ decision_ref: '  ' }, f);
+  assert.deepEqual(f, {});
+  ok('a decision_ref beside "fields" is read; one inside stands; an empty one adds nothing');
+
+  const { WRITE_TOOLS } = require(path.join(DIST, 'server/src/mcp/writeTools.js'));
+  const { updateRecordsTool } = require(path.join(DIST, 'server/src/mcp/multiLoopTools.js'));
+  const upd = WRITE_TOOLS.find((t) => t.name === 'update_record');
+  const deps = { access: 'write', agent: 'genie', startedAt: '', dispatch: async () => ({ status: 404, body: null }) };
+  const base = { kind: 'loops', natural_id: HELD.natural_id, fields: { 'Due Date': '2026-12-28' }, requester_user_id: 'U0AEW3TBYH1', dry_run: true };
+  let r = await upd.handler(base, deps);
+  assert.equal(r.reason, 'sop_rule_refused');
+  r = await upd.handler({ ...base, decision_ref: 'because I said so' }, deps);
+  assert.equal(r.reason, 'sop_rule_refused');
+  ok('update_record still refuses Genie with no decision, or with text that is not one');
+  r = await upd.handler({ ...base, decision_ref: LINK }, deps);
+  assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.would_merge['Last Decision Ref'], LINK); assert.equal(r.would_merge['Due Date'], '2026-12-28');
+  assert.equal('decision_ref' in r.would_merge, false);
+  r = await upd.handler({ ...base, fields: { ...base.fields, decision_ref: LINK } }, deps);
+  assert.equal(r.ok, true);
+  ok('update_record lets Genie through with the decision beside "fields" or inside it, and records it');
+  for (const t of [upd, updateRecordsTool]) assert.ok(t.inputSchema.properties.decision_ref, `${t.name} lists decision_ref`);
+  const multi = { natural_ids: [HELD.natural_id], fields: base.fields, requester_user_id: base.requester_user_id, dry_run: true };
+  r = await updateRecordsTool.handler(multi, deps);
+  assert.equal(r.ok, false);
+  r = await updateRecordsTool.handler({ ...multi, decision_ref: LINK }, deps);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  ok('update_records passes the decision to every loop');
 
   // --- 16 Dec 2026: WFJO relay rule and LK9C Builder Access rule ---
   const DIR = 'Please close out LOOP-1797197147091-NV64 and send me the proof.';

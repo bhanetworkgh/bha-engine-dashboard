@@ -18721,6 +18721,15 @@ Problem:    On the first ask Genie read the pictures and left the check as a nex
 Files:      server/src/documentRead.ts, documentCheck.ts, mcp/documentCheckTools.ts, server/test/document-check.test.cjs.
 Fix:        The read tells Genie to run the check before answering. `dry_run` is honoured and the answer says `recorded`. A total explained by rows already named is not a second fault.
 
+## 2026-12-24 — Genie's decision link is read where Genie sends it (Destiny)
+
+Intent:     Destiny asked Genie to date LOOP-1798121008289-ZKO4 and add the canopy reading (C0AFEAEHWR2 1798122932.723199). It was refused five times, the last after Destiny approved the card (GAP-1798122985987-LBAF, audit 21109).
+Files:      server/src/sopRules.ts, server/src/mcp/writeTools.ts, server/src/mcp/multiLoopTools.ts, server/test/sop-rules.test.cjs, CLAUDE.md.
+Problem:    The refusal says 'Add "decision_ref" to the write'. Genie did, with Destiny's Slack link, beside "fields" (audits 21029, 21031). The rule read it only inside "fields", so it was dropped and the write refused with the same words. Genie then posted a card with no decision on it, which could only fail.
+Fix:        update_record and update_records list decision_ref as an argument and read it beside "fields" or inside it (`sopRules.liftDecisionRef`).
+Decision:   The rule itself is unchanged: an agent still needs a Slack link or a DECISION line by Jason or Destiny. An approved card with no decision on it is still refused.
+Proof:      npm run test:sop-rules, through the tools' own handlers. ZKO4 itself was put right through the connector (audit 21113). Live proof owed: Genie's next dated loop change that names a decision.
+
 ## 2026-12-24 — The P2 label and the 65/35 split are fields on the buyer's lead (Destiny)
 
 Intent:     W7H3. Jason (C0ASMPYQLG3 1797554868.072899, 19 Dec): the P2 designation and the 65/35 produce split must be on VFBUYER-WEB-1BBGLD0, not only in Slack and a loop.
