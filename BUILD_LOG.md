@@ -18589,3 +18589,12 @@ Intent:     LOOP-1798055378398-GZ9J. Four published workflows send buyer emails 
 Fix:        Ask The P1 Gate, Read Gate Answer, Gate Allows? before Gmail. Anything but a clear yes stops the email.
 Restore:    bVq6EF3sjn0xtOOg ec23f19c-f829-43d2-87f6-ff71377be054; htd65Aw7lpgDbt2e d4c8c9b8-f480-434e-9c84-abe188d0735a; iEwbsBPrapYacJNy 23e7dff1-10b7-4346-ba9a-d0c3b0b5716e; xxME1VLRkPdlLpaV 01fe0f65-2564-49c5-9616-fe6793e166fb.
 Proof:      EV-1798059178621-7TJD: five attempts blocked in production on a team test lead, one approved email sent.
+
+## 2026-12-23 — Asking for a consent request previews unless told to post (Destiny)
+
+Intent:     LOOP-1798055378398-GZ9J. Make a dropped argument harmless.
+Problem:    A `preview: true` call for Client 2 went through a connector holding the older tool schema, which dropped the new argument. The card for Client 2 was posted (APR-1798068433788-4TNF) before the team test was logged. Only Jason can approve it and nothing was sent.
+Fix:        `request_consent` previews unless `source` is exactly `POST CARD <buyer_intake_id>`, a field every schema already has.
+Decision:   An action that posts or sends must fail safe when an argument is missing: the default is the harmless one.
+Proof:      npm run test:pilot-stream (22 checks).
+Also:       `withdraw_consent_request`. Destiny could not deny that card, because only Jason decides on a real buyer. Withdrawing clears the request, so the card can send nothing and either of them can deny it.

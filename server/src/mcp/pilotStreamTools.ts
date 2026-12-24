@@ -25,12 +25,12 @@ export const readPilotStreamTool: ToolDefinition = {
   },
 };
 
-const ACTIONS = ['set_flag', 'clear_flag', 'updates_link', 'request_consent', 'record_consent', 'add_anchor', 'retire_anchor', 'draft', 'skip', 'record_reply', 'schedule', 'run_sweep', 'gate_attempt'] as const;
+const ACTIONS = ['set_flag', 'clear_flag', 'updates_link', 'request_consent', 'withdraw_consent_request', 'record_consent', 'add_anchor', 'retire_anchor', 'draft', 'skip', 'record_reply', 'schedule', 'run_sweep', 'gate_attempt'] as const;
 
 export const pilotStreamTool: ToolDefinition = {
   name: 'pilot_stream',
   description:
-    'Run the Pilot Resonance Stream (progress updates to pilot and early vFarm buyers). Jason or Destiny only; it never sends an email itself. Actions: set_flag (flag P1, P2 or EARLY_BUYER, reason, first_due; test_run true only for a team test lead) puts the flag on the lead and enrols it once Form 2 is in; clear_flag; updates_link (the buyer\'s own page, where they say yes or stop: a person sends it to them); request_consent makes the one email that asks a buyer for their yes and posts its CONSENT_REQUEST card (Jason approves it for a real buyer; once per buyer; preview true returns the exact words and stores nothing; intro replaces the two opening paragraphs; reason only after a failed one, saying the Sent folder was checked); record_consent (state granted or stopped, source: how they said it and where it can be seen); add_anchor (change, why, next, loop_id, proof_id as an EV- record, source, optional media_post_id) puts one true line on record; retire_anchor (anchor_id, reason); draft (make the next draft now and post its approval card); skip (reason); record_reply (touch_id, at); schedule (next_due, stage, or greeting: the name the buyer goes by, where it is not the first name on their form); run_sweep (one pass of the timer now); gate_attempt (attempt: unapproved, no_address, no_stop_link, edited_text, other_email, consent_no_card, consent_no_address or consent_no_stop_link) tries to send past the P1 email gate on a team test lead, for proof: each must be blocked and logged. Audited on engine_mcp_writes.',
+    'Run the Pilot Resonance Stream (progress updates to pilot and early vFarm buyers). Jason or Destiny only; it never sends an email itself. Actions: set_flag (flag P1, P2 or EARLY_BUYER, reason, first_due; test_run true only for a team test lead) puts the flag on the lead and enrols it once Form 2 is in; clear_flag; updates_link (the buyer\'s own page, where they say yes or stop: a person sends it to them); request_consent makes the one email that asks a buyer for their yes and posts its CONSENT_REQUEST card (Jason approves it for a real buyer; once per buyer; without source exactly "POST CARD <buyer_intake_id>" it only returns the exact words and stores nothing; intro replaces the two opening paragraphs; reason only after a failed one, saying the Sent folder was checked); withdraw_consent_request (reason) takes back one nobody has decided, so its card can send nothing; record_consent (state granted or stopped, source: how they said it and where it can be seen); add_anchor (change, why, next, loop_id, proof_id as an EV- record, source, optional media_post_id) puts one true line on record; retire_anchor (anchor_id, reason); draft (make the next draft now and post its approval card); skip (reason); record_reply (touch_id, at); schedule (next_due, stage, or greeting: the name the buyer goes by, where it is not the first name on their form); run_sweep (one pass of the timer now); gate_attempt (attempt: unapproved, no_address, no_stop_link, edited_text, other_email, consent_no_card, consent_no_address or consent_no_stop_link) tries to send past the P1 email gate on a team test lead, for proof: each must be blocked and logged. Audited on engine_mcp_writes.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -86,7 +86,11 @@ export const pilotStreamTool: ToolDefinition = {
         if (!(await pilot.streamFor(buyer))) return refuse('not_enrolled', `${buyer} is not in the stream.`);
         out = { link: pilot.linkFor(pilot.tokenFor(buyer)), note: 'The buyer\'s own page. A person sends it to them; nothing was sent.' };
       } else if (a === 'request_consent') {
-        const r = await consentRequest.request(buyer, { intro: str(args.intro), reason: str(args.reason), preview: args.preview === true });
+        const r = await consentRequest.request(buyer, { intro: str(args.intro), reason: str(args.reason), preview: args.preview === true || str(args.source) !== `POST CARD ${buyer}` });
+        if (!r.ok) return refuse(r.reason, r.message);
+        out = { ...r };
+      } else if (a === 'withdraw_consent_request') {
+        const r = await consentRequest.withdraw(buyer, str(args.reason), by);
         if (!r.ok) return refuse(r.reason, r.message);
         out = { ...r };
       } else if (a === 'record_consent') {
