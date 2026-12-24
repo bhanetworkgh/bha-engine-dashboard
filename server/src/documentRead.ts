@@ -205,7 +205,7 @@ export async function readDocument(bytes: Buffer, content_type: string, name: st
       typed_text: typed.ok,
       pictures_read: reads.map((r) => ({ page: r.page, model: r.model, ...(r.unclear.length ? { unclear: r.unclear } : {}) })),
       ...(failures.length ? { pages_not_read: failures } : {}),
-      picture_note: `${CANDIDATE} To check a builder's figures against these pictures, run check_document_evidence.`,
+      picture_note: `${CANDIDATE} If this file is a builder's invoice or receipt proof, run check_document_evidence now, before you answer: reading the pictures is not the check, and it is never left as a next step.`,
     },
   };
 }

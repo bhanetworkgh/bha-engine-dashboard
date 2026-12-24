@@ -18712,3 +18712,11 @@ Intent:     The refusal test LOOP-1797623981983-3H8B has owed since 19 Dec for t
 Files:      server/test/genie-approval-contract-db.test.cjs. No code changed.
 Proof:      test:genie-approval-contract-db (13). A bare Approve, a one-line yes and a why with a part missing are refused and record nothing; all parts filled in is recorded once, exactly as typed.
 Left:       Approving by a typed "APPROVE GAP-..." message was never built, so there is nothing yet to test.
+
+## 2026-12-24 — The document check on Jegan's real invoices, and three things it showed (Destiny)
+
+Intent:     Prove ERC2 in production on W7JF's invoices (F0CV7TVA1FV), through Genie.
+Proof:      Genie read all 9 pages and 4 photos and ran the check: DC-1798125868958-MAU4, event 542964, 15:24 UTC. Rows 1 to 4 backed (8,647.04), rows 5 and 6 (1,320.42) a named gap for Jegan: no Mahalakshmi invoice is in the file.
+Problem:    On the first ask Genie read the pictures and left the check as a next step. It passed `dry_run`, which the tool ignored, then said nothing was recorded when it was. Given the whole list's total, the check named the same two missing rows a third time as a wrong total.
+Files:      server/src/documentRead.ts, documentCheck.ts, mcp/documentCheckTools.ts, server/test/document-check.test.cjs.
+Fix:        The read tells Genie to run the check before answering. `dry_run` is honoured and the answer says `recorded`. A total explained by rows already named is not a second fault.

@@ -16,7 +16,7 @@ const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.fi
 
 export const checkDocumentEvidence: ToolDefinition = {
   name: 'check_document_evidence',
-  description: `Check a builder's invoice or receipt proof against a parts list: does each figure they typed match the invoice picture itself, and does each parts-list row add up? Use it whenever a loop's proof is a PDF or photo of invoices. First read the file (read_slack_file, or slack_file_read) and the parts list, then pass every figure the builder claims, exactly as they typed it: never fill a claim in from the picture's own text, or the check compares the picture with itself. The invoice pictures are read here by a model shown only the picture; the rules then decide in code, and a second model reads again before anything fails. Outcomes: pass (every claim and row backed); gaps (each named in next with who owes it); unreadable (the page and the fix, for the builder); not_checked (our reader or access failed: tell nobody to send the file again, it is ours to fix). Answer with the outcome, rows_backed, the check_id and the lines of next, as given. It closes no loop, and a loop whose newest check is not pass cannot be closed by an agent. ${check.DOES_NOT_PROVE} Every run is one ${check.RULE.event} event on the loop.`,
+  description: `Check a builder's invoice or receipt proof against a parts list: does each figure they typed match the invoice picture itself, and does each parts-list row add up? Use it whenever a loop's proof is a PDF or photo of invoices. First read the file (read_slack_file, or slack_file_read) and the parts list, then pass every figure the builder claims, exactly as they typed it: never fill a claim in from the picture's own text, or the check compares the picture with itself. The invoice pictures are read here by a model shown only the picture; the rules then decide in code, and a second model reads again before anything fails. Outcomes: pass (every claim and row backed); gaps (each named in next with who owes it); unreadable (the page and the fix, for the builder); not_checked (our reader or access failed: tell nobody to send the file again, it is ours to fix). Answer with the outcome, rows_backed, the check_id and the lines of next, as given. It closes no loop, and a loop whose newest check is not pass cannot be closed by an agent. ${check.DOES_NOT_PROVE} Every run is one ${check.RULE.event} event on the loop (recorded: true), and changes no loop; leave dry_run out unless asked not to record it.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -47,6 +47,7 @@ export const checkDocumentEvidence: ToolDefinition = {
       },
       bom_source: { type: 'string', description: 'Link to the parts list the rows came from.' },
       expected_total: { type: 'number', description: 'The total the builder states for these claims, if they state one.' },
+      dry_run: { type: 'boolean', description: 'Check without recording the result. The check id is then not on record.' },
       requester_user_id: { type: 'string', description: 'Slack id of who asked.' },
     },
     required: ['loop_id', 'file_id', 'claims', 'bom_rows'],
@@ -68,7 +69,7 @@ export const checkDocumentEvidence: ToolDefinition = {
       if (!row || !item || amount === null) return bad(`Parts-list row ${i + 1} needs a row, an item and an amount.`);
       bom_rows.push({ row, item, amount });
     }
-    return check.run({ loop_id: String(args.loop_id ?? '').trim(), file_id: String(args.file_id ?? '').trim(), claims, bom_rows, bom_source: text(args.bom_source), expected_total: num(args.expected_total), actor: text(args.requester_user_id) });
+    return check.run({ loop_id: String(args.loop_id ?? '').trim(), file_id: String(args.file_id ?? '').trim(), claims, bom_rows, bom_source: text(args.bom_source), expected_total: num(args.expected_total), actor: text(args.requester_user_id), dry_run: args.dry_run === true });
   },
 };
 
