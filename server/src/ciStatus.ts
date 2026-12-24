@@ -31,10 +31,6 @@ export function judge(sha: string, runs: Run[]): { verdict: Verdict; says: strin
   return { verdict: 'green', says: `CI is green on ${short}: ${list.map((r) => `${r.name} success (run ${r.id})`).join('; ')}.`, runs: out };
 }
 
-const parse = (v: unknown): Record<string, unknown> | null => {
-  try { return JSON.parse(String(v)) as Record<string, unknown>; } catch { return null; }
-};
-
 /** Read one repository's CI for a pull request (its current head) or a commit SHA. */
 export async function read(input: { repo: string; pr?: number; sha?: string }, fetcher?: sr.Fetcher): Promise<Record<string, unknown>> {
   const repo = String(input.repo ?? '').trim();
@@ -43,20 +39,22 @@ export async function read(input: { repo: string; pr?: number; sha?: string }, f
   let sha = String(input.sha ?? '').trim();
   let pr: Record<string, unknown> | null = null;
   if (input.pr) {
-    const p = await sr.read('github', `${base}/pulls/${Number(input.pr)}`, {}, { fetcher });
+    const p = await sr.readJson('github', `${base}/pulls/${Number(input.pr)}`, {}, fetcher);
     if (!p.ok) return { ...p, step: 'pull request' };
-    pr = parse(p.text);
+    pr = p.body as Record<string, unknown>;
     sha = String(((pr?.head as Record<string, unknown>) ?? {}).sha ?? '');
   }
   if (sha && !/^[0-9a-f]{40}$/i.test(sha)) {
-    const c = await sr.read('github', `${base}/commits/${sha}`, {}, { fetcher });
+    // Page 2 leaves out the changed files, which can be very long.
+    const c = await sr.readJson('github', `${base}/commits/${sha}`, { page: '2', per_page: '1' }, fetcher);
     if (!c.ok) return { ...c, step: 'commit' };
-    sha = String(parse(c.text)?.sha ?? '');
+    sha = String((c.body as Record<string, unknown>).sha ?? '');
   }
   if (!/^[0-9a-f]{40}$/i.test(sha)) return { ok: false, reason: 'no_sha', message: 'Give pr (a pull request number) or sha (a commit, short or full).' };
-  const r = await sr.read('github', `${base}/actions/runs`, { head_sha: sha, per_page: '100' }, { fetcher });
+  // Read whole: a commit with several runs is past the 30,000 characters a cut read returns.
+  const r = await sr.readJson('github', `${base}/actions/runs`, { head_sha: sha, per_page: '100' }, fetcher);
   if (!r.ok) return { ...r, step: 'actions runs', note: 'A 403 or 404 here is the read key, not CI: say CI could not be read, never that it is red.' };
-  const body = parse(r.text) ?? {};
+  const body = r.body as Record<string, unknown>;
   const j = judge(sha, (body.workflow_runs as Run[]) ?? []);
   return {
     ok: true,
