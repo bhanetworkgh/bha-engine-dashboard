@@ -18,6 +18,7 @@
 import { query } from './pg';
 import * as chargeGate from './chargeGate';
 import { ADMIN_IDS } from './writeGuards';
+import { STAGE1_HISTORY_LOOPS, STAGE1_LOOPS, namesLoop } from './stage1Run';
 
 export const BOARD_KEY = 'BOARD_PROD_INCOME_VFARM_CST';
 export const QUESTION = 'Ready for first paid Stage-1 greens vFarm pilot with CST + Monitoring Twin';
@@ -60,18 +61,15 @@ export const OWNER_VIEWS = [
   { key: 'jason', label: 'Jason', owners: ['Jason'] },
 ] as const;
 /**
- * STAGE1_PASSED needs a real passed Stage 1 record naming each of these loops (Jason, 22 Nov). The production rack is
- * PKU3 from 24 Dec 2026 (Jason, C0ASMPYQLG3 1795448143.976959): the 28-day run that counts is governed from PKU3, day 0
- * 28 Dec 2026, and the November run under H9KF is history only.
+ * STAGE1_PASSED needs a real passed Stage 1 record on PKU3 and nothing else (Jason, 24 Dec 2026, C0ASMPYQLG3
+ * 1798140618.240659; until then L4WA's own record was needed too). The rule lives in stage1Run.ts.
  */
-export const STAGE1_LOOPS = ['LOOP-1798115749370-PKU3', 'LOOP-1791587880697-L4WA'] as const;
-/** Loops that once held a rack's Stage 1 run. A record naming one is shown as history and never counts, passed or not. */
-export const STAGE1_HISTORY_LOOPS = ['LOOP-1794856525804-H9KF'] as const;
+export { STAGE1_LOOPS, STAGE1_HISTORY_LOOPS };
 /**
  * The Stage 1 anchor (Jason, 5 Dec 2026, C0ASMPYQLG3 1796393685.084539; repointed in the gate's reason at his ask of
  * 12 Dec, C0ASMPYQLG3 1797007208.883139 reply 1797036069.669849): TU4O v1 is the canonical Stage 1 spec, and a
- * record filed before it is locked (WC6T) is history. The reason names the anchor first; whether the gate is true is
- * unchanged: a real passed record for each rack loop above.
+ * record filed before it is locked (WC6T) is history. The reason names the anchor first; the gate is true only on a
+ * real passed record on the run above.
  */
 export const STAGE1_ANCHOR = 'LOOP-1791428275782-TU4O';
 /** CHARGE_GATE_OPEN also needs one live end-to-end payment above the $1 team tests (amount in cents). */
@@ -151,8 +149,7 @@ export function decide(gates: Blocker[], items: Blocker[]): { ready: boolean; wh
 /** STAGE1_PASSED, from the Stage 1 records alone. Pure. */
 export function stage1Passed(records: { object_id: string; status: string; loop_ref: string | null }[]): { passed: boolean; per_loop: { loop_id: string; record: string | null; state: string }[] } {
   const per_loop = STAGE1_LOOPS.map((loop) => {
-    const suffix = loop.slice(-4);
-    const mine = records.filter((r) => r.loop_ref && (r.loop_ref === loop || r.loop_ref.endsWith(suffix)));
+    const mine = records.filter((r) => namesLoop(r.loop_ref, loop));
     const passed = mine.find((r) => r.status === 'passed');
     return { loop_id: loop, record: passed?.object_id ?? mine[0]?.object_id ?? null, state: passed ? 'passed' : mine[0] ? mine[0].status : 'no real Stage 1 record names this loop' };
   });
@@ -160,8 +157,8 @@ export function stage1Passed(records: { object_id: string; status: string; loop_
 }
 
 /**
- * STAGE1_PASSED's reason, anchored on TU4O v1. Records whose loop_ref names TU4O are under the anchor; then where each
- * rack loop that counts stands; then the records on a loop that no longer counts, named as history. Pure.
+ * STAGE1_PASSED's reason, anchored on TU4O v1. Records whose loop_ref names TU4O are under the anchor; then where the
+ * run that counts stands; then the records on a loop that no longer counts, named as history. Pure.
  */
 export function stage1Reason(
   anchor: { status: string | null; due: string | null } | null,
@@ -175,8 +172,8 @@ export function stage1Reason(
     : `Anchor TU4O v1 (${STAGE1_ANCHOR}, could not be read)`;
   const filed = under.length ? under.map((r) => `${r.object_id} ${r.status}`).join(', ') : 'no Stage 1 record filed under it yet';
   const racks = per_loop.map((x) => `${x.loop_id.slice(-4)}: ${x.record ? `${x.record} ${x.state}` : x.state}`).join('; ');
-  const old = STAGE1_HISTORY_LOOPS.flatMap((loop) => records.filter((r) => r.loop_ref && (r.loop_ref === loop || r.loop_ref.endsWith(loop.slice(-4)))).map((r) => `${loop.slice(-4)}: ${r.object_id} ${r.status}`));
-  return `${head}: ${filed}. Racks that count: ${racks}.${old.length ? ` History, not counted: ${old.join('; ')}.` : ''}`;
+  const old = STAGE1_HISTORY_LOOPS.flatMap((loop) => records.filter((r) => namesLoop(r.loop_ref, loop)).map((r) => `${loop.slice(-4)}: ${r.object_id} ${r.status}`));
+  return `${head}: ${filed}. The run that counts: ${racks}.${old.length ? ` History, not counted: ${old.join('; ')}.` : ''}`;
 }
 
 /** The two gates (26 Nov 2026, Jason in C0ASMPYQLG3 1795696380.626199: a gate with no owner and no date is a fault). */
@@ -227,11 +224,11 @@ async function gates(today: string): Promise<{ list: Blocker[]; errors: string[]
       `SELECT fields->>'Status' AS status, fields->>'Due Date' AS due FROM engine_loops WHERE natural_id = $1 ORDER BY id DESC LIMIT 1`,
       [STAGE1_ANCHOR],
     ).catch(() => ({ rows: [] as { status: string | null; due: string | null }[] }))).rows[0] ?? null;
-    list.push(gateRow('STAGE1_PASSED', 'Anchored on TU4O v1: a real Stage 1 record has passed for both PKU3 (production rack, day 0 28 Dec 2026) and L4WA (Kavin\'s rack)', !s.passed, s.passed ? 'true' : 'false',
+    list.push(gateRow('STAGE1_PASSED', 'Anchored on TU4O v1: the 28-day Stage 1 run on PKU3 (VFARM-CAB-001, day 0 28 Dec 2026) has passed 4 of 4', !s.passed, s.passed ? 'true' : 'false',
       stage1Reason(a, recs, s.per_loop), 'VFARM_HARDWARE', vfarmPage, today, sets.STAGE1_PASSED));
   } catch (e) {
     errors.push(`STAGE1_PASSED: ${(e as Error).message}`);
-    list.push(gateRow('STAGE1_PASSED', 'A real Stage 1 record has passed for both PKU3 and L4WA', true, 'unread', 'Could not be read, so it counts as false.', 'VFARM_HARDWARE', null, today, sets.STAGE1_PASSED));
+    list.push(gateRow('STAGE1_PASSED', 'The Stage 1 run on PKU3 has passed 4 of 4', true, 'unread', 'Could not be read, so it counts as false.', 'VFARM_HARDWARE', null, today, sets.STAGE1_PASSED));
   }
   try {
     const cg = await chargeGate.status();
@@ -410,7 +407,7 @@ export async function read(now = new Date()) {
     },
     cst,
     read_errors: [...g.errors, ...(cstError ? [`CST summary: ${cstError}`] : [])],
-    rule: 'Ready is Yes only when STAGE1_PASSED (a real passed Stage 1 record for both PKU3 and L4WA) and CHARGE_GATE_OPEN (Jason\'s offer_approved and a green acceptance pass recorded, and one live end-to-end payment above the $1 team tests) are both true, read from the records and never set by hand, and every item marked BLOCKS_PILOT_1 is closed. QUALITY_OF_LIFE items never hold it at No. An item with no label counts as blocking; an item that cannot be read counts as open.',
+    rule: 'Ready is Yes only when STAGE1_PASSED (a real Stage 1 record on PKU3 passed with 4 of 4, the one run that counts) and CHARGE_GATE_OPEN (Jason\'s offer_approved and a green acceptance pass recorded, and one live end-to-end payment above the $1 team tests) are both true, read from the records and never set by hand, and every item marked BLOCKS_PILOT_1 is closed. QUALITY_OF_LIFE items never hold it at No. An item with no label counts as blocking; an item that cannot be read counts as open.',
     page: PAGE,
     read_at: now.toISOString(),
   };

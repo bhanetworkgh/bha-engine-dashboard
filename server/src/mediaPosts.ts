@@ -31,6 +31,7 @@ import * as n8n from './n8n';
 import * as slack from './slack';
 import * as p1 from './mediaP1Claims';
 import * as friction from './friction';
+import { countsForStage1 } from './stage1Run';
 import { formatOf, tagText, untaggedLinks, addressesInCaption, linkOptsFor, TAG_IN_TEXT, type Format } from './mediaLinks';
 
 export const SCHEMA = 'media.post.v1';
@@ -322,8 +323,9 @@ export async function targetGate(): Promise<TargetGate> {
       return { passed: status === 'Closed', detail: status ? `${STAGE_GATE_LOOP} is ${status}` : `${STAGE_GATE_LOOP} is not held` };
     }),
     await check('stage1_record', async () => {
-      const r = await query<{ object_id: string }>(`SELECT object_id FROM engine_vfarm_gates WHERE kind = 'stage1' AND status = 'passed' AND is_fixture IS NOT TRUE ORDER BY updated_at DESC LIMIT 1`);
-      return { passed: r.rows.length > 0, detail: r.rows[0] ? `Stage 1 record ${r.rows[0].object_id} passed` : 'no real Stage 1 record has passed' };
+      const r = await query<{ object_id: string; loop_ref: string | null }>(`SELECT object_id, fields->>'loop_ref' AS loop_ref FROM engine_vfarm_gates WHERE kind = 'stage1' AND status = 'passed' AND is_fixture IS NOT TRUE ORDER BY updated_at DESC`);
+      const hit = r.rows.find((x) => countsForStage1(x.loop_ref));
+      return { passed: !!hit, detail: hit ? `Stage 1 record ${hit.object_id} passed` : 'no real Stage 1 record has passed on the run that counts (PKU3)' };
     }),
     await check('cabinet_log', async () => {
       const r = await query<{ evidence_id: string }>(`SELECT evidence_id FROM engine_evidence WHERE gate = $1 AND test = false ORDER BY saved_at DESC LIMIT 1`, [TARGET_PROOF_GATE]);
@@ -348,8 +350,9 @@ export async function farmStateGate(): Promise<TargetGate> {
   };
   const checks = [
     await check('stage1_record', async () => {
-      const r = await query<{ object_id: string }>(`SELECT object_id FROM engine_vfarm_gates WHERE kind = 'stage1' AND status = 'passed' AND is_fixture IS NOT TRUE ORDER BY updated_at DESC LIMIT 1`);
-      return { passed: r.rows.length > 0, detail: r.rows[0] ? `Stage 1 record ${r.rows[0].object_id} passed` : 'no real Stage 1 record has passed' };
+      const r = await query<{ object_id: string; loop_ref: string | null }>(`SELECT object_id, fields->>'loop_ref' AS loop_ref FROM engine_vfarm_gates WHERE kind = 'stage1' AND status = 'passed' AND is_fixture IS NOT TRUE ORDER BY updated_at DESC`);
+      const hit = r.rows.find((x) => countsForStage1(x.loop_ref));
+      return { passed: !!hit, detail: hit ? `Stage 1 record ${hit.object_id} passed` : 'no real Stage 1 record has passed on the run that counts (PKU3)' };
     }),
     await check('twin_live_device', async () => {
       const r = await query<{ n: string }>(

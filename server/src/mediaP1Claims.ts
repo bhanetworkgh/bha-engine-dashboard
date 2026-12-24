@@ -16,6 +16,7 @@
  * Everything here is pure except `readSnapshot`, so both rules are tested without a database or a network.
  */
 import { query } from './pg';
+import { countsForStage1 } from './stage1Run';
 
 const CHECKS = ['canopy_climate_check', 'root_zone_moisture_check', 'airflow_velocity_check', 'early_disease_detection_check'] as const;
 const WORDS: Record<string, number> = { zero: 0, no: 0, none: 0, one: 1, two: 2, three: 3, four: 4 };
@@ -33,7 +34,7 @@ export interface BoardRecord {
 export interface BoardSnapshot {
   read_at: string;
   total_checks: number;
-  /** The most checks any one real Stage 1 record has passed. The claim "N of four cleared" is read against this. */
+  /** The most checks a real Stage 1 record on the run that counts has passed. The claim "N of four cleared" is read against this. */
   best_passed: number;
   stage1_passed: boolean;
   records: BoardRecord[];
@@ -64,7 +65,8 @@ export async function readSnapshot(): Promise<BoardSnapshot | null> {
     const r = await query<{ object_id: string; status: string; fields: Record<string, unknown> }>(
       `SELECT object_id, status, fields FROM engine_vfarm_gates WHERE kind = 'stage1' AND is_fixture IS NOT TRUE ORDER BY created_at, id`,
     );
-    return snapshotFrom(r.rows);
+    // One run counts (Jason, 24 Dec 2026): a duplicate or old record never makes the count or the pass.
+    return snapshotFrom(r.rows.filter((x) => countsForStage1(typeof x.fields?.loop_ref === 'string' ? x.fields.loop_ref : null)));
   } catch (e) {
     console.error(`[media-p1] board not read: ${e instanceof Error ? e.message : String(e)}`);
     return null;

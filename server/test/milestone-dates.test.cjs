@@ -101,7 +101,7 @@ if (!HAS_DB) {
 
     const noProof = await run('create_milestone', { name: 'STAGE1_PASSED test gate', type: 'pilot_gate', gate_id: 'STAGE1_PASSED', owner: JEGAN, target_date: s1.proposed_date, linked_loops: [PKU3], requester_user_id: DESTINY });
     assert.equal(noProof.reason, 'proof_condition_required');
-    const made = await run('create_milestone', { name: 'STAGE1_PASSED test gate', type: 'pilot_gate', gate_id: 'STAGE1_PASSED', owner: JEGAN, target_date: s1.proposed_date, linked_loops: [PKU3], proof_condition: 'a real Stage 1 record passed for both PKU3 and L4WA', requester_user_id: DESTINY });
+    const made = await run('create_milestone', { name: 'STAGE1_PASSED test gate', type: 'pilot_gate', gate_id: 'STAGE1_PASSED', owner: JEGAN, target_date: s1.proposed_date, linked_loops: [PKU3], proof_condition: 'a real Stage 1 record passed on PKU3', requester_user_id: DESTINY });
     assert.equal(made.ok, true, JSON.stringify(made));
     const ms = made.milestone.milestone_id;
     r = await run('create_record', { kind: 'loops', fields: { ...fields, milestone_id: ms }, requester_user_id: DESTINY });
