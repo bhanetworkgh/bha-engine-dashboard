@@ -18647,3 +18647,13 @@ Fix:        An open nudge to the same person on a shared loop, sent in the last 
 Decision:   Not every second nudge on a loop: people get genuinely different asks on one loop minutes apart, so the wording decides. 0.55 was set on real pairs.
 Decision:   Jason moved the need-by in the second round, so a moved need-by still reaches the person, on the same record.
 Proof:      npm run test:nudge-repeat (the six real sends replayed on a local Postgres). Production proof owed.
+
+## 2026-12-24 — The database stops reading every log to find a few (Destiny)
+
+Intent:     Media Twin's Daily Report failed at least 18 times today and Read Metrics missed its 10:00 Lagos read. Find out whether it is billing and stop it.
+Files:      server/src/migrations.ts (262, 263), modelUsage.ts, monitoringTwin.ts, server/test/sweep-indexes.test.cjs (new), ci.yml, package.json.
+Problem:    Not billing. `GET /api/engine/media-posts` took 18 to 23 s at :00 and :30 against a 20 s limit in n8n. Its own query averages about 0.5 s; it waits on the database. pg_stat_statements since 10 Dec: 1.98 million seconds of query time in 1.24 million seconds, on 0.1 CPU. The timers re-read every log, snapshot or run to find a few rows.
+Fix:        Ten indexes, each written as its query writes the predicate. The model-usage pass looks 2,000 runs back each minute and at everything once an hour. The newest snapshot of each kind is one lookup, not a read of all 28,725.
+Decision:   No plan upgrade, no timer slowed down, nothing removed.
+Left:       The Supervisor's text search over whole logs, the readings GROUP BY and the execution counts still read a lot.
+Proof:      npm run test:sweep-indexes (local Postgres 16): every query uses its index and finds the rows a full read finds. How much load this removes in production is not measured yet.

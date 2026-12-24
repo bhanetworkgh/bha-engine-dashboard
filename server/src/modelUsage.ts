@@ -61,6 +61,21 @@ export async function storeUsage(key: string, at: string, workflow: string, node
  *  object takes several times its JSON's size. */
 const MAX_SCAN_BYTES = 15_000_000;
 
+/** How far behind the newest scanned run a minute's pass looks (24 Dec 2026, Destiny). Reading every run since 3 Nov each
+ *  minute was the heaviest query on the database, 9 s a call, to find a few new rows. */
+export const RECENT_RUNS = 2000;
+const SCAN_BATCH = 40;
+/** A run that finished late, or was synced late, can sit further back, so the whole range is still read this often. */
+const WHOLE_SCAN_MS = 3_600_000;
+let lastWholeScan = 0;
+
+/** The finished runs not scanned yet, oldest first: all of them, or only those near the newest scanned run. Pure. */
+export const pendingSql = (whole: boolean): string => `SELECT e.execution_id FROM engine_execution_runs e
+      LEFT JOIN engine_model_usage_scans s ON s.execution_id=e.execution_id
+      WHERE e.id_epoch=0 AND e.status IN ('success','error','crashed','canceled') AND e.started_at >= '2026-11-03T00:00:00Z'
+        ${whole ? '' : `AND e.execution_id > (SELECT coalesce(max(execution_id), 0) - ${RECENT_RUNS} FROM engine_model_usage_scans)`}
+        AND s.execution_id IS NULL ORDER BY e.execution_id ASC LIMIT ${SCAN_BATCH}`;
+
 let busy = false;
 let lastError: string | null = null;
 let lastScan: string | null = null;
@@ -69,10 +84,9 @@ export async function collectUsage(): Promise<void> {
   busy = true;
   try {
     const cutovers = await query<{ at: string; detail: Obj }>("SELECT at::text, detail FROM engine_events WHERE event_type='provider_migration_cutover' ORDER BY at");
-    const pending = await query<{ execution_id: string }>(`SELECT e.execution_id FROM engine_execution_runs e
-      LEFT JOIN engine_model_usage_scans s ON s.execution_id=e.execution_id
-      WHERE e.id_epoch=0 AND e.status IN ('success','error','crashed','canceled') AND e.started_at >= '2026-11-03T00:00:00Z'
-        AND s.execution_id IS NULL ORDER BY e.execution_id ASC LIMIT 40`);
+    const whole = Date.now() - lastWholeScan >= WHOLE_SCAN_MS;
+    const pending = await query<{ execution_id: string }>(pendingSql(whole));
+    if (whole && pending.rows.length < SCAN_BATCH) lastWholeScan = Date.now(); // a backlog keeps the whole read on until it is cleared
     for (const row of pending.rows) {
       // Bounded read (2026-11-22): a run larger than MAX_SCAN_BYTES is recorded as scanned and not
       // available, so it is never fetched again, instead of being parsed whole and killing the process.
