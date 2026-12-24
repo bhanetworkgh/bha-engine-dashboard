@@ -200,7 +200,15 @@ if (!hasDb) {
   await engineWrite.patchRecord('loops', String(row.id), { Status: 'Open' }, { endpoint: 'test', method: 'PATCH', key_label: 'test', t0: Date.now() });
   thread = [];
   await m.propose(LOOP, 'test', { out });
+  // The check is a model and can change its mind; the same record asked twice keeps its answer (6I43, 24 Dec 2026).
   meaning = { ok: false, owed: ['the report was withdrawn'] };
+  const same = await m.check(LOOP, out);
+  assert.equal(same.ready, true);
+  assert.ok(same.notes.some((x) => /nothing has changed since/.test(x)));
+  await engineWrite.patchRecord('loops', String(row.id), { 'Next Step': 'the report was withdrawn' }, { endpoint: 'test', method: 'PATCH', key_label: 'test', t0: Date.now() });
+  assert.equal((await m.check(LOOP, out)).ready, false);
+  ok('a loop already put to its owner stays ready while nothing on it changes, and is checked afresh after any write');
+
   thread = [{ ts: '1799000070.000100', user: JASON, text: 'close TLW9' }];
   const r = await m.readAnswers(out);
   assert.deepEqual(r.failed, [LOOP]);

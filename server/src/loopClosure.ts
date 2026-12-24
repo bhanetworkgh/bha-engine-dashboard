@@ -293,6 +293,23 @@ async function watchFacts(loopId: string, cited: string[]): Promise<WatchFact[]>
   return r.rows.map((w) => ({ id: w.watch_id, open: w.status === 'watching' || w.status === 'escalated', own: w.record_id === loopId, decision: w.decision }));
 }
 
+/**
+ * True when this very record already passed the finished-work check: its proposal is still waiting on the owner, the
+ * proof is the same and the loop has not been written since. The check is a model, so asked twice it can answer twice
+ * (6I43 read ready on 23 Dec 2026 and not ready the next morning with nothing changed), and the owner's yes would then
+ * be refused over nothing. Any write to the loop, or any change in its proof, is asked afresh.
+ */
+async function passedAsItStands(loopId: string, hash: string): Promise<boolean> {
+  const r = await query(
+    `SELECT 1 FROM engine_events e
+      WHERE e.event_type = 'loop_close_proposed' AND e.subject_id = $1 AND e.detail->>'state' IN ('open', 'closing') AND e.detail->>'hash' = $2
+        AND (SELECT max(l.updated_at::timestamptz) FROM engine_loops l WHERE l.natural_id = $1) <= coalesce((e.detail->>'loop_version')::timestamptz, e.at)
+      LIMIT 1`,
+    [loopId, hash],
+  );
+  return r.rows.length > 0;
+}
+
 export interface Result {
   ok: true;
   loop_id: string;
@@ -305,6 +322,8 @@ export interface Result {
   close: Draft | null;
   notes: string[];
   hash: string;
+  /** When the loop was last written, as this check read it. */
+  loop_version: string;
   says: string;
 }
 
@@ -343,7 +362,11 @@ export async function check(loopId: string, out: Outside = live): Promise<Result
     if (!plan.ok) missing.push(`the close rules would refuse it (${plan.reason}): ${plan.message}`);
     else for (const c of plan.checks) if (c.note) notes.push(`${c.guard}: ${c.note}`);
   }
-  if (!missing.length) missing.push(...(await out.meaning(fields, v)).owed);
+  const hash = proofHash(loopId, v);
+  if (!missing.length) {
+    if (!closed && (await passedAsItStands(loopId, hash))) notes.push('the finished-work check passed on this same record when its close was put to the owner, and nothing has changed since');
+    else missing.push(...(await out.meaning(fields, v)).owed);
+  }
   const ready = missing.length === 0;
   return {
     ok: true,
@@ -356,7 +379,8 @@ export async function check(loopId: string, out: Outside = live): Promise<Result
     proof: { evidence: v.evs.map((e) => `${e.id} (${e.proof_type})`), pull_requests: v.prs.map((p) => `https://github.com/bhanetworkgh/${p.repo}/pull/${p.number}`), ci_runs: v.prs.flatMap((p) => p.runs), sign_off: v.sign_off ? `${v.sign_off.by}: ${clip(v.sign_off.text, 300)}` : null },
     close: ready ? close : null,
     notes,
-    hash: proofHash(loopId, v),
+    hash,
+    loop_version: str(row.updated_at),
     says: closed
       ? ready ? `${loopId} is already Closed, and its record meets every exit criterion.` : `${loopId} is already Closed. Read against the criteria, its record lacks: ${missing.join('; ')}.`
       : ready ? `${loopId} meets its exit criteria. It is not closed: its owner, Jason or Destiny says so first.` : `${loopId} is not ready to close. Missing: ${missing.join('; ')}.`,
@@ -433,7 +457,7 @@ export async function propose(loopId: string, actor: string, o: { dry?: boolean;
   if (o.dry) return { ok: true, posted: false, reason: 'dry_run', message: text, check: r };
   const key = `lcp:${loopId}:${r.hash}`;
   // Claimed before the post, so the timer and a person never both ask; given back when the post is refused.
-  const claim = await engineEvents.record({ event_type: 'loop_close_proposed', subject_id: loopId, lane: str(f.lane_tag) || 'GENIE', actor, dedupe_key: key, detail: { state: 'posting', hash: r.hash, owner: r.owner, proof: r.proof } });
+  const claim = await engineEvents.record({ event_type: 'loop_close_proposed', subject_id: loopId, lane: str(f.lane_tag) || 'GENIE', actor, dedupe_key: key, detail: { state: 'posting', hash: r.hash, loop_version: r.loop_version, owner: r.owner, proof: r.proof } });
   if (!claim.recorded) {
     const held = (await query<{ detail: Obj }>(`SELECT detail FROM engine_events WHERE dedupe_key = $1`, [key])).rows[0]?.detail ?? {};
     return { ok: true, posted: false, reason: 'already_proposed', message: `This proof was already put to the owner (${str(held.state)}).`, link: str(held.link), check: r };
