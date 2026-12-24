@@ -1059,7 +1059,7 @@ export async function afterSnapshot() {
 
 /** Once a minute, so a farm whose snapshots stop is noticed without waiting for one. */
 export function startWatching() {
-  setInterval(() => {
+  timers.every(() => {
     timers.beat('monitoring twin');
     if (running) return;
     running = true;

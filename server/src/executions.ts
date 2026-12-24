@@ -428,7 +428,7 @@ export function startPolling(): void {
   // After each pass, see whether the plan's quota has crossed an alert line
   // (2026-09-26). Its own throttle keeps that to one real check every few
   // minutes; a failed check is logged and never stops the poll.
-  timer = setInterval(
+  timer = timers.every(
     () =>
       void (timers.beat('executions poll'), runSync())
         .catch((e) => console.error('executions poll failed', e))

@@ -139,6 +139,22 @@ if (process.env.NODE_ENV !== 'test') {
   setInterval(summary, SUMMARY_MS).unref();
 }
 
+/**
+ * A repeating timer whose ticks do not land on the same second as everybody else's (24 Dec 2026, Destiny).
+ * Every timer starts at boot, so with plain setInterval each hour every one of them, the 1, 2, 5, 10, 15, 30 and 60
+ * minute ones alike, ticked in the same second. About fifty jobs then wanted a database with 8 connections, and those
+ * still queued after 10 seconds failed; the hourly ones lost the whole hour. Each caller gets its own place inside its
+ * period (never more than SPREAD_MS), spaced by the golden ratio so any number of callers stays evenly apart.
+ * The handle is a real interval: unref and clearInterval work on it.
+ */
+export const SPREAD_MS = 5 * 60_000;
+let slots = 0;
+export const offsetFor = (slot: number, ms: number): number => Math.floor(((slot * 0.6180339887498949) % 1) * Math.min(ms, SPREAD_MS));
+export function every(fn: () => unknown, ms: number): ReturnType<typeof setInterval> {
+  const late = offsetFor((slots += 1), ms);
+  return setInterval(() => { setTimeout(fn, late).unref(); }, ms);
+}
+
 /** Called at the top of a timer's tick. Never throws. */
 export function beat(name: string): void {
   // 25 Nov 2026 (PT9J): everything this tick changes records the timer as who did it, and the tick as the run.

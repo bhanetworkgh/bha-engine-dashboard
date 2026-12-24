@@ -236,6 +236,6 @@ export function startSweeping(): void {
       .catch((e) => console.error(`[intent-heal] sweep failed: ${e instanceof Error ? e.message : String(e)}`));
   };
   setTimeout(tick, 45_000).unref();
-  timer = setInterval(tick, RULE.every_minutes * 60_000);
+  timer = timers.every(tick, RULE.every_minutes * 60_000);
   timer.unref();
 }

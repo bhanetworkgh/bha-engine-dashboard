@@ -76,6 +76,7 @@ jobs:
       - run: npm run test:codex-run-fields
       - run: npm run test:codex-alerting
       - run: npm run test:single-flight
+      - run: npm run test:timer-spread
       - run: npm run test:cabinet-farms
       - run: npm run test:knowledge-capture
       - run: npm run test:income-board-v2

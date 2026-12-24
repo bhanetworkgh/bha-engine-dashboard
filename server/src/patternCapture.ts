@@ -435,5 +435,5 @@ export function startSweeping(): void {
       .catch((e) => console.error(`[pattern-capture] sweep failed: ${(e as Error).message}`));
   };
   setTimeout(tick, 90_000).unref();
-  setInterval(tick, SWEEP_MS).unref();
+  timers.every(tick, SWEEP_MS).unref();
 }

@@ -594,7 +594,7 @@ export async function sweepOrphans(): Promise<number> {
 }
 
 export function startSweeping(): void {
-  setInterval(() => {
+  timers.every(() => {
     timers.beat('draft eval orphan sweep');
     void sweepOrphans().catch((e) => console.error(`[draft-eval] orphan sweep failed: ${(e as Error).message}`));
   }, 60_000).unref();

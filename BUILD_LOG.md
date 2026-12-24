@@ -18657,3 +18657,12 @@ Fix:        Ten indexes, each written as its query writes the predicate. The mod
 Decision:   No plan upgrade, no timer slowed down, nothing removed.
 Left:       The Supervisor's text search over whole logs, the readings GROUP BY and the execution counts still read a lot.
 Proof:      npm run test:sweep-indexes (local Postgres 16): every query uses its index and finds the rows a full read finds. How much load this removes in production is not measured yet.
+
+## 2026-12-24 — Background timers stop ticking in the same second (Destiny)
+
+Intent:     The P1 nudge flow's first working day. Kavin's and Jegan's need-by on LOOP-1797971773688-XE9Z passed at 09:30 UTC and no huddle offer went out.
+Files:      server/src/timers.ts (`every`, `offsetFor`), the 53 files that start a timer, server/test/timer-spread.test.cjs (new), package.json, ci.yml, CLAUDE.md.
+Problem:    "[p1-nudge-flow] pass failed: timeout exceeded when trying to connect" at 06:50:09, 07:50:09, 08:50:09 and 09:50:09 UTC, so it had never completed a pass in its window. The same error hit the nudge sweep, blocker alerts, recovery watcher, renewal check, watch penalty and others in those seconds: 39 failures between 05:50 and 09:50, all at :50 or :20. The process booted at 02:49:42 and every timer counts from boot, so all of them were due together, against a pool of 8 connections that gives up after 10 seconds.
+Fix:        `timers.every` gives each timer its own place inside its period, spaced by the golden ratio, at most 5 minutes late. All 57 background intervals use it.
+Decision:   The pool size and its 10 second limit are left alone. A longer wait would hold page requests behind the same queue.
+Proof:      npm run test:timer-spread: 55 timers due together, at most 8 start in any 5 seconds. Production proof owed: an hour with none of these errors, and a P1 nudge flow pass on record.

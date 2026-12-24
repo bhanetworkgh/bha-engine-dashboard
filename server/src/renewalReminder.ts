@@ -321,6 +321,6 @@ function tick(): void {
 export function startSweeping(): void {
   if (timer) return;
   setTimeout(tick, 60_000).unref();
-  timer = setInterval(tick, EVERY_MINUTES * 60 * 1000);
+  timer = timers.every(tick, EVERY_MINUTES * 60 * 1000);
   timer.unref();
 }

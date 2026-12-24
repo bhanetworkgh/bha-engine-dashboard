@@ -800,7 +800,7 @@ let timer: NodeJS.Timeout | null = null;
 let busy = false;
 export function startSweeping(): void {
   if (timer) return;
-  timer = setInterval(() => {
+  timer = timers.every(() => {
     timers.beat('code check watch');
     if (busy) return;
     busy = true;

@@ -115,6 +115,6 @@ export function startSweeping(): void {
       .catch((e) => console.error(`[incident-verify] sweep failed: ${e instanceof Error ? e.message : String(e)}`));
   };
   setTimeout(tick, 60_000).unref();
-  timer = setInterval(tick, RULE.every_minutes * 60_000);
+  timer = timers.every(tick, RULE.every_minutes * 60_000);
   timer.unref();
 }

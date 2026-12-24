@@ -366,5 +366,5 @@ export function startWatching(): void {
     checkMissing().catch((e) => console.error(`[rss-reports] missing-digest check failed: ${e instanceof Error ? e.message : String(e)}`));
   };
   setTimeout(tick, 180_000).unref();
-  setInterval(tick, RULE.tick_minutes * 60_000).unref();
+  timers.every(tick, RULE.tick_minutes * 60_000).unref();
 }

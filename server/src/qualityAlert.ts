@@ -169,5 +169,5 @@ export function startWatching(): void {
       });
   };
   setTimeout(tick, 120_000).unref();
-  setInterval(() => (timers.beat('quality alert'), tick()), CHECK_MS).unref();
+  timers.every(() => (timers.beat('quality alert'), tick()), CHECK_MS).unref();
 }

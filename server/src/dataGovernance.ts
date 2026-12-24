@@ -191,7 +191,7 @@ export function startRetention(): void {
     }
   };
   setTimeout(() => void tick(), 5 * 60_000).unref();
-  setInterval(() => (timers.beat('retention'), void tick()), 6 * 3_600_000).unref();
+  timers.every(() => (timers.beat('retention'), void tick()), 6 * 3_600_000).unref();
 }
 
 export async function retentionStatus() {

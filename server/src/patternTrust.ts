@@ -173,6 +173,6 @@ export function startSweeping(): void {
       .catch((e) => console.error(`[pattern-trust] incident sweep failed: ${e instanceof Error ? e.message : String(e)}`));
   };
   setTimeout(tick, 150_000).unref();
-  timer = setInterval(tick, 60 * 60_000);
+  timer = timers.every(tick, 60 * 60_000);
   timer.unref();
 }
