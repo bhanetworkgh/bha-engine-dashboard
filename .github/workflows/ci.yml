@@ -65,6 +65,7 @@ jobs:
       - run: npm run test:sit-self-004
       - run: npm run test:first-buyer
       - run: npm run test:ci-status
+      - run: npm run test:ci-gate
       - run: npm run test:media-read
       # 24 Dec 2026 (ERC2): scanned proof is read, and checked against the parts list.
       - run: npm run test:document-check
@@ -416,6 +417,12 @@ jobs:
               .then((r) => { const row = r.rows[0]; console.log(row); if (!row.gate || !row.evidence) process.exit(1); return c.end(); })
               .catch((e) => { console.error(e); process.exit(1); });
           "
+      # The CI gate on every closing door (24 Dec 2026, SOP 081b6e04).
+      - name: test:ci-gate (database half must run)
+        run: |
+          npm run test:ci-gate 2>&1 | tee ci-gate.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:ci-gate failed."; exit 1; }
+          grep -q 'ci-gate: all' ci-gate.log || { echo "::error::test:ci-gate skipped its database half."; exit 1; }
       # The loop-closure helper (23 Dec 2026, JQBA): proposed once, closed only on the owner's yes, through update_record.
       - name: test:loop-closure (database half must run)
         run: |

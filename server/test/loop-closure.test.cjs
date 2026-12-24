@@ -9,6 +9,7 @@ const url = process.env.DATABASE_URL || '';
 const hasDb = /^postgres(ql)?:\/\/[^/]*@(127\.0\.0\.1|localhost)(:\d+)?\/\w*_test$/.test(url);
 if (!url) process.env.DATABASE_URL = 'postgres://x@localhost/x';
 process.env.INFRA_CLOSE_GUARD = 'warn'; // its own test covers it, and its default changes with the date
+process.env.CI_CLOSE_GUARD = 'off'; // the doors are in ci-gate.test.cjs
 delete process.env.SLACK_BAYS_BOT_TOKEN;
 delete process.env.SLACK_NORTH_STAR_BOT_TOKEN;
 const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
@@ -63,13 +64,6 @@ assert.equal(m.parseMeaning('{"delivered": true, "accepted": true, "owed": []}')
 for (const t of ['{"delivered": true, "accepted": true, "owed": ["the pH log"]}', '{"delivered": "true", "accepted": true}', 'yes', '{"delivered": true']) assert.equal(m.parseMeaning(t).ok, false, t);
 ok('the finished-work check passes only on two plain trues with nothing owed');
 
-// 6I43 (Jason, 19 Dec and 23 Dec 2026): PR 85's head never ran CI; his ruling names run 49780025747 on 06cb458.
-const RULING = '2026-12-19 (Jason, Slack 1797657165.838369): CI and head evidence on 06cb458 is sufficient. Replacement head: develop 06cb45802487fecf4445f8d56d7ce84d094989e5. CI proof: pi/commands tests, run 49780025747, success.';
-assert.deepEqual(m.ruledRuns({ ci_run_ids: '49780025747', decision_log: [RULING] }).map((x) => x.run), [49780025747]);
-assert.ok(m.ruledRuns({ ci_run_ids: ['49780025747'], decision_log: [RULING] })[0].shas.includes('06cb458'));
-for (const f of [{ decision_log: [RULING] }, { ci_run_ids: '49780025747', decision_log: [] }, { ci_run_ids: '49780025747', decision_log: [RULING.replace('(Jason, Slack', '(Kavin, Slack')] }, { ci_run_ids: '48968117390', decision_log: [RULING] }]) assert.deepEqual(m.ruledRuns(f), []);
-ok('a CI run counts by ruling only when it is on the loop and Jason or Destiny named it with its commit');
-
 const A = (t, only = true) => m.readAnswer(t, LOOP, only);
 for (const t of ['close TLW9', '*Close TLW9*', '<@U1234567> yes, close it', 'Yes. Close TLW9 please', 'approved, close LOOP-1796930429032-TLW9.']) assert.equal(A(t), 'close', t);
 for (const t of ['keep TLW9 open, the pH log is owed', "don't close it", 'please do not close TLW9', 'no, keep it open']) assert.equal(A(t), 'keep', t);
@@ -112,10 +106,8 @@ if (!hasDb) {
   let meaning = { ok: true, owed: [] };
   let slackOk = true;
   const prs = {};
-  let ruledRun = { sha: '06cb45802487fecf4445f8d56d7ce84d094989e5', success: true };
   const out = {
     pr: async (p) => pr(p.number, { repo: p.repo, ...prs[p.number] }),
-    run: async (_repo, id) => (id === 49780025747 ? ruledRun : null),
     meaning: async () => meaning,
     post: async (channel, text, ts) => { if (!slackOk) return { ok: false, error: 'not_in_channel' }; posts.push({ channel, text, ts }); return { ok: true, ts: `${1798000000 + posts.length}.000100` }; },
     replies: async (_c, _r, after) => thread.filter((x) => Number(x.ts) > Number(after)),
@@ -146,29 +138,16 @@ if (!hasDb) {
   assert.equal(posts.length, 1);
   ok('ready, it asks the owner once in the loop\'s own thread with the whole proof list, and the loop stays Open; a post Slack refuses can be tried again');
 
-  // A ruling fills a missing run on a merged PR, and nothing else.
-  const back = (await status()).decision_log;
-  const withRuling = async (extra) => { await engineWrite.patchRecord('loops', String((await m.newestRow(LOOP)).id), extra, { endpoint: 'test', method: 'PATCH', key_label: 'test', t0: Date.now() }); return m.check(LOOP, out); };
-  prs[81] = { ci: 'no_runs', says: 'No GitHub Actions run is recorded for 12ff8c9', runs: [] };
-  assert.match((await m.check(LOOP, out)).missing.join(), /PR 81: No GitHub Actions run/);
-  // ci_run_ids is one of the safety fields, so the loop also owes the rest of that rule (safetyEvidence.ts).
-  const safety = { sop_ids: ['4925cbc3'], evidence_ids: [HL7K], primary_evidence_id: HL7K, primary_evidence_named_by: 'Jason', signoff_by: JASON, signoff_ref: 'https://bayshorizonnetwork.slack.com/archives/C0BN30RU3UK/p1797657165838369' };
-  let c = await withRuling({ ci_run_ids: '49780025747', decision_log: [...back, RULING, DECISION] });
-  assert.match(c.missing.join(), /safety_evidence_missing/);
-  c = await withRuling(safety);
+  // What the CI gate says of a pull request is what the check says (SOP 081b6e04; the gate itself is ci-gate.test.cjs).
+  prs[81] = { ci: 'red', says: 'no deployed-chain proof for commit 06cb458 (need deploy or VERSION record with date)', runs: [] };
+  assert.match((await m.check(LOOP, out)).missing.join(), /PR 81: no deployed-chain proof for commit 06cb458/);
+  prs[81] = { runs: [49780025747], by_commit: 'CI GATE: vfarm-edge PR 81 head 12ff8c9 contained in 06cb458; CI run 49780025747 green on 06cb458; deployed: EV-1' };
+  const c = await m.check(LOOP, out);
   assert.equal(c.ready, true, c.missing.join('; '));
-  assert.match(c.close.evidence, /pull\/81 merged, no run on its own head, so CI rests on run 49780025747 on 06cb458/);
-  assert.match(m.proposalText(c, 'x'), /CI rests on run 49780025747/);
-  ruledRun = { ...ruledRun, success: false };
-  assert.equal((await m.check(LOOP, out)).ready, false);
-  ruledRun = { sha: 'aaaa5802487fecf4445f8d56d7ce84d094989e55', success: true };
-  assert.equal((await m.check(LOOP, out)).ready, false);
-  ruledRun = { sha: '06cb45802487fecf4445f8d56d7ce84d094989e5', success: true };
-  prs[81] = { ci: 'red', says: 'CI is not green on 12ff8c9' };
-  assert.equal((await m.check(LOOP, out)).ready, false);
+  assert.match(c.close.evidence, /pull\/81 merged, CI GATE: .*contained in 06cb458/);
+  assert.match(m.proposalText(c, 'x'), /CI run 49780025747 green on 06cb458/);
   delete prs[81];
-  await withRuling({ ci_run_ids: null, decision_log: back, ...Object.fromEntries(Object.keys(safety).map((k) => [k, null])) });
-  ok('a ruled CI run stands in only where a merged PR has no run at all; a failed run, another commit or a red head still blocks');
+  ok('a pull request the CI gate blocks is named with its missing proof, and one it passes on a later commit says which');
 
   thread = [{ ts: '1798000050.000100', user: JEGAN, text: 'close TLW9' }];
   await m.readAnswers(out);

@@ -9,7 +9,7 @@
  * once nothing is missing asks the loop's owner once, in the loop's own thread. The close itself is `update_record`'s
  * handler, so every guard a close meets today it meets here.
  *
- *   1. criteria  every pull request linked on the loop is merged with green CI on its head (ciStatus, the IHWH rule); at
+ *   1. criteria  every pull request linked on the loop is merged and passes the CI gate (ciGate.ts, SOP 081b6e04); at
  *                least one held, non-test EV record states its proof type; the work is signed off (a DECISION by Jason or
  *                Destiny on the log, or signoff_by naming one of them + signoff_ref); no open Decision Watch the loop cites is unsettled.
  *   2. guards    writeGuards.planUpdate is asked, writing nothing, whether the drafted close would be accepted.
@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import { query } from './db';
 import * as mirror from './mirror';
 import * as ciStatus from './ciStatus';
-import * as serviceReads from './serviceReads';
+import * as ciGate from './ciGate';
 import * as slack from './slack';
 import * as timers from './timers';
 import * as guards from './writeGuards';
@@ -60,8 +60,8 @@ const PROOF_TYPES = ['test_forced', 'live_natural'];
 /** The close's own fields are never read as proof of themselves, so a Closed loop can be replayed honestly. */
 const CLOSE_FIELDS = ['Close Why', 'Close Evidence', 'Close Assumptions'];
 
-export interface PrRef { repo: string; number: number }
-export interface PrFact extends PrRef { read: boolean; merged: boolean; state: string; ci: ciStatus.Verdict | 'unread'; says: string; runs: number[]; by_ruling?: string }
+type PrRef = ciGate.PrRef;
+export interface PrFact extends PrRef { read: boolean; merged: boolean; state: string; ci: ciStatus.Verdict | 'unread'; says: string; runs: number[]; by_commit?: string; notes?: string[] }
 export interface EvFact { id: string; held: boolean; test: boolean; proof_type: string | null; proves: string; superseded_by: string | null }
 export interface WatchFact { id: string; open: boolean; own: boolean; decision: string }
 
@@ -71,31 +71,10 @@ export const ownerOf = (f: Obj): string => str(f.working_builder).trim() || str(
 /** What the loop names: its pull requests, EV records and Decision Watches. Pure. */
 export function refsOf(fields: Obj): { prs: PrRef[]; evs: string[]; watches: string[] } {
   const text = JSON.stringify(Object.fromEntries(Object.entries(fields).filter(([k]) => !CLOSE_FIELDS.includes(k))));
-  const prs = new Map<string, PrRef>();
-  for (const m of text.matchAll(/github\.com\/bhanetworkgh\/([A-Za-z0-9._-]+)\/pull\/(\d+)/gi)) prs.set(`${m[1].toLowerCase()}#${m[2]}`, { repo: m[1], number: Number(m[2]) });
-  for (const m of str(fields.pr_ids).matchAll(/\b([A-Za-z][A-Za-z0-9._-]*)#(\d+)\b/g)) {
-    const key = `${m[1].toLowerCase()}#${m[2]}`;
-    if (!prs.has(key)) prs.set(key, { repo: m[1], number: Number(m[2]) });
-  }
-  return { prs: [...prs.values()], evs: [...new Set(text.match(/\bEV-\d{6,}-[A-Z0-9]{3,6}\b/g) ?? [])], watches: [...new Set(text.match(/\bDW-\d{6,}-[A-Z0-9]{3,6}\b/g) ?? [])] };
+  return { prs: ciGate.prsIn(text, fields.pr_ids), evs: [...new Set(text.match(/\bEV-\d{6,}-[A-Z0-9]{3,6}\b/g) ?? [])], watches: [...new Set(text.match(/\bDW-\d{6,}-[A-Z0-9]{3,6}\b/g) ?? [])] };
 }
 
 const logOf = (f: Obj): string[] => (Array.isArray(f.decision_log) ? f.decision_log.map(str) : str(f.decision_log) ? [str(f.decision_log)] : []);
-
-/**
- * CI runs a ruling settled on (23 Dec 2026, Jason on 6I43, C0BN30RU3UK 1798048451.086529: "treat the 6I43 decision as
- * canonical; wire CI run 49780025747 into the structured fields so the helper can see it"). A run counts only when it is
- * in the loop's own `ci_run_ids` AND a log line by Jason or Destiny names both the run and the commit it ran on. Pure.
- */
-export function ruledRuns(fields: Obj): Array<{ run: number; shas: string[] }> {
-  const ids = [...new Set((Array.isArray(fields.ci_run_ids) ? fields.ci_run_ids.map(str).join(' ') : str(fields.ci_run_ids)).match(/\b\d{8,}\b/g) ?? [])];
-  const lines = logOf(fields).filter((l) => decisionClose.byDecider(l));
-  return ids.flatMap((id) => {
-    const said = lines.filter((l) => new RegExp(`\\b${id}\\b`).test(l));
-    const shas = [...new Set(said.flatMap((l) => l.match(/\b[0-9a-f]{7,40}\b/g) ?? []).filter((x) => /[a-f]/.test(x)))];
-    return shas.length ? [{ run: Number(id), shas }] : [];
-  });
-}
 
 /** Only Jason or Destiny sign work off, by Slack id or by name, as the safety close rule reads it (safetyEvidence.ts). */
 const SIGNER = /^(?:<@)?(?:U0AEW3TBYH1|U0A9V97949F)>?$|^(?:destiny(?: arupi)?|jason(?: bays)?)$/i;
@@ -167,7 +146,7 @@ export interface Draft { why: string; evidence: string; assumptions: string; fie
 export function draft(fields: Obj, v: Verdict, at: string): Draft {
   const evidence = [
     ...v.evs.map((e) => `${e.id} (${e.proof_type}: ${clip(e.proves, 160)})`),
-    ...v.prs.map((p) => `https://github.com/bhanetworkgh/${p.repo}/pull/${p.number} merged, ${p.by_ruling ?? `CI green (run ${p.runs.join(', run ')})`}`),
+    ...v.prs.map((p) => `https://github.com/bhanetworkgh/${p.repo}/pull/${p.number} merged, ${p.by_commit ?? `CI green (run ${p.runs.join(', run ')})`}`),
   ].join('; ');
   const extra: Obj = { Status: 'Closed' };
   if (str(fields['Closure Bar']).trim() && !str(fields['Closure Bar Outcome']).trim()) extra['Closure Bar Outcome'] = 'met';
@@ -227,27 +206,17 @@ async function askModel(fields: Obj, v: Verdict): Promise<Meaning> {
 
 /** What touches the outside, so a test can stand in for it. */
 export interface Outside {
-  pr: (p: PrRef) => Promise<PrFact>;
-  /** One GitHub Actions run, or null when it cannot be read. */
-  run: (repo: string, id: number) => Promise<{ sha: string; success: boolean } | null>;
+  /** One pull request through the CI gate (ciGate.ts, SOP 081b6e04). */
+  pr: (p: PrRef, fields: Obj, records: ciGate.DeviceRecord[]) => Promise<PrFact>;
   meaning: (fields: Obj, v: Verdict) => Promise<Meaning>;
   post: (channel: string, text: string, threadTs?: string) => Promise<{ ok: true; ts: string } | { ok: false; error: string }>;
   replies: (channel: string, root: string, after: string) => Promise<Array<{ ts: string; user: string; text: string }> | null>;
 }
 
 const live: Outside = {
-  pr: async (p) => {
-    const r = await ciStatus.read({ repo: p.repo, pr: p.number });
-    if (r.ok !== true) return { ...p, read: false, merged: false, state: 'unknown', ci: 'unread', says: str(r.message ?? r.reason), runs: [] };
-    return { ...p, read: true, merged: r.merged === true, state: str(r.pr_state), ci: r.verdict as ciStatus.Verdict, says: str(r.says), runs: ((r.runs as Array<{ id: number }>) ?? []).map((x) => x.id) };
-  },
-  run: async (repo, id) => {
-    const r = await serviceReads.read('github', `/repos/${serviceReads.GITHUB_ORG}/${repo}/actions/runs/${id}`, {});
-    if (!r.ok) return null;
-    // The answer can be cut, so the three fields are read by name rather than by parsing it whole.
-    const t = str(r.text);
-    const sha = /"head_sha":\s*"([0-9a-f]{40})"/.exec(t)?.[1];
-    return sha && new RegExp(`"id":\\s*${id}\\b`).test(t) ? { sha, success: /"status":\s*"completed"/.test(t) && /"conclusion":\s*"success"/.test(t) } : null;
+  pr: async (p, fields, records) => {
+    const g = await ciGate.gate(p, ciGate.hintsOf(fields, p), records, ciGate.liveReader());
+    return { ...p, read: g.read, merged: g.merged, state: g.state, ci: g.ok ? 'green' : 'red', says: g.missing ?? '', runs: g.runs, notes: g.notes, ...(g.by !== 'head' && g.line ? { by_commit: g.line.replace(/\.$/, '') } : {}) };
   },
   meaning: askModel,
   post: (channel, text, threadTs) => postAsGenie(channel, text, [{ type: 'section', text: { type: 'mrkdwn', text: text.slice(0, 2950) } }], undefined, { guarded: true, ...(threadTs ? { thread_ts: threadTs } : {}) }),
@@ -336,25 +305,11 @@ export async function check(loopId: string, out: Outside = live): Promise<Result
   const closed = str(fields.Status).toLowerCase() === 'closed';
   const refs = refsOf(fields);
   const prs: PrFact[] = [];
-  const ruled = ruledRuns(fields);
-  for (const p of refs.prs) {
-    const f = await out.pr(p);
-    // A ruling fills an absence only: a merged pull request whose head never ran CI. A red or unfinished run stands.
-    if (f.read && f.merged && f.ci === 'no_runs') {
-      for (const x of ruled) {
-        const run = await out.run(p.repo, x.run);
-        if (!run?.success || !x.shas.some((sha) => run.sha.startsWith(sha))) continue;
-        f.by_ruling = `no run on its own head, so CI rests on run ${x.run} on ${run.sha.slice(0, 7)}, by the ruling on the loop`;
-        f.ci = 'green';
-        f.runs = [x.run];
-        break;
-      }
-    }
-    prs.push(f);
-  }
+  const records = refs.prs.length ? await ciGate.recordsFor(loopId, JSON.stringify(fields)) : [];
+  for (const p of refs.prs) prs.push(await out.pr(p, fields, records));
   const v = judge(fields, prs, await evFacts(loopId, refs.evs), await watchFacts(loopId, refs.watches));
   const missing = [...v.missing];
-  const notes: string[] = v.prs.filter((p) => p.by_ruling).map((p) => `${p.repo} PR ${p.number}: ${p.by_ruling}`);
+  const notes: string[] = v.prs.flatMap((p) => [...(p.by_commit ? [`${p.repo} PR ${p.number}: ${p.by_commit}`] : []), ...(p.notes ?? [])]);
   const close = draft(fields, v, new Date().toISOString());
   const prot = protectedRecords.protectedReason('loops', loopId, fields, close.fields);
   if (prot) missing.push(`protected record: it closes only on its own approval card (${prot})`);
@@ -416,7 +371,7 @@ export function proposalText(r: Result, what: string): string {
     ...r.proof.pull_requests.map((p) => `• Merged${r.notes.some((x) => x.startsWith(`${p.split('/')[4]} PR ${p.split('/')[6]}:`)) ? '' : ', CI green'}: <${p}|${p.split('/').slice(-3).join(' ').replace(' pull ', ' PR ')}>`),
     `• CI runs: ${r.proof.ci_runs.join(', ')}`,
     `• Sign-off, ${r.proof.sign_off}`,
-    ...r.notes.filter((x) => /by the ruling on the loop$/.test(x)).map((x) => `• ${x}`),
+    ...r.notes.filter((x) => /: CI GATE: | also changed /.test(x)).map((x) => `• ${x}`),
     ...(r.left_out.length ? [`• Not counted: ${clip(r.left_out.join('; '), 400)}`] : []),
     `Reply *close ${tail}* and I will close it with this proof, or *keep ${tail} open* and say what is left.`,
   ].join('\n');

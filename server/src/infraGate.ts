@@ -1,12 +1,13 @@
 import * as engineEvents from './engineEvents';
 import * as infraEvidence from './infraEvidence';
+import * as ciGate from './ciGate';
 import { MirrorError } from './mirror';
 
 /**
  * SOP 56c788ee on every door: an infrastructure close with no engine-readable row is refused, or in the warn week lands
  * with the warning on the loop and one event. A close that passes gets the rows read written on the loop.
  */
-export async function infraGate(via: string, before: Record<string, unknown> | null, fields: Record<string, unknown>, id: string): Promise<{ fields: Record<string, unknown>; warning?: string }> {
+async function infraOnly(via: string, before: Record<string, unknown> | null, fields: Record<string, unknown>, id: string): Promise<{ fields: Record<string, unknown>; warning?: string }> {
   const v = await infraEvidence.judge(before, fields);
   if (!v.applies) return { fields };
   if (!v.ok) {
@@ -21,4 +22,13 @@ export async function infraGate(via: string, before: Record<string, unknown> | n
     if (v.mode === 'refuse') throw new MirrorError(`infra_evidence_missing: ${v.message}`, 422);
   }
   return { fields: infraEvidence.withLine(before, fields, v.line), ...(v.ok || !v.message ? {} : { warning: v.message }) };
+}
+
+/** Both evidence rules every closing door meets: the infrastructure rows, then the CI gate (SOP 081b6e04, ciGate.ts). */
+export async function infraGate(via: string, before: Record<string, unknown> | null, fields: Record<string, unknown>, id: string): Promise<{ fields: Record<string, unknown>; warning?: string }> {
+  const a = await infraOnly(via, before, fields, id);
+  const b = await ciGate.closeDoor(via, before, a.fields, id);
+  if (b.refusal) throw new MirrorError(b.refusal, 422);
+  const warning = [a.warning, b.warning].filter(Boolean).join(' ');
+  return { fields: b.fields, ...(warning ? { warning } : {}) };
 }

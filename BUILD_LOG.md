@@ -18739,3 +18739,13 @@ Fix:        Two percentages on the lead, set with `edit_vfarm_lead` action `set_
 Decision:   The existing label is reused, not a second one. The split needs a label first, and records where it was agreed.
 Decision:   It is a record, not an offer: it moves no stage, sends nothing and never opens the charge gate.
 Proof:      npm run test:buyer-flow (local Postgres). Writing it on the real lead is owed until this is live.
+
+## 2026-12-24 — One CI rule for closing loops, as code (SOP 081b6e04, Destiny)
+
+Intent:     Jason (C0BN30RU3UK 1798131707.687139): SOP 081b6e04 is the bar, its seven-step check must block at the first missing proof and name it, and there must not be two CI rulebooks. Destiny ratified it on the decision card, 17:36 UTC.
+Files:      server/src/ciGate.ts (new), infraGate.ts, writeGuards.ts, loopClosure.ts, ciStatus.ts, serviceReads.ts (`readJson`), mcp/loopClosureTools.ts, server/test/ci-gate.test.cjs (new), loop-closure.test.cjs, ci.yml, CLAUDE.md.
+Problem:    The close helper asked for CI on the PR head only, so G3VH read as blocked after it was rightly signed off. The write doors asked for no CI proof at all. GitHub reads were cut at 30,000 characters before being parsed, so a long commit or a commit with several runs read as "no runs".
+Fix:        The seven steps in ciGate.ts, used by the helper and by every door that closes a loop. GitHub is read whole. Containment is GitHub's compare on page 2, because the full compare of bc7a435 and 02ddd54 answers 422.
+Decision:   The 23 Dec exception for a run named in a ruling is removed: 6I43 passes on the rule itself. A PR that changed only documents passes, because the SOP is about code being live (8DJV closed on a plan). An evidence record needs a date, a device and the exact VERSION; a unit test report is not a deploy record. Where a PR changed two components and one is shown running, it passes and the other is named.
+Decision:   A close waits on GitHub, so the search stops at 15 commits or 20 seconds and says so. CI_CLOSE_GUARD=warn is the rollback.
+Proof:      npm run test:ci-gate (local Postgres 16), and the real rule run on eight real loops (ten pull requests) before merge: G3VH blocks until its 0.4.9 record is named and then passes; 6I43, GBR8, TLW9, HJG7, 8DJV, V0UG and 7J5W pass. Live proof owed after deploy.
