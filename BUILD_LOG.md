@@ -18666,3 +18666,13 @@ Problem:    "[p1-nudge-flow] pass failed: timeout exceeded when trying to connec
 Fix:        `timers.every` gives each timer its own place inside its period, spaced by the golden ratio, at most 5 minutes late. All 57 background intervals use it.
 Decision:   The pool size and its 10 second limit are left alone. A longer wait would hold page requests behind the same queue.
 Proof:      npm run test:timer-spread: 55 timers due together, at most 8 start in any 5 seconds. Production proof owed: an hour with none of these errors, and a P1 nudge flow pass on record.
+
+## 2026-12-24 — The Stage 1 gate reads the new 28-day run, not the closed one (Destiny)
+
+Intent:     Jason ruled today (C0ASMPYQLG3 1795448143.976959) that the Stage 1 run that counts starts 28 Dec 2026 and is governed from LOOP-1798115749370-PKU3. The November run under H9KF is history and H9KF is closed. The Income Board must read the pass from PKU3.
+Files:      server/src/incomeBoard.ts, server/test/income-board-v2.test.cjs, server/test/milestone-dates.test.cjs, CLAUDE.md.
+Problem:    STAGE1_LOOPS named H9KF and L4WA, so a pass filed on PKU3 would have left STAGE1_PASSED false on 25 Jan 2027, and a late pass filed on H9KF would have counted.
+Fix:        STAGE1_LOOPS is PKU3 and L4WA. A record on H9KF is shown in the gate's reason as history, not counted. The milestone date engine takes the same list, so it dates the gate from PKU3 too.
+Decision:   L4WA stays required, TU4O v1 stays the anchor, and all four checks are still held where a Stage 1 record is written (vfarmGates.writeGate). Nothing here makes the gate true.
+Left:       No Stage 1 record names PKU3 yet; one is needed for the run. PKU3 is not an item on the board (H9KF is, closed). The nudge guardrail in nudgeSweep.ts still names H9KF and L4WA only.
+Proof:      npm run test:income-board-v2 and test:milestone-dates (local Postgres). Production read-back owed after deploy.

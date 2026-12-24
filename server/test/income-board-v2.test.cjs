@@ -39,28 +39,45 @@ ok('ready needs both gates and every BLOCKS_PILOT_1 item closed; quality of life
 
 const none = b.stage1Passed([]);
 assert.equal(none.passed, false);
-const one = b.stage1Passed([{ object_id: 'VFS1-1', status: 'passed', loop_ref: 'LOOP-1794856525804-H9KF' }]);
+const PKU3 = 'LOOP-1798115749370-PKU3';
+const H9KF = 'LOOP-1794856525804-H9KF';
+const L4WA = 'LOOP-1791587880697-L4WA';
+assert.deepEqual([...b.STAGE1_LOOPS], [PKU3, L4WA]);
+const one = b.stage1Passed([{ object_id: 'VFS1-1', status: 'passed', loop_ref: PKU3 }]);
 assert.equal(one.passed, false);
 const both = b.stage1Passed([
-  { object_id: 'VFS1-1', status: 'passed', loop_ref: 'LOOP-1794856525804-H9KF' },
+  { object_id: 'VFS1-1', status: 'passed', loop_ref: PKU3 },
   { object_id: 'VFS1-2', status: 'in_progress', loop_ref: 'L4WA' },
-  { object_id: 'VFS1-3', status: 'passed', loop_ref: 'LOOP-1791587880697-L4WA' },
+  { object_id: 'VFS1-3', status: 'passed', loop_ref: L4WA },
 ]);
 assert.equal(both.passed, true);
+assert.equal(b.stage1Passed([{ object_id: 'VFS1-1', status: 'passed', loop_ref: PKU3 }, { object_id: 'VFS1-3', status: 'in_progress', loop_ref: L4WA }]).passed, false);
 assert.equal(b.stage1Passed([{ object_id: 'VFS1-1', status: 'passed', loop_ref: null }]).passed, false);
-ok('STAGE1_PASSED only when a real passed record names each of H9KF and L4WA');
+ok('STAGE1_PASSED only when a real passed record names each of PKU3 and L4WA');
+
+// 24 Dec 2026 (Jason): the November run under H9KF is history. Even a passed record on it never turns the gate true.
+{
+  const old = { object_id: 'VFS1-1797708727587-15VP', status: 'passed', loop_ref: H9KF };
+  const kavin = { object_id: 'VFS1-3', status: 'passed', loop_ref: L4WA };
+  const s = b.stage1Passed([old, kavin]);
+  assert.equal(s.passed, false);
+  assert.deepEqual(s.per_loop.find((x) => x.loop_id === PKU3), { loop_id: PKU3, record: null, state: 'no real Stage 1 record names this loop' });
+  const why = b.stage1Reason({ status: 'Open', due: null }, [old, kavin], s.per_loop);
+  assert.match(why, /Racks that count: PKU3: no real Stage 1 record names this loop; L4WA: VFS1-3 passed\. History, not counted: H9KF: VFS1-1797708727587-15VP passed\.$/);
+  ok('a record on H9KF never counts toward the gate, and is shown as history');
+}
 
 {
   const wc6t = { object_id: 'VFS1-1796112601844-WC6T', status: 'in_progress', loop_ref: 'LOOP-1791587880697-L4WA' };
   const s1 = b.stage1Passed([wc6t]);
   const why = b.stage1Reason({ status: 'Open', due: '2026-12-13' }, [wc6t], s1.per_loop);
   assert.match(why, /^Anchor TU4O v1 \(LOOP-1791428275782-TU4O, Open, due 2026-12-13\): no Stage 1 record filed under it yet\./);
-  assert.match(why, /Before TU4O v1 \(history\): H9KF: no real Stage 1 record names this loop; L4WA: VFS1-1796112601844-WC6T in_progress\.$/);
+  assert.match(why, /Racks that count: PKU3: no real Stage 1 record names this loop; L4WA: VFS1-1796112601844-WC6T in_progress\.$/);
   const under = { object_id: 'VFS1-2', status: 'in_progress', loop_ref: 'LOOP-1791428275782-TU4O' };
   assert.match(b.stage1Reason({ status: 'Open', due: null }, [under, wc6t], b.stage1Passed([under, wc6t]).per_loop), /Open\): VFS1-2 in_progress\./);
   assert.match(b.stage1Reason(null, [], b.stage1Passed([]).per_loop), /could not be read/);
   assert.equal(b.stage1Passed([wc6t]).passed, false);
-  ok('STAGE1_PASSED names TU4O v1 as its anchor first, lists WC6T as history, and is still true only on a passed record for each rack');
+  ok('STAGE1_PASSED names TU4O v1 as its anchor first, then where each rack stands, and is true only on a passed record for each rack');
 }
 
 const items = [item('X', true, 'BLOCKS_PILOT_1'), item('Y', false, 'BLOCKS_PILOT_1'), item('Z', true, 'BLOCKS_PILOT_1', { section: null })];
