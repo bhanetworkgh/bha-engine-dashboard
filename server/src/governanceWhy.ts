@@ -21,6 +21,26 @@ const ACTION_KINDS: Array<[string, RegExp]> = [
   ['consent', /\bconsent\b/i],
   ['pricing', /\bpric(e|es|ed|ing)\b|\boffer_approval\b/i],
 ];
+/**
+ * Render services whose settings switch consent, pricing or a gate on and off (24 Dec 2026, Jason in C0AD3PM603T
+ * 1798075914.384179, after GAP-1798074876254-5OH2 turned on bha-cst's STOP and START replies on a bare Approve). The
+ * call names a service id and a setting, never those words, so it is matched here by id.
+ */
+export const PROTECTED_SERVICES: Record<string, string> = {
+  'srv-db8hepqvcj2c73adpus0': 'bha-cst',
+  'srv-dagj84ijnfac73ds5100': 'bha-engine-dashboard',
+  'srv-dahmtfbm8hqs73cgohkg': 'Genie',
+  'srv-dao309oae00c73aj4uhg': 'bhanetwork-site',
+};
+
+/** The protected service a settings change acts on, or null. One whose service id cannot be read is held too. Pure. */
+export function protectedSetting(tool: unknown, args: unknown): string | null {
+  if (!/(^|[_.])update_environment_variables$/.test(String(tool ?? ''))) return null;
+  const id = (args as { serviceId?: unknown } | null | undefined)?.serviceId;
+  if (typeof id !== 'string' || !id.trim()) return 'a service that was not named';
+  return PROTECTED_SERVICES[id.trim()] ?? null;
+}
+
 const NAMES: Record<string, string> = { p1: 'Pilot 1', vfarm_hardware: 'VFARM_HARDWARE', governance: 'governance', pilot: 'pilot', consent: 'consent', pricing: 'pricing' };
 
 /** Does this request touch Pilot 1, a governance gate or VFARM_HARDWARE work? Reads the ask, the change and the call. */
@@ -32,7 +52,9 @@ export function governanceWhy(input: { goal?: string; summary?: string; args?: u
   const call = [input.summary, input.tool, args].filter(Boolean).join('\n');
   for (const [k, re] of ACTION_KINDS) if (re.test(call) && !(k === 'pilot' && kinds.includes('p1'))) kinds.push(k);
   if ((input.build_lanes ?? []).some((l) => l.lane === 'VFARM_HARDWARE') && !kinds.includes('vfarm_hardware')) kinds.push('vfarm_hardware');
+  const service = protectedSetting(input.tool, input.args);
+  if (service) kinds.push('setting');
   if (!kinds.length) return null;
-  const names = kinds.map((k) => NAMES[k]).join(', ');
+  const names = kinds.map((k) => (k === 'setting' ? `live setting on ${service}` : NAMES[k])).join(', ');
   return { held_because: `${names} change: approving it needs an explicit reason on the record.`, kinds };
 }
