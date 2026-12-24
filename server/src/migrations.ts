@@ -6779,6 +6779,41 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        ON CONFLICT (proposal_id) DO NOTHING`,
     ],
   },
+  {
+    // 24 Dec 2026, Destiny: Media Twin's reads timed out all morning because this 0.1 CPU database was asked for more
+    // work than it can do. pg_stat_statements since 10 Dec named the sweeps below, each reading every log's whole
+    // `fields` to find a handful of rows. Each predicate is written exactly as its query writes it, or Postgres cannot
+    // use it (test:sweep-indexes). ANALYZE so the planner knows how few rows match. Nothing is changed or dropped.
+    id: 262,
+    name: 'indexes for the Codex sweeps that read every log to find a few',
+    statements: [
+      // sopCheck.sweep: logs not checked yet, by date.
+      `CREATE INDEX IF NOT EXISTS engine_codex_sop_unchecked ON engine_codex_submissions ((coalesce(fields->>'Timestamp', fields->>'Processed At', created_time::text))) WHERE NOT (fields ? 'SOP Check')`,
+      // sopCheck.sweep: conflicts still waiting for a reason.
+      `CREATE INDEX IF NOT EXISTS engine_codex_sop_conflict_open ON engine_codex_submissions (id) WHERE fields->>'SOP Conflict' = 'SOP_CONFLICT' AND NOT (fields ? 'SOP Deviation Reason')`,
+      // approvedGaps: not asked yet, asked and unanswered, and the backlog batches.
+      `CREATE INDEX IF NOT EXISTS engine_codex_gaps_unasked ON engine_codex_submissions ((coalesce(fields->>'Jason Reviewed At', ''))) WHERE lower(coalesce(fields->>'Jason Status', '')) IN ('approved', 'input added') AND coalesce(fields->>'Missing At Approval', '') <> '' AND coalesce((fields->'Missing After Approval Ask'->>'ok')::boolean, false) = false`,
+      `CREATE INDEX IF NOT EXISTS engine_codex_gaps_open ON engine_codex_submissions (id) WHERE (fields->'Missing After Approval Ask'->>'ok')::boolean = true AND NOT (fields ? 'Missing After Approval Answer')`,
+      `CREATE INDEX IF NOT EXISTS engine_codex_gaps_batch ON engine_codex_submissions (id) WHERE (fields->'Missing After Approval Ask'->>'batch')::boolean = true AND NOT (fields ? 'Missing After Approval Answer')`,
+      // watchSupervisor.codexFor: the log whose review card a watch sits on.
+      `CREATE INDEX IF NOT EXISTS engine_codex_review_card_ts ON engine_codex_submissions ((fields->>'Review Card TS'))`,
+      // proofWatch.pendingLogs.
+      `CREATE INDEX IF NOT EXISTS engine_codex_pending ON engine_codex_submissions (id) WHERE coalesce(nullif(fields->>'Jason Status',''),'Pending') = 'Pending'`,
+      // payNote, payCard, paySuggest and sameDay: extra logs merged into a day.
+      `CREATE INDEX IF NOT EXISTS engine_codex_merged ON engine_codex_submissions ((fields->>'Submission ID')) WHERE fields->>'Merged Into Day' = 'true'`,
+      `ANALYZE engine_codex_submissions`,
+    ],
+  },
+  {
+    // Same day, same cause. Its own migration so the Codex table is not held while this table is read.
+    id: 263,
+    name: 'indexes for the newest vFarm snapshot that carries ledger writes or history',
+    statements: [
+      `CREATE INDEX IF NOT EXISTS engine_vfarm_snapshots_ledger ON engine_vfarm_snapshots (synthetic, taken_at DESC) WHERE ledger_writes IS NOT NULL`,
+      `CREATE INDEX IF NOT EXISTS engine_vfarm_snapshots_history ON engine_vfarm_snapshots (taken_at DESC) WHERE synthetic = false AND history IS NOT NULL`,
+      `ANALYZE engine_vfarm_snapshots`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
