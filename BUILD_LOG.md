@@ -18599,6 +18599,17 @@ Decision:   An action that posts or sends must fail safe when an argument is mis
 Proof:      npm run test:pilot-stream (22 checks).
 Also:       `withdraw_consent_request`. Destiny could not deny that card, because only Jason decides on a real buyer. Withdrawing clears the request, so the card can send nothing and either of them can deny it.
 
+## 2026-12-24 — The P1 safety bar reads closures in shadow mode, switched off (Destiny)
+
+Intent:     Jason approved Mode 1 of SOP 39b75a8f as written (C0ASMPYQLG3 1798072605.472359). Genie Builder gate BG-1798074697222-WHQ2.
+Files:      server/src/safetyBarShadow.ts, server/src/mcp/safetyBarTools.ts (new), changeAnnounce.ts (`QUIET_VIA`), engineEvents.ts, timers.ts, index.ts, mcp/index.ts, mcp/tools.ts, test, ci.yml, CLAUDE.md.
+Problem:    A P1 safety loop could be closed with an alert that never fired, never reached the channel or never cleared, and nothing said so.
+Fix:        A listed loop's closure event is read against its own alert rows, the Slack channel and the evidence store, and the answer is written on the loop. Nothing is blocked.
+Decision:   An unread source writes nothing on the loop until the third failure, then one "not checked" line and one incident. The first good read after that writes the result.
+Decision:   The check's own notes are kept out of #bha-loop-updates and out of the held pay watch: a shadow note is not progress and not proof.
+Decision:   P1_SAFETY_BAR_SHADOW is not set anywhere, which is off. Dry comes first, then the results go in Jason's thread, then on.
+Proof:      npm run test:safety-bar-shadow (local Postgres 16), with the six test cases of SOP 39b75a8f section 7 on the real rows. Production dry run owed.
+
 ## 2026-12-24 — No silent approval on a pilot, consent, pricing or gate action (Destiny)
 
 Intent:     Jason, C0C36GPEB3L 1798074162.593269, after he approved Client 2's consent email on a bare click: show the exact text, require a short why before it runs, keep the why on the loop with its constraints. Spec 8f363082, LOOP-1797623981983-3H8B, gate BG-1798074429192-N7FV.
@@ -18626,14 +18637,3 @@ Problem:    PR 159 reads pilot, consent and pricing words from the call. This ca
 Fix:        `update_environment_variables` is held by service id. A short code in the ask resolves to the one loop that ends in it; a code two loops share resolves to neither.
 Decision:   A settings call whose service cannot be read is held. Logs, media and the feed reader are not on the list: their settings switch no consent, pricing or gate.
 Proof:      test:governance-why (8) and test:genie-approval-contract-db, both on that card's own call. A real card is owed.
-
-## 2026-12-24 — The P1 safety bar reads closures in shadow mode, switched off (Destiny)
-
-Intent:     Jason approved Mode 1 of SOP 39b75a8f as written (C0ASMPYQLG3 1798072605.472359). Genie Builder gate BG-1798074697222-WHQ2.
-Files:      server/src/safetyBarShadow.ts, server/src/mcp/safetyBarTools.ts (new), changeAnnounce.ts (`QUIET_VIA`), engineEvents.ts, timers.ts, index.ts, mcp/index.ts, mcp/tools.ts, test, ci.yml, CLAUDE.md.
-Problem:    A P1 safety loop could be closed with an alert that never fired, never reached the channel or never cleared, and nothing said so.
-Fix:        A listed loop's closure event is read against its own alert rows, the Slack channel and the evidence store, and the answer is written on the loop. Nothing is blocked.
-Decision:   An unread source writes nothing on the loop until the third failure, then one "not checked" line and one incident. The first good read after that writes the result.
-Decision:   The check's own notes are kept out of #bha-loop-updates and out of the held pay watch: a shadow note is not progress and not proof.
-Decision:   P1_SAFETY_BAR_SHADOW is not set anywhere, which is off. Dry comes first, then the results go in Jason's thread, then on.
-Proof:      npm run test:safety-bar-shadow (local Postgres 16), with the six test cases of SOP 39b75a8f section 7 on the real rows. Production dry run owed.
