@@ -18610,6 +18610,14 @@ Decision:   A change too long to show whole gets no card at all.
 Decision:   Failed and Not yet on a gate card need no why: they allow nothing.
 Proof:      test:pilot-stream (23), test:approvals (21), test:vfarm-gate-auto (10), test:governance-why (7), test:genie-approval-contract-db. Production click owed.
 
+## 2026-12-24 — The why is typed on the card (Destiny)
+
+Intent:     Jason, C0C36GPEB3L 1798076842.351699: Approve must ask for the why every time, and a pop-up that fails must not leave a private note as the only hint. LOOP-1797623981983-3H8B.
+Problem:    01:42 UTC, card APR-1798075988895-F56Q: "could not open the why pop-up: expired_trigger_id". n8n took 2.0 s (Service Key Gate alone 1.7 s) and this server 7 s before asking Slack, because every database call was slow just then. Slack allows about 3 s in all. The second click took 0.24 s and worked.
+Fix:        The card carries the box. Slack sends what was typed with the Approve click, so nothing races a clock. n8n `Bays — Approval Decision` reads it (restore point 64adf1e6-e5ef-4dfa-bec5-c5abf987f688). The pop-up stays for an empty Approve; when it fails the card is redrawn with the instructions and the note says only what went wrong. The vFarm gate cards have the same box.
+Decision:   Genie's own cards are left alone: Genie opens its box before any other work, since 19 Dec.
+Left:       About one engine write in eight took over 3 seconds on 23 and 24 Dec, and this service used under a fifth of its CPU in the 17 minutes read. The database is the likely cause and is not fixed here.
+
 ## 2026-12-24 — A Render setting change on a protected service needs a why (Destiny)
 
 Intent:     Jason, C0AD3PM603T 1798075914.384179: GAP-1798074876254-5OH2 turned on bha-cst's STOP and START replies on a bare Approve. LOOP-1797623981983-3H8B.
