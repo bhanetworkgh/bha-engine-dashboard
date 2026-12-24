@@ -35,6 +35,7 @@ import * as buildGate from './buildGate';
 import * as sim from './simulateRun';
 import { closeRationaleCheck } from './writeGuards';
 import { governanceWhy } from './governanceWhy';
+import * as approvalDoctrine from './approvalDoctrine';
 
 export const APPROVERS = new Set(['U0AEW3TBYH1', 'U0A9V97949F']);
 export const APPROVAL_EVENTS = ['genie_approval_popup_failed', 'genie_approval_popup_followup', 'genie_approval_card_reposted', 'genie_approval_reopened', 'genie_approval_requested', 'genie_approval_edited', 'genie_approval_decided', 'genie_approval_finished', 'genie_approval_expired', 'genie_build_planned', 'genie_build_built', 'genie_build_rated'];
@@ -640,6 +641,9 @@ export async function finish(b: Row): Promise<Row> {
   );
   if (!r.rows[0]) return { ok: false, reason: 'not_approved', message: `${id} is not waiting on a result.` };
   await log('genie_approval_finished', id, 'genie', { ok, server: r.rows[0].server, tool: r.rows[0].tool, error: ok ? null : str(b.error, 500) });
+  // Spec 8f363082 (Jason, 24 Dec 2026): the why goes on the loop it belongs to, after the call ran, so the call's own write cannot drop it.
+  const g = r.rows[0];
+  const kept = g.requires_why && g.decision_why ? await approvalDoctrine.file({ approval_id: id, tool: String(g.tool), target: null, args: (g.args as Row) ?? {}, why: String(g.decision_why), by: String(g.decided_by), ok }, `${String(g.summary ?? '')}\n${String((g.plan as Row | null)?.goal ?? '')}`) : null;
   await log('genie_build_built', id, 'genie', { ok, server: r.rows[0].server, tool: r.rows[0].tool });
   // The Genie Builder record keeps itself current (22 Nov 2026): the change goes onto its build now. Never able to
   // fail the finish: the change has already happened, and the boot backfill picks up anything missed.
@@ -651,7 +655,7 @@ export async function finish(b: Row): Promise<Row> {
   } catch (e) {
     console.error(`[genie-approvals] ${id} could not be added to its build record: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return { ok: true, rate_by: r.rows[0].requester ?? null, build_id };
+  return { ok: true, rate_by: r.rows[0].requester ?? null, build_id, ...(kept ? { why_filed_on: kept.filed_on, ...(kept.problem ? { why_problem: kept.problem } : {}) } : {}) };
 }
 
 /**

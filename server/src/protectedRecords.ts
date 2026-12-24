@@ -96,6 +96,9 @@ export function shortValue(v: unknown, max = 160): string {
   return one.length > max ? `"${one.slice(0, max)}…" (${one.length} characters)` : `"${one}"`;
 }
 
+/** One value whole, for the words an approver is approving (Jason, 24 Dec 2026: show the exact text). */
+const wholeValue = (v: unknown): string => (v === null || v === undefined || v === '' ? 'empty' : `"${(typeof v === 'string' ? v : JSON.stringify(v)).trim()}"`);
+
 /**
  * The change field by field: what it holds now and what it would hold. A long text that only grows
  * (an append) shows what is added, not the whole field twice.
@@ -112,14 +115,14 @@ export function diffLines(current: Record<string, unknown> | null | undefined, c
     const b = typeof before === 'string' ? before : null;
     const a = typeof after === 'string' ? after : null;
     if (b && a && a.startsWith(b) && a.length > b.length) {
-      out.push(`${k}: adds ${shortValue(a.slice(b.length).trim())}`);
+      out.push(`${k}: adds ${wholeValue(a.slice(b.length))}`);
       continue;
     }
     if (Array.isArray(before) && Array.isArray(after) && after.length > before.length && JSON.stringify(after.slice(0, before.length)) === JSON.stringify(before)) {
-      out.push(`${k}: adds ${after.slice(before.length).map((x) => shortValue(x)).join('; ')}`);
+      out.push(`${k}: adds ${after.slice(before.length).map((x) => wholeValue(x)).join('; ')}`);
       continue;
     }
-    out.push(`${k}: ${shortValue(before)} → ${shortValue(after)}`);
+    out.push(`${k}: ${shortValue(before)} → ${wholeValue(after)}`);
   }
   return out;
 }
