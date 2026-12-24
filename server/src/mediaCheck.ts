@@ -125,6 +125,10 @@ export async function checkFile(f: Pick<ProofFile, 'name' | 'content_type' | 'by
       const said = await ask(model, parts);
       const got = said.ok ? parseRead(said.text, model, numbered.map((s) => s.n)) : null;
       if (got) return got;
+      if (!said.ok && said.reason === 'model_billing') {
+        errors.push('the OpenRouter account is out of credit. Top it up and run the check again; until then Destiny, Jason or the loop\'s owner can close it themselves');
+        break;
+      }
       errors.push(said.ok ? `${model} did not answer in the form asked for` : said.message);
     }
     return null;

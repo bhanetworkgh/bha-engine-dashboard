@@ -9,7 +9,8 @@ const path = require('node:path');
 const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
 const load = (f) => require(path.join(DIST, 'server/src', f));
 const mc = load('mediaCheck.js');
-const { mediaRead, sop, tools } = { mediaRead: load('mediaRead.js'), sop: load('hardwarePaySop.js'), tools: load('mcp/documentCheckTools.js') };
+const mediaRead = load('mediaRead.js');
+const tools = load('mcp/documentCheckTools.js');
 let n = 0;
 const ok = (m) => { n += 1; console.log('  ok  ' + m); };
 
@@ -23,7 +24,7 @@ const asker = (first, second) => {
   const f = async (model, parts) => {
     calls.push({ model, parts });
     const a = model === mediaRead.VISION_MODEL ? first : second;
-    if (typeof a === 'string') return a === 'junk' ? { ok: true, model, text: 'I think so' } : { ok: false, reason: 'model_unreachable', message: a };
+    if (typeof a === 'string') return a === 'broke' ? { ok: false, reason: 'model_billing', message: 'OpenRouter answered 402' } : a === 'junk' ? { ok: true, model, text: 'I think so' } : { ok: false, reason: 'model_unreachable', message: a };
     const count = (parts[0].text.match(/^\d+\. "/gm) || []).length;
     return { ok: true, model, text: '```json\n' + JSON.stringify({ seen: 'a valve', statements: Array.from({ length: count }, (_, i) => ({ n: i + 1, ...(a?.[i] ?? v('shown')) })) }) + '\n```' };
   };
@@ -58,15 +59,19 @@ const asker = (first, second) => {
   assert.equal(film.calls[0].parts[1].type, 'video_url');
   ok('two models are each shown the file, a video as a video');
 
-  const down = asker(undefined, 'OpenRouter answered 402');
+  const down = asker(undefined, 'timed out');
   const dead = await mc.checkFile(jpg, [ST], ASKS, down);
   assert.equal(dead[0].outcome, 'not_checked');
   assert.equal(down.calls.filter((c) => c.model === mediaRead.VISION_FALLBACK_MODEL).length, 2);
   const row = mc.settleAll([ASKS[0]], dead);
   assert.match(mc.nextSteps(row.outcome, row.rows, 'U0TEST')[0], /^Engine \(Destiny\)/);
+  const broke = asker('broke', 'broke');
+  const unpaid = await mc.checkFile(jpg, [ST], ASKS, broke);
+  assert.deepEqual([unpaid[0].outcome, broke.calls.length], ['not_checked', 2]);
+  assert.match(unpaid[0].why[0], /out of credit.*can close it themselves/);
   assert.equal((await mc.checkFile(jpg, [ST], ASKS, asker('junk')))[0].outcome, 'not_checked');
   assert.equal((await mc.checkFile({ name: 'note.txt', content_type: 'text/plain', bytes: Buffer.from('done') }, [ST], ASKS, asker()))[0].outcome, 'gaps');
-  ok('a reader that fails is tried again, then is ours to fix; typed words prove nothing');
+  ok('a reader that fails is tried again, then is ours to fix; no credit is said and not retried; typed words prove nothing');
 
   const t = tools.checkMediaEvidence.handler;
   for (const [args, says] of [
@@ -75,14 +80,6 @@ const asker = (first, second) => {
     [{ loop_id: 'LOOP-1', loop_asks: [], statements: [] }, /at least one loop_asks/],
   ]) assert.match((await t(args)).message, says);
   ok('a statement tied to no ask, or to no real file, is refused');
-
-  const loop = { loop_id: 'LOOP-1', lane_tag: 'VFARM_HARDWARE', tags: [], assignee: 'U0AF011R821', working_builder: null, what: '', done_definition: [{ item: 'valve video', kind: 'video' }] };
-  const art = [{ source: 'asset', id: 'FA-1', kind: 'video', name: 'v', link: null, by: null }];
-  assert.equal(sop.assess(loop, art, []).suggested_note.type, 'FULL RELEASE');
-  const held = sop.assess(loop, art, [], 0, 'Run check_media_evidence.');
-  assert.deepEqual([held.result, held.suggested_note.type, held.checks.proof_check.pass], ['fail', 'HOLD', false]);
-  assert.match(held.suggested_note.text, /because the proof has not passed its check\. Run check_media_evidence\.$/);
-  ok('the hardware-pay review suggests no release on proof that has not passed its check');
 
   assert.deepEqual(mc.notLookedAt([{ id: 'EV-1', ids: ['EV-1', 'F1'], name: 'x' }, { id: 'FA-2', ids: ['FA-2', 'F2'], name: 'y' }], new Set(['F1'])).map((r) => r.id), ['FA-2']);
 

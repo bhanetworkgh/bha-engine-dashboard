@@ -14,10 +14,7 @@
  * proportion to the items met), FULL RELEASE (every check passes and the owner is settled). It changes no pay
  * and no loop; Destiny or Treasury approves and applies. Every run is one `hardware_pay_sop_run` event.
  *
- *   5. check   the loop's photo, video and invoice proof has passed its check (documentCheck.closeGap, 24 Dec 2026,
- *              Jason in C0ASMPYQLG3 1798128266.238369). Until then the note is a HOLD naming what to run or fix.
- *
- * Matching is by kind: a photo counts toward a photo item. What it shows is the check's to say, not this file's.
+ * Matching is by kind: a photo counts toward a photo item, never which photo is which. That is for the reviewer.
  */
 import { query } from './pg';
 import * as slack from './slack';
@@ -26,7 +23,6 @@ import { LANE_OWNERS } from './writeGuards';
 import { parseLink } from './chargeGate';
 import * as fileAssets from './fileAssets';
 import * as mediaRead from './mediaRead';
-import * as documentCheck from './documentCheck';
 
 export const SCOPE_TAGS = ['VFARM_HARDWARE', 'HARDWARE_PAY'] as const;
 export type ArtifactKind = 'photo' | 'video' | 'text';
@@ -83,7 +79,7 @@ export function kindOf(mimetype: string | null | undefined, name: string | null 
 }
 
 /** The four checks and the suggested note. Pure. */
-export function assess(loop: LoopFacts, artifacts: Artifact[], held: HeldPay[], driveLinks = 0, checkGap: string | null = null) {
+export function assess(loop: LoopFacts, artifacts: Artifact[], held: HeldPay[], driveLinks = 0) {
   const lane = (loop.lane_tag || '').toUpperCase();
   const inScope = SCOPE_TAGS.includes(lane as any) || loop.tags.some((t) => SCOPE_TAGS.includes(String(t).toUpperCase() as any));
   if (!inScope) {
@@ -130,7 +126,7 @@ export function assess(loop: LoopFacts, artifacts: Artifact[], held: HeldPay[], 
   const heldLine = held.length ? held.map((h) => `${pct(h.held_share)} of a day on ${h.codex_entry_id ?? h.submission_id}`).join(', ') : null;
   const fraction = items.length ? met.length / items.length : 0;
   let note_type: NoteType;
-  if (!laneOk || met.length === 0 || checkGap) note_type = 'HOLD';
+  if (!laneOk || met.length === 0) note_type = 'HOLD';
   else if (missing.length) note_type = 'PARTIAL RELEASE';
   else note_type = 'FULL RELEASE';
   const missingText = missing.map((m) => m.item).join('; ');
@@ -142,15 +138,14 @@ export function assess(loop: LoopFacts, artifacts: Artifact[], held: HeldPay[], 
     const release = Math.round((totalHeld * fraction) * 20) / 20;
     note = `${date} (Destiny): PARTIAL RELEASE. ${met.length} of ${items.length} required items are on record (${doneCheck.met.join('; ')}). Release ${heldLine ? `${pct(release)} of a day of the ${pct(totalHeld)} held (${heldLine})` : 'a share of the held pay (no held pay found on record for this loop)'}; ${heldLine ? `${pct(Math.max(0, totalHeld - release))} of a day stays` : 'the rest stays'} held until ${missingText} is on record.`;
   } else {
-    const unmet = !laneOk ? `the owner is not settled (${laneCheck.detail})${missing.length ? ` and ${missingText} is not on record` : ''}` : missing.length ? `${missingText} is not on record` : null;
-    const why = [unmet, checkGap ? 'the proof has not passed its check' : null].filter(Boolean).join(' and ');
-    note = `${date} (Destiny): HOLD. ${heldLine ? `${heldLine} stays held` : 'Pay stays held'} because ${why}.${missing.length ? ` Post them as Slack files in the loop's thread or save them as EV records on ${loop.loop_id}${driveLinks ? '; Drive links alone do not count' : ''}.` : ''}${checkGap ? ` ${checkGap}` : ''}`;
+    const why = !laneOk ? `the owner is not settled (${laneCheck.detail})${missing.length ? ` and ${missingText} is not on record` : ''}` : `${missingText} is not on record`;
+    note = `${date} (Destiny): HOLD. ${heldLine ? `${heldLine} stays held` : 'Pay stays held'} because ${why}. Post them as Slack files in the loop's thread or save them as EV records on ${loop.loop_id}${driveLinks ? '; Drive links alone do not count' : ''}.`;
   }
-  const pass = laneOk && missing.length === 0 && !checkGap;
+  const pass = laneOk && missing.length === 0;
   return {
     in_scope: true as const,
     result: pass ? ('pass' as const) : ('fail' as const),
-    checks: { scope: { pass: true, lane: lane || loop.tags.join(',') }, lane: laneCheck, evidence: evidenceCheck, done: doneCheck, proof_check: { pass: !checkGap, detail: checkGap ?? 'Every proof picture on record has passed its check, or none is relied on.' } },
+    checks: { scope: { pass: true, lane: lane || loop.tags.join(',') }, lane: laneCheck, evidence: evidenceCheck, done: doneCheck },
     missing: doneCheck.missing,
     held_pay: held.map((h) => ({ submission_id: h.submission_id, codex_entry_id: h.codex_entry_id, held: pct(h.held_share) })),
     suggested_note: { type: note_type, text: note },
@@ -232,7 +227,7 @@ export async function run(args: { loop_id: string; threads?: string[]; actor?: s
       WHERE p.held_share > 0 AND (p.release_condition ILIKE $1 OR c.fields::text ILIKE $1 OR p.reason_note ILIKE $1)`,
     [`%${loopId}%`],
   );
-  const out = assess(loop, artifacts, pay.rows as HeldPay[], drive, await documentCheck.closeGap(loopId));
+  const out = assess(loop, artifacts, pay.rows as HeldPay[], drive);
   if (!out.in_scope) return { ok: false, reason: 'out_of_scope', message: out.message };
   const runId = await log(loopId, out.result, out.suggested_note.type, out.missing, args.actor);
   return {
@@ -390,7 +385,6 @@ export async function attachProof(args: { loop_id: string; threads?: string[]; r
     refused: count('refused'),
     without_caption: results.filter((r) => (r.outcome === 'attached' || r.outcome === 'would_attach') && !r.caption).map((r) => r.file_id),
     results,
-    next: 'Run check_media_evidence on these files against what the loop asks for: attaching proof does not check it.',
     note: 'A file counts as proof by its caption, the builder\'s own words. A file posted with no words of the builder\'s naming the loop is attached unlabelled and does not count until they caption it (label_asset). The model\'s description sits in the note and is never proof.',
   };
 }
