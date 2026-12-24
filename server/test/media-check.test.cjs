@@ -59,6 +59,16 @@ const asker = (first, second) => {
   assert.equal(film.calls[0].parts[1].type, 'video_url');
   ok('two models are each shown the file, a video as a video');
 
+  const three = ['F0TESTM0001', 'F0TESTM0002', 'F0TESTM0003'].map((file) => ({ ...ST, file }));
+  const one = asker();
+  const each = await mc.checkFile(jpg, [three[0]], [ASKS[0]], one, three);
+  assert.match(one.calls[0].parts[0].text, /files offered for it: 3\)/);
+  assert.match(one.calls[0].parts[0].text, /Never answer false because this is a single file, or because it does not show a date/);
+  assert.match(one.calls[0].parts[0].text, /A valve that is visible is not a valve seen working/);
+  assert.equal(mc.settleAll([ASKS[0]], [...each, ...each]).rows[0].files_offered, 1);
+  assert.match(mc.nextSteps('pass', [], null)[0], /Check on the record any number of files, date, note or repost/);
+  ok('a photo is not marked down for being one of three or for not showing a date; the answer says those are read from the record');
+
   const down = asker(undefined, 'timed out');
   const dead = await mc.checkFile(jpg, [ST], ASKS, down);
   assert.equal(dead[0].outcome, 'not_checked');

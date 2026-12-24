@@ -18728,6 +18728,7 @@ Problem:    Only invoices had a check, and only if somebody ran it. A photo or v
 Files:      server/src/mediaCheck.ts (new), documentCheck.ts (`closeGap`, `newest`), mcp/documentCheckTools.ts (`check_media_evidence`), mcp/index.ts, mediaRead.ts, codeReview.ts, engineEvents.ts, tests, ci.yml, CLAUDE.md.
 Fix:        A photo or video is judged by two models against the builder's own words and what the loop asked for, with ERC2's four outcomes. An agent's close is refused while a proof picture is unchecked.
 Decision:   A pass needs both reads. The newest check of each kind counts, so one kind never hides the other. A video with its own text record is not held (Jason, 1795156446.221919: text is the proof). A person may still close. The hardware-pay review is left as it was: whether pay waits on this check is Destiny's or Jason's to say. With OpenRouter out of credit the check says so and an agent's close waits.
+
 Proof:      npm run test:media-check (10, 5 on local Postgres 16 through the real close guard). Live proof on a real builder's loop owed.
 
 ## 2026-12-24 — The media check uses the builder's held caption (Destiny)
@@ -18738,6 +18739,14 @@ Files:      server/src/mediaCheck.ts (`heldWords`, `filesOn`), server/src/mcp/do
 Fix:        `says` may be left out, and the caption held on the file's record is used (`words_from` says which). A call with no statements answers with the loop's captioned photos and videos. `dry_run` is off the media tool: every run is on record.
 Decision:   A file with no words of the builder's is refused, never given words by us.
 Proof:      npm run test:media-check (11, local Postgres 16). Live proof on 4G13 is the next step.
+
+## 2026-12-24 20:12 — The photo check marked good photos down for being one of three (ERC2)
+Intent:     Read the first live check Genie ran by itself, MC-1798142758520-OL2R on LOOP-1796777890204-4G13 (sandbox thread 1798142666.833639).
+Files:      server/src/mediaCheck.ts, server/test/media-check.test.cjs, CLAUDE.md
+Problem:    Three box photos were offered for "Three Uno box photos". Each was judged alone and marked a gap: "only provides a single photo and lacks proof of the 23 Nov session". A builder would have been asked for what they had already sent, and for something no photo can show.
+Fix:        The model is told how many files were offered for the ask and never to mark a file down for being one file, or for a date, session, place, note or link. Each row carries files_offered, and a pass says those are still to be read from the record.
+Decision:   The bar on what the picture shows is unchanged: both models must see it, and near enough is still a gap.
+Proof:      npm run test:media-check (12, local Postgres 16). Live re-run on 4G13 owed.
 
 ## 2026-12-24 — Genie's decision link is read where Genie sends it (Destiny)
 
