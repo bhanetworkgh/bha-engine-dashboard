@@ -59,9 +59,12 @@ export const RULE = Object.freeze({
   /** The nudges Jason called the first test (sent 17:49 UTC) are the first this follows. Older ones keep the old cadence. */
   since: '2026-12-23T17:49:00Z',
   fallback_channel: 'C0CJUTHBBH8',
+  /** Days nothing is sent, counted like a weekend (Destiny, 24 Dec 2026: Christmas Day). Adding one is an edit here and a BUILD_LOG line. */
+  off_days: ['2026-12-25'] as readonly string[],
 });
 
-const weekend = (d: Date): boolean => d.getUTCDay() === 0 || d.getUTCDay() === 6;
+const offDay = (d: Date): boolean => RULE.off_days.includes(d.toISOString().slice(0, 10));
+const weekend = (d: Date): boolean => d.getUTCDay() === 0 || d.getUTCDay() === 6 || offDay(d);
 const pastWeekend = (d: Date): Date => { const x = new Date(d); while (weekend(x)) x.setUTCDate(x.getUTCDate() + 1); return x; };
 
 /** 12:00 UTC on the next weekday. Pure. */
@@ -446,7 +449,7 @@ export async function lastPasses(): Promise<Obj[]> {
 /** Why the timer would not act now, or null. Pure. */
 export function idle(mode: string, now: Date): string | null {
   if (/^(off|false|0|no)$/i.test(mode)) return 'P1_NUDGE_FLOW=off';
-  if (weekend(now)) return 'weekend';
+  if (weekend(now)) return offDay(now) ? 'a day off' : 'weekend';
   const h = now.getUTCHours();
   return h < RULE.window_utc[0] || h >= RULE.window_utc[1] ? 'outside the posting window' : null;
 }
