@@ -18697,6 +18697,15 @@ Decision:   No new service and no new dependency. The evidence store never saves
 Not done:   Pictures inside a Word file are counted, not read. Fax (CCITT), JBIG2, JPEG 2000 and LZW pictures are named with the fix, not read. The parts list is passed in by the caller: this server's Google login cannot open Jegan's sheet.
 Proof:      npm run test:document-check (11, synthetic files, no model). The reader run by hand on Jegan's two real PDFs: 9 pages and 6 pages, all text, 4 and 5 photos found. Production proof on W7JF's invoices owed.
 
+## 2026-12-24 — No P1 chasing on Christmas Day (Destiny)
+
+Intent:     The first huddle offers went to Jegan (10:50 UTC) and Kavin (12:41 UTC) today. With no answer in a day, the engine would tell Jason on 25 Dec.
+Files:      server/src/p1NudgeFlow.ts (`RULE.off_days`), server/test/p1-nudge-flow.test.cjs, CLAUDE.md.
+Problem:    The rule skipped weekends and nothing else.
+Fix:        A day on `off_days` counts like a weekend: no post that day, no need-by set on it, and an answer time that ends on it moves to the next working day.
+Decision:   Destiny, 24 Dec: pause 25 Dec only. Any other day is a new line in the list.
+Proof:      npm run test:p1-nudge-flow (local Postgres 16). Live proof owed: no P1 nudge pass that posts on 25 Dec.
+
 ## 2026-12-24 — The document check on Jegan's real invoices, and three things it showed (Destiny)
 
 Intent:     Prove ERC2 in production on W7JF's invoices (F0CV7TVA1FV), through Genie.
