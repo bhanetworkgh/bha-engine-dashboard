@@ -18776,3 +18776,12 @@ Built:      Step 1 of Genie's 19 Dec draft: the message is read in the card's ow
 Decision:   No migration and no decision_log line: a typed approval that ran nothing is not a decision on a loop, so it stays an event on the request.
 Limit:      Read every 2 minutes, only in threads with a waiting request under 24 hours old. An edited message is not read again; the answer says to post it whole.
 Proof:      test:genie-approval-contract-db (17). Nothing live yet.
+
+## 2026-12-24 — Stage 1 is single-sourced from PKU3 (Destiny)
+
+Intent:     Jason approved (C0ASMPYQLG3 1798140618.240659): STAGE1_PASSED reads from PKU3's 4-of-4 record only, L4WA closes on that same record and not on WC6T, H9KF is history only.
+Files:      server/src/stage1Run.ts (new), incomeBoard.ts, mediaPosts.ts, mediaP1Claims.ts, server/test/income-board-v2.test.cjs, milestone-dates.test.cjs, CLAUDE.md.
+Problem:    PKU3 and L4WA carry a record each for the same rack and sensors, so one 28-day run had to be filed twice before the gate could read true. The media claim checks accepted any passed real record, so WC6T could also have cleared a public claim.
+Fix:        One rule in stage1Run.ts, read by the board, the date engine and the media checks. Records on L4WA and H9KF are shown as history and never count. "N of four checks cleared" in a post is now read against PKU3's record.
+Decision:   Nothing else moves: the four checks and the 28 days are the same, TU4O v1 stays the anchor, and a Stage 2 record still names its own Stage 1 record.
+Proof:      npm run test:income-board-v2, test:milestone-dates, test:media-p1-claims, test:media-farm-state, test:media-claims. Production read-back owed after deploy.
