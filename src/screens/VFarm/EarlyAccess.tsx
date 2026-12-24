@@ -797,6 +797,12 @@ function FormASection({ lead: l, startOpen }: { lead: VfarmLead; startOpen: bool
                 </dl>
               </section>
             )}
+            {(l.pilot_flag || l.produce_split) && (
+              <p className="text-[12.5px] text-ink">
+                Pilot {l.pilot_flag ?? 'label not set'}
+                {l.produce_split && ` · produce revenue ${l.produce_split.waterfall_pct}% to the waterfall, ${l.produce_split.buyer_pct}% to the buyer`}
+              </p>
+            )}
             <p className="text-[11px] text-faint">
               Buyer id {f.buyer_intake_id}
               {l.source_campaign ? ` · campaign ${l.source_campaign}` : ''}. Section headings are this page&rsquo;s, not the form&rsquo;s.

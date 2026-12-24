@@ -17,6 +17,8 @@ Held on the lead's own row, `engine_vfarm_leads`. Written only by `earlyAccess.m
 | `stage_history` | list of `{from, to, at, by, reason, via}` | Every move, oldest first, never rewritten. `via: "buyer"` is the buyer's own Accept |
 | `intake_2_completed_at` | time or null | Form 2 is in. Splits Stage 2 into Invited (null) and Spec received (set) |
 | `proposal.accepted_at` | time or null | The buyer accepted the proposal. Proposals are `test: true` until Canon Lock |
+| `pilot_flag` (read as `pilot.label`) | `P1`, `P2`, `EARLY_BUYER` or null | The pilot label, set by Jason or Destiny only (`pilot_stream` `set_flag`). Not an offer |
+| `produce_waterfall_pct`, `produce_buyer_pct` (read as `produce_split`) | two percentages making 100, or null | How produce revenue is shared, with who set it and where it was agreed (`edit_vfarm_lead` `set_produce_split`, 24 Dec 2026). A recorded term, not an agreement or a yes to charge |
 | `closed_at`, `closed_reason` | time or null; `unresponsive`, `not_a_fit`, `timing`, `price`, `other` | A closed lead is closed whatever its stage says |
 
 The board position is computed, never stored, by `pipelineOf` in `src/data/leadPipeline.ts`, in this order: closed, customer (5), agreement (4), proposal (3), spec (2 with Form 2 in), invited (2), interest (1). A surface that shows the position uses those seven keys.
