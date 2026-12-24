@@ -18,6 +18,7 @@
  */
 import { query, type Queryable } from './pg';
 import * as engineEvents from './engineEvents';
+import * as produceSplit from './produceSplit';
 import { pipelineOf, PIPELINE, type PipelineKey } from '../../src/data/leadPipeline';
 
 export const CONTRACT = 'engine-surfaces-buyer-flow v1';
@@ -78,6 +79,10 @@ export interface FlowLead {
   form_2_in_at: string | null;
   /** The lead's address is an @bhanetwork.org one: a team test, never a buyer. Worked out in SQL so no address leaves the database. */
   team_test: boolean;
+  /** The pilot label Jason or Destiny put on the lead (P1, P2, EARLY_BUYER), or null (24 Dec 2026, W7H3). */
+  pilot: { label: string; set_at: string | null; set_by: string | null } | null;
+  /** How produce revenue is shared, in percent, or null where none is recorded. A recorded term, never an agreement. */
+  produce_split: { waterfall_pct: number; buyer_pct: number; set_at: string; set_by: string; source: string } | null;
   proposal: { made_at: string | null; accepted_at: string | null; test: true } | null;
   payment: { state: string; mode: string; amount: number | null; amount_minor_units: number | null; amount_text: string | null; currency: string | null; paid_at: string | null; updated_at: string | null } | null;
   closed: { at: string; reason: string | null } | null;
@@ -94,12 +99,13 @@ export async function read(opts: { buyer_intake_id?: string | null; position?: s
     id: string; buyer: string | null; campaign: string | null; surface: string; page: string | null; lane: string | null;
     utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; stage: number; stage_changed_at: Date | null; created_at: Date;
     intake_2_completed_at: Date | null; closed_at: Date | null; closed_reason: string | null;
-    proposal_made: string | null; proposal_accepted: string | null; pay: Record<string, unknown> | null; team_test: boolean;
+    proposal_made: string | null; proposal_accepted: string | null; pay: Record<string, unknown> | null; team_test: boolean; pilot_flag: string | null; pilot_flag_at: Date | null; pilot_flag_by: string | null;
   }>(
     `SELECT id::text AS id, form_a->>'buyer_intake_id' AS buyer, COALESCE(source_campaign, form_a->>'source_campaign') AS campaign,
             COALESCE(source_surface, 'form_a') AS surface, source_page AS page, form_a->'answers'->>'Early Access lane' AS lane,
             utm_source, utm_medium, utm_campaign,
             stage, stage_changed_at, created_at, intake_2_completed_at, closed_at, closed_reason,
+            pilot_flag, pilot_flag_at, pilot_flag_by,
             lower(COALESCE(email, form_a->>'email', '')) LIKE '%@bhanetwork.org' AS team_test,
             proposal->>'created_at' AS proposal_made, proposal->>'accepted_at' AS proposal_accepted,
             CASE WHEN stripe_payment IS NULL THEN NULL ELSE jsonb_build_object(
@@ -110,7 +116,9 @@ export async function read(opts: { buyer_intake_id?: string | null; position?: s
       ORDER BY COALESCE(stage_changed_at, created_at) DESC`,
     [opts.buyer_intake_id ?? null],
   );
+  const splits = await produceSplit.all();
   const all: FlowLead[] = r.rows.map((x) => {
+    const split = splits.get(x.id);
     const pos = pipelineOf({
       stage: x.stage, stage_changed_at: iso(x.stage_changed_at), created_at: iso(x.created_at) as string,
       intake_2_completed_at: iso(x.intake_2_completed_at), closed_at: iso(x.closed_at),
@@ -131,6 +139,8 @@ export async function read(opts: { buyer_intake_id?: string | null; position?: s
       position_since: pos.since,
       form_2_in_at: iso(x.intake_2_completed_at),
       team_test: x.team_test === true,
+      pilot: x.pilot_flag ? { label: x.pilot_flag, set_at: iso(x.pilot_flag_at), set_by: x.pilot_flag_by } : null,
+      produce_split: split ? { waterfall_pct: split.waterfall_pct, buyer_pct: split.buyer_pct, set_at: split.set_at, set_by: split.set_by, source: split.source } : null,
       proposal: x.proposal_made || x.proposal_accepted ? { made_at: x.proposal_made, accepted_at: x.proposal_accepted, test: true } : null,
       payment: p ? { state: String(p.state), mode: String(p.mode), ...money(p.amount == null ? null : Number(p.amount), (p.currency as string) ?? null), paid_at: (p.paid_at as string) ?? null, updated_at: (p.updated_at as string) ?? null } : null,
       closed: x.closed_at ? { at: iso(x.closed_at) as string, reason: x.closed_reason } : null,
@@ -164,6 +174,7 @@ export const RULES = [
   'A payment sets no stage, entitlement, subscriber or reservation. mode "test" is never a customer payment and is never described as a sale.',
   'A proposal is a test only on a team test lead (an @bhanetwork.org address). A real buyer gets a real proposal only once Jason has approved a live offer, and it carries that offer_id; an accepted proposal is still not an agreement or a payment.',
   'Stage 5 is not a subscriber. Subscriber state comes only from VFARM_SUBSCRIBER_* events, which have no writer yet: "none recorded", not "none exist".',
+  'pilot is the label Jason or Destiny put on the lead and produce_split the shares of produce revenue recorded for it. Both are records: neither is an offer, an agreement or a yes to charge.',
   'No entitlement, reservation or delivery is recorded anywhere. Never claim one.',
   'Moves, closes and reopens are dated in engine_events as vfarm_flow_stage_moved, vfarm_flow_closed and vfarm_flow_reopened (from 18 Oct 2026; earlier moves are only in this read).',
 ];

@@ -38,6 +38,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { query, withTransaction } from './pg';
 import * as leadFlow from './leadFlow';
+import * as produceSplit from './produceSplit';
 import { arrivalLabel, readArrival as readArrivalBlock, type Arrival } from './arrivalSource';
 import * as engineEvents from './engineEvents';
 import * as events from './events';
@@ -533,14 +534,14 @@ export interface LeadsData {
  * up somewhere it should not be.
  */
 export async function leads(): Promise<LeadsData> {
-  const r = await query<Omit<Lead, 'stage_changed_at' | 'pilot_offers' | 'intake_2_completed_at' | 'intake_2_invite' | 'closed_at' | 'next_step_due' | 'proposal' | 'agreement'> & { proposal: proposalMod.Proposal | null; agreement: agreementMod.Agreement | null; closed_at: Date | null; next_step_due: string | Date | null; created_at: Date; notified_at: Date | null; submitted_at: Date | null; stage_changed_at: Date | null; intake_2_completed_at: Date | null; intake_2_invite: Omit<Intake2Invite, 'link'> | null; seq: string }>(
+  const r = await query<Omit<Lead, 'stage_changed_at' | 'pilot_offers' | 'produce_split' | 'intake_2_completed_at' | 'intake_2_invite' | 'closed_at' | 'next_step_due' | 'proposal' | 'agreement'> & { proposal: proposalMod.Proposal | null; agreement: agreementMod.Agreement | null; closed_at: Date | null; next_step_due: string | Date | null; created_at: Date; notified_at: Date | null; submitted_at: Date | null; stage_changed_at: Date | null; intake_2_completed_at: Date | null; intake_2_invite: Omit<Intake2Invite, 'link'> | null; seq: string }>(
     `SELECT id, full_name, email, organization_name, source_surface, source_page, source_campaign,
             page_contract_version, mechanics_contract_version, claim_state, status, notes,
             notified_at, submitted_at, created_at, user_agent,
             utm_source, utm_medium, utm_campaign, asset_id, source_channel,
             landing_variant, contract_version, form_a, stage, stage_changed_at, stage_history,
             intake_2, intake_2_completed_at, intake_2_invite, proposal, agreement, stripe_payment,
-            next_step, to_char(next_step_due, 'YYYY-MM-DD') AS next_step_due, closed_at, closed_reason, closed_note, activity,
+            pilot_flag, next_step, to_char(next_step_due, 'YYYY-MM-DD') AS next_step_due, closed_at, closed_reason, closed_note, activity,
             row_number() OVER (PARTITION BY email ORDER BY created_at, id) AS seq
        FROM engine_vfarm_leads
       ORDER BY created_at DESC, id DESC`,
@@ -550,9 +551,11 @@ export async function leads(): Promise<LeadsData> {
   const tied = await offersByLead();
   const gate = await proposalMod.currentOffer();
   const gateFull = await proposalMod.currentOfferFull();
+  const splits = await produceSplit.all();
   const rows: Lead[] = r.rows.map((row) => ({
     ...row,
     pilot_offers: tied.get(String(row.id)) ?? [],
+    produce_split: splits.get(String(row.id)) ?? null,
     created_at: iso(row.created_at) as string,
     notified_at: iso(row.notified_at),
     submitted_at: iso(row.submitted_at),

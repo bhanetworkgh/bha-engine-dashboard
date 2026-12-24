@@ -23,6 +23,7 @@
 import { query, withTransaction } from '../pg';
 import * as events from '../events';
 import * as earlyAccess from '../earlyAccess';
+import * as produceSplit from '../produceSplit';
 import * as approvals from '../approvals';
 import * as intake2 from '../intake2';
 import { ADMIN_IDS } from '../writeGuards';
@@ -305,22 +306,25 @@ export const teamTestLeadTool: ToolDefinition = {
 export const editVfarmLeadTool: ToolDefinition = {
   name: 'edit_vfarm_lead',
   description:
-    'Close a real vFarm lead, or correct its email, from the connector. action "close": reason one of unresponsive, not_a_fit, timing, price, other (other needs a note), the page\'s own close. action "correct_email": email the corrected address; the old one is kept on the lead and its timeline, and an address another open lead holds is refused (close that one first: one open lead per email). Neither moves a stage or sends anything; the next Form 2 invite goes to the address on the lead. lead: the buyer_intake_id (VFBUYER-…). Jason or Destiny only, refused on any agent token, a reason of 3 to 1,000 characters. dry_run changes nothing. Audited on engine_mcp_writes.',
+    'Close a real vFarm lead, correct its email, or record a pilot buyer\'s produce split, from the connector. action "close": reason one of unresponsive, not_a_fit, timing, price, other (other needs a note), the page\'s own close. action "correct_email": email the corrected address; the old one is kept on the lead and its timeline, and an address another open lead holds is refused (close that one first: one open lead per email). action "set_produce_split": waterfall_pct and buyer_pct (numbers making 100) and source (the link or record id where it was agreed), only on a lead that already has a pilot label (pilot_stream set_flag). None moves a stage or sends anything; the next Form 2 invite goes to the address on the lead. lead: the buyer_intake_id (VFBUYER-…). Jason or Destiny only, refused on any agent token, a reason of 3 to 1,000 characters. dry_run changes nothing. Audited on engine_mcp_writes.',
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['close', 'correct_email'] },
+      action: { type: 'string', enum: ['close', 'correct_email', 'set_produce_split'] },
       lead: { type: 'string', description: 'The buyer_intake_id (VFBUYER-…).' },
       requester_user_id: { type: 'string', description: 'Destiny or Jason.' },
       reason: { type: 'string', description: 'Why, in a sentence. For close it is the note on the close.' },
       close_reason: { type: 'string', enum: ['unresponsive', 'not_a_fit', 'timing', 'price', 'other'] },
       email: { type: 'string', description: 'correct_email: the corrected address.' },
+      waterfall_pct: { type: 'number', description: 'set_produce_split: the share of produce revenue to the BHA waterfall, e.g. 65.' },
+      buyer_pct: { type: 'number', description: 'set_produce_split: the share to the buyer, e.g. 35.' },
+      source: { type: 'string', description: 'set_produce_split: the https link or record id where the split was agreed.' },
       dry_run: { type: 'boolean' },
     },
     required: ['action', 'lead', 'requester_user_id', 'reason'],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Close a vFarm lead or correct its email' },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Close a vFarm lead, correct its email or set its produce split' },
   handler: async (args, deps) => {
     const requester = typeof args.requester_user_id === 'string' ? args.requester_user_id.trim() : null;
     const dry = args.dry_run === true;
@@ -331,7 +335,7 @@ export const editVfarmLeadTool: ToolDefinition = {
       await auditClose(audit, { outcome: 'refused', detail: `${why}: ${message}`, guard_result: { reason: why } });
       return { ok: false, reason: why, message: `${message} Nothing changed.`, audit_id: audit };
     };
-    if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Jason or Destiny can close a lead or correct its email.');
+    if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Jason or Destiny can close a lead, correct its email or set its produce split.');
     if (deps.agent) return refuse('not_permitted', 'A lead is closed or corrected by a person on the connector, never on an agent token.');
     if (reason.length < 3 || reason.length > 1000) return refuse('reason_required', 'Give a reason of 3 to 1,000 characters.');
     if (!/^VFBUYER-/i.test(ref)) return refuse('no_lead_named', 'Name the lead by its buyer_intake_id (VFBUYER-…).');
@@ -365,10 +369,17 @@ export const editVfarmLeadTool: ToolDefinition = {
         await auditClose(audit, { outcome: 'applied', detail: `email of ${who} corrected`, record_id: lead.id, natural_id: lead.buyer, before: { email: r.from }, after: { email: r.to } });
         return { ok: true, corrected: true, buyer_intake_id: lead.buyer, from: r.from, to: r.to, audit_id: audit };
       }
-      return refuse('bad_action', 'action is close or correct_email.');
+      if (args.action === 'set_produce_split') {
+        const r = await produceSplit.setSplit(lead.id, { waterfall_pct: args.waterfall_pct, buyer_pct: args.buyer_pct, reason, source: typeof args.source === 'string' ? args.source : '', by: requester }, { dry_run: dry });
+        const said = `${r.after.waterfall_pct}% waterfall, ${r.after.buyer_pct}% buyer`;
+        await auditClose(audit, { outcome: dry ? 'dry_run' : 'applied', detail: `${dry ? 'would set' : 'set'} the produce split of ${who}: ${said}`, record_id: lead.id, natural_id: lead.buyer, before: { produce_split: r.before }, after: { produce_split: r.after } });
+        return { ok: true, ...(dry ? { dry_run: true, would: { lead: who, produce_split: r.after } } : { set: true, buyer_intake_id: lead.buyer, produce_split: r.after }), before: r.before, audit_id: audit };
+      }
+      return refuse('bad_action', 'action is close, correct_email or set_produce_split.');
     } catch (e) {
       const status = (e as { status?: number }).status;
       const message = e instanceof Error ? e.message : String(e);
+      if (e instanceof produceSplit.SplitError) return refuse(e.reason, message);
       if (status && status < 500) return refuse('refused_by_the_flow', message);
       await auditClose(audit, { outcome: 'failed', detail: message, record_id: lead.id, natural_id: lead.buyer });
       return { ok: false, reason: 'error', message, raise: true, audit_id: audit };
