@@ -18598,3 +18598,14 @@ Fix:        `request_consent` previews unless `source` is exactly `POST CARD <bu
 Decision:   An action that posts or sends must fail safe when an argument is missing: the default is the harmless one.
 Proof:      npm run test:pilot-stream (22 checks).
 Also:       `withdraw_consent_request`. Destiny could not deny that card, because only Jason decides on a real buyer. Withdrawing clears the request, so the card can send nothing and either of them can deny it.
+
+## 2026-12-24 — The P1 safety bar reads closures in shadow mode, switched off (Destiny)
+
+Intent:     Jason approved Mode 1 of SOP 39b75a8f as written (C0ASMPYQLG3 1798072605.472359). Genie Builder gate BG-1798074697222-WHQ2.
+Files:      server/src/safetyBarShadow.ts, server/src/mcp/safetyBarTools.ts (new), changeAnnounce.ts (`QUIET_VIA`), engineEvents.ts, timers.ts, index.ts, mcp/index.ts, mcp/tools.ts, test, ci.yml, CLAUDE.md.
+Problem:    A P1 safety loop could be closed with an alert that never fired, never reached the channel or never cleared, and nothing said so.
+Fix:        A listed loop's closure event is read against its own alert rows, the Slack channel and the evidence store, and the answer is written on the loop. Nothing is blocked.
+Decision:   An unread source writes nothing on the loop until the third failure, then one "not checked" line and one incident. The first good read after that writes the result.
+Decision:   The check's own notes are kept out of #bha-loop-updates and out of the held pay watch: a shadow note is not progress and not proof.
+Decision:   P1_SAFETY_BAR_SHADOW is not set anywhere, which is off. Dry comes first, then the results go in Jason's thread, then on.
+Proof:      npm run test:safety-bar-shadow (local Postgres 16), with the six test cases of SOP 39b75a8f section 7 on the real rows. Production dry run owed.
