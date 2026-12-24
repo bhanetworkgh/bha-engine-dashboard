@@ -18648,6 +18648,14 @@ Decision:   Not every second nudge on a loop: people get genuinely different ask
 Decision:   Jason moved the need-by in the second round, so a moved need-by still reaches the person, on the same record.
 Proof:      npm run test:nudge-repeat (the six real sends replayed on a local Postgres). Production proof owed.
 
+## 2026-12-24 — A loop already put to its owner keeps its "ready" while nothing on it changes (Destiny)
+
+Intent:     Read the first daily close check (09:00 UTC, 12 loops, no errors).
+Files:      server/src/loopClosure.ts (`passedAsItStands`), server/test/loop-closure.test.cjs, CLAUDE.md.
+Problem:    LOOP-1796989712991-6I43 read ready on 23 Dec 18:32 UTC and was put to Kavin. The next morning it read not ready, with three items missing, though nobody had written to it. The finished-work check is a model and answered the same record two ways, so Kavin's "close 6I43" would have been refused.
+Fix:        While its proposal is open, the proof is the same and the loop has not been written since, the passed check stands. Any write to the loop or change in its proof is checked afresh. Every check read from the records still runs each time.
+Proof:      npm run test:loop-closure (15 checks, local Postgres 16). Live proof owed: 6I43 reads ready again after the deploy.
+
 ## 2026-12-24 — The database stops reading every log to find a few (Destiny)
 
 Intent:     Media Twin's Daily Report failed at least 18 times today and Read Metrics missed its 10:00 Lagos read. Find out whether it is billing and stop it.
