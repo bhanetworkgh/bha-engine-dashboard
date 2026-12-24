@@ -18648,6 +18648,14 @@ Decision:   Not every second nudge on a loop: people get genuinely different ask
 Decision:   Jason moved the need-by in the second round, so a moved need-by still reaches the person, on the same record.
 Proof:      npm run test:nudge-repeat (the six real sends replayed on a local Postgres). Production proof owed.
 
+## 2026-12-24 — A loop already put to its owner keeps its "ready" while nothing on it changes (Destiny)
+
+Intent:     Read the first daily close check (09:00 UTC, 12 loops, no errors).
+Files:      server/src/loopClosure.ts (`passedAsItStands`), server/test/loop-closure.test.cjs, CLAUDE.md.
+Problem:    LOOP-1796989712991-6I43 read ready on 23 Dec 18:32 UTC and was put to Kavin. The next morning it read not ready, with three items missing, though nobody had written to it. The finished-work check is a model and answered the same record two ways, so Kavin's "close 6I43" would have been refused.
+Fix:        While its proposal is open, the proof is the same and the loop has not been written since, the passed check stands. Any write to the loop or change in its proof is checked afresh. Every check read from the records still runs each time.
+Proof:      npm run test:loop-closure (15 checks, local Postgres 16). Live proof owed: 6I43 reads ready again after the deploy.
+
 ## 2026-12-24 — The database stops reading every log to find a few (Destiny)
 
 Intent:     Media Twin's Daily Report failed at least 18 times today and Read Metrics missed its 10:00 Lagos read. Find out whether it is billing and stop it.
@@ -18666,6 +18674,16 @@ Problem:    "[p1-nudge-flow] pass failed: timeout exceeded when trying to connec
 Fix:        `timers.every` gives each timer its own place inside its period, spaced by the golden ratio, at most 5 minutes late. All 57 background intervals use it.
 Decision:   The pool size and its 10 second limit are left alone. A longer wait would hold page requests behind the same queue.
 Proof:      npm run test:timer-spread: 55 timers due together, at most 8 start in any 5 seconds. Production proof owed: an hour with none of these errors, and a P1 nudge flow pass on record.
+
+## 2026-12-24 — The Stage 1 gate reads the new 28-day run, not the closed one (Destiny)
+
+Intent:     Jason ruled today (C0ASMPYQLG3 1795448143.976959) that the Stage 1 run that counts starts 28 Dec 2026 and is governed from LOOP-1798115749370-PKU3. The November run under H9KF is history and H9KF is closed. The Income Board must read the pass from PKU3.
+Files:      server/src/incomeBoard.ts, server/test/income-board-v2.test.cjs, server/test/milestone-dates.test.cjs, CLAUDE.md.
+Problem:    STAGE1_LOOPS named H9KF and L4WA, so a pass filed on PKU3 would have left STAGE1_PASSED false on 25 Jan 2027, and a late pass filed on H9KF would have counted.
+Fix:        STAGE1_LOOPS is PKU3 and L4WA. A record on H9KF is shown in the gate's reason as history, not counted. The milestone date engine takes the same list, so it dates the gate from PKU3 too.
+Decision:   L4WA stays required, TU4O v1 stays the anchor, and all four checks are still held where a Stage 1 record is written (vfarmGates.writeGate). Nothing here makes the gate true.
+Left:       No Stage 1 record names PKU3 yet; one is needed for the run. PKU3 is not an item on the board (H9KF is, closed). The nudge guardrail in nudgeSweep.ts still names H9KF and L4WA only.
+Proof:      npm run test:income-board-v2 and test:milestone-dates (local Postgres). Production read-back owed after deploy.
 
 ## 2026-12-24 — Genie reads what builders send, and a separate check decides (Destiny)
 

@@ -75,22 +75,22 @@ if (!HAS_DB) {
   await migrate();
   const DESTINY = 'U0AEW3TBYH1';
   const JEGAN = 'U0AF011R821';
-  const H9KF = 'LOOP-1794856525804-H9KF';
+  const PKU3 = 'LOOP-1798115749370-PKU3';
   const deps = { access: 'write' };
   const run = (name, args) => [...WRITE_TOOLS, ...MILESTONE_READ_TOOLS, ...MILESTONE_WRITE_TOOLS].find((t) => t.name === name).handler(args, deps);
   const later = d.addWorkingDays(new Date().toISOString().slice(0, 10), 8);
   try {
     assert.equal((await query(`SELECT 1 FROM engine_milestones LIMIT 1`)).rowCount, 0, 'this test wants an empty milestone table');
     await query(`INSERT INTO engine_loops (airtable_record_id, natural_id, builder_id, table_id, fields, source, created_time, first_seen_at, updated_at) VALUES ('recMSTEST1', $1, 'jegan', 'tblqMepD3XGZY4tZz', $2::jsonb, 'mstest', now(), now(), now())`,
-      [H9KF, JSON.stringify({ loop_id: H9KF, What: 'vFarm Stage 1 Hardware Proof', Status: 'In Progress', 'Due Date': later, lane_tag: 'VFARM_HARDWARE', 'Assignee Slack User ID': JEGAN, p1: true })]);
+      [PKU3, JSON.stringify({ loop_id: PKU3, What: 'vFarm Stage 1 Hardware Proof', Status: 'In Progress', 'Due Date': later, lane_tag: 'VFARM_HARDWARE', 'Assignee Slack User ID': JEGAN, p1: true })]);
 
-    let p = await run('propose_milestone_dates', { loop_ids: [H9KF] });
+    let p = await run('propose_milestone_dates', { loop_ids: [PKU3] });
     assert.equal(p.ok, true);
     assert.equal(p.goals_read.income_board.question, board.QUESTION);
     assert.equal(p.goals_read.north_star.top_lanes.length, 3);
     const s1 = p.gates.find((x) => x.gate_id === 'STAGE1_PASSED');
-    assert.ok(s1.proposed_date > later && s1.basis.some((b) => b.loop_id === H9KF && b.day === later));
-    assert.ok(p.without_milestone.includes(H9KF));
+    assert.ok(s1.proposed_date > later && s1.basis.some((b) => b.loop_id === PKU3 && b.day === later));
+    assert.ok(p.without_milestone.includes(PKU3));
     ok('propose reads the board and North Star\'s lanes, dates STAGE1_PASSED from its loops, and names the P1 loop with no milestone');
 
     const fields = { What: 'P1 tomatoes: confirm the dosing pump reading with Shibu', 'Raised By': 'Destiny Arupi', lane_tag: 'BAYS', 'Assignee Slack User ID': DESTINY, not_a_build: 'a check on a reading, no build', this_slips: 'nothing slips: a ten minute check inside the day' };
@@ -99,9 +99,9 @@ if (!HAS_DB) {
     assert.equal((await query(`SELECT 1 FROM engine_events WHERE event_type = 'p1_milestone_blocked'`)).rowCount, 1);
     ok('create_record refuses a P1 loop with no milestone and keeps the refusal as an event');
 
-    const noProof = await run('create_milestone', { name: 'STAGE1_PASSED test gate', type: 'pilot_gate', gate_id: 'STAGE1_PASSED', owner: JEGAN, target_date: s1.proposed_date, linked_loops: [H9KF], requester_user_id: DESTINY });
+    const noProof = await run('create_milestone', { name: 'STAGE1_PASSED test gate', type: 'pilot_gate', gate_id: 'STAGE1_PASSED', owner: JEGAN, target_date: s1.proposed_date, linked_loops: [PKU3], requester_user_id: DESTINY });
     assert.equal(noProof.reason, 'proof_condition_required');
-    const made = await run('create_milestone', { name: 'STAGE1_PASSED test gate', type: 'pilot_gate', gate_id: 'STAGE1_PASSED', owner: JEGAN, target_date: s1.proposed_date, linked_loops: [H9KF], proof_condition: 'a real Stage 1 record passed for both H9KF and L4WA', requester_user_id: DESTINY });
+    const made = await run('create_milestone', { name: 'STAGE1_PASSED test gate', type: 'pilot_gate', gate_id: 'STAGE1_PASSED', owner: JEGAN, target_date: s1.proposed_date, linked_loops: [PKU3], proof_condition: 'a real Stage 1 record passed for both PKU3 and L4WA', requester_user_id: DESTINY });
     assert.equal(made.ok, true, JSON.stringify(made));
     const ms = made.milestone.milestone_id;
     r = await run('create_record', { kind: 'loops', fields: { ...fields, milestone_id: ms }, requester_user_id: DESTINY });
@@ -114,9 +114,9 @@ if (!HAS_DB) {
 
     // A date a person confirmed stands; the engine does not offer another beside it.
     await run('update_milestone', { milestone_id: ms, target_date: later, proposed_ns: false, reason: 'agreed with the owner for this test', requester_user_id: DESTINY });
-    p = await run('propose_milestone_dates', { loop_ids: [H9KF] });
+    p = await run('propose_milestone_dates', { loop_ids: [PKU3] });
     assert.equal(p.gates.find((x) => x.gate_id === 'STAGE1_PASSED').proposed_date, later);
-    assert.equal(p.loops.find((x) => x.loop_id === H9KF).proposed_date, later);
+    assert.equal(p.loops.find((x) => x.loop_id === PKU3).proposed_date, later);
     assert.ok(p.gates.find((x) => x.gate_id === 'CHARGE_GATE_OPEN').milestone === null);
     assert.equal(p.p1_safety_default.proposed_date, d.addWorkingDays(new Date().toISOString().slice(0, 10), 1));
     await run('update_milestone', { milestone_id: ms, target_date: s1.proposed_date, reason: 'back to the proposal for this test', requester_user_id: DESTINY });
