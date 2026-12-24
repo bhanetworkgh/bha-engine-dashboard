@@ -145,8 +145,8 @@ export const sendNudge: ToolDefinition = {
       },
       text: { type: 'string', description: 'The message. Slack mrkdwn.' },
       thread_link: { type: 'string', description: 'Optional permalink to the thread this is about; appended after a blank line unless the text already has it.' },
-      resend: { type: 'boolean', description: 'Only when the person asked for the same nudge again: lets an identical nudge to the same person within 30 minutes through.' },
-      loop_ids: { description: 'Tracked nudge (SOP 38e146fc): the LOOP- ids this nudge is about, an array or one string. A checklist left out is read from the first sentence of the text (the answer says checklist_from_text). A recipient who already has an open nudge on the same checklist for any of these loops is skipped, not sent a second.', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
+      resend: { type: 'boolean', description: 'Only when the person asked for the same nudge again: lets an identical nudge to the same person within 30 minutes through. Never lifts the one-open-nudge rule on a tracked nudge.' },
+      loop_ids: { description: 'Tracked nudge (SOP 38e146fc): the LOOP- ids this nudge is about, an array or one string. A checklist left out is read from the first sentence of the text (the answer says checklist_from_text). A recipient who already has an open nudge on the same checklist for any of these loops is skipped, not sent a second; so is one sent the same ask in other words in the last 30 minutes, unless due_date moves the need-by, which goes onto the open nudge.', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
       checklist: { type: 'string', description: 'Tracked nudge: the checklist this nudge carries, by name. Left out, it is read from the text. Given without loop_ids, the LOOP- ids in the text are used, or the nudge is sent untracked and the answer says so (tracking_note).' },
       due_date: { type: 'string', description: 'Tracked nudge: when the work is due (YYYY-MM-DD or a timestamp with its zone). The 24, 72 and 168 hour cadence counts from it. On a P1, vFarm hardware or waterfall loop it is the need-by; left out, 12:00 UTC on the next weekday is set and written in the DM.' },
       owner: { type: 'string', description: 'Tracked nudge: the builder id who owns the work.' },
@@ -234,9 +234,13 @@ export const sendNudge: ToolDefinition = {
         const need = await p1NudgeFlow.defaultNeedBy(tracked.loop_ids, nowToAll).catch(() => null);
         if (need) { tracked.due_date = need.due; text = nudgeText(`${body}\n\n${need.line}`, str(args, 'thread_link')); }
       }
-      const openNudges = tracked ? await nudges.openFor(nowToAll, tracked) : new Map<string, { nudge_id: string; status: string; loop_ids: string[] }>();
+      const openNudges = tracked ? await nudges.openFor(nowToAll, tracked) : new Map<string, nudges.OpenNudge>();
+      // 24 Dec 2026 (XE9Z): the same ask reworded within minutes is not sent again, whatever `resend` says. Only a need-by
+      // the caller moved goes out, and it goes onto the nudge already open.
+      const moved = new Map<string, nudges.OpenNudge>();
+      for (const [u, o] of openNudges) if (o.reworded && nudges.needByMoved(args.due_date, o.due_date)) { moved.set(u, o); openNudges.delete(u); }
       const nowTo = nowToAll.filter((u) => !openNudges.has(u));
-      const skippedOpen = [...openNudges.entries()].map(([u, o]) => ({ recipient: `<@${u}>`, user_id: u, nudge_id: o.nudge_id, status: o.status, loop_ids: o.loop_ids }));
+      const skippedOpen = [...openNudges.entries()].map(([u, o]) => ({ recipient: `<@${u}>`, user_id: u, nudge_id: o.nudge_id, status: o.status, loop_ids: o.loop_ids, ...(o.reworded ? { reworded: true } : {}) }));
       const nowCc = copyTo.filter((u) => !held.includes(u));
       // Only people actually sent the DM are named: a recipient who has left BHA is skipped, so the copy must not say they got it.
       const ccNames = nowTo.length ? nowTo.map((u) => `<@${u}>`).join(', ') : 'no one on the list';
@@ -272,7 +276,7 @@ export const sendNudge: ToolDefinition = {
           outcome: 'refused',
           detail: `open_nudge_exists (${skippedOpen.map((x) => x.nudge_id).join(',')})`,
           target: valid.join(','),
-          answer: { ok: false, reason: 'open_nudge_exists', sent_count: 0, failed_count: 0, skipped_open_nudge: skippedOpen, results: invalidLines, summary: `Nothing was sent: ${skippedOpen.map((x) => `${x.recipient} already has open nudge ${x.nudge_id} (${x.status}) on this checklist`).join('; ')}. One open nudge per recipient and checklist.` },
+          answer: { ok: false, reason: 'open_nudge_exists', sent_count: 0, failed_count: 0, skipped_open_nudge: skippedOpen, results: invalidLines, summary: `Nothing was sent: ${skippedOpen.map((x) => `${x.recipient} already has open nudge ${x.nudge_id} (${x.status}) ${x.reworded ? 'asking the same thing in other words, sent in the last 30 minutes' : 'on this checklist'}`).join('; ')}. One open nudge per recipient and checklist.` },
         };
       }
       if (!nowTo.length && !nowCc.length && !held.length) {
@@ -328,6 +332,8 @@ export const sendNudge: ToolDefinition = {
         for (const r of results) {
           if (!r.ok || r.role !== 'recipient') continue;
           try {
+            const open = moved.get(r.user_id);
+            if (open && (await nudges.moveNeedBy(open, { recipient: r.user_id, t: tracked, slackTs: r.ts, channel: r.channel }))) { recorded.push({ recipient: r.recipient, nudge_id: open.nudge_id }); continue; }
             recorded.push({ recipient: r.recipient, nudge_id: await nudges.record({ recipient: r.user_id, t: tracked, slackTs: r.ts, channel: r.channel, auditId: null, sentBy: str(args, 'requester_user_id').toUpperCase() || (asGenie ? 'genie' : 'bays') }) });
           } catch (e) {
             recordErrors.push(`${r.recipient}: ${e instanceof Error ? e.message : String(e)}`);

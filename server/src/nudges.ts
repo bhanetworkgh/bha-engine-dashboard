@@ -8,6 +8,7 @@
  *   - One row per nudge: recipient, owner, loop_ids, checklist, due_date, thread_link, sent_at, status
  *     (pending, sent, acked, closed), escalation_target, escalation_after_hours, dedupe_key.
  *   - One open nudge per recipient and checklist for any loop it names: a second send is skipped and names the open one.
+ *     The same ask in other words within 30 minutes counts as the same checklist (`sameAsk`, 24 Dec 2026).
  *   - A nudge counts as sent only when Slack confirmed the DM, so the row is written after the DM, never before.
  *   - The default cadence is a pure rule (`cadenceStep`): reminder 1 at 24 hours after due_date, reminder 2 at 72,
  *     escalation at 168, never to a builder who has left BHA or while snoozed, nothing once closed.
@@ -19,6 +20,7 @@
  */
 import { query, type Queryable } from './pg';
 import { isFormerBuilder } from './sources';
+import { DUPLICATE_WINDOW_MIN, similarity } from './nudgeGuard';
 
 export const RULE = {
   reminder1_hours: 24,
@@ -145,18 +147,68 @@ export function cadenceStep(n: NudgeRow, now: Date): Step | null {
   return null;
 }
 
-/** Open nudges that already cover this recipient and checklist for any of these loops. */
-export async function openFor(recipients: string[], t: TrackedInput, db: Queryable | null = null): Promise<Map<string, { nudge_id: string; status: string; loop_ids: string[] }>> {
-  const out = new Map<string, { nudge_id: string; status: string; loop_ids: string[] }>();
+/** How much two checklists must share to be the same ask. Set by hand on 17 real pairs of 17 to 24 Dec, sent to one person on one loop within the hour (see nudge-repeat.test.cjs). */
+export const SAME_ASK_SIMILARITY = 0.55;
+
+/**
+ * The same ask in other words (24 Dec 2026, Destiny; XE9Z, audits 20767 to 20785: one ask reworded three times was three
+ * DMs each). Loop ids are left out, since every ask on a loop shares them. Where each side names a number the other
+ * lacks (rack 1 and rack 2, PR 45 and PR 85) they are different asks. Pure.
+ */
+export function sameAsk(a: string, b: string): boolean {
+  const x = a.replace(/LOOP-\d+-[A-Z0-9]{4}/gi, ' '), y = b.replace(/LOOP-\d+-[A-Z0-9]{4}/gi, ' ');
+  if (similarity(x, y) < SAME_ASK_SIMILARITY) return false;
+  const numbered = (t: string) => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => /\d/.test(w)));
+  const m = numbered(x), n = numbered(y);
+  return ![...m].some((w) => !n.has(w)) || ![...n].some((w) => !m.has(w));
+}
+
+export type OpenNudge = { nudge_id: string; status: string; loop_ids: string[]; reworded?: boolean; due_date?: string | Date | null };
+
+/**
+ * Open nudges that already cover this recipient for any of these loops: the same checklist at any age, or the same ask
+ * reworded (`reworded: true`) when the open one was sent in the last 30 minutes.
+ */
+export async function openFor(recipients: string[], t: TrackedInput, db: Queryable | null = null): Promise<Map<string, OpenNudge>> {
+  const out = new Map<string, OpenNudge>();
   if (!recipients.length) return out;
   const q = db ? db.query.bind(db) : query;
-  const r = await q<{ nudge_id: string; recipient_slack_id: string; status: string; loop_ids: string[] }>(
-    `SELECT nudge_id, recipient_slack_id, status, loop_ids FROM engine_nudges
-      WHERE recipient_slack_id = ANY($1) AND lower(checklist) = lower($2) AND status = ANY($3) AND loop_ids && $4::text[]`,
-    [recipients, t.checklist, OPEN_STATES, t.loop_ids],
+  const r = await q<{ nudge_id: string; recipient_slack_id: string; status: string; loop_ids: string[]; checklist: string; due_date: string | Date | null; same: boolean }>(
+    `SELECT nudge_id, recipient_slack_id, status, loop_ids, checklist, due_date, lower(checklist) = lower($2) AS same FROM engine_nudges
+      WHERE recipient_slack_id = ANY($1) AND status = ANY($3) AND loop_ids && $4::text[]
+        AND (lower(checklist) = lower($2) OR sent_at > now() - ($5 || ' minutes')::interval)
+      ORDER BY same DESC, sent_at DESC`,
+    [recipients, t.checklist, OPEN_STATES, t.loop_ids, String(DUPLICATE_WINDOW_MIN)],
   );
-  for (const row of r.rows) if (!out.has(row.recipient_slack_id)) out.set(row.recipient_slack_id, { nudge_id: row.nudge_id, status: row.status, loop_ids: row.loop_ids });
+  for (const row of r.rows) {
+    if (out.has(row.recipient_slack_id) || !(row.same || sameAsk(row.checklist, t.checklist))) continue;
+    out.set(row.recipient_slack_id, { nudge_id: row.nudge_id, status: row.status, loop_ids: row.loop_ids, ...(row.same ? {} : { reworded: true, due_date: row.due_date }) });
+  }
   return out;
+}
+
+/** Whether a reworded ask names a need-by the open nudge does not have. A bare date on the same day is not a move. Pure. */
+export function needByMoved(given: unknown, open: string | Date | null | undefined): boolean {
+  const raw = String(given ?? '').trim();
+  const t = Date.parse(raw);
+  if (!raw || Number.isNaN(t)) return false;
+  if (!open) return true;
+  const was = new Date(open);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return was.toISOString().slice(0, 10) !== raw;
+  return was.getTime() !== t;
+}
+
+/**
+ * Puts a moved need-by on the open nudge once its DM is confirmed, so one ask stays one record. sent_at stays the first
+ * send, so an answer given since then still counts. False when the nudge was closed meanwhile.
+ */
+export async function moveNeedBy(open: OpenNudge, args: { recipient: string; t: TrackedInput; slackTs: string; channel: string }): Promise<boolean> {
+  const loops = [...new Set([...open.loop_ids, ...args.t.loop_ids])];
+  const r = await query(
+    `UPDATE engine_nudges SET due_date = $2, checklist = $3, dedupe_key = $4, slack_ts = $5, slack_channel = $6, loop_ids = $7 WHERE nudge_id = $1 AND status <> 'closed'`,
+    [open.nudge_id, args.t.due_date, args.t.checklist, dedupeKey(args.recipient, loops, args.t.checklist), args.slackTs || null, args.channel || null, loops],
+  );
+  return !!r.rowCount;
 }
 
 /** Writes the record for a DM Slack confirmed. Never called for a send that failed. */

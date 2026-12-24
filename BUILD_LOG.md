@@ -18598,3 +18598,13 @@ Fix:        `request_consent` previews unless `source` is exactly `POST CARD <bu
 Decision:   An action that posts or sends must fail safe when an argument is missing: the default is the harmless one.
 Proof:      npm run test:pilot-stream (22 checks).
 Also:       `withdraw_consent_request`. Destiny could not deny that card, because only Jason decides on a real buyer. Withdrawing clears the request, so the card can send nothing and either of them can deny it.
+
+## 2026-12-24 — The same ask reworded within minutes is one nudge (Destiny)
+
+Intent:     Genie messaged Kavin and Jegan three times each about LOOP-1797971773688-XE9Z in 13 minutes. Stop the repeats.
+Files:      server/src/nudges.ts (`sameAsk`, `openFor`, `needByMoved`, `moveNeedBy`), server/src/mcp/slackTools.ts, server/test/nudge-repeat.test.cjs (new), nudges.test.cjs, ci.yml, package.json, CLAUDE.md.
+Problem:    The one-open-nudge rule matched the checklist letter for letter. The 30-minute text guard compares one requester's sends only, and Genie passed `resend: true` on the last two (audits 20784, 20785), which skips it.
+Fix:        An open nudge to the same person on a shared loop, sent in the last 30 minutes and asking the same thing in other words, is refused `open_nudge_exists`. `resend` does not lift it.
+Decision:   Not every second nudge on a loop: people get genuinely different asks on one loop minutes apart, so the wording decides. 0.55 was set on real pairs.
+Decision:   Jason moved the need-by in the second round, so a moved need-by still reaches the person, on the same record.
+Proof:      npm run test:nudge-repeat (the six real sends replayed on a local Postgres). Production proof owed.

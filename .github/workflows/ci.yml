@@ -424,6 +424,12 @@ jobs:
           npm run test:p1-nudge-flow 2>&1 | tee p1-nudge-flow.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1-nudge-flow failed."; exit 1; }
           grep -q 'p1-nudge-flow: all' p1-nudge-flow.log || { echo "::error::test:p1-nudge-flow skipped its database half."; exit 1; }
+      # The same ask to the same person minutes later, reworded, is one nudge (24 Dec 2026, XE9Z).
+      - name: test:nudge-repeat (database half must run)
+        run: |
+          npm run test:nudge-repeat 2>&1 | tee nudge-repeat.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:nudge-repeat failed."; exit 1; }
+          grep -q 'nudge-repeat: all' nudge-repeat.log || { echo "::error::test:nudge-repeat skipped its database half."; exit 1; }
       # The MCP write connection end to end (3 Dec 2026): loops, the working-builder rule and the guards. Run in
       # CI from today, it had none.
       - name: test:mcp-write (database)
