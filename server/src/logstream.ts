@@ -869,7 +869,7 @@ let timer: NodeJS.Timeout | null = null;
 export function startSweeping(): void {
   if (timer) return;
   const tick = () => void sweep();
-  timer = setInterval(() => (timers.beat('logstream sweep'), tick()), SWEEP_MS);
+  timer = timers.every(() => (timers.beat('logstream sweep'), tick()), SWEEP_MS);
   timer.unref();
   setTimeout(tick, 120_000).unref();
 }

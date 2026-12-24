@@ -850,7 +850,7 @@ let timer: NodeJS.Timeout | null = null;
 export function startSweeping(): void {
   if (timer) return;
   const tick = () => void sweep();
-  timer = setInterval(() => (timers.beat('research signals'), tick()), SWEEP_MS);
+  timer = timers.every(() => (timers.beat('research signals'), tick()), SWEEP_MS);
   timer.unref();
   setTimeout(tick, 180_000).unref();
 }

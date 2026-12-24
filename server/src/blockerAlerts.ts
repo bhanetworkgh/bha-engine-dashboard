@@ -296,6 +296,6 @@ export function startSweeping(): void {
   };
   setTimeout(() => { repairMisfiledReplies().catch((e) => console.error(`[blocker-alerts] repair failed: ${e instanceof Error ? e.message : String(e)}`)); }, 90_000).unref();
   setTimeout(tick, 60_000).unref();
-  timer = setInterval(tick, RULE.every_minutes * 60 * 1000);
+  timer = timers.every(tick, RULE.every_minutes * 60 * 1000);
   timer.unref();
 }

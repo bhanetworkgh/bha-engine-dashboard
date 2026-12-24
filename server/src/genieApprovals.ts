@@ -802,7 +802,7 @@ export function startSweeping(): void {
       .catch((err) => console.error(`[genie-approvals] sweep failed: ${err instanceof Error ? err.message : String(err)}`));
   };
   setTimeout(tick, 60_000).unref();
-  timer = setInterval(tick, 15 * 60_000);
+  timer = timers.every(tick, 15 * 60_000);
   timer.unref();
 }
 

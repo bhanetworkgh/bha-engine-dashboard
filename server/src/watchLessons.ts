@@ -315,6 +315,6 @@ export function startSweeping(): void {
       .finally(() => (busy = false));
   };
   setTimeout(pass, 90_000).unref();
-  timer = setInterval(pass, RULE.tick_minutes * 60_000);
+  timer = timers.every(pass, RULE.tick_minutes * 60_000);
   timer.unref();
 }

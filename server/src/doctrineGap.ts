@@ -15,6 +15,7 @@ import * as events from './events';
 import * as mirror from './mirror';
 import * as publicationDecision from './publicationDecision';
 import * as systemFeeds from './systemFeeds';
+import * as timers from './timers';
 
 export const OBSERVED_EVENT = 'doctrine_gap_observed';
 export const OPENED_EVENT = 'doctrine_gap_incident_opened';
@@ -672,5 +673,5 @@ export function startWatching() {
     sweepCanonical().catch((e) => console.error(`[doctrine-gap] sweep failed: ${(e as Error).message}`)).finally(() => { busy = false; });
   };
   setTimeout(tick, 90_000).unref();
-  setInterval(tick, 5 * 60_000).unref();
+  timers.every(tick, 5 * 60_000).unref();
 }

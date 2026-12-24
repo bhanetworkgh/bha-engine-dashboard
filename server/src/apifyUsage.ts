@@ -155,7 +155,7 @@ export function startWatching(): void {
     busy = true;
     check().catch((e) => console.error(`[apify-usage] ${e instanceof Error ? e.message : String(e)}`)).finally(() => (busy = false));
   };
-  timer = setInterval(tick, RULE.tick_minutes * 60_000);
+  timer = timers.every(tick, RULE.tick_minutes * 60_000);
   timer.unref?.();
   setTimeout(tick, 90_000).unref?.();
 }

@@ -716,6 +716,6 @@ export function startSweeping(): void {
       .then((r) => console.log(`[change-announce] first post restyle: ${r}`))
       .catch((e) => console.error(`[change-announce] first post restyle failed: ${e instanceof Error ? e.message : String(e)}`));
   }, 20_000).unref();
-  timer = setInterval(tick, RULE.every_minutes * 60 * 1000);
+  timer = timers.every(tick, RULE.every_minutes * 60 * 1000);
   timer.unref();
 }

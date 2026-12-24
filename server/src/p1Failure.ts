@@ -277,7 +277,7 @@ export function startSweeping(): void {
       .catch((e) => console.error(`[p1-failure] sweep failed: ${(e as Error).message}`))
       .finally(() => { running = false; });
   };
-  timer = setInterval(() => (timers.beat('p1 failure sweep'), tick()), RULE.sweep_min * 60_000);
+  timer = timers.every(() => (timers.beat('p1 failure sweep'), tick()), RULE.sweep_min * 60_000);
   timer.unref();
   setTimeout(tick, 120_000).unref();
 }

@@ -797,12 +797,12 @@ export function startSweeping(): void {
   const tick = () => {
     sweepExpired().catch((e) => console.error(`approvals: sweep failed: ${e instanceof Error ? e.message : String(e)}`));
   };
-  whyTimer = setInterval(() => {
+  whyTimer = timers.every(() => {
     timers.beat('approvals why');
     sweepWhy().catch((e) => console.error(`approvals: why sweep failed: ${e instanceof Error ? e.message : String(e)}`));
   }, 60_000);
   whyTimer.unref();
-  timer = setInterval(() => (timers.beat('approvals sweep'), tick()), SWEEP_MS);
+  timer = timers.every(() => (timers.beat('approvals sweep'), tick()), SWEEP_MS);
   timer.unref();
   setTimeout(tick, 90_000).unref();
 }

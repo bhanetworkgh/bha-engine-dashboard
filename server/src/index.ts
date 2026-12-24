@@ -4369,7 +4369,7 @@ async function boot(): Promise<void> {
         .catch((e: unknown) => console.error(`  build gate: open nudge failed: ${e instanceof Error ? e.message : String(e)}`));
     };
     setTimeout(tick, 180_000).unref();
-    setInterval(tick, 60 * 60_000).unref();
+    gateTimers.every(tick, 60 * 60_000).unref();
   }
 
   {
@@ -4380,7 +4380,7 @@ async function boot(): Promise<void> {
         .catch((e: unknown) => console.error(`  big media: sweep failed: ${e instanceof Error ? e.message : String(e)}`));
     };
     setTimeout(tick, 240_000).unref();
-    setInterval(tick, 6 * 60 * 60_000).unref();
+    gateTimers.every(tick, 6 * 60 * 60_000).unref();
   }
 
   // 11 Dec 2026 (VR1E): the nudge-lane retry sweep. A scheduled check, not a promise: it replays only saved records.
@@ -4392,7 +4392,7 @@ async function boot(): Promise<void> {
         .catch((e: unknown) => console.error(`  nudge retry sweep failed: ${e instanceof Error ? e.message : String(e)}`));
     };
     setTimeout(tick, 90_000).unref();
-    setInterval(tick, 60_000).unref();
+    gateTimers.every(tick, 60_000).unref();
   }
 
   // 12 Dec 2026 (Destiny; Jason, C0ASMPYQLG3 1797023319.782829, the nudge lane is Destiny's inside a safe envelope): the
@@ -4406,7 +4406,7 @@ async function boot(): Promise<void> {
         .catch((e: unknown) => console.error(`  nudge sweep failed: ${e instanceof Error ? e.message : String(e)}`));
     };
     setTimeout(tick, 240_000).unref();
-    setInterval(tick, nudgeSweepJob.SCHEDULE.every_minutes * 60_000).unref();
+    gateTimers.every(tick, nudgeSweepJob.SCHEDULE.every_minutes * 60_000).unref();
     console.log(`  nudge sweep: every ${nudgeSweepJob.SCHEDULE.every_minutes} minutes, ${nudgeSweepJob.SCHEDULE.window_utc[0]}:00 to ${nudgeSweepJob.SCHEDULE.window_utc[1]}:00 UTC, at most ${nudgeSweepJob.SCHEDULE.max_per_pass} DMs a pass, mode ${process.env.NUDGE_SWEEP || 'on'}`);
   }
 

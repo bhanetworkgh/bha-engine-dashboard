@@ -67,8 +67,8 @@ export function startReading(): void {
   };
   setTimeout(tick, 30_000).unref();
   setTimeout(() => { void collectUsage(); }, 45_000).unref();
-  setInterval(() => { void collectUsage(); }, 60_000).unref();
-  timer = setInterval(tick, RULE.tick_minutes * 60_000);
+  timers.every(() => { void collectUsage(); }, 60_000).unref();
+  timer = timers.every(tick, RULE.tick_minutes * 60_000);
   timer.unref();
 }
 
