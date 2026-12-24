@@ -10,7 +10,7 @@ if (!/@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL || '')) {
   process.exit(1);
 }
 const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
-const st = { mails: [], failMail: false, posts: [], failDm: false, incidents: [] };
+const st = { updates: [], notes: [], mails: [], failMail: false, posts: [], failDm: false, incidents: [] };
 const srv = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
@@ -32,6 +32,9 @@ const srv = http.createServer((req, res) => {
       st.posts.push(b);
       return send(200, { ok: true, channel: b.channel, ts: `179800000${st.posts.length}.000100` });
     }
+    if (url === '/views.open') return send(200, JSON.parse(raw).trigger_id === 'late' ? { ok: false, error: 'expired_trigger_id' } : { ok: true });
+    if (url === '/chat.update') st.updates.push(JSON.parse(raw));
+    if (url === '/chat.postEphemeral') st.notes.push(JSON.parse(raw));
     send(200, { ok: true, permalink: 'https://slack.example/p1' });
   });
 });
@@ -389,6 +392,20 @@ const srv = http.createServer((req, res) => {
   const bareClick = await click(cr.approval_id, p.DESTINY, '');
   assert.equal(bareClick.body.reason, 'why_required');
   assert.equal(st.mails.length, m0, 'a click with no why sends nothing');
+  // 24 Dec 2026, Jason: a pop-up that does not open. The card takes the why itself and says so; the private note only says what failed.
+  const input = (bl) => bl.find((b) => b.type === 'input');
+  assert.equal(input(st.posts.filter((x) => x.blocks && JSON.stringify(x.blocks).includes(cr.approval_id)).at(-1).blocks).element.action_id, 'why_text', 'the card has the box from the start');
+  const noBox = await approvals.decide({ approval_id: cr.approval_id, user_id: p.DESTINY, decision: 'approve', trigger_id: 'late' });
+  assert.deepEqual([noBox.body.reason, noBox.body.popup_failed], ['why_required', true]);
+  const redrawn = st.updates.at(-1);
+  assert.match(JSON.stringify(redrawn.blocks), /did not open, so \*nothing was approved\*.*approve: <why>.*deny/);
+  assert.ok(input(redrawn.blocks) && redrawn.blocks.some((b) => b.type === 'actions'), 'the box and the buttons stay');
+  assert.match(st.notes.at(-1).text, /took too long.*Nothing was approved.*The card now shows how to go on/);
+  const fell = (await query(`SELECT detail FROM engine_events WHERE event_type = 'approval_popup_failed' AND subject_id = $1`, [cr.approval_id])).rows;
+  assert.deepEqual([fell.length, fell[0].detail.error, fell[0].detail.fallback], [1, 'expired_trigger_id', 'card']);
+  assert.equal(st.mails.length, m0);
+  assert.equal((await approvals.decide({ approval_id: cr.approval_id, user_id: p.DESTINY, decision: 'approve', trigger_id: 'fine' })).body.reason, 'why_asked');
+  ok('a why pop-up that does not open changes nothing: the card says so and takes the why itself, and the failure is on record');
   const said = await click(cr.approval_id, p.DESTINY);
   assert.deepEqual(said.body.why_filed_on, [PL]);
   const kept = (await query(`SELECT fields->'decision_log' AS d FROM engine_loops WHERE natural_id = $1 ORDER BY id DESC LIMIT 1`, [PL])).rows[0].d;

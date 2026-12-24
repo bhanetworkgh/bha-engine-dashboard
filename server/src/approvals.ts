@@ -313,15 +313,34 @@ function footer(row: Pick<ApprovalRow, 'approval_id' | 'tool'>, extra?: string):
   return { type: 'context', elements: [{ type: 'mrkdwn', text: `\`${row.approval_id}\` · \`${row.tool}\`${extra ? ` · ${extra}` : ''}` }] };
 }
 
-export function cardBlocks(row: Pick<ApprovalRow, 'approval_id' | 'summary' | 'requester_user_id' | 'expires_at' | 'tool' | 'target'> & { agent?: string | null; requires_why?: boolean }, askApprovers: boolean, who: ReadonlyArray<string> = APPROVERS): unknown[] {
+/**
+ * The why, typed on the card itself (24 Dec 2026, Jason in C0C36GPEB3L 1798076842.351699). A pop-up lives on a click's
+ * trigger id, which Slack ends after three seconds, and on 24 Dec a click took ten to get through a slow database, so no box
+ * opened. A box on the card has no clock: Slack sends what was typed with the Approve click. Same block and action ids as
+ * the pop-up, so n8n reads both the same way.
+ */
+export function whyInput(hint = `${MIN_WHY} characters or more. Type it here, then press Approve.`): Record<string, unknown> {
+  return {
+    type: 'input',
+    block_id: 'why',
+    optional: true,
+    label: { type: 'plain_text', text: 'Why are you approving this?' },
+    hint: { type: 'plain_text', text: hint },
+    element: { type: 'plain_text_input', action_id: 'why_text', multiline: true, max_length: MAX_WHY },
+  };
+}
+
+export function cardBlocks(row: Pick<ApprovalRow, 'approval_id' | 'summary' | 'requester_user_id' | 'expires_at' | 'tool' | 'target'> & { agent?: string | null; requires_why?: boolean }, askApprovers: boolean, who: ReadonlyArray<string> = APPROVERS, trouble: string | null = null): unknown[] {
   const approvers = who.map(mention);
   const why = row.requires_why
-    ? `\n*This is ${whyNoun(row.tool)}, so approving needs a why.* Approve opens a box for it (${MIN_WHY} characters or more). A reply in this thread, \`approve: <why>\` or \`deny\`, works too.`
+    ? `\n*This is ${whyNoun(row.tool)}, so approving needs a why.* Type it in the box below, then press Approve. Or reply in this thread: \`approve: <why>\` or \`deny\`.`
     : '';
   return [
     { type: 'section', text: { type: 'mrkdwn', text: `:lock: *Approval needed*${askApprovers ? `\n${approvers.join(' ')}, ${approvers.length === 1 ? 'you need' : 'one of you needs'} to decide this.` : ''}\nNothing has been done yet.${why}` } },
+    ...(trouble ? [{ type: 'section', text: { type: 'mrkdwn', text: `:warning: ${trouble}` } }] : []),
     { type: 'divider' },
     ...detailBlocks(row, { label: 'Expires', value: expiryText(row.expires_at) }),
+    ...(row.requires_why ? [whyInput()] : []),
     {
       type: 'actions',
       block_id: `approval:${row.approval_id}`,
@@ -450,7 +469,7 @@ export async function request(input: RequestInput): Promise<RequestResult> {
     const r = await slack.botCall('chat.postMessage', {
       channel: t.channel,
       thread_ts: t.thread ?? undefined,
-      text: `Approval needed: ${agentName(row.agent)} has been asked to ${row.summary.split('\n')[0].slice(0, 1500)}${row.requires_why ? ' Approving needs a why: Approve opens a box for it.' : ''} Only ${deciders.length === 1 ? mention(deciders[0]) : 'Destiny or Jason'} can decide. (${approvalId})`,
+      text: `Approval needed: ${agentName(row.agent)} has been asked to ${row.summary.split('\n')[0].slice(0, 1500)}${row.requires_why ? ' Approving needs a why: type it on the card, or reply in its thread with "approve: <why>".' : ''} Only ${deciders.length === 1 ? mention(deciders[0]) : 'Destiny or Jason'} can decide. (${approvalId})`,
       blocks: cardBlocks(row, !ownThread, deciders),
       unfurl_links: false,
       unfurl_media: false,
@@ -555,6 +574,26 @@ export async function openWhyModal(row: Pick<ApprovalRow, 'approval_id' | 'summa
   return r.ok ? { ok: true } : { ok: false, error: String(r.error ?? 'unknown') };
 }
 
+/**
+ * A pop-up that did not open (24 Dec 2026, Jason): the card itself says so and how to go on, the private note says only what
+ * went wrong, and each failure is one event. Nothing is approved. None of it can fail the click.
+ */
+async function popupFailed(row: ApprovalRow, deciders: ReadonlyArray<string>, user: string, error: string, ms: number): Promise<void> {
+  const secs = (ms / 1000).toFixed(1);
+  const cause = error === 'expired_trigger_id' ? `the click took too long to reach Slack again (${secs} s here; Slack allows about 3 in all)` : `Slack answered ${error}`;
+  console.error(`approvals: could not open the why pop-up for ${row.approval_id}: ${error} after ${ms}ms`);
+  const card = row.card_channel && row.card_ts
+    ? await slack.botCall('chat.update', { channel: row.card_channel, ts: row.card_ts, text: `Still waiting: ${row.approval_id}. The why box did not open. Nothing was approved.`, blocks: cardBlocks(row, true, deciders, 'The pop-up for the why did not open, so *nothing was approved*. Type the why in the box on this card and press Approve, or reply in this thread: `approve: <why>` or `deny`.') })
+    : { ok: false, error: 'no card' };
+  if (!card.ok) console.error(`approvals: ${row.approval_id} card not updated after the pop-up failed: ${String(card.error)}`);
+  await ephemeral(row.card_channel, user, row.card_thread_ts, `The why pop-up for \`${row.approval_id}\` did not open: ${cause}. Nothing was approved.${card.ok ? ' The card now shows how to go on.' : ' Type the why in the box on the card and press Approve, or reply in its thread: `approve: <why>` or `deny`.'}`);
+  try {
+    await engineEvents.record({ event_type: 'approval_popup_failed', subject_id: row.approval_id, lane: 'GENIE', actor: user, source_ref: row.target, detail: { tool: row.tool, error, ms_in_dashboard: ms, fallback: card.ok ? 'card' : 'private_note', card_channel: row.card_channel, card_ts: row.card_ts } });
+  } catch (e) {
+    console.error(`approvals: could not record the failed pop-up for ${row.approval_id}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 export interface DecideResult {
   status: number;
   body: Record<string, unknown>;
@@ -611,6 +650,7 @@ export function resultLine(result: Record<string, unknown>): string {
  * so two clicks cannot both win. Approve runs the tool; deny records the no.
  */
 export async function decide(input: DecideInput): Promise<DecideResult> {
+  const arrived = Date.now();
   const row = await byId(input.approval_id);
   if (!row) return { status: 404, body: { ok: false, reason: 'unknown_approval', raise: false, message: `No approval request is held under ${input.approval_id}.` } };
 
@@ -628,14 +668,15 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
     if (trigger) {
       const opened = await openWhyModal(row, trigger, input.channel_id ?? null);
       if (opened.ok) return { status: 200, body: { ok: false, reason: 'why_asked', raise: false, approval_id: row.approval_id, message: 'The why pop-up is open. Nothing was changed yet.' } };
-      console.error(`approvals: could not open the why pop-up for ${row.approval_id}: ${opened.error}`);
+      await popupFailed(row, deciders, input.user_id, opened.error ?? 'unknown', Date.now() - arrived);
+      return { status: 200, body: { ok: false, reason: 'why_required', popup_failed: true, raise: false, approval_id: row.approval_id, message: `The why pop-up did not open (${opened.error}). The card now says so and takes the why itself. Nothing was changed.` } };
     }
     await query(`UPDATE engine_approvals SET attempts = attempts || $2::jsonb WHERE approval_id = $1`, [row.approval_id, JSON.stringify([{ user_id: input.user_id, decision: 'approve', at: new Date().toISOString(), refused: 'why_required' }])]);
     await ephemeral(
       input.channel_id ?? row.card_channel,
       input.user_id,
       row.card_thread_ts,
-      `This is ${whyNoun(row.tool)}, so approving needs a why, and the pop-up for it did not open. Reply in the card's thread: \`approve: <why>\` (${MIN_WHY} characters or more). Nothing was changed.`,
+      `This is ${whyNoun(row.tool)}, so approving needs a why of ${MIN_WHY} characters or more. Type it in the box on the card and press Approve again. Nothing was changed.`,
     );
     return { status: 200, body: { ok: false, reason: 'why_required', raise: false, approval_id: row.approval_id, message: `This is ${whyNoun(row.tool)}: approving it needs a why of ${MIN_WHY} characters or more. Nothing was changed.` } };
   }
