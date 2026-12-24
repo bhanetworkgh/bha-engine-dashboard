@@ -1454,7 +1454,9 @@ Jason's approval in C0AFR4BH9UH `1797967748.754029`, spec BHARAG `03417d33`, LOO
 - **No silent approval on a protected action** (24 Dec 2026, Jason in C0C36GPEB3L 1798074162.593269, spec 8f363082):
   `server/src/approvalDoctrine.ts`. `WHY_TOOLS` (`send_pilot_touch`, `move_buyer_to_form_2`) always need a written why, as protected
   records do; Genie's cards for a pilot, consent or pricing action do too (`governanceWhy.ts`, read from the call, not the ask), and
-  passing a vFarm gate check or Stage 1. Cards show every word (`approvals.pieces`; over 12,000 characters no card is posted).
+  passing a vFarm gate check or Stage 1. **The why is typed in a box on the card** (24 Dec, `approvals.whyInput`): a pop-up depends on a
+  trigger id Slack ends after 3 seconds, and the database can stall longer. An empty Approve still opens the pop-up; if it fails, the card is
+  redrawn saying how to go on, and it is one `approval_popup_failed` event. Cards show every word (`approvals.pieces`; over 12,000 characters no card is posted).
   After the action the why goes on its loop's `decision_log` with the engine's own constraints, and one `approval_why_recorded`
   event. Pilot touches file on ZTDV. The P1 email gate refuses a card approved with no why.
 - **The one consent request** (23 Dec 2026, Jason in C0AFR4BH9UH 1798061920.754429, SOP 3255c0a9): `server/src/pilotConsentRequest.ts`,

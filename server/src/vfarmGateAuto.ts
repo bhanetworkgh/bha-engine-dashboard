@@ -204,6 +204,7 @@ function promptBlocks(p: Pick<Prompt, 'prompt_id' | 'kind' | 'object_id' | 'chec
     text: body.replace(/[*_`]/g, ''),
     blocks: [
       { type: 'section', text: { type: 'mrkdwn', text: body } },
+      approvals.whyInput(`Needed for "${yes}", ${approvals.MIN_WHY} characters or more. Type it here first.`),
       { type: 'context', elements: [{ type: 'mrkdwn', text: `\`${p.prompt_id}\` · <${PAGE}|gates page> · expires ${p.expires_at.slice(0, 16).replace('T', ' ')} UTC` }] },
       {
         type: 'actions',
@@ -365,7 +366,7 @@ export async function decide(input: { prompt_id: string; decision: 'approve' | '
     const opened = input.trigger_id ? await approvals.openWhyModal({ approval_id: p.prompt_id, summary: what, card_channel: p.channel, card_ts: p.ts }, input.trigger_id, input.channel_id ?? null) : { ok: false, error: 'no trigger id' };
     if (opened.ok) return { status: 200, body: { ok: false, reason: 'why_asked', raise: false, prompt_id: p.prompt_id, message: 'The why pop-up is open. Nothing was changed yet.' } };
     console.error(`[vfarm-gates] why pop-up for ${p.prompt_id} did not open: ${opened.error}`);
-    await tell('Passing a gate needs a short why, and the box for it did not open. Press the button again. Nothing was changed.');
+    await tell(`Passing a gate needs a short why. The pop-up for it did not open (${opened.error}). Type the why in the box on the card and press the button again. Nothing was changed.`);
     return { status: 200, body: { ok: false, reason: 'why_required', raise: false, prompt_id: p.prompt_id, message: `Passing a gate needs a why of ${approvals.MIN_WHY} characters or more. Nothing was changed.` } };
   }
   const answer = p.kind === 'check' ? (input.decision === 'approve' ? 'passed' : 'failed') : input.decision === 'approve' ? 'mark_passed' : 'not_yet';
