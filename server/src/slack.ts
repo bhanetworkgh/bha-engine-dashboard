@@ -13,6 +13,7 @@
  * `post_file` (a Markdown file into a channel or DM), ported from the retired
  * Bays Tools Router's SNG and PRF branches — see `mcp/slackTools.ts`.
  */
+import { createHash } from 'node:crypto';
 export const SLACK_TOKEN_VAR = 'SLACK_BAYS_BOT_TOKEN';
 const TIMEOUT_MS = 20_000;
 /** A file past this is refused rather than pulled whole into a 512 MB process. */
@@ -86,6 +87,27 @@ export async function download(url: string): Promise<DownloadResult> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** A Slack file by its id: files.info, then the bytes. One failure shape, naming the step Slack refused. */
+export type FetchedFile =
+  | { ok: true; bytes: Buffer; content_type: string; name: string; permalink: string | null; sha256: string }
+  | { ok: false; reason: string; fix_by: 'builder' | 'engine'; message: string };
+
+export async function fetchFile(fileId: string): Promise<FetchedFile> {
+  if (!/^F[A-Z0-9]{6,}$/.test(fileId)) return { ok: false, reason: 'not_a_slack_file_id', fix_by: 'engine', message: 'file_id must be a Slack file id, e.g. F0ABC123DEF.' };
+  if (!slackConfigured()) return { ok: false, reason: 'not_configured', fix_by: 'engine', message: `${SLACK_TOKEN_VAR} is not set on this server, so no Slack file can be read.` };
+  const r = await botCall('files.info', { file: fileId }, 'form');
+  const f = (r.file ?? {}) as Record<string, unknown>;
+  const url = String(f.url_private_download ?? f.url_private ?? '');
+  if (!r.ok || !isSlackFileUrl(url)) {
+    const err = String(r.error ?? 'Slack gave no address for it');
+    const gone = err === 'file_deleted';
+    return { ok: false, reason: gone ? 'file_deleted' : 'not_authorised', fix_by: gone ? 'builder' : 'engine', message: gone ? `File ${fileId} was deleted from Slack: it has to be shared again.` : `Slack would not hand over file ${fileId}: ${err}. That is about what this bot may see, not a fault in the file.` };
+  }
+  const d = await download(url);
+  if (!d.ok) return { ok: false, reason: d.outcome, fix_by: 'engine', message: d.message };
+  return { ok: true, bytes: d.bytes, content_type: String(f.mimetype ?? '') || d.content_type, name: String(f.name ?? f.title ?? fileId), permalink: typeof f.permalink === 'string' ? f.permalink : null, sha256: createHash('sha256').update(d.bytes).digest('hex') };
 }
 
 /**

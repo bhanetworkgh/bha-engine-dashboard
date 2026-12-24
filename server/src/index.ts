@@ -86,6 +86,7 @@ import * as incomeBoard from './incomeBoard';
 import * as watchPenalty from './watchPenalty';
 import * as knowledgeCapture from './knowledgeCapture';
 import { extractFileText } from './mcp/docTools';
+import { readDocument } from './documentRead';
 import * as earlyAccess from './earlyAccess';
 import * as stripeLedger from './stripeLedger';
 import * as vfarmEntitlement from './vfarmEntitlement';
@@ -953,7 +954,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       if (!b64) throw new HttpError(422, 'bytes_b64 is required: the file, base64.');
       const bytes = Buffer.from(b64, 'base64');
       if (!bytes.length || bytes.length > 15 * 1024 * 1024) throw new HttpError(422, 'The file must be between 1 byte and 15 MB.');
-      const ft = extractFileText(bytes, String(body.content_type ?? ''));
+      const ft = await readDocument(bytes, String(body.content_type ?? ''), name);
       await mirror.logWrite({ endpoint, kind: 'file_text', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: null, outcome: 'read', detail: `${name} (${bytes.length} bytes) → ${ft.ok ? `${ft.text.length} chars` : String((ft as Record<string, unknown>).reason)}`.slice(0, 300) });
       if (!ft.ok) return send(res, 200, ft);
       return send(res, 200, { ok: true, outcome: 'extracted', ...ft.extra, bytes: bytes.length, chars: ft.text.length, text: ft.text });

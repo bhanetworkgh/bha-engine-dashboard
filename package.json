@@ -98,6 +98,7 @@
     "test:vfarm-verify": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/vfarm-verify.test.cjs",
     "test:ci-status": "npm run build:server --silent && node server/test/ci-status.test.cjs",
     "test:first-buyer": "npm run build:server --silent && node server/test/first-buyer-watch.test.cjs",
+    "test:document-check": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/document-check.test.cjs",
     "test:media-read": "npm run build:server --silent && node server/test/media-read.test.cjs",
     "test:sit-self-001": "npm run build:server --silent && node server/test/sit-self-001.test.cjs",
     "test:sit-self-004": "npm run build:server --silent && node server/test/sit-self-004.test.cjs",

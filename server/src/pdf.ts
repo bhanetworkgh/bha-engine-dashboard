@@ -11,17 +11,25 @@
  *
  * What it does not do, and says so rather than guessing:
  *   - **encrypted** PDFs are not decrypted (`encrypted: true`, no text);
- *   - **scanned** pages are images and have no text layer — the caller reports
- *     `no_text_layer`, and nothing here tries OCR;
- *   - text drawn inside a form XObject (`Do`) is not followed;
+ *   - **scanned** pages are images and have no text layer. `extractPdfPictures`
+ *     hands each page's pictures over as JPEG or PNG, and `documentRead.ts` has a
+ *     model read them; nothing here does;
+ *   - a page stored in a compression this file does not know is named in
+ *     `undecoded`, so it is never mistaken for a page with no text;
  *   - a CID font with no `ToUnicode` has no mapping to read, so its strings
  *     are skipped rather than emitted as mojibake (counted in `unmapped`).
+ *
+ * 24 Dec 2026 (ERC2): Jegan's invoice PDF was refused twice as having no text layer. It had one. ReportLab
+ * wraps every stream in ASCII85, which this file did not decode, and an undecoded page looked like an empty
+ * one. ASCII85 and hex are decoded now, and text inside a form XObject is followed.
  */
-import { constants, inflateSync } from 'node:zlib';
+import { constants, deflateSync, inflateSync } from 'node:zlib';
 
 interface Obj {
   dict: string;
   stream: Buffer | null;
+  /** The stream's bytes as they sit in the file, for pictures and for naming what could not be decoded. */
+  raw: Buffer | null;
 }
 
 export interface PdfText {
@@ -30,6 +38,21 @@ export interface PdfText {
   encrypted: boolean;
   /** Strings skipped because their font had no way to Unicode. */
   unmapped: number;
+  /** Each page's text, in page order. */
+  page_texts: string[];
+  /** Compressions met on a page's own text that this reader does not know. Not "no text": not read. */
+  undecoded: string[];
+}
+
+/** One picture placed on a page, as a file a model can be shown, or why it cannot be. */
+export interface PdfPicture {
+  page: number;
+  width: number;
+  height: number;
+  mime: 'image/jpeg' | 'image/png' | null;
+  bytes: Buffer | null;
+  /** Set when bytes is null: the format, in words. */
+  unreadable: string | null;
 }
 
 function inflate(raw: Buffer): Buffer | null {
@@ -45,15 +68,61 @@ function inflate(raw: Buffer): Buffer | null {
   }
 }
 
-function decodeStream(dict: string, raw: Buffer): Buffer | null {
-  const f = /\/Filter\s*(\[[^\]]*\]|\/\w+)/.exec(dict)?.[1] ?? '';
-  const filters = f.match(/\/\w+/g) ?? [];
-  let data: Buffer | null = raw;
-  for (const name of filters) {
-    if (name === '/FlateDecode' || name === '/Fl') data = data && inflate(data);
-    else return null; // images (DCT, JPX, CCITT) and anything else: not text.
+function ascii85(raw: Buffer): Buffer {
+  const out: number[] = [];
+  let group: number[] = [];
+  let i = raw[0] === 0x3c && raw[1] === 0x7e ? 2 : 0; // an optional "<~"
+  for (; i < raw.length; i++) {
+    const c = raw[i];
+    if (c === 0x7e) break; // "~>" ends the data
+    if (c === 0x7a && !group.length) out.push(0, 0, 0, 0); // "z" is four zero bytes
+    if (c < 0x21 || c > 0x75) continue; // white space
+    group.push(c - 0x21);
+    if (group.length < 5) continue;
+    const n = group.reduce((a, d) => a * 85 + d, 0);
+    out.push((n / 0x1000000) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff);
+    group = [];
   }
-  return data;
+  if (group.length > 1) {
+    const keep = group.length - 1;
+    while (group.length < 5) group.push(84);
+    const n = group.reduce((a, d) => a * 85 + d, 0);
+    out.push(...[(n / 0x1000000) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff].slice(0, keep));
+  }
+  return Buffer.from(out);
+}
+
+function asciiHex(raw: Buffer): Buffer {
+  const hex = raw.toString('latin1').split('>')[0].replace(/[^0-9a-fA-F]/g, '');
+  return Buffer.from(hex.length % 2 ? `${hex}0` : hex, 'hex');
+}
+
+function filtersOf(dict: string): string[] {
+  const f = /\/Filter\s*(\[[^\]]*\]|\/\w+)/.exec(dict)?.[1] ?? '';
+  return (f.match(/\/\w+/g) ?? []).map((x) => x.slice(1));
+}
+
+/** The text wrappers taken off, and the filters still to run. */
+function unwrap(dict: string, raw: Buffer): { data: Buffer; left: string[] } {
+  const left = filtersOf(dict);
+  let data = raw;
+  while (left.length) {
+    if (left[0] === 'ASCII85Decode' || left[0] === 'A85') data = ascii85(data);
+    else if (left[0] === 'ASCIIHexDecode' || left[0] === 'AHx') data = asciiHex(data);
+    else break;
+    left.shift();
+  }
+  return { data, left };
+}
+
+const isFlate = (name: string) => name === 'FlateDecode' || name === 'Fl';
+
+function decodeStream(dict: string, raw: Buffer): Buffer | null {
+  const filters = filtersOf(dict);
+  // A picture is decoded only when it is asked for: a photo is megabytes and is never text.
+  if (/\/Subtype\s*\/Image/.test(dict) || filters.some((f) => !isFlate(f) && !/^(ASCII85Decode|A85|ASCIIHexDecode|AHx)$/.test(f))) return null;
+  const { data, left } = unwrap(dict, raw);
+  return left.reduce<Buffer | null>((d) => d && inflate(d), data);
 }
 
 /** Every indirect object, with its stream decoded where it is Flate or unfiltered. */
@@ -69,6 +138,7 @@ function objects(buf: Buffer): Map<number, Obj> {
     if (end < 0) break;
     let body = src.slice(start, end);
     let stream: Buffer | null = null;
+    let raw: Buffer | null = null;
     const si = body.search(/\bstream(\r\n|\n|\r)/);
     if (si >= 0) {
       const nl = body.slice(si).match(/^stream(\r\n|\n|\r)/)![0].length;
@@ -77,11 +147,14 @@ function objects(buf: Buffer): Map<number, Obj> {
       const len = /\/Length\s+(\d+)(?!\s+\d+\s+R)/.exec(dict);
       let dataEnd = len ? dataStart + Number(len[1]) : -1;
       if (dataEnd < 0 || src.slice(dataEnd, dataEnd + 20).indexOf('endstream') < 0) dataEnd = src.indexOf('endstream', dataStart);
-      if (dataEnd > dataStart) stream = decodeStream(dict, buf.subarray(dataStart, dataEnd));
+      if (dataEnd > dataStart) {
+        raw = buf.subarray(dataStart, dataEnd);
+        stream = decodeStream(dict, raw);
+      }
       body = dict;
       re.lastIndex = end;
     }
-    out.set(num, { dict: body, stream });
+    out.set(num, { dict: body, stream, raw });
   }
   // Objects packed inside object streams: dictionaries only, never streams.
   for (const o of [...out.values()]) {
@@ -94,7 +167,7 @@ function objects(buf: Buffer): Map<number, Obj> {
       const num = head[i * 2];
       const off = head[i * 2 + 1];
       const next = i + 1 < n ? head[(i + 1) * 2 + 1] : s.length - first;
-      if (!out.has(num)) out.set(num, { dict: s.slice(first + off, first + next), stream: null });
+      if (!out.has(num)) out.set(num, { dict: s.slice(first + off, first + next), stream: null, raw: null });
     }
   }
   return out;
@@ -323,7 +396,7 @@ function show(raw: string, font: Font | null, counter: { unmapped: number }): st
   return raw.replace(/[^\x20-\x7e\xa0-\xff\t]/g, '');
 }
 
-function pageText(content: string, fonts: Map<string, Font>, counter: { unmapped: number }): string {
+function pageText(content: string, fonts: Map<string, Font>, counter: { unmapped: number }, placed: (name: string) => string): string {
   let out = '';
   let font: Font | null = null;
   let ops: Tok[] = [];
@@ -372,6 +445,16 @@ function pageText(content: string, fonts: Map<string, Font>, counter: { unmapped
       case 'T*':
         nl();
         break;
+      case 'Do': {
+        const name = a.find((x) => x.t === 'name') as { v: string } | undefined;
+        const inner = name ? placed(name.v) : '';
+        if (inner.trim()) {
+          nl();
+          out += inner;
+          nl();
+        }
+        break;
+      }
       case 'Tm': {
         const nums = a.filter((x) => x.t === 'num') as { v: number }[];
         const y = nums.length >= 6 ? nums[5].v : null;
@@ -420,34 +503,155 @@ function resourcesOf(objs: Map<number, Obj>, dict: string): string | null {
   return null;
 }
 
-export function extractPdfText(buf: Buffer): PdfText {
-  const objs = objects(buf);
-  const encrypted = /\/Encrypt\s+(\d+\s+\d+\s+R|<<)/.test(buf.subarray(Math.max(0, buf.length - 4096)).toString('latin1')) || [...objs.values()].some((o) => /\/Type\s*\/XRef/.test(o.dict) && /\/Encrypt\s/.test(o.dict));
-  const pages = pageOrder(objs);
-  if (encrypted) return { text: '', pages: pages.length, encrypted: true, unmapped: 0 };
-  const cache = new Map<string, Font>();
-  const counter = { unmapped: 0 };
-  const parts: string[] = [];
-  for (const n of pages) {
-    const page = objs.get(n)!;
+/** Everything drawn on one page: its text, and the pictures placed on it, form XObjects followed. */
+function walkPage(objs: Map<number, Obj>, pageDict: string, cache: Map<string, Font>, counter: { unmapped: number }, undecoded: Set<string>): { text: string; pictures: number[] } {
+  const pictures: number[] = [];
+  const draw = (content: string, res: string | null, depth: number): string => {
     const fonts = new Map<string, Font>();
-    const res = resourcesOf(objs, page.dict);
     const fontDict = res ? resolve(objs, entry(res, 'Font')) : null;
-    if (fontDict) {
-      for (const m of fontDict.matchAll(/\/([^\s/<>[\]()]+)\s+(\d+)\s+\d+\s+R/g)) fonts.set(m[1], fontFrom(objs, objs.get(Number(m[2]))?.dict ?? null, cache));
-    }
-    const contents = entry(page.dict, 'Contents');
-    let ids = refs(contents ?? '');
-    // /Contents may point at an array object rather than a stream.
-    if (ids.length === 1 && !objs.get(ids[0])?.stream) ids = refs(objs.get(ids[0])?.dict ?? '');
-    const content = ids.map((id) => objs.get(id)?.stream?.toString('latin1') ?? '').join('\n');
-    parts.push(pageText(content, fonts, counter));
-  }
-  const text = parts
-    .join('\n\n')
+    for (const m of (fontDict ?? '').matchAll(/\/([^\s/<>[\]()]+)\s+(\d+)\s+\d+\s+R/g)) fonts.set(m[1], fontFrom(objs, objs.get(Number(m[2]))?.dict ?? null, cache));
+    const xDict = res ? resolve(objs, entry(res, 'XObject')) : null;
+    const placed = new Map([...(xDict ?? '').matchAll(/\/([^\s/<>[\]()]+)\s+(\d+)\s+\d+\s+R/g)].map((m): [string, number] => [m[1], Number(m[2])]));
+    return pageText(content, fonts, counter, (name) => {
+      const id = placed.get(name);
+      const o = id === undefined ? undefined : objs.get(id);
+      if (id === undefined || !o) return '';
+      if (/\/Subtype\s*\/Image/.test(o.dict)) {
+        if (!pictures.includes(id)) pictures.push(id);
+        return '';
+      }
+      if (!/\/Subtype\s*\/Form/.test(o.dict) || depth >= 8) return '';
+      return draw(streamText(o, undecoded), resolve(objs, entry(o.dict, 'Resources')) ?? res, depth + 1);
+    });
+  };
+  const contents = entry(pageDict, 'Contents');
+  let ids = refs(contents ?? '');
+  // /Contents may point at an array object rather than a stream.
+  if (ids.length === 1 && !objs.get(ids[0])?.raw) ids = refs(objs.get(ids[0])?.dict ?? '');
+  const content = ids.map((id) => streamText(objs.get(id), undecoded)).join('\n');
+  return { text: draw(content, resourcesOf(objs, pageDict), 0), pictures };
+}
+
+function streamText(o: Obj | undefined, undecoded: Set<string>): string {
+  if (o?.raw && !o.stream) undecoded.add(filtersOf(o.dict).join(' + ') || 'an unreadable stream');
+  return o?.stream?.toString('latin1') ?? '';
+}
+
+const tidy = (s: string) =>
+  s
     .replace(/[ \t]+/g, ' ')
     .replace(/ *\n */g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return { text, pages: pages.length, encrypted: false, unmapped: counter.unmapped };
+
+function isEncrypted(buf: Buffer, objs: Map<number, Obj>): boolean {
+  return /\/Encrypt\s+(\d+\s+\d+\s+R|<<)/.test(buf.subarray(Math.max(0, buf.length - 4096)).toString('latin1')) || [...objs.values()].some((o) => /\/Type\s*\/XRef/.test(o.dict) && /\/Encrypt\s/.test(o.dict));
+}
+
+export function extractPdfText(buf: Buffer): PdfText {
+  const objs = objects(buf);
+  const pages = pageOrder(objs);
+  if (isEncrypted(buf, objs)) return { text: '', pages: pages.length, encrypted: true, unmapped: 0, page_texts: [], undecoded: [] };
+  const cache = new Map<string, Font>();
+  const counter = { unmapped: 0 };
+  const undecoded = new Set<string>();
+  const parts = pages.map((n) => walkPage(objs, objs.get(n)!.dict, cache, counter, undecoded).text);
+  return { text: tidy(parts.join('\n\n')), pages: pages.length, encrypted: false, unmapped: counter.unmapped, page_texts: parts.map(tidy), undecoded: [...undecoded] };
+}
+
+/* -------------------------------------------------------------- pictures */
+
+const CRC = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+  return c >>> 0;
+});
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  let crc = ~0;
+  for (const b of body) crc = CRC[(crc ^ b) & 0xff] ^ (crc >>> 8);
+  const out = Buffer.alloc(body.length + 8);
+  out.writeUInt32BE(data.length, 0);
+  body.copy(out, 4);
+  out.writeUInt32BE(~crc >>> 0, body.length + 4);
+  return out;
+}
+
+/** Colours per pixel for the colour spaces a PNG can hold as they are, else null. */
+function coloursOf(objs: Map<number, Obj>, dict: string): 1 | 3 | null {
+  const cs = resolve(objs, entry(dict, 'ColorSpace')) ?? '';
+  if (/^\/?(DeviceRGB|RGB)\b|^\[\s*\/CalRGB/.test(cs)) return 3;
+  if (/^\/?(DeviceGray|G)\b|^\[\s*\/CalGray/.test(cs)) return 1;
+  if (/^\[\s*\/ICCBased/.test(cs)) {
+    const n = Number(/\/N\s+(\d+)/.exec(objs.get(refs(cs)[0])?.dict ?? '')?.[1]);
+    return n === 3 || n === 1 ? n : null;
+  }
+  return null;
+}
+
+const FORMAT_WORDS: Record<string, string> = {
+  CCITTFaxDecode: 'fax-style black and white (CCITT)',
+  CCF: 'fax-style black and white (CCITT)',
+  JBIG2Decode: 'JBIG2 black and white',
+  JPXDecode: 'JPEG 2000',
+  LZWDecode: 'LZW',
+  LZW: 'LZW',
+};
+
+function pictureOf(objs: Map<number, Obj>, o: Obj, page: number): PdfPicture {
+  const num = (key: string) => {
+    const v = entry(o.dict, key);
+    return Number(v && /R$/.test(v) ? resolve(objs, v)?.trim() : v) || 0;
+  };
+  const base = { page, width: num('Width'), height: num('Height') };
+  const no = (why: string): PdfPicture => ({ ...base, mime: null, bytes: null, unreadable: why });
+  if (!o.raw) return no('missing from the file');
+  const { data: wrapped, left } = unwrap(o.dict, o.raw);
+  let data: Buffer | null = wrapped;
+  while (data && left.length && isFlate(left[0]) && left.length > 1) {
+    data = inflate(data);
+    left.shift();
+  }
+  if (!data) return no('damaged');
+  if (left[0] === 'DCTDecode' || left[0] === 'DCT') return { ...base, mime: 'image/jpeg', bytes: data, unreadable: null };
+  if (left.length && !isFlate(left[0])) return no(FORMAT_WORDS[left[0]] ?? left[0]);
+  const colours = coloursOf(objs, o.dict);
+  const bits = num('BitsPerComponent') || 8;
+  if (!colours || !(bits === 8 || (bits === 1 && colours === 1))) return no('a colour format this reader does not convert');
+  let pixels = left.length ? inflate(data) : data;
+  if (!pixels) return no('damaged');
+  const row = Math.ceil((base.width * colours * bits) / 8);
+  // Predictors 10 to 15 are PNG's own row filters, so those rows already are a PNG's.
+  const predictor = Number(/\/Predictor\s+(\d+)/.exec(o.dict)?.[1] ?? 1);
+  if (predictor === 2) return no('a colour format this reader does not convert');
+  if (predictor < 10) {
+    if (pixels.length < row * base.height) return no('damaged');
+    const rows = Buffer.alloc((row + 1) * base.height);
+    for (let y = 0; y < base.height; y++) pixels.copy(rows, y * (row + 1) + 1, y * row, (y + 1) * row);
+    pixels = rows;
+  }
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(base.width, 0);
+  head.writeUInt32BE(base.height, 4);
+  head[8] = bits;
+  head[9] = colours === 3 ? 2 : 0;
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), pngChunk('IHDR', head), pngChunk('IDAT', deflateSync(pixels)), pngChunk('IEND', Buffer.alloc(0))]);
+  return { ...base, mime: 'image/png', bytes: png, unreadable: null };
+}
+
+/**
+ * The pictures big enough to be a photo or a scan (logos and icons are left out), by page. A strip-scanned
+ * page is many wide, short pictures, so the size asked for is the page's together, not each one's.
+ */
+export function extractPdfPictures(buf: Buffer, minPixels = 300_000): PdfPicture[] {
+  const objs = objects(buf);
+  if (isEncrypted(buf, objs)) return [];
+  const cache = new Map<string, Font>();
+  return pageOrder(objs).flatMap((n, i) => {
+    const area = (id: number) => (Number(entry(objs.get(id)!.dict, 'Width')) || 0) * (Number(entry(objs.get(id)!.dict, 'Height')) || 0);
+    const ids = walkPage(objs, objs.get(n)!.dict, cache, { unmapped: 0 }, new Set()).pictures.filter((id) => !/\/ImageMask\s+true/.test(objs.get(id)!.dict) || area(id) >= minPixels);
+    const whole = ids.reduce((sum, id) => sum + area(id), 0);
+    return ids.filter((id) => area(id) >= minPixels || (whole >= minPixels && area(id) >= minPixels / 20)).map((id) => pictureOf(objs, objs.get(id)!, i + 1));
+  });
 }
