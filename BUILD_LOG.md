@@ -18721,6 +18721,15 @@ Problem:    On the first ask Genie read the pictures and left the check as a nex
 Files:      server/src/documentRead.ts, documentCheck.ts, mcp/documentCheckTools.ts, server/test/document-check.test.cjs.
 Fix:        The read tells Genie to run the check before answering. `dry_run` is honoured and the answer says `recorded`. A total explained by rows already named is not a second fault.
 
+## 2026-12-24 — Photo and video proof goes through the checked path (Destiny)
+
+Intent:     Jason on ERC2 (C0ASMPYQLG3 1798128266.238369): "Any 'review my work' loop that depends on media should go through ERC2's path".
+Problem:    Only invoices had a check, and only if somebody ran it. A photo or video was described by a model and counted by its caption, so a loop could close on a picture nothing had checked.
+Files:      server/src/mediaCheck.ts (new), documentCheck.ts (`closeGap`, `newest`), mcp/documentCheckTools.ts (`check_media_evidence`), mcp/index.ts, mediaRead.ts, codeReview.ts, engineEvents.ts, tests, ci.yml, CLAUDE.md.
+Fix:        A photo or video is judged by two models against the builder's own words and what the loop asked for, with ERC2's four outcomes. An agent's close is refused while a proof picture is unchecked.
+Decision:   A pass needs both reads. The newest check of each kind counts, so one kind never hides the other. A video with its own text record is not held (Jason, 1795156446.221919: text is the proof). A person may still close. The hardware-pay review is left as it was: whether pay waits on this check is Destiny's or Jason's to say. With OpenRouter out of credit the check says so and an agent's close waits.
+Proof:      npm run test:media-check (10, 5 on local Postgres 16 through the real close guard). Live proof on a real builder's loop owed.
+
 ## 2026-12-24 — Genie's decision link is read where Genie sends it (Destiny)
 
 Intent:     Destiny asked Genie to date LOOP-1798121008289-ZKO4 and add the canopy reading (C0AFEAEHWR2 1798122932.723199). It was refused five times, the last after Destiny approved the card (GAP-1798122985987-LBAF, audit 21109).

@@ -26,6 +26,7 @@ import { query } from './pg';
 import * as slack from './slack';
 import * as engineEvents from './engineEvents';
 import * as media from './mediaRead';
+import { uncovered } from './mediaCheck';
 import { picturesIn, readPictures, type Asker, type DocLine, type PictureFailure, type PictureRead } from './documentRead';
 
 export const RULE = { tolerance: 1, max_claims: 100, contract: 'bha.document_check.v1', event: 'document_claims_checked' } as const;
@@ -275,16 +276,24 @@ export async function run(a: RunInput, ask?: Asker): Promise<Record<string, unkn
   };
 }
 
-/** The newest check on a loop, or null. */
-export async function newest(loopId: string): Promise<{ check_id: string; outcome: Outcome; next: string[] } | null> {
-  const r = await query<{ detail: { check_id: string; outcome: Outcome; next?: string[] } }>(`SELECT detail FROM engine_events WHERE event_type = $1 AND subject_id = $2 ORDER BY id DESC LIMIT 1`, [RULE.event, loopId]);
-  const d = r.rows[0]?.detail;
-  return d ? { check_id: d.check_id, outcome: d.outcome, next: d.next ?? [] } : null;
+/** The newest check of each kind on a loop: invoices (this file) and photos or videos (mediaCheck.ts). One never hides the other. */
+export async function newest(loopId: string): Promise<{ check_id: string; outcome: Outcome; next: string[] }[]> {
+  const r = await query<{ detail: { check_id: string; outcome: Outcome; next?: string[] } }>(
+    `SELECT DISTINCT ON (coalesce(detail->>'kind', 'invoice')) detail FROM engine_events WHERE event_type = $1 AND subject_id = $2 ORDER BY coalesce(detail->>'kind', 'invoice'), id DESC`,
+    [RULE.event, loopId],
+  );
+  return r.rows.map(({ detail: d }) => ({ check_id: d.check_id, outcome: d.outcome, next: d.next ?? [] }));
 }
 
-/** SOP 21eba8a7 rule 2: why a loop whose newest document check did not pass is not closed yet, or null. */
+/**
+ * SOP 21eba8a7 rule 2: why a loop's document and media proof does not let it close yet, or null. A check that did
+ * not pass holds it, and so does a proof picture nothing has checked (Jason, 1798128266.238369).
+ */
 export async function closeGap(loopId: string): Promise<string | null> {
-  const n = await newest(loopId);
-  if (!n || n.outcome === 'pass') return null;
-  return `The newest document check on this loop, ${n.check_id}, reads ${n.outcome}, not pass (SOP 21eba8a7: a loop checked on documents closes only once the check passes). Still open: ${n.next.join(' | ').slice(0, 900)}`;
+  const parts = (await newest(loopId))
+    .filter((n) => n.outcome !== 'pass')
+    .map((n) => `The newest check of its kind on this loop, ${n.check_id}, reads ${n.outcome}, not pass (SOP 21eba8a7: a loop checked on documents or media closes only once the check passes). Still open: ${n.next.join(' | ').slice(0, 900)}`);
+  const left = await uncovered(loopId);
+  if (left.length) parts.push(`This loop's proof includes ${left.length} photo or video file${left.length === 1 ? '' : 's'} no check has looked at: ${left.slice(0, 8).map((f) => `${f.name} (${f.id})`).join(', ')}. Run check_media_evidence on all of the loop's proof files together, or check_document_evidence for an invoice, then close. This is the reviewer's step: ask the builder for nothing.`);
+  return parts.length ? parts.join(' ') : null;
 }

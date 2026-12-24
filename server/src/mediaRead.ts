@@ -31,7 +31,7 @@ export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
 /** Past this a picture is read from Slack's 1024 px copy. */
 export const IMAGE_WHOLE_MAX_BYTES = 8 * 1024 * 1024;
 const MODEL_TIMEOUT_MS = 180_000;
-export const NOT_PROOF = "A model's description of the file, not proof: under the evidence rules a person's caption is the proof. Never quote it as what the builder said.";
+export const NOT_PROOF = "A model's description of the file, not proof: under the evidence rules a person's caption is the proof. Never quote it as what the builder said. If this file is a builder's proof for a loop, run check_media_evidence now, before you answer: a description is not the check, and it is never left as a next step.";
 
 export type MediaKind = 'image' | 'video' | 'audio';
 

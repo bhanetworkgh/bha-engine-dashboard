@@ -213,6 +213,7 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'read_slack_media',
         // 2026-12-24 (ERC2, Jason in C0ASMPYQLG3 1798119672.505189): invoice proof checked against the parts list.
         'check_document_evidence',
+        'check_media_evidence',
         // 2026-10-05: reminder posts Slack holds and sends as Bays.
         'schedule_reminder', 'list_reminders', 'cancel_reminder',
         // 2026-12-21 (Destiny; Jason in C0ASMPYQLG3 1797862284.271399, TIXM): list and clear the nudges and reminders waiting only on Closed loops.
