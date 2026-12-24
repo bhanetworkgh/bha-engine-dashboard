@@ -184,6 +184,22 @@ export async function read(service: Service, path: string, query: Record<string,
   }
 }
 
+/** The same read, whole and parsed, for a rule in this server's own code. Never handed to a model: nothing is cut or redacted. */
+export async function readJson(service: Service, path: string, query: Record<string, string> = {}, fetcher: Fetcher = fetch): Promise<{ ok: true; body: unknown } | { ok: false; reason: string; message: string; status?: number }> {
+  const no = refusal(service, path, query);
+  if (no) return no;
+  const t = target(service, path);
+  if ('missing' in t) return { ok: false, reason: 'not_configured', message: `${t.missing} is not set on this service, so ${service} cannot be read.` };
+  const qs = new URLSearchParams(query).toString();
+  try {
+    const r = await fetcher(qs ? `${t.url}?${qs}` : t.url, { method: 'GET', headers: t.headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!r.ok) return { ok: false, reason: r.status === 401 || r.status === 403 ? 'not_authorised' : r.status === 404 ? 'not_found' : 'upstream_error', status: r.status, message: `${service} answered ${r.status} to ${path}.` };
+    return { ok: true, body: decodeContent(service, await r.json()) };
+  } catch (e) {
+    return { ok: false, reason: 'unreachable', message: `${service} could not be reached: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
 /* --------------------------------------------------------------- Twilio admin */
 
 export const TWILIO_ADMIN_METHODS = ['GET', 'POST', 'DELETE'] as const;
