@@ -25,6 +25,7 @@ const KNOWN: Array<{ name: string; what: string; every: string }> = [
   { name: 'monitoring twin', what: 'Judges the latest vFarm readings and syncs monitoring incidents', every: '1 minute' },
   { name: 'recovery watcher', what: 'Re-runs failures whose dependency is back', every: '5 minutes' },
   { name: 'approvals sweep', what: 'Expires approval cards nobody answered in 24 hours', every: '5 minutes' },
+  { name: 'typed approvals', what: 'Reads the threads of waiting Genie cards for a typed "APPROVE GAP-..." from Destiny or Jason, records it and answers. Decides nothing', every: '2 minutes' },
   { name: 'approvals why', what: 'Reads the threads of protected-record approval cards for an approver\'s "approve: <why>" or "deny" reply', every: '1 minute' },
   { name: 'vfarm gate sweep', what: 'Fills sensor-backed gate checks and sends the gate cards', every: '2 minutes' },
   { name: 'loop closure', what: 'Reads answers to proposed loop closes, and once a weekday proposes up to 3 finished loops to their owners', every: '5 minutes' },

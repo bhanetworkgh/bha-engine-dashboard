@@ -18758,3 +18758,12 @@ Fix:        The seven steps in ciGate.ts, used by the helper and by every door t
 Decision:   The 23 Dec exception for a run named in a ruling is removed: 6I43 passes on the rule itself. A PR that changed only documents passes, because the SOP is about code being live (8DJV closed on a plan). An evidence record needs a date, a device and the exact VERSION; a unit test report is not a deploy record. Where a PR changed two components and one is shown running, it passes and the other is named.
 Decision:   A close waits on GitHub, so the search stops at 15 commits or 20 seconds and says so. CI_CLOSE_GUARD=warn is the rollback.
 Proof:      npm run test:ci-gate (local Postgres 16), and the real rule run on eight real loops (ten pull requests) before merge: G3VH blocks until its 0.4.9 record is named and then passes; 6I43, GBR8, TLW9, HJG7, 8DJV, V0UG and 7J5W pass. Live proof owed after deploy.
+
+## 2026-12-24 — A typed APPROVE GAP-... is recorded, not acted on (Destiny)
+
+Intent:     Jason asked on 19 Dec (C0ASMPYQLG3 1797703057.243389) for a text approval of a Genie card with labelled fields. It was specified and never built. LOOP-1797623981983-3H8B, gate BG-1798133291569-XFLO.
+Files:      server/src/typedApproval.ts (new), engineEvents.ts, timers.ts, index.ts, server/test/genie-approval-contract-db.test.cjs, CLAUDE.md.
+Built:      Step 1 of Genie's 19 Dec draft: the message is read in the card's own thread, checked (who, which request, all four fields, first one wins), kept as an event and answered. It decides nothing.
+Decision:   No migration and no decision_log line: a typed approval that ran nothing is not a decision on a loop, so it stays an event on the request.
+Limit:      Read every 2 minutes, only in threads with a waiting request under 24 hours old. An edited message is not read again; the answer says to post it whole.
+Proof:      test:genie-approval-contract-db (17). Nothing live yet.

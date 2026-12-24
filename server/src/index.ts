@@ -197,6 +197,7 @@ import * as codeChecks from './codeChecks';
 import * as publicationDecision from './publicationDecision';
 import * as doctrineGap from './doctrineGap';
 import * as approvals from './approvals';
+import * as typedApproval from './typedApproval';
 import * as agentInventory from './agentInventory';
 import * as slackApps from './slackApps';
 import * as candidateActions from './candidateActions';
@@ -4584,6 +4585,7 @@ async function boot(): Promise<void> {
     engineEvents.startSweeping();
     doctrineGap.startWatching();
     approvals.startSweeping();
+    typedApproval.startSweeping();
     vfarmGateAuto.startSweeping();
     logstream.startSweeping();
     researchSignals.startSweeping();
