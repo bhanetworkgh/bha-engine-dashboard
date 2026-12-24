@@ -263,10 +263,11 @@ export async function run(a: RunInput, ask?: Asker): Promise<Record<string, unkn
   };
   await engineEvents.record({ event_type: RULE.event, subject_id: a.loop_id, lane: String(loop.fields.lane_tag ?? 'UNASSIGNED'), actor: a.actor ?? 'engine', source_ref: f.permalink ?? a.file_id, dedupe_key: check_id, detail });
   return {
-    ok: true, ...detail, loop_id: a.loop_id,
+    // What a reader needs first: an agent may see only the start of a long answer.
+    ok: true, outcome: r.outcome, check_id, loop_id: a.loop_id,
     rows_backed: `${r.rows.filter((x) => x.outcome === 'pass').length} of ${r.rows.length}`,
-    closes_loop: false,
-    does_not_prove: DOES_NOT_PROVE,
+    next, closes_loop: false, does_not_prove: DOES_NOT_PROVE,
+    ...detail,
   };
 }
 
