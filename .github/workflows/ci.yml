@@ -385,6 +385,7 @@ jobs:
           npm run test:buyer-flow 2>&1 | tee buyer-flow.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:buyer-flow failed."; exit 1; }
           grep -q 'read_buyer_flow carries the lane choice' buyer-flow.log || { echo "::error::test:buyer-flow did not reach its lane check."; exit 1; }
+          grep -q 'the produce split are fields on the lead' buyer-flow.log || { echo "::error::test:buyer-flow did not reach its produce split check."; exit 1; }
       # The whole file must run (LOOP-1795976254387-Z5PW): its last check is printed only after every one before it passed.
       - name: test:decision-watch (database)
         run: |

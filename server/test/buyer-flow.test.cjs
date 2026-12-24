@@ -37,6 +37,7 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
   const BUYER = `VFBUYER-BFTEST-${T}`;
   const clean = async () => {
     await query(`DELETE FROM engine_events WHERE subject_id LIKE 'VFBUYER-BFTEST-%'`);
+    await query(`DELETE FROM engine_pilot_streams WHERE buyer_intake_id LIKE 'VFBUYER-BFTEST-%'`);
     await query(`DELETE FROM engine_vfarm_leads WHERE form_a->>'buyer_intake_id' LIKE 'VFBUYER-BFTEST-%'`);
   };
   await clean();
@@ -92,6 +93,33 @@ const ok = (name) => (passed++, console.log(`  ok  ${name}`));
   ok('read_buyer_flow carries the lane choice, the surface, the page and the tracking tags, and no free-text answer');
   assert.ok(out.rules.length >= 5);
   ok('read_buyer_flow answers stage, position, payment and mode (100 cents read as 1.00 USD), and no personal field');
+
+  // W7H3 (24 Dec 2026): the pilot label and the produce split, set and read on the lead.
+  const { editVfarmLeadTool } = req('mcp/leadMoveTools.js');
+  const DESTINY = 'U0AEW3TBYH1';
+  const split = (over = {}, deps = { access: 'write' }) => editVfarmLeadTool.handler({ action: 'set_produce_split', lead: BUYER, requester_user_id: DESTINY, reason: 'agreed with Jason', waterfall_pct: 65, buyer_pct: 35, source: 'https://example.slack.com/archives/C1/p1', ...over }, deps);
+  assert.deepEqual([l.pilot, l.produce_split], [null, null]);
+  assert.equal((await split()).reason, 'no_pilot_label');
+  await req('pilotStream.js').setFlag(BUYER, { flag: 'P2', reason: 'second pilot', by: DESTINY, test_run: true, first_due: new Date(T + 40 * 86400000).toISOString() });
+  assert.equal((await split({ buyer_pct: 30 })).reason, 'not_100');
+  assert.equal((await split({ waterfall_pct: '65' })).reason, 'bad_split');
+  assert.equal((await split({ source: 'Jason said so' })).reason, 'source_required');
+  assert.equal((await split({ requester_user_id: 'U0SOMEONE' })).reason, 'not_permitted');
+  assert.equal((await split({}, { access: 'write', agent: 'genie' })).reason, 'not_permitted');
+  assert.equal((await split({ dry_run: true })).dry_run, true);
+  const readLead = async () => (await readBuyerFlow.handler({ buyer_intake_id: BUYER }, { access: 'read' })).leads[0];
+  assert.equal((await readLead()).produce_split, null, 'refusals and a dry run write nothing');
+  assert.equal((await split()).set, true);
+  const two = await readLead();
+  assert.deepEqual([two.pilot.label, two.produce_split.waterfall_pct, two.produce_split.buyer_pct, two.produce_split.set_by, two.stage], ['P2', 65, 35, DESTINY, 4]);
+  const page = (await ea.leads()).leads.find((x) => x.id === id);
+  assert.deepEqual([page.pilot_flag, page.produce_split.waterfall_pct], ['P2', 65]);
+  await split({ waterfall_pct: 60, buyer_pct: 40, reason: 'changed' });
+  const se = (await query(`SELECT detail FROM engine_events WHERE subject_id = $1 AND event_type = 'pilot_produce_split_set' ORDER BY id`, [BUYER])).rows;
+  assert.deepEqual([se.length, se[0].detail.before, se[1].detail.before.waterfall_pct], [2, null, 65]);
+  await assert.rejects(query(`UPDATE engine_vfarm_leads SET produce_buyer_pct = 10 WHERE id::text = $1`, [id]), /produce_split_whole/);
+  await assert.rejects(query(`UPDATE engine_vfarm_leads SET produce_buyer_pct = NULL WHERE id::text = $1`, [id]), /produce_split_whole/);
+  ok('the pilot label and the produce split are fields on the lead: set by Jason or Destiny, making 100, read back, history kept');
 
   const bad = await readBuyerFlow.handler({ position: 'paying' }, { access: 'read' });
   assert.equal(bad.reason, 'unknown_position');
