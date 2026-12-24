@@ -18626,3 +18626,13 @@ Problem:    PR 159 reads pilot, consent and pricing words from the call. This ca
 Fix:        `update_environment_variables` is held by service id. A short code in the ask resolves to the one loop that ends in it; a code two loops share resolves to neither.
 Decision:   A settings call whose service cannot be read is held. Logs, media and the feed reader are not on the list: their settings switch no consent, pricing or gate.
 Proof:      test:governance-why (8) and test:genie-approval-contract-db, both on that card's own call. A real card is owed.
+
+## 2026-12-24 — The same ask reworded within minutes is one nudge (Destiny)
+
+Intent:     Genie messaged Kavin and Jegan three times each about LOOP-1797971773688-XE9Z in 13 minutes. Stop the repeats.
+Files:      server/src/nudges.ts (`sameAsk`, `openFor`, `needByMoved`, `moveNeedBy`), server/src/mcp/slackTools.ts, server/test/nudge-repeat.test.cjs (new), nudges.test.cjs, ci.yml, package.json, CLAUDE.md.
+Problem:    The one-open-nudge rule matched the checklist letter for letter. The 30-minute text guard compares one requester's sends only, and Genie passed `resend: true` on the last two (audits 20784, 20785), which skips it.
+Fix:        An open nudge to the same person on a shared loop, sent in the last 30 minutes and asking the same thing in other words, is refused `open_nudge_exists`. `resend` does not lift it.
+Decision:   Not every second nudge on a loop: people get genuinely different asks on one loop minutes apart, so the wording decides. 0.55 was set on real pairs.
+Decision:   Jason moved the need-by in the second round, so a moved need-by still reaches the person, on the same record.
+Proof:      npm run test:nudge-repeat (the six real sends replayed on a local Postgres). Production proof owed.

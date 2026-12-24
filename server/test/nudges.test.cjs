@@ -74,7 +74,7 @@ ok('a nudge closes on a proof link, or Destiny or Jason with a reason; a Slack r
 
 (async () => {
   const seen = [];
-  const db = { query: async (sql, vals) => { seen.push([sql, vals]); return { rows: [{ nudge_id: 'NUD-1', recipient_slack_id: 'U0AEW3TBYH1', status: 'sent', loop_ids: ['LOOP-1796928392188-BD8Y'] }], rowCount: 1 }; } };
+  const db = { query: async (sql, vals) => { seen.push([sql, vals]); return { rows: [{ nudge_id: 'NUD-1', recipient_slack_id: 'U0AEW3TBYH1', status: 'sent', loop_ids: ['LOOP-1796928392188-BD8Y'], checklist: 'Nudge store', due_date: null, same: true }], rowCount: 1 }; } };
   const open = await n.openFor(['U0AEW3TBYH1', 'U0A9V97949F'], t, db);
   assert.equal(open.size, 1);
   assert.equal(open.get('U0AEW3TBYH1').nudge_id, 'NUD-1');
