@@ -217,6 +217,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'list_closed_loop_followups', 'clear_closed_loop_followups',
         // 2026-12-23 (Destiny; Jason in C0BN30RU3UK 1796930429.232239, JQBA): is a loop finished, and put its close to its owner.
         'check_loop_closure', 'propose_loop_close',
+        // 2026-12-24 (Jason, C0ASMPYQLG3 1798072605.472359, SOP 39b75a8f): a listed loop's closure read against the P1 safety bar, shadow only.
+        'check_p1_safety_bar',
         // 2026-12-23 (Jason, C0BN30RU3UK 1798048451.086529, SOP e8688a56): where the five-step P1 nudge pattern stands.
         'read_p1_nudge_flow',
         // 2026-10-01: what may be said about vFarm (T0NO).

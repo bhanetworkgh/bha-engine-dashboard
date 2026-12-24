@@ -418,6 +418,12 @@ jobs:
           npm run test:loop-closure 2>&1 | tee loop-closure.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:loop-closure failed."; exit 1; }
           grep -q 'loop-closure: all' loop-closure.log || { echo "::error::test:loop-closure skipped its database half."; exit 1; }
+      # The P1 safety bar shadow check (24 Dec 2026, SOP 39b75a8f): the spec's own test cases, and that it only writes a note.
+      - name: test:safety-bar-shadow (database half must run)
+        run: |
+          npm run test:safety-bar-shadow 2>&1 | tee safety-bar.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:safety-bar-shadow failed."; exit 1; }
+          grep -q 'safety-bar-shadow: all' safety-bar.log || { echo "::error::test:safety-bar-shadow skipped its database half."; exit 1; }
       # The five-step P1 and waterfall pattern (23 Dec 2026, SOP e8688a56): need-by, one huddle offer, then Jason.
       - name: test:p1-nudge-flow (database half must run)
         run: |

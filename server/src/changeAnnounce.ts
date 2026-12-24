@@ -247,6 +247,8 @@ export function watchItem(w: WatchRow, events: WatchEvent[], byName: (id: string
 
 /** The MCP tool whose writes are one handover, announced once (29 Nov 2026, Destiny, LOOP-1795831817336-S0AD). */
 export const BULK_VIA = 'mcp:reassign_loops';
+/** The P1 safety bar's own notes (24 Dec 2026): a shadow check announces nothing and is evidence for no pay. */
+export const QUIET_VIA = ['timer:p1 safety bar', 'mcp:check_p1_safety_bar'];
 
 /**
  * A leaver's loops handed over, as ONE item: 125 loops moved together are one piece of news, and 125
@@ -430,6 +432,7 @@ export async function collect(now: Date, sinceKey: string, isHeld: (keys: string
   const bulk: Array<{ history_id: string; at: string; loop_id: string; to: string | null }> = [];
   for (const r of h.rows) {
     if (already.has(`change_announce:loop_history:${r.id}`)) continue;
+    if (r.via && QUIET_VIA.includes(r.via)) continue;
     // A leaver's loops handed over together are one announcement, never one per loop.
     if (r.via === BULK_VIA) { bulk.push({ history_id: r.id, at: new Date(r.at).toISOString(), loop_id: r.loop_id, to: r.builder }); continue; }
     const g = byLoop.get(r.loop_id) ?? { fields: r.fields, changes: [] };
