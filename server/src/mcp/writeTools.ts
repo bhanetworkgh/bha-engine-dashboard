@@ -886,6 +886,7 @@ const updateRecord: ToolDefinition = {
         description:
           'Exact cuts or swaps inside a long text field, applied by the server to the field as it stands: { "research_gleanings": [{ "find": "exact text", "with": "" }] }. Every place the find appears changes; "with" left out or empty removes it. A find that is not in the field refuses the whole call. Use this, never fields, to remove or change a few passages in a long field: the rest of the field stays exactly as it is.',
       },
+      decision_ref: { type: 'string', description: sopRules.DECISION_REF_HELP },
       ...RATIONALE_ARGS,
       ...GUARD_ARGS,
     },
@@ -899,6 +900,7 @@ const updateRecord: ToolDefinition = {
     const replace = replaceOf(args);
     const fields = (append || replace) && args.fields === undefined ? {} : { ...fieldsOf(args) };
     Object.assign(fields, rationaleFields(args));
+    if (spec.kind === 'loops') sopRules.liftDecisionRef(args, fields);
     if (append) {
       const both = Object.keys(append).filter((k) => k in fields);
       if (both.length) throw new McpError('bad_argument', `${both.join(', ')} is in both "fields" and "append": send a field one way or the other.`);
