@@ -36,6 +36,8 @@ import * as slack from './slack';
 import * as engineEvents from './engineEvents';
 import * as events from './events';
 import * as timers from './timers';
+import * as approvals from './approvals';
+import * as approvalDoctrine from './approvalDoctrine';
 
 const DESTINY = 'U0AEW3TBYH1';
 const JASON = 'U0A9V97949F';
@@ -343,7 +345,7 @@ export interface DecideResult {
 }
 
 /** One click on a gate card. approve = Passed / Mark passed; deny = Failed / Not yet. */
-export async function decide(input: { prompt_id: string; decision: 'approve' | 'deny'; user_id: string }): Promise<DecideResult> {
+export async function decide(input: { prompt_id: string; decision: 'approve' | 'deny'; user_id: string; why?: string | null; trigger_id?: string | null; channel_id?: string | null }): Promise<DecideResult> {
   const got = await query<Prompt>(`SELECT ${PCOLS} FROM engine_vfarm_gate_prompts WHERE prompt_id = $1`, [input.prompt_id]);
   const p = got.rows[0];
   if (!p) return { status: 404, body: { ok: false, reason: 'unknown_prompt', raise: false, message: `No gate card is held under ${input.prompt_id}.` } };
@@ -355,6 +357,16 @@ export async function decide(input: { prompt_id: string; decision: 'approve' | '
   if (!p.may_answer.includes(input.user_id)) {
     await tell(`Only ${p.may_answer.map(mention).join(', ')} can answer this one. Nothing was changed.`);
     return { status: 200, body: { ok: false, reason: 'not_allowed_to_answer', raise: false, prompt_id: p.prompt_id, message: `${input.user_id} may not answer this card. Nothing was changed.` } };
+  }
+  // Jason, 24 Dec 2026 (spec 8f363082): a gate is never passed on a bare click. Failed and Not yet need no why.
+  const why = (input.why ?? '').trim().slice(0, approvals.MAX_WHY);
+  if (input.decision === 'approve' && p.status === 'pending' && why.length < approvals.MIN_WHY) {
+    const what = p.kind === 'check' ? `Record the Stage 1 check "${CHECK_LABEL[p.check_name as gates.CheckName]}" on ${p.object_id} as passed.` : `Mark Stage 1 on ${p.object_id} as passed. That is what lets Stage 2 start.`;
+    const opened = input.trigger_id ? await approvals.openWhyModal({ approval_id: p.prompt_id, summary: what, card_channel: p.channel, card_ts: p.ts }, input.trigger_id, input.channel_id ?? null) : { ok: false, error: 'no trigger id' };
+    if (opened.ok) return { status: 200, body: { ok: false, reason: 'why_asked', raise: false, prompt_id: p.prompt_id, message: 'The why pop-up is open. Nothing was changed yet.' } };
+    console.error(`[vfarm-gates] why pop-up for ${p.prompt_id} did not open: ${opened.error}`);
+    await tell('Passing a gate needs a short why, and the box for it did not open. Press the button again. Nothing was changed.');
+    return { status: 200, body: { ok: false, reason: 'why_required', raise: false, prompt_id: p.prompt_id, message: `Passing a gate needs a why of ${approvals.MIN_WHY} characters or more. Nothing was changed.` } };
   }
   const answer = p.kind === 'check' ? (input.decision === 'approve' ? 'passed' : 'failed') : input.decision === 'approve' ? 'mark_passed' : 'not_yet';
   const claim = await query<Prompt>(
@@ -377,14 +389,14 @@ export async function decide(input: { prompt_id: string; decision: 'approve' | '
   let result: Record<string, unknown>;
   let ok = false;
   try {
-    const fields: Record<string, unknown> = c.kind === 'check' ? { [c.check_name as string]: { status: answer, source: 'manual', checked_by: input.user_id, notes: `Answered on a Bays card (${c.prompt_id}).` } } : { status: 'passed' };
+    const fields: Record<string, unknown> = c.kind === 'check' ? { [c.check_name as string]: { status: answer, source: 'manual', checked_by: input.user_id, notes: `Answered on a Bays card (${c.prompt_id}).${why ? ` Why: ${why}` : ''}` } } : { status: 'passed' };
     const w = await gates.writeGate({
       kind: 'stage1',
       object_id: c.object_id,
       fields,
       by: input.user_id,
       via: 'gate-card',
-      reason: c.kind === 'check' ? `Answered ${answer} on Bays card ${c.prompt_id} for ${String(c.check_name)}.` : `Stage 1 marked passed on Bays card ${c.prompt_id}.`,
+      reason: c.kind === 'check' ? `Answered ${answer} on Bays card ${c.prompt_id} for ${String(c.check_name)}.${why ? ` Why: ${why}` : ''}` : `Stage 1 marked passed on Bays card ${c.prompt_id}. Why: ${why}`,
     });
     result = { ok: true, written: w.written, message: w.message, alerts: w.alerts, raise: w.raise === true };
     ok = true;
@@ -392,13 +404,15 @@ export async function decide(input: { prompt_id: string; decision: 'approve' | '
     result = e instanceof gates.GateRefused ? { ok: false, reason: e.reason, message: e.message } : { ok: false, reason: 'error', message: (e as Error).message };
   }
   await query(`UPDATE engine_vfarm_gate_prompts SET result = $2::jsonb WHERE prompt_id = $1`, [c.prompt_id, JSON.stringify(result)]);
+  const loop = why ? (await query<{ loop: string | null }>(`SELECT fields->>'loop_ref' AS loop FROM engine_vfarm_gates WHERE object_id = $1`, [c.object_id])).rows[0]?.loop : null;
+  const kept = why ? await approvalDoctrine.file({ approval_id: c.prompt_id, tool: 'vfarm_gate', target: c.object_id, args: { answer, check: c.check_name }, why, by: input.user_id, ok, test: c.is_fixture }, loop ?? '') : null;
   const line = !ok
     ? `:x: ${by} answered, but it could not be recorded: ${String(result.message)}`
     : c.kind === 'check'
       ? `${answer === 'passed' ? ':white_check_mark:' : ':red_circle:'} Recorded as *${answer}* by ${by}.`
       : `:white_check_mark: Stage 1 marked *passed* by ${by}. Stage 2 can now start.`;
   const err = await settleCard(c, line);
-  const problems = [ok ? null : `The answer could not be recorded: ${String(result.message)}`, err, ok && result.raise === true ? 'The Slack alert for this change did not go out.' : null].filter(Boolean);
+  const problems = [ok ? null : `The answer could not be recorded: ${String(result.message)}`, err, ok && result.raise === true ? 'The Slack alert for this change did not go out.' : null, kept?.problem].filter(Boolean);
   return { status: 200, body: { ok, done: ok, answer, prompt_id: c.prompt_id, object_id: c.object_id, result, raise: problems.length > 0, ...(problems.length ? { message: problems.join(' ') } : {}) } };
 }
 

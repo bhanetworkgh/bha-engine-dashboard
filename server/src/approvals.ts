@@ -44,6 +44,7 @@ import * as quota from './quota';
 import * as engineEvents from './engineEvents';
 import { callerStore, currentAgent } from './mcp/caller';
 import * as timers from './timers';
+import * as approvalDoctrine from './approvalDoctrine';
 
 /** Destiny and Jason. The only two people whose click decides anything. */
 export const APPROVERS: ReadonlyArray<string> = ['U0AEW3TBYH1', 'U0A9V97949F'];
@@ -157,6 +158,10 @@ export const MIN_WHY = 10;
 /** The longest why the box takes: Slack's own ceiling for one box (9 Dec 2026, was 1,000). */
 export const MAX_WHY = 3000;
 
+/** The longest request a card shows. Nobody approves words they were not shown, so a longer one is not asked at all. */
+export const MAX_SUMMARY = 12000;
+const whyNoun = (tool: string) => (approvalDoctrine.WHY_TOOLS.includes(tool) ? 'a protected action' : 'a protected record');
+
 async function byId(approvalId: string): Promise<ApprovalRow | null> {
   const r = await query<ApprovalRow>(`SELECT ${COLS} FROM engine_approvals WHERE approval_id = $1`, [approvalId]);
   return r.rows[0] ?? null;
@@ -259,6 +264,24 @@ export function splitSummary(summary: string): { asked: string; reason: string |
   return { asked: cap(m[1]), reason: m[2].trim() ? cap(m[2]) : null };
 }
 
+/** Text split between lines so each piece fits one Slack section (3,000 characters). Nothing is dropped. */
+export function pieces(text: string, max = 2600): string[] {
+  const out: string[] = [];
+  let cur = '';
+  for (const line of text.split('\n')) {
+    for (let rest = line, first = true; first || rest; first = false) {
+      const part = rest.slice(0, max);
+      rest = rest.slice(max);
+      if (cur && cur.length + part.length + 1 > max) {
+        out.push(cur);
+        cur = part;
+      } else cur = cur ? `${cur}\n${part}` : part;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
 const quoted = (t: string) => t.split('\n').map((l) => `>${l}`).join('\n');
 
 const AGENT_NAMES: Record<string, string> = { bays: 'Bays', genie: 'Genie', north_star: 'North Star', research_twin: 'Research Twin', media_twin: 'Media Twin' };
@@ -280,7 +303,7 @@ function detailBlocks(row: Pick<ApprovalRow, 'summary' | 'tool' | 'target' | 're
         { type: 'mrkdwn', text: `*${fourth.label}*\n${fourth.value}` },
       ],
     },
-    { type: 'section', text: { type: 'mrkdwn', text: `*What ${agentName(row.agent)} was asked to do*\n${quoted(asked)}` } },
+    ...pieces(asked).map((t, i) => ({ type: 'section', text: { type: 'mrkdwn', text: `${i ? '' : `*What ${agentName(row.agent)} was asked to do*\n`}${quoted(t)}` } })),
   ];
   if (reason) blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `*Reason given*\n${quoted(reason)}` } });
   return blocks;
@@ -293,7 +316,7 @@ function footer(row: Pick<ApprovalRow, 'approval_id' | 'tool'>, extra?: string):
 export function cardBlocks(row: Pick<ApprovalRow, 'approval_id' | 'summary' | 'requester_user_id' | 'expires_at' | 'tool' | 'target'> & { agent?: string | null; requires_why?: boolean }, askApprovers: boolean, who: ReadonlyArray<string> = APPROVERS): unknown[] {
   const approvers = who.map(mention);
   const why = row.requires_why
-    ? `\n*This is a protected record, so approving needs a why.* Approve opens a box for it (${MIN_WHY} characters or more). A reply in this thread, \`approve: <why>\` or \`deny\`, works too.`
+    ? `\n*This is ${whyNoun(row.tool)}, so approving needs a why.* Approve opens a box for it (${MIN_WHY} characters or more). A reply in this thread, \`approve: <why>\` or \`deny\`, works too.`
     : '';
   return [
     { type: 'section', text: { type: 'mrkdwn', text: `:lock: *Approval needed*${askApprovers ? `\n${approvers.join(' ')}, ${approvers.length === 1 ? 'you need' : 'one of you needs'} to decide this.` : ''}\nNothing has been done yet.${why}` } },
@@ -360,6 +383,8 @@ export type RequestResult =
  * agent that retries cannot stack cards.
  */
 export async function request(input: RequestInput): Promise<RequestResult> {
+  const requiresWhy = input.requires_why === true || approvalDoctrine.WHY_TOOLS.includes(input.tool);
+  if (input.summary.length > MAX_SUMMARY) return { posted: false, error: `The change is ${input.summary.length} characters, too long to show whole on a card, and nobody approves words they cannot see. Nothing was done: split it into smaller changes.`, approval_id: null };
   const digest = digestOf(input.tool, input.args);
   const agent = currentAgent();
   const requester = clean(input.args.requester_user_id);
@@ -384,7 +409,7 @@ export async function request(input: RequestInput): Promise<RequestResult> {
        VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, now() + ($11 || ' hours')::interval, $12)
        ON CONFLICT (args_digest) WHERE status = 'pending' DO NOTHING
        RETURNING ${COLS}`,
-      [approvalId, input.tool, JSON.stringify(canonical(input.args)), digest, input.summary.slice(0, 1500), input.target, agent, requester, isChannel(originChannel) ? originChannel : null, isTs(originThread) ? originThread : null, String(TTL_HOURS), input.requires_why === true],
+      [approvalId, input.tool, JSON.stringify(canonical(input.args)), digest, input.summary, input.target, agent, requester, isChannel(originChannel) ? originChannel : null, isTs(originThread) ? originThread : null, String(TTL_HOURS), requiresWhy],
     );
   let row = (await insert()).rows[0];
   if (!row) {
@@ -425,7 +450,7 @@ export async function request(input: RequestInput): Promise<RequestResult> {
     const r = await slack.botCall('chat.postMessage', {
       channel: t.channel,
       thread_ts: t.thread ?? undefined,
-      text: `Approval needed: ${agentName(row.agent)} has been asked to ${row.summary.split('\n')[0]}${row.requires_why ? ' Approving needs a why: Approve opens a box for it.' : ''} Only ${deciders.length === 1 ? mention(deciders[0]) : 'Destiny or Jason'} can decide. (${approvalId})`,
+      text: `Approval needed: ${agentName(row.agent)} has been asked to ${row.summary.split('\n')[0].slice(0, 1500)}${row.requires_why ? ' Approving needs a why: Approve opens a box for it.' : ''} Only ${deciders.length === 1 ? mention(deciders[0]) : 'Destiny or Jason'} can decide. (${approvalId})`,
       blocks: cardBlocks(row, !ownThread, deciders),
       unfurl_links: false,
       unfurl_media: false,
@@ -508,7 +533,7 @@ export const WHY_MODAL = 'engine_approval_why';
  * Door already splits. A trigger id lives three seconds; a pop-up Slack will not open falls back to
  * the private note.
  */
-async function openWhyModal(row: ApprovalRow, triggerId: string, channel: string | null): Promise<{ ok: boolean; error?: string }> {
+export async function openWhyModal(row: Pick<ApprovalRow, 'approval_id' | 'summary' | 'card_channel' | 'card_ts'>, triggerId: string, channel: string | null): Promise<{ ok: boolean; error?: string }> {
   const view = {
     type: 'modal',
     callback_id: WHY_MODAL,
@@ -517,7 +542,7 @@ async function openWhyModal(row: ApprovalRow, triggerId: string, channel: string
     submit: { type: 'plain_text', text: 'Approve' },
     close: { type: 'plain_text', text: 'Cancel' },
     blocks: [
-      { type: 'section', text: { type: 'mrkdwn', text: `*${row.approval_id}*\n${row.summary.slice(0, 2500)}` } },
+      ...pieces(row.summary).map((t, i) => ({ type: 'section', text: { type: 'mrkdwn', text: `${i ? '' : `*${row.approval_id}*\n`}${t}` } })),
       {
         type: 'input',
         block_id: 'why',
@@ -610,9 +635,9 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
       input.channel_id ?? row.card_channel,
       input.user_id,
       row.card_thread_ts,
-      `This is a protected record, so approving needs a why, and the pop-up for it did not open. Reply in the card's thread: \`approve: <why>\` (${MIN_WHY} characters or more). Nothing was changed.`,
+      `This is ${whyNoun(row.tool)}, so approving needs a why, and the pop-up for it did not open. Reply in the card's thread: \`approve: <why>\` (${MIN_WHY} characters or more). Nothing was changed.`,
     );
-    return { status: 200, body: { ok: false, reason: 'why_required', raise: false, approval_id: row.approval_id, message: `Approving a change to a protected record needs a why of ${MIN_WHY} characters or more. Nothing was changed.` } };
+    return { status: 200, body: { ok: false, reason: 'why_required', raise: false, approval_id: row.approval_id, message: `This is ${whyNoun(row.tool)}: approving it needs a why of ${MIN_WHY} characters or more. Nothing was changed.` } };
   }
 
   const next = input.decision === 'approve' ? 'approved' : 'denied';
@@ -664,10 +689,12 @@ export async function decide(input: DecideInput): Promise<DecideResult> {
   const cardError = await updateCard(done, ok ? ':white_check_mark: *Approved — done*' : ':x: *Approved, but it failed*', ok || result.moved === true ? line : `Nothing was changed: ${line}`);
   const note = await tellOrigin(done, ok ? `:white_check_mark: ${by} approved it (\`${done.approval_id}\`). ${line}` : `:x: ${by} approved it (\`${done.approval_id}\`), but it failed: ${line}`);
   await event('approval_decided', done, input.user_id, { decision: 'approved', result_ok: ok, reason: ok ? null : (result.reason ?? null), why: done.decision_why });
-  const problems = [ok ? null : `The approved ${done.tool} failed: ${line}`, cardError, note].filter(Boolean);
+  // Spec 8f363082 (Jason, 24 Dec 2026): the why is kept as doctrine on the record it belongs to.
+  const kept = done.requires_why && done.decision_why ? await approvalDoctrine.file({ approval_id: done.approval_id, tool: done.tool, target: done.target, args: done.arguments, why: done.decision_why, by: input.user_id, ok, test: /^\[Test\]/.test(done.summary) }) : null;
+  const problems = [ok ? null : `The approved ${done.tool} failed: ${line}`, cardError, note, kept?.problem].filter(Boolean);
   return {
     status: 200,
-    body: { ok, decision: 'approved', done: ok, raise: problems.length > 0, approval_id: done.approval_id, tool: done.tool, result, ...(problems.length ? { message: problems.join(' ') } : {}) },
+    body: { ok, decision: 'approved', done: ok, raise: problems.length > 0, approval_id: done.approval_id, tool: done.tool, result, ...(kept ? { why_filed_on: kept.filed_on } : {}), ...(problems.length ? { message: problems.join(' ') } : {}) },
   };
 }
 

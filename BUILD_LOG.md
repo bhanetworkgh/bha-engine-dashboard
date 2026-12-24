@@ -18599,6 +18599,17 @@ Decision:   An action that posts or sends must fail safe when an argument is mis
 Proof:      npm run test:pilot-stream (22 checks).
 Also:       `withdraw_consent_request`. Destiny could not deny that card, because only Jason decides on a real buyer. Withdrawing clears the request, so the card can send nothing and either of them can deny it.
 
+## 2026-12-24 — No silent approval on a pilot, consent, pricing or gate action (Destiny)
+
+Intent:     Jason, C0C36GPEB3L 1798074162.593269, after he approved Client 2's consent email on a bare click: show the exact text, require a short why before it runs, keep the why on the loop with its constraints. Spec 8f363082, LOOP-1797623981983-3H8B, gate BG-1798074429192-N7FV.
+Files:      server/src/approvalDoctrine.ts (new), approvals.ts, governanceWhy.ts, genieApprovals.ts, vfarmGateAuto.ts, p1EmailGate.ts, protectedRecords.ts, index.ts, tests, CLAUDE.md.
+Problem:    `requires_why` was set only for protected records and, on Genie's cards, for Pilot 1, hardware and governance words. A pilot touch and a buyer's stage move had none. The why was stored on the approval row and went no further. Card text was cut at 1,500 characters and each changed value at 160, with a mark but no way to see the rest.
+Fix:        The existing pop-up now covers those actions and the vFarm gate cards. The why is filed after the action, so Genie's own write to the same loop cannot drop it.
+Decision:   The constraints are written by code from what the engine enforces. An approver writes only the why.
+Decision:   A change too long to show whole gets no card at all.
+Decision:   Failed and Not yet on a gate card need no why: they allow nothing.
+Proof:      test:pilot-stream (23), test:approvals (21), test:vfarm-gate-auto (10), test:governance-why (7), test:genie-approval-contract-db. Production click owed.
+
 ## 2026-12-24 — The P1 safety bar reads closures in shadow mode, switched off (Destiny)
 
 Intent:     Jason approved Mode 1 of SOP 39b75a8f as written (C0ASMPYQLG3 1798072605.472359). Genie Builder gate BG-1798074697222-WHQ2.
