@@ -18,6 +18,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { query, withTransaction } from './pg';
 import * as engineEvents from './engineEvents';
 import * as pilot from './pilotStream';
+import { MIN_WHY } from './approvals';
 import * as ask from './pilotConsentRequest';
 import type { PilotUpdateMail } from './intake2';
 
@@ -57,7 +58,7 @@ export async function check(m: Outgoing): Promise<Verdict> {
   const reasons: string[] = [];
   const s = buyer ? await pilot.streamFor(buyer) : null;
   const d = m.kind === 'consent_request' ? s?.consent_request : s?.draft;
-  const card = d?.touch_id === m.send_id && d.approval_id ? ((await query<Card>(`SELECT tool, status, decided_by, arguments AS args FROM engine_approvals WHERE approval_id = $1`, [d.approval_id])).rows[0] ?? null) : null;
+  const card = d?.touch_id === m.send_id && d.approval_id ? ((await query<Card>(`SELECT tool, status, decided_by, decision_why AS why, arguments AS args FROM engine_approvals WHERE approval_id = $1`, [d.approval_id])).rows[0] ?? null) : null;
   const isAsk = m.kind === 'consent_request' && card?.args?.card_type === ask.CARD_TYPE;
 
   // (a) consent, for the address this email is going to; or, for the one email that asks for it, that it may be asked
@@ -85,7 +86,7 @@ export async function check(m: Outgoing): Promise<Verdict> {
   return { allow: reasons.length === 0, applies: true, buyer_intake_id: buyer, reasons };
 }
 
-type Card = { tool: string; status: string; decided_by: string | null; args: Record<string, unknown> };
+type Card = { tool: string; status: string; decided_by: string | null; why: string | null; args: Record<string, unknown> };
 async function cardProblem(m: Outgoing, d: { touch_id: string; state: string; approval_id?: string | null } | null, card: Card | null): Promise<string | null> {
   if (!CARDED.includes(m.kind)) return `a "${m.kind}" email has no approval card, so it cannot go to a P1 buyer`;
   if (!d || d.touch_id !== m.send_id || d.state !== 'sending') return 'no approved draft is being sent under this id';
@@ -93,6 +94,7 @@ async function cardProblem(m: Outgoing, d: { touch_id: string; state: string; ap
   if (!card || card.tool !== 'send_pilot_touch' || card.args?.touch_id !== m.send_id) return `${d.approval_id} is not the approval card for this email`;
   if ((m.kind === 'consent_request') !== (card.args.card_type === ask.CARD_TYPE)) return `the card ${d.approval_id} is not for this type of email`;
   if (card.status !== 'approved' || !card.decided_by) return `the approval card ${d.approval_id} is ${card.status}, not approved`;
+  if ((card.why ?? '').trim().length < MIN_WHY) return `the approval card ${d.approval_id} was approved with no why`;
   if (!(await pilot.deciders(m.send_id)).includes(card.decided_by)) return `${card.decided_by} cannot approve this email`;
   if (!m.update || !m.link || sha(pilot.textOf(m.update, m.link)) !== card.args.text_sha256) return `the words are not the ones approved on ${d.approval_id}`;
   return null;

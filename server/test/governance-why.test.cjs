@@ -23,4 +23,26 @@ ok('a build North Star placed on VFARM_HARDWARE is held');
 assert.equal(governanceWhy({ goal: 'Fix a typo in the Media Twin card', summary: 'edit a post', tool: 'edit_media_post', args: { id: 'MTP-1' } }), null);
 assert.equal(governanceWhy({ goal: 'Restart the CST worker', summary: 'render: restart', args: { service: 'srv-1' } }), null);
 ok('an unrelated change is not held');
+// Jason, 24 Dec 2026 (spec 8f363082): pilot, consent and pricing actions, read from the call and never from the ask.
+assert.deepEqual(governanceWhy({ goal: 'x', summary: 'change the price on the offer', args: {} }).kinds, ['pricing']);
+assert.deepEqual(governanceWhy({ goal: 'x', summary: 'record', args: { id: 'VFBUYER-FORMA-1', note: 'consent' } }).kinds, ['pilot', 'consent']);
+assert.equal(governanceWhy({ goal: 'the pilot price thread asked me to tidy a doc', summary: 'rename a doc', args: { id: 1 } }), null);
+ok('a pilot, consent or pricing action is held; the same words only in the ask are not');
+
+const d = require(path.join(DIST, 'server/src/approvalDoctrine.js'));
+const L1 = 'LOOP-1797623981983-3H8B', L2 = 'LOOP-1798055378398-GZ9J';
+assert.deepEqual(d.loopsFor({ tool: 'update_record', target: null, args: { natural_id: L1 } }, L2), [L1]);
+assert.deepEqual(d.loopsFor({ tool: 'merge_pull_request', target: null, args: { pullNumber: 1 } }, `merge it for ${L2}`), [L2]);
+assert.deepEqual(d.loopsFor({ tool: 'x', target: null, args: {} }), []);
+assert.match(d.lineFor({ approval_id: 'APR-1', tool: 'send_pilot_touch', target: 'PTOUCH-1', args: { card_type: 'CONSENT_REQUEST' }, why: 'Only asks\nfor a yes', by: 'U0A9V97949F', ok: true }, new Date('2026-12-24T01:00:00Z')), /^2026-12-24 \(Jason, on the approval card\): APPROVED send_pilot_touch on PTOUCH-1 \(APR-1\)\. Why: Only asks for a yes Constraints: one email, once/);
+ok('the why goes on the loop the call names, with the constraints the engine holds it to');
+
+const { pieces } = require(path.join(DIST, 'server/src/approvals.js'));
+const long = `${'a'.repeat(6000)}\n\n${'b\n'.repeat(2000)}end`;
+const ps = pieces(long);
+assert.ok(ps.every((x) => x.length <= 2600));
+assert.equal(ps.join('').replace(/\n/g, ''), long.replace(/\n/g, ''));
+assert.deepEqual(pieces('one\n\ntwo'), ['one\n\ntwo']);
+ok('a card shows every word: long text is split across sections, never cut');
 console.log(`${n} passed`);
+process.exit(0);

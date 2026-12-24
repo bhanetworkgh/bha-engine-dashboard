@@ -155,10 +155,11 @@ const srv = http.createServer((req, res) => {
   assert.deepEqual(await p.deciders(d1.draft.touch_id), [p.JASON]);
   // The card's own approval, then the send it runs: the gate reads the card, so a bare approve() is not enough.
   const approveOnCard = async (buyer, d, user) => {
-    await query(`UPDATE engine_approvals SET status = 'approved', decided_by = $2, decided_at = now() WHERE approval_id = $1`, [await appr(buyer), user]);
+    await query(`UPDATE engine_approvals SET status = 'approved', decided_by = $2, decided_at = now(), decision_why = 'A clean progress update.' WHERE approval_id = $1`, [await appr(buyer), user]);
     return p.approve(d.touch_id, d.sha, user);
   };
-  const click = async (id, user) => approvals.decide({ approval_id: id, user_id: user, decision: 'approve' });
+  const WHY = 'Consent-first progress update, no price or offer.';
+  const click = async (id, user, why = WHY) => approvals.decide({ approval_id: id, user_id: user, decision: 'approve', why });
   const no = await click(await appr(real.buyer), p.DESTINY);
   assert.equal(no.body.reason, 'not_an_approver');
   assert.equal((await p.streamFor(real.buyer)).draft.state, 'waiting');
@@ -298,7 +299,7 @@ const srv = http.createServer((req, res) => {
   const m = { kind: 'pilot_update', send_id: T1.draft.touch_id, to: T1.email, link: T1.draft.link, update: mail };
   const card1 = await appr(team.buyer);
   const setDraft = (state) => query(`UPDATE engine_pilot_streams SET draft = draft || jsonb_build_object('state', $2::text) WHERE buyer_intake_id = $1`, [team.buyer, state]);
-  const setCard = (status, by) => query(`UPDATE engine_approvals SET status = $2, decided_by = $3 WHERE approval_id = $1`, [card1, status, by]);
+  const setCard = (status, by, why = 'A clean progress update.') => query(`UPDATE engine_approvals SET status = $2, decided_by = $3, decision_why = $4, requires_why = $4::text IS NOT NULL WHERE approval_id = $1`, [card1, status, by, why]);
   const why = async (x = m) => (await gate.check(x)).reasons.join(' | ');
   await setDraft('sending');
   assert.match(await why(), /is pending, not approved/);
@@ -306,6 +307,8 @@ const srv = http.createServer((req, res) => {
   assert.match(await why(), /is denied, not approved/);
   await setCard('approved', 'U0SOMEONE');
   assert.match(await why(), /cannot approve/);
+  await setCard('approved', p.DESTINY, null);
+  assert.match(await why(), /approved with no why/);
   await setCard('approved', p.DESTINY);
   assert.deepEqual(await gate.check(m), { allow: true, applies: true, buyer_intake_id: team.buyer, reasons: [] });
   assert.match(await why({ ...m, update: { ...mail, after: ['One more word.', ...mail.after] } }), /not the ones approved/);
@@ -365,7 +368,7 @@ const srv = http.createServer((req, res) => {
   assert.equal(card2.card_type, 'CONSENT_REQUEST');
   const cm = { kind: 'consent_request', send_id: cr.touch_id, to: (await A()).email, link: cr.link, update: cr.mail };
   const setAsk = (state) => query(`UPDATE engine_pilot_streams SET consent_request = consent_request || jsonb_build_object('state', $2::text) WHERE buyer_intake_id = $1`, [asker.buyer, state]);
-  const setCard2 = (status, by, args = card2) => query(`UPDATE engine_approvals SET status = $2, decided_by = $3, arguments = $4::jsonb WHERE approval_id = $1`, [cr.approval_id, status, by, JSON.stringify(args)]);
+  const setCard2 = (status, by, args = card2) => query(`UPDATE engine_approvals SET status = $2, decided_by = $3, decision_why = 'Asks for the yes only.', arguments = $4::jsonb WHERE approval_id = $1`, [cr.approval_id, status, by, JSON.stringify(args)]);
   await setAsk('sending');
   await setCard2('approved', p.DESTINY);
   assert.deepEqual(await gate.check(cm), { allow: true, applies: true, buyer_intake_id: asker.buyer, reasons: [] });
@@ -381,7 +384,19 @@ const srv = http.createServer((req, res) => {
   assert.deepEqual(await p.deciders(cr.touch_id), [p.JASON]);
   await query(`UPDATE engine_pilot_streams SET test = true WHERE buyer_intake_id = $1`, [asker.buyer]);
   assert.equal(st.mails.length, m0);
-  await click(cr.approval_id, p.DESTINY);
+  const PL = req('approvalDoctrine.js').PILOT_LOOP;
+  await query(`INSERT INTO engine_loops (natural_id, builder_id, table_id, fields, source, first_seen_at, updated_at) VALUES ($1, 'destiny', 't', $2::jsonb, 'engine', now(), now())`, [PL, JSON.stringify({ loop_id: PL, decision_log: ['first line'] })]);
+  const bareClick = await click(cr.approval_id, p.DESTINY, '');
+  assert.equal(bareClick.body.reason, 'why_required');
+  assert.equal(st.mails.length, m0, 'a click with no why sends nothing');
+  const said = await click(cr.approval_id, p.DESTINY);
+  assert.deepEqual(said.body.why_filed_on, [PL]);
+  const kept = (await query(`SELECT fields->'decision_log' AS d FROM engine_loops WHERE natural_id = $1 ORDER BY id DESC LIMIT 1`, [PL])).rows[0].d;
+  assert.equal(kept[0], 'first line');
+  assert.match(kept.at(-1), /TEST\. APPROVED send_pilot_touch .*Why: Consent-first progress update.*Constraints: one email, once for this buyer/);
+  const doc = (await query(`SELECT detail FROM engine_events WHERE event_type = 'approval_why_recorded' AND subject_id = $1`, [cr.approval_id])).rows[0].detail;
+  assert.deepEqual([doc.why, doc.filed_on, doc.action_ok], [WHY, [PL], true]);
+  ok('no silent approval: a pilot card needs a why before anything runs; the why, its constraints and the action go on the stream loop and one event');
   for (let i = 0; i < 60 && (await A()).consent_request.state !== 'sent'; i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal((await A()).consent_request.state, 'sent', (await A()).consent_request.note);
   assert.equal(st.mails.length, m0 + 1);
@@ -402,7 +417,7 @@ const srv = http.createServer((req, res) => {
   await p.setFlag(asker2.buyer, { flag: 'P1', reason: 'dry run', by: p.DESTINY, test_run: true, first_due: inDays(20) });
   await c.request(asker2.buyer, {});
   const cr2 = (await p.streamFor(asker2.buyer)).consent_request;
-  await query(`UPDATE engine_approvals SET status = 'approved', decided_by = $2 WHERE approval_id = $1`, [cr2.approval_id, p.DESTINY]);
+  await query(`UPDATE engine_approvals SET status = 'approved', decided_by = $2, decision_why = 'Asks for the yes only.' WHERE approval_id = $1`, [cr2.approval_id, p.DESTINY]);
   st.failMail = true;
   const inc0 = st.incidents.length;
   assert.equal((await c.approve(cr2.touch_id, cr2.sha, p.DESTINY)).reason, 'send_failed');

@@ -224,7 +224,9 @@ const slack = http.createServer((req, res) => {
     assert.equal(ephemerals.length, 1);
     assert.equal((await rowOf(S1)).fields.airflow_velocity_check, undefined);
     const u = updates.length;
-    const yes = await auto.decide({ prompt_id: idOf('airflow_velocity_check'), decision: 'approve', user_id: JEGAN });
+    const bare = await auto.decide({ prompt_id: idOf('airflow_velocity_check'), decision: 'approve', user_id: JEGAN });
+    assert.equal(bare.body.reason, 'why_required', 'a gate is never passed on a bare click');
+    const yes = await auto.decide({ prompt_id: idOf('airflow_velocity_check'), decision: 'approve', user_id: JEGAN, why: 'Measured with the vane meter today.' });
     assert.equal(yes.body.ok, true);
     const a = (await rowOf(S1)).fields.airflow_velocity_check;
     assert.equal(a.status, 'passed');
@@ -243,7 +245,7 @@ const slack = http.createServer((req, res) => {
     assert.equal(posts.length, p + 1);
     assert.match(posts[p].text, /check failed: Root-zone moisture/);
     assert.match(posts[p].text, /checked by a person/);
-    await auto.decide({ prompt_id: idOf('early_disease_detection_check'), decision: 'approve', user_id: DESTINY });
+    await auto.decide({ prompt_id: idOf('early_disease_detection_check'), decision: 'approve', user_id: DESTINY, why: 'Leaves checked by hand, clean.' });
     assert.equal((await rowOf(S1)).fields.early_disease_detection_check.checked_by, DESTINY);
     assert.equal((await auto.decide({ prompt_id: 'VFP-1-NOPE', decision: 'approve', user_id: JEGAN })).status, 404);
     ok('a stranger’s click changes nothing; Passed and Failed record the check as manual with the clicker’s name; a second click is refused');
@@ -269,7 +271,7 @@ const slack = http.createServer((req, res) => {
     await write('stage1', { airflow_velocity_check: { status: 'passed', value: '0.5 m/s' } }, { object_id: S1 });
     r = await auto.sweep();
     assert.equal(r.prompts_sent.length, 1, 'asked again once a check changed');
-    const done = await auto.decide({ prompt_id: r.prompts_sent[0].prompt_id, decision: 'approve', user_id: JASON });
+    const done = await auto.decide({ prompt_id: r.prompts_sent[0].prompt_id, decision: 'approve', user_id: JASON, why: 'All four checks have proof.' });
     assert.equal(done.body.ok, true);
     const row = await rowOf(S1);
     assert.equal(row.status, 'passed');
