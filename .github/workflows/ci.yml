@@ -66,6 +66,8 @@ jobs:
       - run: npm run test:first-buyer
       - run: npm run test:ci-status
       - run: npm run test:media-read
+      # 24 Dec 2026 (ERC2): scanned proof is read, and checked against the parts list.
+      - run: npm run test:document-check
       - run: npm run test:self-improvement-feedback
       - run: npm run test:p1-failure
       - run: npm run test:genie-builder-v15

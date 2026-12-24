@@ -25,6 +25,7 @@
  * written, and the caller writes it through `engineWrite`, the same function
  * n8n's POST and PATCH go through.
  */
+import * as documentCheck from './documentCheck';
 import * as safetyEvidence from './safetyEvidence';
 import * as infraEvidence from './infraEvidence';
 import * as proofRule from './proofRule';
@@ -866,6 +867,15 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
         return refuse('proof_required', proofGap, checks);
       }
       checks.push({ guard: 'proof_type', result: 'skipped', note: `not refused (a person, not an agent): ${proofGap}` });
+    }
+    // SOP 21eba8a7 (24 Dec 2026, ERC2): a loop checked on documents closes once the check passes. A person may overrule.
+    const documentGap = str(fields.Status).toLowerCase() === 'closed' && str(row.fields.Status).toLowerCase() !== 'closed' ? await documentCheck.closeGap(str(row.fields.loop_id) || str(row.natural_id)) : null;
+    if (documentGap) {
+      if (opts.agent) {
+        checks.push({ guard: 'document_check', result: 'fail' });
+        return refuse('proof_required', documentGap, checks);
+      }
+      checks.push({ guard: 'document_check', result: 'skipped', note: `not refused (a person, not an agent): ${documentGap}` });
     }
     if (str(fields.Status).toLowerCase() === 'closed' && str(fields['Closure Bar Outcome'])) {
       fields['Closure Bar Outcome'] = str(fields['Closure Bar Outcome']).toLowerCase();

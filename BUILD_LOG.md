@@ -18684,3 +18684,15 @@ Fix:        STAGE1_LOOPS is PKU3 and L4WA. A record on H9KF is shown in the gate
 Decision:   L4WA stays required, TU4O v1 stays the anchor, and all four checks are still held where a Stage 1 record is written (vfarmGates.writeGate). Nothing here makes the gate true.
 Left:       No Stage 1 record names PKU3 yet; one is needed for the run. PKU3 is not an item on the board (H9KF is, closed). The nudge guardrail in nudgeSweep.ts still names H9KF and L4WA only.
 Proof:      npm run test:income-board-v2 and test:milestone-dates (local Postgres). Production read-back owed after deploy.
+
+## 2026-12-24 — Genie reads what builders send, and a separate check decides (Destiny)
+
+Intent:     LOOP-1798118651445-ERC2 (Jason in C0ASMPYQLG3 1798119672.505189): read builders' PDFs, photos and tables, ground the review on them, and fail precisely, never because of our own gaps. Rules: SOP 21eba8a7 (a model's read is a candidate; a separate check decides).
+Files:      server/src/pdf.ts, docx.ts, xlsx.ts (new), documentRead.ts (new), documentCheck.ts (new), mediaRead.ts, slack.ts (`fetchFile`), evidence.ts, engineEvents.ts, writeGuards.ts, loopClosure.ts, index.ts, mcp/docTools.ts, mcp/documentCheckTools.ts (new), mcp/tools.ts, mcp/index.ts, server/test/document-check.test.cjs (new), docx.test.cjs, package.json, ci.yml, CLAUDE.md.
+Problem:    Jegan's W7JF invoice PDF (F0CV7TVA1FV) was refused twice as "no text layer". It has text on all 9 pages. ReportLab wraps each page as `[ /ASCII85Decode /FlateDecode ]` and pdf.ts knew only FlateDecode, so every page looked empty.
+Fix:        pdf.ts unwraps ASCII85 and hex and follows form XObjects. A page it cannot unpack is `pdf_not_decoded`, ours to fix, never "no text". Photos and scans in a PDF are read by the vision model already in use and set in at their page as candidates. .xlsx cells are read. Every page not read says why and whose move it is (`fix_by` builder or engine).
+Decision:   `check_document_evidence` compares the builder's typed figures with a read of the invoice picture alone, field by field, then the parts list and the total, in code. One whole read must back the whole claim; a second model looks before anything fails; two reads that differ are unclear, never the builder's fault.
+Decision:   While the newest check on a loop is not a pass, an agent's close is refused and the loop-closure helper lists it. Destiny and Jason can still overrule. The check closes nothing itself.
+Decision:   No new service and no new dependency. The evidence store never saves a model's read as a record's text: a caption is still a person's.
+Not done:   Pictures inside a Word file are counted, not read. Fax (CCITT), JBIG2, JPEG 2000 and LZW pictures are named with the fix, not read. The parts list is passed in by the caller: this server's Google login cannot open Jegan's sheet.
+Proof:      npm run test:document-check (11, synthetic files, no model). The reader run by hand on Jegan's two real PDFs: 9 pages and 6 pages, all text, 4 and 5 photos found. Production proof on W7JF's invoices owed.

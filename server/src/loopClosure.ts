@@ -20,6 +20,7 @@
  *
  * Off switch for the daily pass: LOOP_CLOSE_PROPOSALS=off. A protected loop is never proposed: it closes on its own card.
  */
+import * as documentCheck from './documentCheck';
 import { createHash } from 'node:crypto';
 import { query } from './db';
 import * as mirror from './mirror';
@@ -357,6 +358,8 @@ export async function check(loopId: string, out: Outside = live): Promise<Result
   const close = draft(fields, v, new Date().toISOString());
   const prot = protectedRecords.protectedReason('loops', loopId, fields, close.fields);
   if (prot) missing.push(`protected record: it closes only on its own approval card (${prot})`);
+  const documents = closed ? null : await documentCheck.closeGap(loopId);
+  if (documents) missing.push(documents);
   if (!missing.length && !closed) {
     const plan = await guards.planUpdate('loops', row, { ...close.fields, 'Close Why': close.why, 'Close Evidence': close.evidence, 'Close Assumptions': close.assumptions }, ownerOf(fields), {});
     if (!plan.ok) missing.push(`the close rules would refuse it (${plan.reason}): ${plan.message}`);

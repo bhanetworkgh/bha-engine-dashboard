@@ -52,6 +52,7 @@ export const IN_PROCESS_ONLY: Readonly<Record<string, string>> = Object.freeze({
   code_check_marked_reviewed: "it stops a log's code check reminders, so it is written only by the dashboard when Destiny or Jason marks the card reviewed",
   loop_close_proposed: "a yes to it closes a loop (loopClosure.ts, JQBA), so it is written only by the dashboard's own check",
   p1_safety_bar_checked: "it says a loop's closure was read against the P1 safety bar, so it is written only by the dashboard's own check (safetyBarShadow.ts)",
+  document_claims_checked: "an agent's close is refused while the newest one on the loop is not a pass (documentCheck.ts, ERC2), so it is written only by check_document_evidence inside the dashboard",
   p1_safety_bar_dm: 'it holds back the next owner DM, so it is written only when the dashboard sent one',
   acceptance_evidence_recorded: "it will be an acceptance decision (U0MN, PR #23), so it is written only by the dashboard's trusted acceptance writer once that exists",
   acceptance_evidence_checked: "it is the validator's own result on a real record (acceptanceCheck.ts, 13 Nov 2026), so it is written only by check_acceptance_evidence inside the dashboard",

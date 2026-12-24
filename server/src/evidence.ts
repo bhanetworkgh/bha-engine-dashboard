@@ -368,11 +368,11 @@ export async function save(input: SaveInput, opts: { via: string; dry_run?: bool
     const ft = extractFileText(f.bytes, f.content_type);
     if (!ft.ok) {
       // A scanned PDF has no text of its own; a caption makes it a record like a picture.
-      if (ft.reason === 'no_text_layer' && caption.length >= RULE.caption_min) {
+      if ((ft.reason === 'no_text_layer' || ft.reason === 'pdf_not_decoded') && caption.length >= RULE.caption_min) {
         text = captionText({ kind: 'document', title: captionTitle, file_name: f.file_name, caption });
         extra = { type: String(ft.type ?? 'pdf'), captioned: true, no_text_layer: true };
       } else {
-        const hint = ft.reason === 'no_text_layer' ? ` Save it with a caption (at least ${RULE.caption_min} characters) saying what it shows.` : '';
+        const hint = ft.reason === 'no_text_layer' || ft.reason === 'pdf_not_decoded' ? ` Save it with a caption (at least ${RULE.caption_min} characters) saying what it shows.` : '';
         throw new EvidenceError(String(ft.reason ?? 'unreadable'), `${String(ft.message ?? 'The file could not be read as text.')}${hint}`, { type: ft.type ?? null });
       }
     } else {

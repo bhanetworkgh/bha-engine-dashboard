@@ -12,7 +12,7 @@
  *     acceptance bundle (two-column label | value tables);
  *   - a stored (uncompressed) entry reads the same as a deflated one;
  *   - through read_slack_file: type docx, ok, and the counts;
- *   - a spreadsheet zip and a plain zip are unsupported_type, named;
+ *   - a slides zip and a plain zip are unsupported_type, named;
  *   - an image and an old .doc are unsupported_type, never bytes as text;
  *   - a damaged .docx is unreadable with the reason; an empty one no_text_layer;
  *   - plain text is still returned as text.
@@ -169,14 +169,21 @@ const EXPECTED = [
   assert.equal(d.truncated, false);
   ok('read_slack_file: a .docx comes back as its text, type docx, with the picture named as not read');
 
-  for (const [name, word] of [['sheet.xlsx', 'Excel'], ['deck.pptx', 'PowerPoint'], ['archive.zip', 'zip archive']]) {
+  for (const [name, word] of [['deck.pptx', 'PowerPoint'], ['archive.zip', 'zip archive']]) {
     const u = await call(name);
     assert.equal(u.ok, false, name);
     assert.equal(u.outcome, 'unsupported_type', name);
     assert.match(u.message, new RegExp(word), name);
     assert.equal(u.text, undefined, name);
   }
-  ok('read_slack_file: a spreadsheet, a deck and a zip are unsupported_type, each named, no text');
+  ok('read_slack_file: a deck and a zip are unsupported_type, each named, no text');
+
+  // A workbook is read from 24 Dec 2026 (ERC2, document-check.test.cjs); this one has no filled cell.
+  const sheet = await call('sheet.xlsx');
+  assert.equal(sheet.ok, false);
+  assert.equal(sheet.outcome, 'no_text_layer');
+  assert.equal(sheet.type, 'xlsx');
+  ok('read_slack_file: an empty workbook says so');
 
   const png = await call('photo.png');
   assert.equal(png.outcome, 'unsupported_type');
@@ -203,7 +210,7 @@ const EXPECTED = [
   assert.equal(logged.length, 9, 'one read line per call');
   assert.ok(logged.every((l) => l.endpoint === 'mcp:read_slack_file' && l.outcome === 'read'));
   assert.ok(logged.some((l) => /bundle\.docx → extracted/.test(l.detail)));
-  assert.ok(logged.some((l) => /sheet\.xlsx → unsupported_type/.test(l.detail)));
+  assert.ok(logged.some((l) => /deck\.pptx → unsupported_type/.test(l.detail)));
   ok('every read is logged, with its outcome');
 
   console.log(`\n${passed} passed`);

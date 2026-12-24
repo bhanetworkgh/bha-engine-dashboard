@@ -33,6 +33,8 @@ import * as mirror from '../mirror';
 import * as approvals from '../approvals';
 import { extractPdfText } from '../pdf';
 import { extractDocxText, isZip, zipNames } from '../docx';
+import { extractXlsxText } from '../xlsx';
+import { readDocument } from '../documentRead';
 import * as sopRules from '../sopRules';
 import { recordRuling } from '../sopRuleEvents';
 import { auditClose, auditOpen } from './writeTools';
@@ -101,6 +103,10 @@ export function extractFileText(bytes: Buffer, content_type: string): FileText {
       return { ok: false, outcome: 'no_text_layer', reason: 'no_text_layer', type: 'pdf', bytes: bytes.length, step: 'extract PDF text', message: `The PDF could not be read: ${e instanceof Error ? e.message : String(e)}` };
     }
     if (r.encrypted) return { ok: false, outcome: 'no_text_layer', reason: 'no_text_layer', type: 'pdf', pages: r.pages, bytes: bytes.length, message: 'The PDF is encrypted, and encrypted PDFs are not decrypted here — no text was read.' };
+    // 24 Dec 2026 (ERC2): a page this reader could not unpack is never called a page with no text.
+    if (!r.text.replace(/\s/g, '') && r.undecoded.length) {
+      return { ok: false, outcome: 'pdf_not_decoded', reason: 'pdf_not_decoded', type: 'pdf', pages: r.pages, bytes: bytes.length, fix_by: 'engine', message: `The PDF's text is stored as ${r.undecoded.join(', ')}, which this reader does not unpack. That is a gap in the reader, not a fault in the file: do not ask the builder to send it again.` };
+    }
     if (!r.text.replace(/\s/g, '')) {
       return {
         ok: false,
@@ -109,19 +115,28 @@ export function extractFileText(bytes: Buffer, content_type: string): FileText {
         type: 'pdf',
         pages: r.pages,
         bytes: bytes.length,
-        message: `The PDF has ${r.pages} page${r.pages === 1 ? '' : 's'} and no text layer — it is scanned or made of images${r.unmapped ? `, or its ${r.unmapped} strings use a font with no Unicode map` : ''}. No OCR is done here.`,
+        message: `The PDF has ${r.pages} page${r.pages === 1 ? '' : 's'} and no text layer — it is scanned or made of images${r.unmapped ? `, or its ${r.unmapped} strings use a font with no Unicode map` : ''}.`,
       };
     }
     text = r.text;
-    extra = { type: 'pdf', pages: r.pages, ...(r.unmapped ? { unmapped_strings: r.unmapped, note: `${r.unmapped} strings used a font with no Unicode map and were left out.` } : {}) };
+    extra = { type: 'pdf', pages: r.pages, ...(r.undecoded.length ? { text_incomplete: `Part of the PDF is stored as ${r.undecoded.join(', ')}, which this reader does not unpack, so some of its text is missing here.` } : {}), ...(r.unmapped ? { unmapped_strings: r.unmapped, note: `${r.unmapped} strings used a font with no Unicode map and were left out.` } : {}) };
   } else if (isZip(bytes)) {
     // A .docx is a zip with word/document.xml (26 Oct 2026). Any other zip
     // (a spreadsheet, slides, an archive) is named and refused, never
     // handed back as bytes read as text.
     const names = zipNames(bytes);
+    if (names.includes('xl/workbook.xml')) {
+      try {
+        const x = extractXlsxText(bytes);
+        if (!x.text) return { ok: false, outcome: 'no_text_layer', reason: 'no_text_layer', type: 'xlsx', bytes: bytes.length, message: 'The spreadsheet has no filled cells.' };
+        return { ok: true, text: x.text, extra: { type: 'xlsx', sheets: x.sheets, rows: x.rows, note: 'Cells are joined by " | ". A date may show as a number of days, which is how Excel stores it.' } };
+      } catch (e) {
+        return { ok: false, outcome: 'unreadable', reason: 'unreadable', type: 'xlsx', bytes: bytes.length, step: 'extract spreadsheet cells', message: `The spreadsheet could not be read: ${e instanceof Error ? e.message : String(e)}` };
+      }
+    }
     if (!names.includes('word/document.xml')) {
-      const kind = names.some((n) => n.startsWith('xl/')) ? 'an Excel spreadsheet (.xlsx)' : names.some((n) => n.startsWith('ppt/')) ? 'a PowerPoint deck (.pptx)' : 'a zip archive';
-      return { ok: false, outcome: 'unsupported_type', reason: 'unsupported_type', type: content_type.split(';')[0] || 'application/zip', bytes: bytes.length, message: `This file is ${kind}, which is not read here. PDFs, Word (.docx) and plain text files are. Ask for it as a PDF or a .docx.` };
+      const kind = names.some((n) => n.startsWith('xl/')) ? 'an Excel workbook in a form not read here (.xlsb, or damaged)' : names.some((n) => n.startsWith('ppt/')) ? 'a PowerPoint deck (.pptx)' : 'a zip archive';
+      return { ok: false, outcome: 'unsupported_type', reason: 'unsupported_type', type: content_type.split(';')[0] || 'application/zip', bytes: bytes.length, message: `This file is ${kind}, which is not read here. PDFs, Word (.docx), Excel (.xlsx) and plain text files are. Ask for it as a PDF or a .docx.` };
     }
     let r;
     try {
@@ -156,26 +171,29 @@ export function extractFileText(bytes: Buffer, content_type: string): FileText {
 
 export const readSlackFile: ToolDefinition = {
   name: 'read_slack_file',
-  description: `Read a file somebody shared in Slack, as text. Only https://files.slack.com/ addresses (url_private or url_private_download) — anything else is refused not_a_slack_file_url. Downloaded with the Bays bot token. A PDF has its text layer extracted; a Word file (.docx) has its body read, paragraphs in order and each table row as one line with its cells joined by " | "; a plain text file is returned as text. Anything else (a spreadsheet, slides, an image, an old .doc, a zip) is refused unsupported_type naming what it is, never returned as bytes: ask the person for a PDF or a .docx. At most ${TEXT_CAP} characters a call: when truncated is true, call again with offset = next_offset for the rest. Outcomes: extracted, no_text_layer (a scanned or image-only PDF, an encrypted one, or a Word file with no text), unsupported_type, unreadable (a damaged Word file), file_not_found (404), not_authorised (401/403, or Slack redirecting to sign-in). Read only.`,
+  description: `Read a file somebody shared in Slack, as text, by file_id (F…) or url. Only https://files.slack.com/ addresses (url_private or url_private_download) — anything else is refused not_a_slack_file_url. Downloaded with the Bays bot token. A PDF has its typed text extracted, and each photo or scanned page in it is read by a vision model and set in at its page, labelled a candidate, not proof; a Word file (.docx) has its body read, paragraphs in order and each table row as one line with its cells joined by " | "; an Excel workbook (.xlsx) has its cells read, a row per line; a plain text file is returned as text. Anything else (slides, an image, which read_slack_media reads, an old .doc, a zip) is refused unsupported_type naming what it is, never returned as bytes: ask the person for a PDF or a .docx. At most ${TEXT_CAP} characters a call: when truncated is true, call again with offset = next_offset for the rest. pages_not_read names every page that was not read, why, and fix_by: builder (send a clearer photo or another format) or engine (our reader failed: never ask the builder to send it again). Outcomes: extracted, no_text_layer (nothing to read, or an encrypted PDF), pdf_not_decoded and reader_failed (ours to fix, not the builder's), unsupported_type, unreadable (a damaged Word file), file_not_found (404), not_authorised (401/403, or Slack redirecting to sign-in). Read only.`,
   inputSchema: {
     type: 'object',
     properties: {
       url: { type: 'string', description: 'The file’s url_private or url_private_download, e.g. https://files.slack.com/files-pri/T…/F…/report.pdf' },
+      file_id: { type: 'string', description: 'The Slack file id, F…. Use this when you have no url; never build a url yourself.' },
       offset: { type: 'number', description: 'Character to start from, for a long file. Default 0.' },
     },
-    required: ['url'],
     additionalProperties: false,
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true, title: 'Read a Slack file as text' },
   handler: async (args, deps) => {
     const t0 = Date.now();
     const url = str(args, 'url');
+    const fileId = str(args, 'file_id');
     const answer = await (async (): Promise<Record<string, unknown>> => {
-      if (!slack.isSlackFileUrl(url)) return { ok: false, reason: 'not_a_slack_file_url', message: 'Only https://files.slack.com/ addresses are read. Pass the file’s url_private or url_private_download.' };
+      if (!fileId && !slack.isSlackFileUrl(url)) return { ok: false, reason: 'not_a_slack_file_url', message: 'Only https://files.slack.com/ addresses are read. Pass the file’s url_private or url_private_download, or its file_id.' };
       if (!slack.slackConfigured()) return { ok: false, reason: 'not_configured', message: `${slack.SLACK_TOKEN_VAR} is not set on this server, so no Slack file can be downloaded.` };
-      const d = await slack.download(url);
+      const byId = fileId ? await slack.fetchFile(fileId) : null;
+      if (byId && !byId.ok) return { ...byId, outcome: byId.reason };
+      const d = byId ?? (await slack.download(url));
       if (!d.ok) return { ok: false, outcome: d.outcome, reason: d.outcome, status: d.status || null, step: 'download from files.slack.com', message: d.message };
-      const ft = extractFileText(d.bytes, d.content_type);
+      const ft = await readDocument(d.bytes, d.content_type, byId ? byId.name : (url.split('?')[0].split('/').pop() ?? ''));
       if (!ft.ok) return ft;
       const { text, extra } = ft;
       // 21 Nov 2026: a long file is read on with offset. Until then anything past the cap could not be read at all
@@ -191,7 +209,7 @@ export const readSlackFile: ToolDefinition = {
       key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET',
       outcome: 'read',
       // The path only: a Slack file url carries no secret, but its query can.
-      detail: `${url.split('?')[0].slice(0, 200)} → ${String(answer.outcome ?? answer.reason)}${answer.chars !== undefined ? ` (${String(answer.chars)} chars)` : ''}`,
+      detail: `${fileId || url.split('?')[0].slice(0, 200)} → ${String(answer.outcome ?? answer.reason)}${answer.chars !== undefined ? ` (${String(answer.chars)} chars)` : ''}`,
       ms: Date.now() - t0,
     });
     return answer;
