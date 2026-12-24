@@ -65,27 +65,27 @@ export function promptFor(kind: 'image' | 'video', question?: string | null): st
   );
 }
 
-type Fail = { ok: false; reason: string; message: string; [k: string]: unknown };
-type Seen = { ok: true; text: string; model: string };
+export type Fail = { ok: false; reason: string; message: string; [k: string]: unknown };
+export type Seen = { ok: true; text: string; model: string };
 
-async function ask(model: string, parts: unknown[]): Promise<Seen | Fail> {
+export async function ask(model: string, parts: unknown[], extra: Record<string, unknown> = {}, timeoutMs = MODEL_TIMEOUT_MS): Promise<Seen | Fail> {
   const key = process.env[OPENROUTER_KEY_VAR]?.trim();
   if (!key) return { ok: false, reason: 'not_configured', message: `${OPENROUTER_KEY_VAR} is not set on this server, so no picture or video can be read.` };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   let raw: string;
   try {
     res = await fetch(`${OPENROUTER_URL}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'BHA Engine Dashboard - Media read' },
-      body: JSON.stringify({ model, temperature: 0, messages: [{ role: 'user', content: parts }] }),
+      body: JSON.stringify({ model, temperature: 0, messages: [{ role: 'user', content: parts }], ...extra }),
       signal: controller.signal,
     });
     raw = await res.text();
   } catch (e) {
     const timedOut = e instanceof Error && e.name === 'AbortError';
-    return { ok: false, reason: 'model_unreachable', model, message: timedOut ? `The model did not answer within ${MODEL_TIMEOUT_MS / 1000} seconds.` : `Could not reach OpenRouter: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, reason: 'model_unreachable', model, message: timedOut ? `The model did not answer within ${timeoutMs / 1000} seconds.` : `Could not reach OpenRouter: ${e instanceof Error ? e.message : String(e)}` };
   } finally {
     clearTimeout(timer);
   }
@@ -112,7 +112,7 @@ async function askBoth(parts: unknown[]): Promise<(Seen | Fail) & { tried?: stri
   return { ok: false, reason: 'all_models_failed', tried: [VISION_MODEL, VISION_FALLBACK_MODEL], message: `Both models failed. ${VISION_MODEL}: ${first.message} | ${VISION_FALLBACK_MODEL}: ${second.message}`.slice(0, 900) };
 }
 
-const dataUrl = (mime: string, bytes: Buffer) => `data:${mime};base64,${bytes.toString('base64')}`;
+export const dataUrl = (mime: string, bytes: Buffer) => `data:${mime};base64,${bytes.toString('base64')}`;
 
 export interface DescribeInput {
   bytes: Buffer;

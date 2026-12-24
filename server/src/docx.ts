@@ -40,7 +40,7 @@ export function isZip(b: Buffer): boolean {
 }
 
 /** The zip's entries by name, read from the central directory (sizes there are always right). */
-function entries(b: Buffer): Map<string, { method: number; compSize: number; offset: number }> {
+export function entries(b: Buffer): Map<string, { method: number; compSize: number; offset: number }> {
   // End of central directory: signature 0x06054b50, within the last 64 KB + 22 bytes.
   let eocd = -1;
   for (let i = b.length - 22; i >= Math.max(0, b.length - 65_557); i--) {
@@ -68,7 +68,7 @@ function entries(b: Buffer): Map<string, { method: number; compSize: number; off
   return out;
 }
 
-function readEntry(b: Buffer, e: { method: number; compSize: number; offset: number }, name: string): Buffer {
+export function readEntry(b: Buffer, e: { method: number; compSize: number; offset: number }, name: string): Buffer {
   if (e.offset + 30 > b.length || b.readUInt32LE(e.offset) !== 0x04034b50) throw new DocxError('unreadable_entry', `${name} could not be found where the zip says it is.`);
   const start = e.offset + 30 + b.readUInt16LE(e.offset + 26) + b.readUInt16LE(e.offset + 28);
   const raw = b.subarray(start, start + e.compSize);
@@ -93,7 +93,7 @@ export function zipNames(b: Buffer): string[] {
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-function unescapeXml(s: string): string {
+export function unescapeXml(s: string): string {
   return s.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, e: string) => {
     if (e[0] === '#') {
       const code = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);

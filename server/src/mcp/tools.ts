@@ -112,6 +112,7 @@ import { CODEX_GAP_WRITE_TOOLS } from './codexGapTools';
 import { ACCEPTANCE_CHECK_WRITE_TOOLS } from './acceptanceCheckTools';
 import { INCOME_BOARD_READ_TOOLS, INCOME_BOARD_WRITE_TOOLS } from './incomeBoardTools';
 import { HARDWARE_PAY_READ_TOOLS } from './hardwarePayTools';
+import { DOCUMENT_CHECK_READ_TOOLS } from './documentCheckTools';
 import { APPROVAL_WRITE_TOOLS } from './approvalTools';
 import { PROOF_PROMOTION_WRITE_TOOLS } from './proofPromotionTools';
 import { APPROVED_GAP_READ_TOOLS, APPROVED_GAP_WRITE_TOOLS } from './approvedGapTools';
@@ -1234,6 +1235,7 @@ export const TOOLS: ToolDefinition[] = [
   readDroppedByRuling,
   ...INCOME_BOARD_READ_TOOLS,
   ...HARDWARE_PAY_READ_TOOLS,
+  ...DOCUMENT_CHECK_READ_TOOLS,
   ...APPROVED_GAP_READ_TOOLS,
   ...FILE_ASSET_READ_TOOLS,
   ...BIG_MEDIA_READ_TOOLS,
