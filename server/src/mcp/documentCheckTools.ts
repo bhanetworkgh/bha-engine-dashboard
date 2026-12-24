@@ -1,9 +1,10 @@
 /**
- * check_document_evidence (24 Dec 2026, Destiny — LOOP-1798118651445-ERC2, SOP 21eba8a7). Read, both connections,
- * in Bays' and so Genie's scope: it changes no record, and logs its result as one event. ../documentCheck.ts holds
- * the rules.
+ * check_document_evidence and check_media_evidence (24 Dec 2026, Destiny — LOOP-1798118651445-ERC2, SOP 21eba8a7). Read, both connections,
+ * in Bays' and so Genie's scope: each changes no record, and logs its result as one event. ../documentCheck.ts and
+ * ../mediaCheck.ts hold the rules.
  */
 import * as check from '../documentCheck';
+import * as mediaCheck from '../mediaCheck';
 import type { ToolDefinition } from './tools';
 
 const num = (v: unknown): number | null => {
@@ -73,4 +74,59 @@ export const checkDocumentEvidence: ToolDefinition = {
   },
 };
 
-export const DOCUMENT_CHECK_READ_TOOLS: ToolDefinition[] = [checkDocumentEvidence];
+export const checkMediaEvidence: ToolDefinition = {
+  name: 'check_media_evidence',
+  description: `Check whether a builder's photo, video or scan shows what they say it shows, and what the loop asked for. Use it for every "review my work" ask, and before closing any loop, whose proof is a picture or video (for invoices and receipts use check_document_evidence). Run it in the same reply, never as a next step: describing a photo is not the check. Pass loop_asks: each thing the loop asks to be seen, from its own What or Done Definition, leaving out things proven another way. Then statements: what the builder says each file shows, in their own words, tied to one ask. Never write a statement from what you saw in the file, and never soften one to make it pass. Put all of the loop's proof files in one run. Two models are each shown the file and the rules decide in code. Outcomes: pass (everything asked for is shown); gaps (each named in next with who owes it); unreadable (the file and the fix); not_checked (our access or reader failed: ours to fix, so tell nobody to send the file again). Answer with the outcome, shown, the check_id and the lines of next, as given. It closes no loop, and an agent cannot close a loop whose proof pictures have not passed. ${mediaCheck.DOES_NOT_PROVE} Every run is one ${mediaCheck.RULE.event} event on the loop and changes no loop; leave dry_run out unless asked not to record it.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      loop_id: { type: 'string', description: 'LOOP-… the proof is for.' },
+      loop_asks: {
+        type: 'array',
+        description: 'Each thing the loop asks to be seen, including any the builder sent nothing for.',
+        items: { type: 'object', properties: { id: { type: 'string', description: 'A short id of your own, e.g. a1.' }, ask: { type: 'string', description: "The loop's own words." } }, required: ['id', 'ask'] },
+      },
+      statements: {
+        type: 'array',
+        description: 'One per thing the builder says one file shows.',
+        items: {
+          type: 'object',
+          properties: {
+            file: { type: 'string', description: 'The Slack file id (F…), file record (FA-…) or evidence record (EV-…).' },
+            ask_id: { type: 'string', description: 'The loop_asks id it is offered for.' },
+            says: { type: 'string', description: "The builder's own words, one thing at a time." },
+          },
+          required: ['file', 'ask_id', 'says'],
+        },
+      },
+      dry_run: { type: 'boolean', description: 'Check without recording the result. The check id is then not on record.' },
+      requester_user_id: { type: 'string', description: 'Slack id of who asked.' },
+    },
+    required: ['loop_id', 'loop_asks', 'statements'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true, title: 'Check photo or video proof against a loop' },
+  handler: async (args) => {
+    const bad = (message: string) => ({ ok: false, reason: 'invalid_value', message });
+    const asks: mediaCheck.Ask[] = [];
+    for (const [i, a] of list(args.loop_asks).entries()) {
+      const [id, ask] = [text(a.id), text(a.ask)];
+      if (!id || !ask) return bad(`loop_asks ${i + 1} needs an id and an ask.`);
+      if (asks.some((x) => x.id === id)) return bad(`loop_asks id "${id}" is used twice.`);
+      asks.push({ id, ask });
+    }
+    const statements: mediaCheck.Statement[] = [];
+    for (const [i, s] of list(args.statements).entries()) {
+      const [file, ask_id, says] = [text(s.file), text(s.ask_id), text(s.says)];
+      if (!file || !ask_id || !says) return bad(`Statement ${i + 1} needs a file, an ask_id and says.`);
+      if (!/^(F[A-Z0-9]{6,}|FA-[A-Z0-9-]+|EV-[A-Z0-9-]+)$/.test(file)) return bad(`Statement ${i + 1}: "${file}" is not a Slack file id (F…), a file record (FA-…) or an evidence record (EV-…).`);
+      if (!asks.some((a) => a.id === ask_id)) return bad(`Statement ${i + 1} names ask "${ask_id}", which is not in loop_asks.`);
+      statements.push({ file, ask_id, says });
+    }
+    if (!asks.length || !statements.length || statements.length > mediaCheck.RULE.max_statements) return bad(`Pass at least one loop_asks and 1 to ${mediaCheck.RULE.max_statements} statements.`);
+    if (new Set(statements.map((s) => s.file)).size > mediaCheck.RULE.max_files) return bad(`At most ${mediaCheck.RULE.max_files} files are checked in one run. Pass the ones that show the proof.`);
+    return mediaCheck.run({ loop_id: String(args.loop_id ?? '').trim(), asks, statements, actor: text(args.requester_user_id), dry_run: args.dry_run === true });
+  },
+};
+
+export const DOCUMENT_CHECK_READ_TOOLS: ToolDefinition[] = [checkDocumentEvidence, checkMediaEvidence];

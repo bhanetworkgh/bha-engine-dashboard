@@ -18720,3 +18720,12 @@ Proof:      Genie read all 9 pages and 4 photos and ran the check: DC-1798125868
 Problem:    On the first ask Genie read the pictures and left the check as a next step. It passed `dry_run`, which the tool ignored, then said nothing was recorded when it was. Given the whole list's total, the check named the same two missing rows a third time as a wrong total.
 Files:      server/src/documentRead.ts, documentCheck.ts, mcp/documentCheckTools.ts, server/test/document-check.test.cjs.
 Fix:        The read tells Genie to run the check before answering. `dry_run` is honoured and the answer says `recorded`. A total explained by rows already named is not a second fault.
+
+## 2026-12-24 — Photo and video proof goes through the checked path (Destiny)
+
+Intent:     Jason on ERC2 (C0ASMPYQLG3 1798128266.238369): "Any 'review my work' loop that depends on media should go through ERC2's path".
+Problem:    Only invoices had a check, and only if somebody ran it. A photo or video was described by a model and counted by its caption, so a loop could close, and the hardware-pay review could suggest a full release, on a picture nothing had checked.
+Files:      server/src/mediaCheck.ts (new), documentCheck.ts (`closeGap`, `newest`), mcp/documentCheckTools.ts (`check_media_evidence`), mcp/index.ts, hardwarePaySop.ts, mediaRead.ts, codeReview.ts, engineEvents.ts, tests, ci.yml, CLAUDE.md.
+Fix:        A photo or video is judged by two models against the builder's own words and what the loop asked for, with ERC2's four outcomes. An agent's close is refused while a proof picture is unchecked. The hardware-pay review reads the check.
+Decision:   A pass needs both reads. The newest check of each kind counts, so one kind never hides the other. A video with its own text record is not held (Jason, 1795156446.221919: text is the proof). A person may still close.
+Proof:      npm run test:media-check (11, 5 on local Postgres 16 through the real close guard). Live proof on a real builder's loop owed.

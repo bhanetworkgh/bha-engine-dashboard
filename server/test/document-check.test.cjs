@@ -214,6 +214,7 @@ const change = (i, x) => CLAIMS.map((c, k) => (k === i ? { ...c, ...x } : c));
     if (/INSERT INTO engine_events/.test(sql)) { const d = p.find((v) => typeof v === 'string' && v.startsWith('{')); events.push(JSON.parse(d)); return { rows: [{ id: events.length }], rowCount: 1 }; }
     if (/FROM engine_loops/.test(sql)) return { rows: [{ fields: { working_builder: 'U0TEST', lane_tag: 'KIOSK' } }] };
     if (/FROM engine_events/.test(sql)) return { rows: events.length ? [{ detail: events[events.length - 1] }] : [] };
+    if (/FROM engine_file_assets/.test(sql)) return { rows: [] };
     throw new Error('unexpected sql: ' + sql);
   };
   slack.fetchFile = async () => ({ ok: true, bytes: file(), content_type: 'application/pdf', name: 'proof.pdf', permalink: 'https://x.slack.com/files/1', sha256: 'abc' });

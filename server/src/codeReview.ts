@@ -37,6 +37,7 @@ HOW TO RUN IT
 - Services: read_render (is the commit live), get_n8n_workflow and list_n8n_workflows (n8n), read_twilio, read_elevenlabs, read_stripe.
 - Records: find_records, read_open_loops, read_engine_events, read_monitoring_twin, read_vfarm_history, read_sop, read_evidence.
 - Proof: the real run, request id, execution, deploy or record id. A claim with no proof you could see is not confirmed.
+- A claim resting on a photo, video or scan: confirmed only by a passing check on its loop (read_engine_events, event_type document_claims_checked, subject_id the LOOP- id). None on record, or one that did not pass, goes in couldnt_check or missing with the check id.
 3. Mark each claim confirmed, partly or not_found, with where you looked and the proof.
 4. Name what you could not check (a tool refused, the live box, the Pi, a private repo). A gap you could not see never reads as confirmed. A tool that answers not_authorised or not_found is a gap, not proof that something is missing.
 5. Customer ready follows gate state (Jason, 4 Nov 2026). A log touching VFARM_HARDWARE, KIOSK, CAD_API or CST is behind Stage 1 and Stage 2 (LOOP-1791428275782-TU4O). Read that loop's status with find_records. While it is not Closed: readiness blocked_on_gate and name the gate. customer_ready only when it is Closed. no_gate for any other lane.

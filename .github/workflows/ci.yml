@@ -331,6 +331,12 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:file-assets failed."; exit 1; }
           if grep -q 'part 2 skipped' file-assets.log; then echo "::error::test:file-assets skipped its database half."; exit 1; fi
           grep -q '13. registering, linking and labelling an EV- record leaves the evidence record exactly as it was' file-assets.log || { echo "::error::test:file-assets did not reach its database checks."; exit 1; }
+      # 24 Dec 2026 (ERC2): a loop's photo and video proof is checked before an agent closes on it.
+      - name: test:media-check (database half must run)
+        run: |
+          npm run test:media-check 2>&1 | tee media-check.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:media-check failed."; exit 1; }
+          if grep -q 'part 2 skipped' media-check.log; then echo "::error::test:media-check skipped its database half."; exit 1; fi
       # Big media (17 Dec 2026, Jason's design of 15 Dec, LOOP-1797355179007-NUX1): T1 to T4 against an in-process S3 stand-in.
       - name: test:big-media (database half must run)
         run: |
