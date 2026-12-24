@@ -45,7 +45,7 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   const { reopenGenieApproval } = D('mcp/approvalTools.js');
   const W = 'DW-1000000000001-TEST';
   const RATIONALE = 'North Star dimension: engine leverage.\nProblem: improvements depend on manual review.';
-  await query(`DELETE FROM engine_genie_approvals WHERE id LIKE 'GAP-1000000000%' OR (tool = 'update_environment_variables' AND thread_ts = '1.9')`);
+  await query(`DELETE FROM engine_genie_approvals WHERE id LIKE 'GAP-1000000000%' OR thread_ts = '1.9'`);
   await query(`DELETE FROM engine_events WHERE subject_id LIKE 'GAP-1000000000%'`);
   await query(`DELETE FROM engine_decision_watches WHERE watch_id = $1`, [W]);
   await query(`INSERT INTO engine_decision_watches (watch_id, decision, owner_user_id, channel_id, thread_ts, created_by, ns_refs) VALUES ($1, 'a test decision', $2, 'C0TEST0001', '1.1', $2, $3)`, [W, DESTINY, RATIONALE]);
@@ -142,6 +142,26 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   ok('a Render setting change on bha-cst refuses a bare Approve, and its why lands on the loop the ask names by its short code');
   await query(`DELETE FROM engine_genie_approvals WHERE id = $1`, [env.id]);
   await query(`DELETE FROM engine_loops WHERE natural_id = $1`, [L]);
+
+  // 3H8B, the multi-field North Star card (Jason, C0ASMPYQLG3 1797703057.243389: "fields wiped on submit, no approval recorded").
+  const many = await ga.request({ server: 'github', tool: 'create_issue', args: { owner: 'bhanetworkgh', repo: 'scratch', title: 'zqx tidy' }, summary: 'github: create_issue', goal: 'zqx tidy the scratch repo', channel_id: 'C0TEST0001', thread_ts: '1.9', requester: JASON });
+  assert.equal(many.ok, true, JSON.stringify(many));
+  const press = (why) => ga.decide({ id: many.id, decider: JASON, decision: 'approve', choice: 'go_ahead', ...(why ? { why } : {}) });
+  const untouched = async () => { const r = await row(many.id); assert.deepEqual([r.status, r.decided_by, r.decision_why], ['pending', null, null]); assert.equal((await events(many.id)).length, 0); };
+  for (const why of [null, 'Yes, go ahead with it', 'North Star: P1 income\nProblem: the scratch repo has no owner']) {
+    const no = await press(why);
+    assert.deepEqual([no.ok, no.reason, no.structured_why], [false, 'why_required', true], JSON.stringify(no));
+    await untouched();
+  }
+  ok('the multi-field card refuses a bare Approve, a one-line yes and a why with a part missing, and records no decision');
+  const typed = 'North Star: P1 income\nProblem: the scratch repo has no owner\nAlternative rejected: leaving it, which hides the named pilot work\nPieces: 1\nLanes: GENIE\nUsed in: the build gate';
+  const through = await press(typed);
+  assert.equal(through.ok, true, JSON.stringify(through));
+  const held = await row(many.id);
+  assert.deepEqual([held.status, held.decided_by, held.decision_why], ['approved', JASON, typed]);
+  assert.equal((await events(many.id)).length, 1);
+  ok('the same card with every part filled in is recorded once, with every field exactly as typed');
+  await query(`DELETE FROM engine_genie_approvals WHERE id = $1`, [many.id]);
 
   // The migration's own backfill, on rows as they stood before it.
   await query(`UPDATE engine_genie_approvals SET approval_status = NULL WHERE id = ANY($1)`, [[A, B, C]]);

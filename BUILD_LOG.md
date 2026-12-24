@@ -18706,6 +18706,13 @@ Fix:        A day on `off_days` counts like a weekend: no post that day, no need
 Decision:   Destiny, 24 Dec: pause 25 Dec only. Any other day is a new line in the list.
 Proof:      npm run test:p1-nudge-flow (local Postgres 16). Live proof owed: no P1 nudge pass that posts on 25 Dec.
 
+## 2026-12-24 — The multi-field approval card's refusal is tested (Destiny)
+
+Intent:     The refusal test LOOP-1797623981983-3H8B has owed since 19 Dec for the North Star card (Jason, C0ASMPYQLG3 1797703057.243389: "fields wiped on submit, no approval recorded").
+Files:      server/test/genie-approval-contract-db.test.cjs. No code changed.
+Proof:      test:genie-approval-contract-db (13). A bare Approve, a one-line yes and a why with a part missing are refused and record nothing; all parts filled in is recorded once, exactly as typed.
+Left:       Approving by a typed "APPROVE GAP-..." message was never built, so there is nothing yet to test.
+
 ## 2026-12-24 — The document check on Jegan's real invoices, and three things it showed (Destiny)
 
 Intent:     Prove ERC2 in production on W7JF's invoices (F0CV7TVA1FV), through Genie.
