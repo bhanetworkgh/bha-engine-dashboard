@@ -1463,6 +1463,11 @@ Jason's approval in C0AFR4BH9UH `1797967748.754029`, spec BHARAG `03417d33`, LOO
   **A Render setting change is held too** (24 Dec 2026, Jason in C0AD3PM603T 1798075914.384179): `update_environment_variables` on
   a service in `governanceWhy.PROTECTED_SERVICES` (bha-cst, the dashboard, Genie, bhanetwork-site), or on one the call does not
   name. A new live service goes on that list. An ask that names its loop by its last four ("PY34") files on that loop.
+- **A Genie card's typed approval is recorded, never acted on** (24 Dec 2026, Jason in C0ASMPYQLG3 1797703057.243389, 3H8B):
+  `server/src/typedApproval.ts`, every 2 minutes. Destiny or Jason reply `APPROVE GAP-...` with North Star, Problem, Alternative
+  rejected and Full why lines (or `DENY GAP-...`) in the card's thread; it is checked, kept as one `typed_approval_recorded` or
+  `_refused` event and answered there. The file never calls `genieApprovals.decide`: **only the card decides**. Making the typed
+  message decide is Destiny's call, after it has run cleanly.
 - **The one consent request** (23 Dec 2026, Jason in C0AFR4BH9UH 1798061920.754429, SOP 3255c0a9): `server/src/pilotConsentRequest.ts`,
   `pilot_stream` action `request_consent` (a preview unless `source` is `POST CARD <buyer_intake_id>`), migration 261. The one email a P1 buyer may get before their yes. The
   gate reads `card_type: CONSENT_REQUEST` from the approval card, never from the sender, and lifts the yes for that card only: the
