@@ -167,5 +167,5 @@ export function startSweeping(): void {
       });
   };
   setTimeout(tick, 90_000).unref();
-  setInterval(() => (timers.beat('lane blocker sweep'), tick()), SWEEP_MS).unref();
+  timers.every(() => (timers.beat('lane blocker sweep'), tick()), SWEEP_MS).unref();
 }

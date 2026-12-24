@@ -529,7 +529,7 @@ async function ledgerPass(): Promise<void> {
 export function startLedgerPolling(): void {
   if (ledgerTimer) return;
   setTimeout(() => void ledgerPass(), 20_000).unref?.();
-  ledgerTimer = setInterval(() => (timers.beat('incident ledger poll'), void ledgerPass()), LEDGER_EVERY_MS);
+  ledgerTimer = timers.every(() => (timers.beat('incident ledger poll'), void ledgerPass()), LEDGER_EVERY_MS);
   ledgerTimer.unref?.();
 }
 

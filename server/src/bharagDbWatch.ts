@@ -531,7 +531,7 @@ export async function read(): Promise<ReturnType<typeof signal> & { rule: typeof
 let timer: NodeJS.Timeout | null = null;
 export function startWatching(): void {
   if (timer || process.env.BHARAG_DB_WATCH === 'off') return;
-  timer = setInterval(() => {
+  timer = timers.every(() => {
     timers.beat('bharag2 db watch');
     if (busy) return;
     busy = true;

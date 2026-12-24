@@ -463,6 +463,6 @@ export function startReading(): void {
     console.log(`[slack-apps] ${r.ok ? `read ${r.apps} app(s), ${r.readable} manifest(s), ${r.commands} command(s), ${r.gone} gone` : `read failed: ${r.reason} ${r.message}`}`);
   };
   setTimeout(() => void tick().catch((e) => console.error(`[slack-apps] ${(e as Error).message}`)), 90_000).unref();
-  timer = setInterval(() => void tick().catch((e) => console.error(`[slack-apps] ${(e as Error).message}`)), 3600_000);
+  timer = timers.every(() => void tick().catch((e) => console.error(`[slack-apps] ${(e as Error).message}`)), 3600_000);
   timer.unref();
 }

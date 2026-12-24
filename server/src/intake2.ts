@@ -834,7 +834,7 @@ let timer: NodeJS.Timeout | null = null;
 let busy = false;
 export function startSweeping(): void {
   if (timer) return;
-  timer = setInterval(() => {
+  timer = timers.every(() => {
     timers.beat('intake-2 follow-ups');
     if (busy) return;
     busy = true;

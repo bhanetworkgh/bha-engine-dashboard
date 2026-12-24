@@ -459,5 +459,5 @@ export function startSweeping(): void {
       .then((r) => console.log(`[held-pay-watch] first card restyle: ${r}`))
       .catch((e) => console.error(`[held-pay-watch] first card restyle failed: ${e instanceof Error ? e.message : String(e)}`));
   }, 25_000).unref?.();
-  setInterval(() => void tick(), RULE.every_minutes * 60_000).unref?.();
+  timers.every(() => void tick(), RULE.every_minutes * 60_000).unref?.();
 }

@@ -468,7 +468,7 @@ export function startSweeping(): void {
       .catch((e) => console.error(`[vfarm-gates] sweep failed: ${(e as Error).message}`));
   };
   setTimeout(tick, 75_000).unref();
-  setInterval(() => (timers.beat('vfarm gate sweep'), tick()), SWEEP_MS).unref();
+  timers.every(() => (timers.beat('vfarm gate sweep'), tick()), SWEEP_MS).unref();
 }
 
 /* ------------------------------------------------------------- scoreboard */

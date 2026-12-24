@@ -437,5 +437,5 @@ export function startSweeping(): void {
       .then((r) => console.log(`[proof-watch] weekly dry run, week of ${r.week_of}: ${r.builders.map((b) => `${b.name} ${b.weeks.map((w) => `${w.week} logs ${w.logs_missing.length}/${w.logs} loops ${w.loops_without_proof.length}/${w.loops_closed} esc ${w.watches_escalated.length} stale ${w.watches_stale.length}`).join('; ')} streak ${b.clean_streak} lane_health ${b.lane_health}`).join(' | ')}`))
       .catch((e) => console.error(`[proof-watch] weekly dry run failed: ${e instanceof Error ? e.message : String(e)}`));
   }, 120_000).unref?.();
-  setInterval(() => void tick(), RULE.every_minutes * 60_000).unref?.();
+  timers.every(() => void tick(), RULE.every_minutes * 60_000).unref?.();
 }
