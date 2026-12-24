@@ -18730,6 +18730,15 @@ Fix:        A photo or video is judged by two models against the builder's own w
 Decision:   A pass needs both reads. The newest check of each kind counts, so one kind never hides the other. A video with its own text record is not held (Jason, 1795156446.221919: text is the proof). A person may still close. The hardware-pay review is left as it was: whether pay waits on this check is Destiny's or Jason's to say. With OpenRouter out of credit the check says so and an agent's close waits.
 Proof:      npm run test:media-check (10, 5 on local Postgres 16 through the real close guard). Live proof on a real builder's loop owed.
 
+## 2026-12-24 — The media check uses the builder's held caption (Destiny)
+
+Intent:     Prove PR 175 live: Genie reviews Kavin's proof on LOOP-1796777890204-4G13.
+Problem:    First ask (19:08 UTC): Genie described the files and ran no check, because its file reader dropped our note that says to run it (genie PR 152 passes it on). Second ask (19:21 UTC): it called the check with statements [] and dry_run true, and told the reader Kavin had written no captions. All four captions are on the file records.
+Files:      server/src/mediaCheck.ts (`heldWords`, `filesOn`), server/src/mcp/documentCheckTools.ts, server/test/media-check.test.cjs.
+Fix:        `says` may be left out, and the caption held on the file's record is used (`words_from` says which). A call with no statements answers with the loop's captioned photos and videos. `dry_run` is off the media tool: every run is on record.
+Decision:   A file with no words of the builder's is refused, never given words by us.
+Proof:      npm run test:media-check (11, local Postgres 16). Live proof on 4G13 is the next step.
+
 ## 2026-12-24 — Genie's decision link is read where Genie sends it (Destiny)
 
 Intent:     Destiny asked Genie to date LOOP-1798121008289-ZKO4 and add the canopy reading (C0AFEAEHWR2 1798122932.723199). It was refused five times, the last after Destiny approved the card (GAP-1798122985987-LBAF, audit 21109).
