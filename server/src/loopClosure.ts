@@ -608,5 +608,5 @@ export function startSweeping(): void {
     }
   };
   setTimeout(() => void tick(), 150_000).unref?.();
-  setInterval(() => void tick(), RULE.reply_minutes * 60_000).unref?.();
+  timers.every(() => void tick(), RULE.reply_minutes * 60_000).unref?.();
 }

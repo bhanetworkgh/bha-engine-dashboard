@@ -76,6 +76,7 @@ jobs:
       - run: npm run test:codex-run-fields
       - run: npm run test:codex-alerting
       - run: npm run test:single-flight
+      - run: npm run test:timer-spread
       - run: npm run test:cabinet-farms
       - run: npm run test:knowledge-capture
       - run: npm run test:income-board-v2
@@ -436,6 +437,12 @@ jobs:
           npm run test:nudge-repeat 2>&1 | tee nudge-repeat.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:nudge-repeat failed."; exit 1; }
           grep -q 'nudge-repeat: all' nudge-repeat.log || { echo "::error::test:nudge-repeat skipped its database half."; exit 1; }
+      # The timers' queries use the indexes made for them and find the same rows (24 Dec 2026, Destiny).
+      - name: test:sweep-indexes (needs the database)
+        run: |
+          npm run test:sweep-indexes 2>&1 | tee sweep-indexes.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:sweep-indexes failed."; exit 1; }
+          grep -q 'sweep-indexes: all' sweep-indexes.log || { echo "::error::test:sweep-indexes skipped."; exit 1; }
       # The MCP write connection end to end (3 Dec 2026): loops, the working-builder rule and the guards. Run in
       # CI from today, it had none.
       - name: test:mcp-write (database)

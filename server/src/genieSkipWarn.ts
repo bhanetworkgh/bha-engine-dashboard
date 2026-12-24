@@ -248,5 +248,5 @@ export function startWatching(): void {
       .finally(() => (busy = false));
   };
   setTimeout(tick, 120_000).unref();
-  setInterval(tick, RULE.tick_minutes * 60_000).unref();
+  timers.every(tick, RULE.tick_minutes * 60_000).unref();
 }

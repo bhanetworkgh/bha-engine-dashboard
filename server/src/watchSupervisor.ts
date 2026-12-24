@@ -444,6 +444,6 @@ export function startSweeping(): void {
       .finally(() => (busy = false));
   };
   setTimeout(tick, 90_000).unref();
-  timer = setInterval(tick, RULE.every_ms);
+  timer = timers.every(tick, RULE.every_ms);
   timer.unref();
 }

@@ -206,7 +206,7 @@ export function startSweeping(): void {
       .catch((e) => console.error(`[codex-alerting] sweep failed: ${(e as Error).message}`))
       .finally(() => { running = false; });
   };
-  timer = setInterval(() => (timers.beat('codex alerting sweep'), tick()), RULE.sweep_min * 60_000);
+  timer = timers.every(() => (timers.beat('codex alerting sweep'), tick()), RULE.sweep_min * 60_000);
   timer.unref();
   setTimeout(tick, 150_000).unref();
 }

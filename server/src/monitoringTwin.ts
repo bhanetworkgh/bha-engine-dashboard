@@ -1059,7 +1059,7 @@ export async function afterSnapshot() {
 
 /** Once a minute, so a farm whose snapshots stop is noticed without waiting for one. */
 export function startWatching() {
-  setInterval(() => {
+  timers.every(() => {
     timers.beat('monitoring twin');
     if (running) return;
     running = true;
@@ -1345,7 +1345,9 @@ export async function monitoringData(db: Queryable = { query }) {
   // each kind (real, simulated), and what the healer and the recovery watcher hold per ledger id.
   const [pipes, healer] = await Promise.all([
     db.query<{ synthetic: boolean; pipeline: unknown; taken_at: string }>(
-      `SELECT DISTINCT ON (synthetic) synthetic, pipeline, ${ISO('taken_at')} AS taken_at FROM engine_vfarm_snapshots ORDER BY synthetic, taken_at DESC`,
+      // One index lookup per kind; DISTINCT ON read every snapshot held to find two (24 Dec 2026, 11 s a call). The
+      // kind is written out, not joined, so the planner knows simulated ones are rare and does not walk past the rest.
+      ['false', 'true'].map((kind) => `(SELECT synthetic, pipeline, ${ISO('taken_at')} AS taken_at FROM engine_vfarm_snapshots WHERE synthetic = ${kind} ORDER BY engine_vfarm_snapshots.taken_at DESC LIMIT 1)`).join(' UNION ALL '),
     ),
     db.query<{ ledger_id: string; retry_status: string | null; recovery_status: string | null }>(
       `SELECT i.ledger_id,

@@ -226,6 +226,8 @@
     "test:loop-closure": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/loop-closure.test.cjs",
     "test:closed-loop-followups": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/closed-loop-followups.test.cjs",
     "test:p1-nudge-flow": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/p1-nudge-flow.test.cjs",
+    "test:sweep-indexes": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/sweep-indexes.test.cjs",
+    "test:timer-spread": "npm run build:server --silent && node server/test/timer-spread.test.cjs",
     "test:nudge-repeat": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudge-repeat.test.cjs",
     "test:nudges": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudges.test.cjs",
     "test:dashboard-close": "node server/test/dashboard-close.test.cjs",

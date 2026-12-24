@@ -167,6 +167,6 @@ async function tick(): Promise<void> {
 export function startSweeping(): void {
   if (timer) return;
   setTimeout(() => void tick(), RULE.first_look_minutes * 60_000).unref();
-  timer = setInterval(() => void tick(), RULE.tick_minutes * 60_000);
+  timer = timers.every(() => void tick(), RULE.tick_minutes * 60_000);
   timer.unref();
 }

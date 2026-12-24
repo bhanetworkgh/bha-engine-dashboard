@@ -312,7 +312,7 @@ let timer: NodeJS.Timeout | null = null;
 let busy = false;
 export function startWatching(): void {
   if (timer) return;
-  timer = setInterval(() => {
+  timer = timers.every(() => {
     timers.beat('credit-out watch');
     if (busy) return;
     busy = true;
