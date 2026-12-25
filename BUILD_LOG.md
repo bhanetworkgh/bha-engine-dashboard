@@ -18804,3 +18804,12 @@ Fix:        The full debrief is checked part by part and stored inside the same 
 Decision:   Enforced at the answer and at production, not at the choice, like the route rule before it. A gate Genie opens for one approved call is exempt: it is not a build.
 Decision:   The Twin opens lane backlog tasks, not loops: a loop here would need a P1 milestone and an owner nobody has named.
 Proof:      npm run test:debrief (local Postgres 16, 12 checks). A real gate, BG-1798200509565-ID0Q, is owed its debrief after deploy.
+
+## 2026-12-25 — A check that thinks past its allowance is asked again without thinking (Destiny)
+
+Intent:     Engine incidents INC-BAYS.AGENT-366 and -368: agent writes let through unchecked.
+Files:      server/src/intentCheck.ts, server/test/intent-miss.test.cjs, CLAUDE.md.
+Problem:    "answer was not the JSON asked for (finish length): " with nothing after it. 15 of the 16 unchecked checks from 21 to 25 Dec carry it. Claude Haiku 5.5 thinks by default and its thinking counts in max_tokens, so on a long ask it spent all 1,500 before writing a word. There was no second try on the route.
+Fix:        The first try gets 4,000 tokens. If it still holds no verdict, or runs out of time, the same model is asked once more with thinking off (12 seconds). The reply check does the same. The log-close second look and the rewrite check get the 4,000 too.
+Decision:   Thinking stays on for the first try, because every verdict so far was given that way. Credit refusals and provider errors are not asked again. Two empty answers are still let through as unchecked and still raised.
+Proof:      npm run test:intent-miss against a local stand-in. Live proof owed after deploy.
