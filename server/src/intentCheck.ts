@@ -51,6 +51,24 @@ const MODEL_TIMEOUT_MS = 25_000;
  * and 31 of 44 intent checks came back with no text at all, so the write went through unchecked.
  */
 const MAX_TOKENS = 1500;
+/**
+ * The model thinks before it answers, and its thinking is counted in max_tokens (25 Dec 2026, INC-BAYS.AGENT-366 and
+ * -368). On a long ask it spent all 1,500 thinking and sent back nothing, and the write went through unchecked: 15 of
+ * the 16 unchecked writes from 21 to 25 Dec. The first try now has room to think. Where it still gives no answer, the
+ * same model is asked once more with thinking off, so all of its room goes to the answer.
+ */
+const THINKING_TOKENS = 4000;
+interface Attempt { max_tokens: number; thinking: boolean; timeout_ms: number }
+const ATTEMPTS: Attempt[] = [
+  { max_tokens: THINKING_TOKENS, thinking: true, timeout_ms: MODEL_TIMEOUT_MS },
+  { max_tokens: MAX_TOKENS, thinking: false, timeout_ms: 12_000 },
+];
+/** Thinking off, in each provider's own words. */
+export function thinkingOff(anthropic: boolean): Record<string, unknown> {
+  return anthropic ? { thinking: { type: 'disabled' } } : { reasoning: { enabled: false } };
+}
+/** The answer came, and it held no verdict. Anything else (credit, a refusal, a timeout) is not asked again. */
+class NoVerdict extends Error {}
 
 /** Why a model stopped and what it sent, for an answer that was empty or not JSON. */
 export function stopNote(json: Record<string, unknown>, anthropic: boolean): string {
@@ -710,7 +728,7 @@ function salvageCut(raw: string): { match: boolean; reason: string; asked: strin
   return { match: m[1] === 'true', reason: `${reason.slice(0, 480)}${reason ? '…' : ''} (answer cut off; verdict read from its opening)`.trim(), asked: '' };
 }
 
-async function askModel(user: string): Promise<Verdict> {
+export async function askModel(user: string): Promise<Verdict> {
   const errors: string[] = [];
   const routes = [
     { provider: 'anthropic', key: process.env.ANTHROPIC_API_KEY?.trim(), url: `${(process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com/v1').replace(/\/+$/, '')}/messages` },
@@ -718,32 +736,36 @@ async function askModel(user: string): Promise<Verdict> {
   ];
   for (const r of routes) {
     if (!r.key) { errors.push(`${r.provider}: not configured`); continue; }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
-    try {
-      const anthropic = r.provider === 'anthropic';
-      const res = await fetch(r.url, {
-        method: 'POST',
-        headers: anthropic ? { 'x-api-key': r.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' } : { Authorization: `Bearer ${r.key}`, 'content-type': 'application/json', 'X-Title': 'BHA Engine Dashboard - intent check' },
-        body: JSON.stringify(
-          anthropic
-            ? { model: 'claude-haiku-5-5', max_tokens: MAX_TOKENS, system: SYSTEM, messages: [{ role: 'user', content: user }] }
-            : { model: 'anthropic/claude-haiku-5.5', max_tokens: MAX_TOKENS, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }] },
-        ),
-        signal: controller.signal,
-      });
-      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!res.ok || json.error) throw new Error(`HTTP ${res.status}: ${clip((json.error as { message?: string })?.message ?? json.error ?? '', 200)}`);
-      const text = anthropic
-        ? ((json.content as { type?: string; text?: string }[]) || []).filter((b) => b.type === 'text').map((b) => b.text || '').join('')
-        : String(((json.choices as { message?: { content?: string } }[]) || [])[0]?.message?.content ?? '');
-      const v = parseVerdict(text);
-      if (!v) throw new Error(`answer was not the JSON asked for (${stopNote(json, anthropic)}): ${clip(text, 160)}`);
-      return { ...v, provider: r.provider, error: null };
-    } catch (e) {
-      errors.push(`${r.provider}: ${e instanceof Error ? (e.name === 'AbortError' ? 'timed out' : e.message) : String(e)}`);
-    } finally {
-      clearTimeout(timer);
+    for (const a of ATTEMPTS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), a.timeout_ms);
+      try {
+        const anthropic = r.provider === 'anthropic';
+        const res = await fetch(r.url, {
+          method: 'POST',
+          headers: anthropic ? { 'x-api-key': r.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' } : { Authorization: `Bearer ${r.key}`, 'content-type': 'application/json', 'X-Title': 'BHA Engine Dashboard - intent check' },
+          body: JSON.stringify(
+            anthropic
+              ? { model: 'claude-haiku-5-5', max_tokens: a.max_tokens, ...(a.thinking ? {} : thinkingOff(anthropic)), system: SYSTEM, messages: [{ role: 'user', content: user }] }
+              : { model: 'anthropic/claude-haiku-5.5', max_tokens: a.max_tokens, ...(a.thinking ? {} : thinkingOff(anthropic)), messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }] },
+          ),
+          signal: controller.signal,
+        });
+        const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!res.ok || json.error) throw new Error(`HTTP ${res.status}: ${clip((json.error as { message?: string })?.message ?? json.error ?? '', 200)}`);
+        const text = anthropic
+          ? ((json.content as { type?: string; text?: string }[]) || []).filter((b) => b.type === 'text').map((b) => b.text || '').join('')
+          : String(((json.choices as { message?: { content?: string } }[]) || [])[0]?.message?.content ?? '');
+        const v = parseVerdict(text);
+        if (!v) throw new NoVerdict(`answer was not the JSON asked for (${stopNote(json, anthropic)}): ${clip(text, 160)}`);
+        return { ...v, provider: r.provider, error: null };
+      } catch (e) {
+        errors.push(`${r.provider}: ${e instanceof Error ? (e.name === 'AbortError' ? 'timed out' : e.message) : String(e)}`);
+        // Out of time while thinking is the same fault as out of room; every other error is the provider's.
+        if (!(e instanceof NoVerdict) && !(e instanceof Error && e.name === 'AbortError')) break;
+      } finally {
+        clearTimeout(timer);
+      }
     }
   }
   return { match: null, reason: '', asked: '', provider: null, error: errors.join('; ') };
@@ -1278,7 +1300,7 @@ export async function handedToGenie(b: Record<string, unknown>, reply: string): 
   return { answers: true, reason: 'The reply hands the question to Genie, and the hand-off for this thread is on record: Genie answers in the thread.', checked: 'phrase', provider: null, error: null };
 }
 
-async function askAnswerModel(user: string, system: string = ANSWER_SYSTEM): Promise<AnswerVerdict> {
+export async function askAnswerModel(user: string, system: string = ANSWER_SYSTEM): Promise<AnswerVerdict> {
   const errors: string[] = [];
   const routes = [
     { provider: 'anthropic', key: process.env.ANTHROPIC_API_KEY?.trim(), url: `${(process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com/v1').replace(/\/+$/, '')}/messages` },
@@ -1286,32 +1308,36 @@ async function askAnswerModel(user: string, system: string = ANSWER_SYSTEM): Pro
   ];
   for (const r of routes) {
     if (!r.key) { errors.push(`${r.provider}: not configured`); continue; }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
-    try {
-      const anthropic = r.provider === 'anthropic';
-      const res = await fetch(r.url, {
-        method: 'POST',
-        headers: anthropic ? { 'x-api-key': r.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' } : { Authorization: `Bearer ${r.key}`, 'content-type': 'application/json', 'X-Title': 'BHA Engine Dashboard - answer check' },
-        body: JSON.stringify(
-          anthropic
-            ? { model: 'claude-haiku-5-5', max_tokens: MAX_TOKENS, system, messages: [{ role: 'user', content: user }] }
-            : { model: 'anthropic/claude-haiku-5.5', max_tokens: MAX_TOKENS, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] },
-        ),
-        signal: controller.signal,
-      });
-      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!res.ok || json.error) throw new Error(`HTTP ${res.status}: ${clip((json.error as { message?: string })?.message ?? json.error ?? '', 200)}`);
-      const text = anthropic
-        ? ((json.content as { type?: string; text?: string }[]) || []).filter((x) => x.type === 'text').map((x) => x.text || '').join('')
-        : String(((json.choices as { message?: { content?: string } }[]) || [])[0]?.message?.content ?? '');
-      const v = parseAnswer(text);
-      if (!v) throw new Error(`answer was not the JSON asked for (${stopNote(json, anthropic)}): ${clip(text, 160)}`);
-      return { ...v, checked: 'model', provider: r.provider, error: null };
-    } catch (e) {
-      errors.push(`${r.provider}: ${e instanceof Error ? (e.name === 'AbortError' ? 'timed out' : e.message) : String(e)}`);
-    } finally {
-      clearTimeout(timer);
+    for (const a of ATTEMPTS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), a.timeout_ms);
+      try {
+        const anthropic = r.provider === 'anthropic';
+        const res = await fetch(r.url, {
+          method: 'POST',
+          headers: anthropic ? { 'x-api-key': r.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' } : { Authorization: `Bearer ${r.key}`, 'content-type': 'application/json', 'X-Title': 'BHA Engine Dashboard - answer check' },
+          body: JSON.stringify(
+            anthropic
+              ? { model: 'claude-haiku-5-5', max_tokens: a.max_tokens, ...(a.thinking ? {} : thinkingOff(anthropic)), system, messages: [{ role: 'user', content: user }] }
+              : { model: 'anthropic/claude-haiku-5.5', max_tokens: a.max_tokens, ...(a.thinking ? {} : thinkingOff(anthropic)), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] },
+          ),
+          signal: controller.signal,
+        });
+        const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!res.ok || json.error) throw new Error(`HTTP ${res.status}: ${clip((json.error as { message?: string })?.message ?? json.error ?? '', 200)}`);
+        const text = anthropic
+          ? ((json.content as { type?: string; text?: string }[]) || []).filter((x) => x.type === 'text').map((x) => x.text || '').join('')
+          : String(((json.choices as { message?: { content?: string } }[]) || [])[0]?.message?.content ?? '');
+        const v = parseAnswer(text);
+        if (!v) throw new NoVerdict(`answer was not the JSON asked for (${stopNote(json, anthropic)}): ${clip(text, 160)}`);
+        return { ...v, checked: 'model', provider: r.provider, error: null };
+      } catch (e) {
+        errors.push(`${r.provider}: ${e instanceof Error ? (e.name === 'AbortError' ? 'timed out' : e.message) : String(e)}`);
+        // Out of time while thinking is the same fault as out of room; every other error is the provider's.
+        if (!(e instanceof NoVerdict) && !(e instanceof Error && e.name === 'AbortError')) break;
+      } finally {
+        clearTimeout(timer);
+      }
     }
   }
   return { answers: true, reason: 'No model could be reached, so the reply was not checked.', checked: 'unchecked', provider: null, error: errors.join('; ') };
@@ -1419,7 +1445,7 @@ export async function loopCloseCheck(b: Record<string, unknown>): Promise<Record
   const doubted = closes.filter((c) => v1.find((v) => v.loop_id === c.loop_id)?.backed === false);
   if (!doubted.length) return { checked: 'model', provider: first.provider, held: [], kept: closes.map((c) => c.loop_id), verdicts: v1, dry_run: true };
   // Retry once, on a fresh call, for the doubted ones only.
-  const second = await callModel(CLOSE_SYSTEM, ask(doubted), MAX_TOKENS);
+  const second = await callModel(CLOSE_SYSTEM, ask(doubted), THINKING_TOKENS);
   const v2 = 'error' in second ? null : parseCloses(second.text);
   const held = doubted
     .filter((c) => (v2 ? v2.find((v) => v.loop_id === c.loop_id)?.backed !== true : true))
@@ -1458,7 +1484,7 @@ export async function rewriteCheck(b: Record<string, unknown>): Promise<Record<s
   const withNote = rewrites.filter((r) => r.note.trim());
   if (!withNote.length) return { checked: 'nothing_to_check', missed: [], addressed: rewrites.map((r) => r.platform), dry_run: true };
   const user = withNote.map((r) => `--- ${r.platform}\nJason's note: "${r.note}"\nThe rejected text:\n${r.old}\nThe rewrite:\n${r.new}`).join('\n\n');
-  const res = await callModel(REWRITE_SYSTEM, user, MAX_TOKENS);
+  const res = await callModel(REWRITE_SYSTEM, user, THINKING_TOKENS);
   if ('error' in res) return { checked: 'unchecked', error: res.error, missed: [], addressed: rewrites.map((r) => r.platform), dry_run: true };
   let verdicts: { platform: string; addressed: boolean; reason: string }[] | null = null;
   try {

@@ -18812,3 +18812,12 @@ Files:      server/src/mcp/index.ts, debrief.ts, mcp/genieBuilderTools.ts, serve
 Problem:    Genie's first real debrief (BG-1798200509565-ID0Q, audit 21323) was refused: read_genie_builder and find_records return no read time, and Genie would not make one up. It also had no honest word for an SOP the build meets only once it is live.
 Fix:        Every read-only tool's answer carries read_at unless it has its own. sop_gates takes `pending`, which never counts as a repeated fault.
 Proof:      npm run test:debrief. The same debrief, stored by Genie, is owed after deploy.
+
+## 2026-12-25 — A check that thinks past its allowance is asked again without thinking (Destiny)
+
+Intent:     Engine incidents INC-BAYS.AGENT-366 and -368: agent writes let through unchecked.
+Files:      server/src/intentCheck.ts, server/test/intent-miss.test.cjs, CLAUDE.md.
+Problem:    "answer was not the JSON asked for (finish length): " with nothing after it. 15 of the 16 unchecked checks from 21 to 25 Dec carry it. Claude Haiku 5.5 thinks by default and its thinking counts in max_tokens, so on a long ask it spent all 1,500 before writing a word. There was no second try on the route.
+Fix:        The first try gets 4,000 tokens. If it still holds no verdict, or runs out of time, the same model is asked once more with thinking off (12 seconds). The reply check does the same. The log-close second look and the rewrite check get the 4,000 too.
+Decision:   Thinking stays on for the first try, because every verdict so far was given that way. Credit refusals and provider errors are not asked again. Two empty answers are still let through as unchecked and still raised.
+Proof:      npm run test:intent-miss against a local stand-in. Live proof owed after deploy.
