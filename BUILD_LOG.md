@@ -18794,3 +18794,12 @@ Problem:    PKU3 and L4WA carry a record each for the same rack and sensors, so 
 Fix:        One rule in stage1Run.ts, read by the board, the date engine and the media checks. Records on L4WA and H9KF are shown as history and never count. "N of four checks cleared" in a post is now read against PKU3's record.
 Decision:   Nothing else moves: the four checks and the 28 days are the same, TU4O v1 stays the anchor, and a Stage 2 record still names its own Stage 1 record.
 Proof:      npm run test:income-board-v2, test:milestone-dates, test:media-p1-claims, test:media-farm-state, test:media-claims. Production read-back owed after deploy.
+
+## 2026-12-25 — A check that thinks past its allowance is asked again without thinking (Destiny)
+
+Intent:     Engine incidents INC-BAYS.AGENT-366 and -368: agent writes let through unchecked.
+Files:      server/src/intentCheck.ts, server/test/intent-miss.test.cjs, CLAUDE.md.
+Problem:    "answer was not the JSON asked for (finish length): " with nothing after it. 15 of the 16 unchecked checks from 21 to 25 Dec carry it. Claude Haiku 5.5 thinks by default and its thinking counts in max_tokens, so on a long ask it spent all 1,500 before writing a word. There was no second try on the route.
+Fix:        The first try gets 4,000 tokens. If it still holds no verdict, or runs out of time, the same model is asked once more with thinking off (12 seconds). The reply check does the same. The log-close second look and the rewrite check get the 4,000 too.
+Decision:   Thinking stays on for the first try, because every verdict so far was given that way. Credit refusals and provider errors are not asked again. Two empty answers are still let through as unchecked and still raised.
+Proof:      npm run test:intent-miss against a local stand-in. Live proof owed after deploy.
