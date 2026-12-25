@@ -247,8 +247,8 @@ export function watchItem(w: WatchRow, events: WatchEvent[], byName: (id: string
 
 /** The MCP tool whose writes are one handover, announced once (29 Nov 2026, Destiny, LOOP-1795831817336-S0AD). */
 export const BULK_VIA = 'mcp:reassign_loops';
-/** The P1 safety bar's own notes (24 Dec 2026): a shadow check announces nothing and is evidence for no pay. */
-export const QUIET_VIA = ['timer:p1 safety bar', 'mcp:check_p1_safety_bar'];
+/** The P1 safety bar's own notes (24 Dec 2026) and the Genie Builder harness's daily lines (25 Dec 2026): neither is announced, and neither is evidence for any pay. */
+export const QUIET_VIA = ['timer:p1 safety bar', 'mcp:check_p1_safety_bar', 'timer:builder harness', 'mcp:run_builder_harness'];
 
 /**
  * A leaver's loops handed over, as ONE item: 125 loops moved together are one piece of news, and 125

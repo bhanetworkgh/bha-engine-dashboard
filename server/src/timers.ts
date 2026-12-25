@@ -30,6 +30,7 @@ const KNOWN: Array<{ name: string; what: string; every: string }> = [
   { name: 'vfarm gate sweep', what: 'Fills sensor-backed gate checks and sends the gate cards', every: '2 minutes' },
   { name: 'loop closure', what: 'Reads answers to proposed loop closes, and once a weekday proposes up to 3 finished loops to their owners', every: '5 minutes' },
   { name: 'p1 safety bar', what: 'Shadow only: when a loop on the P1 safety rule list is closed or its closure reviewed, reads whether its alert fired, reached the channel and cleared, and writes the answer on the loop. Blocks nothing', every: '5 minutes' },
+  { name: 'builder harness', what: 'Once a day asks the real Genie five fixed P1 questions, grades the answers against the live records, and opens or updates a Self-Improvement loop for each one it gets wrong', every: '10 minutes' },
   { name: 'p1 nudge flow', what: 'For P1 and waterfall loops: Genie asks the owner with a need-by, offers a huddle when it passes, and tells Jason when the offer is ignored', every: '1 hour' },
   { name: 'lane blocker sweep', what: 'Writes an event when a loop blocking a lane is closed', every: '5 minutes' },
   { name: 'quality alert', what: 'Checks the agents\' answer quality against its alert line', every: '15 minutes' },

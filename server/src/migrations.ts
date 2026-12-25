@@ -6834,6 +6834,33 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
           AND length(coalesce(produce_split_reason, '')) >= 3 AND length(coalesce(produce_split_source, '')) >= 3))`,
     ],
   },
+  {
+    // 25 Dec 2026, Destiny (LOOP-1798200448193-2DRC; Jason in C0ASMPYQLG3 1797785861.572699). 265 is the debrief thread's.
+    id: 266,
+    name: 'the Genie Builder daily harness: one row per run, with every scenario, what was found and the loops it opened',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_builder_harness_runs (
+         run_id       text PRIMARY KEY,
+         day          date NOT NULL,
+         trigger      text NOT NULL CHECK (trigger IN ('schedule', 'manual')),
+         status       text NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'finished', 'interrupted')),
+         requested_by text,
+         scenarios    jsonb NOT NULL DEFAULT '[]'::jsonb,
+         ran          integer NOT NULL DEFAULT 0,
+         passed       integer NOT NULL DEFAULT 0,
+         failed       integer NOT NULL DEFAULT 0,
+         errored      integer NOT NULL DEFAULT 0,
+         si_opened    text[] NOT NULL DEFAULT '{}',
+         si_updated   text[] NOT NULL DEFAULT '{}',
+         started_at   timestamptz NOT NULL DEFAULT now(),
+         beat_at      timestamptz NOT NULL DEFAULT now(),
+         finished_at  timestamptz
+       )`,
+      // One run at a time, and one scheduled run a day that was not cut off by a restart.
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_builder_harness_one_running ON engine_builder_harness_runs ((true)) WHERE status = 'running'`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_builder_harness_one_a_day ON engine_builder_harness_runs (day) WHERE trigger = 'schedule' AND status <> 'interrupted'`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

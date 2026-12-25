@@ -225,6 +225,7 @@
     "test:genie-note-only": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/genie-note-only.test.cjs",
     "test:sop-append": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/sop-append.test.cjs",
     "test:safety-bar-shadow": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/safety-bar-shadow.test.cjs",
+    "test:builder-harness": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/builder-harness.test.cjs",
     "test:ci-gate": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/ci-gate.test.cjs",
     "test:loop-closure": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/loop-closure.test.cjs",
     "test:closed-loop-followups": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/closed-loop-followups.test.cjs",

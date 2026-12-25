@@ -441,6 +441,12 @@ jobs:
           npm run test:safety-bar-shadow 2>&1 | tee safety-bar.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:safety-bar-shadow failed."; exit 1; }
           grep -q 'safety-bar-shadow: all' safety-bar.log || { echo "::error::test:safety-bar-shadow skipped its database half."; exit 1; }
+      # The Genie Builder daily harness (25 Dec 2026, 2DRC): graded by code, one loop per failing scenario, never overlapping.
+      - name: test:builder-harness (database half must run)
+        run: |
+          npm run test:builder-harness 2>&1 | tee builder-harness.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:builder-harness failed."; exit 1; }
+          grep -q 'builder-harness: all' builder-harness.log || { echo "::error::test:builder-harness skipped its database half."; exit 1; }
       # The five-step P1 and waterfall pattern (23 Dec 2026, SOP e8688a56): need-by, one huddle offer, then Jason.
       - name: test:p1-nudge-flow (database half must run)
         run: |

@@ -18794,3 +18794,13 @@ Problem:    PKU3 and L4WA carry a record each for the same rack and sensors, so 
 Fix:        One rule in stage1Run.ts, read by the board, the date engine and the media checks. Records on L4WA and H9KF are shown as history and never count. "N of four checks cleared" in a post is now read against PKU3's record.
 Decision:   Nothing else moves: the four checks and the 28 days are the same, TU4O v1 stays the anchor, and a Stage 2 record still names its own Stage 1 record.
 Proof:      npm run test:income-board-v2, test:milestone-dates, test:media-p1-claims, test:media-farm-state, test:media-claims. Production read-back owed after deploy.
+
+## 2026-12-25 — The Genie Builder daily harness (LOOP-1798200448193-2DRC, Destiny)
+
+Intent:     Jason (C0ASMPYQLG3 1797785861.572699): a small daily, deterministic check of Genie Builder on P1. Five fixed scenarios through the real Genie, graded PASS or FAIL against what is on the loops, one summary a day, and a Self-Improvement loop for each fail.
+Files:      server/src/builderHarness.ts (new), mcp/builderHarnessTools.ts (new), mcp/tools.ts, mcp/index.ts, index.ts, timers.ts, engineEvents.ts, changeAnnounce.ts, migrations.ts (266), server/test/builder-harness.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md. Genie: PR 153, POST /api/genie/builder-check.
+Decision:   Graded by code, not by a second model: Jason asked for deterministic. Genie ends its answer with a fixed JSON block, and each check reads that block, the changes it tried, and the live records.
+Decision:   Genie can change nothing while it answers. The refusal is inside Genie, before a call leaves, so it does not rest on the question's wording.
+Decision:   The expected answer is read live (the Stage 1 record on PKU3, the charge gate). Where a loop closing would change what the right answer is, the scenario is not graded and says so, instead of failing Genie for a stale rule.
+Decision:   Not reached or no answer block is ERROR, kept apart from FAIL, alerted, and opens no loop.
+Proof:      npm run test:builder-harness (local Postgres). The first run on production is owed until both parts are live.

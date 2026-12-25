@@ -146,6 +146,7 @@ import * as heldPayWatch from './heldPayWatch';
 import * as proofWatch from './proofWatch';
 import * as loopClosure from './loopClosure';
 import * as safetyBarShadow from './safetyBarShadow';
+import * as builderHarness from './builderHarness';
 import * as p1NudgeFlow from './p1NudgeFlow';
 import * as p1Failure from './p1Failure';
 import * as codexAlerting from './codexAlerting';
@@ -4623,6 +4624,7 @@ async function boot(): Promise<void> {
     loopConvergence.startSweeping();
     loopClosure.startSweeping();
     safetyBarShadow.startSweeping();
+    builderHarness.startSweeping();
     p1NudgeFlow.startSweeping();
     closedEvidence.startSweeping();
     patternTrust.startSweeping();
