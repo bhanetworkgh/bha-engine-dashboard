@@ -50,6 +50,13 @@ const good = () => ({
   assert.match(bad((b) => { b.autonomy_level = 'L1'; }).missing.join(), /cannot raise it/);
   ok('LIVE or HYPOTHETICAL, an alternate with why not, an owner, a read time, and no level but L0');
 
+  assert.equal(bad((b) => { b.sop_gates[0].status = 'pending'; }).ok, true);
+  const { stampRead } = at('mcp/index.js');
+  assert.ok(Date.parse(stampRead(true, { ok: true }).read_at));
+  assert.equal(stampRead(true, { read_at: 'x' }).read_at, 'x');
+  assert.deepEqual([stampRead(false, { ok: true }), stampRead(true, [1])], [{ ok: true }, [1]]);
+  ok('an SOP the build has yet to meet is pending, and every read says when it was read');
+
   const g = { in_scope: true, created_at: '2026-12-28T10:00:00Z', surface: 'genie_slack', text: 'x', scope_why: ['Genie production code'] };
   assert.equal(d.needsDebrief(g), false);
   for (const t of ['Stage 1 sensor check', 'safety rule', 'the charge gate', 'charge path', 'front door form', 'PY34 variable', 'Pilot 1 rack']) assert.equal(d.needsDebrief({ ...g, text: t }), true, t);

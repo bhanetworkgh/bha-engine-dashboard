@@ -46,7 +46,7 @@ export interface Debrief {
   external_sources_used: Source[];
   options: Array<{ option: string; summary: string; reason: string }>;
   reuse_check: string;
-  sop_gates: Array<{ sop: string; status: 'satisfied' | 'violated' | 'missing' | 'not_applicable'; note: string }>;
+  sop_gates: Array<{ sop: string; status: 'satisfied' | 'pending' | 'violated' | 'missing' | 'not_applicable'; note: string }>;
   plan: Array<{ step: string; role: string; window: string }>;
   automation_plan: Array<{ node: string; status: 'LIVE' | 'HYPOTHETICAL'; detail: string }>;
   proof_path: { evidence: string; proof_type: 'test_forced' | 'live_natural'; run_time: string; pass: string; fail: string };
@@ -105,7 +105,7 @@ export function checkDebrief(input: unknown): { ok: true; debrief: Debrief } | {
     external_sources_used: list(d, 'external_sources_used', 0, source),
     options: list(d, 'options', 2, (r, p) => ({ option: need(r, 'option', p, 80), summary: need(r, 'summary', p), reason: need(r, 'reason', p) })),
     reuse_check: need(d, 'reuse_check', 'debrief'),
-    sop_gates: list(d, 'sop_gates', 1, (r, p) => ({ sop: need(r, 'sop', p, 200), status: oneOf(r, 'status', p, ['satisfied', 'violated', 'missing', 'not_applicable'] as const), note: s(r.note) })),
+    sop_gates: list(d, 'sop_gates', 1, (r, p) => ({ sop: need(r, 'sop', p, 200), status: oneOf(r, 'status', p, ['satisfied', 'pending', 'violated', 'missing', 'not_applicable'] as const), note: s(r.note) })),
     plan: list(d, 'plan', 1, (r, p) => ({ step: need(r, 'step', p), role: need(r, 'role', p, 120), window: need(r, 'window', p, 120) })),
     automation_plan: list(d, 'automation_plan', 1, (r, p) => ({ node: need(r, 'node', p, 300), status: oneOf(r, 'status', p, ['LIVE', 'HYPOTHETICAL'] as const), detail: need(r, 'detail', p) })),
     proof_path: { evidence: need(proof, 'evidence', 'proof_path'), proof_type: oneOf(proof, 'proof_type', 'proof_path', ['test_forced', 'live_natural'] as const), run_time: need(proof, 'run_time', 'proof_path', 300), pass: need(proof, 'pass', 'proof_path'), fail: need(proof, 'fail', 'proof_path') },

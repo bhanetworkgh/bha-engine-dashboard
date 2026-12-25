@@ -315,7 +315,7 @@ const text = { type: 'string' };
 export const writeBuildDebrief: ToolDefinition = {
   name: 'write_build_debrief',
   description:
-    'Store the debrief of a build on its start_build gate, and the same text as an evidence record (EV-), linked by proposal_ref. Required on every P1 build (Stage 1, safety, charge path, front door, PY34): without it the gate cannot be answered or marked production. Write it after start_build and before the work. Name only sources you read, with the time you read them; an empty list says there were none. Mark each automation node LIVE only when a record shows it running, else HYPOTHETICAL. Every caveat and open question has an owner. An incomplete debrief stores nothing and is refused with every missing field named. A changed debrief replaces the old one as a new version. The builder answers later with record_build_outcome (used, reason, usefulness_rating): never fill that answer in for them. dry_run checks and writes nothing.',
+    'Store the debrief of a build on its start_build gate, and the same text as an evidence record (EV-), linked by proposal_ref. Required on every P1 build (Stage 1, safety, charge path, front door, PY34): without it the gate cannot be answered or marked production. Write it after start_build and before the work. Name only sources you read, with the time you read them (read_at on the answer); an empty list says there were none. Mark each automation node LIVE only when a record shows it running, else HYPOTHETICAL. Every caveat and open question has an owner. An incomplete debrief stores nothing and is refused with every missing field named. A changed debrief replaces the old one as a new version. The builder answers later with record_build_outcome (used, reason, usefulness_rating): never fill that answer in for them. dry_run checks and writes nothing.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -330,7 +330,7 @@ export const writeBuildDebrief: ToolDefinition = {
           external_sources_used: items({ id: text, read_at: text, used_for: text }, 'Web, vendor docs, digests. [] when none was read.'),
           options: items({ option: text, summary: text, reason: text }, 'At least two, e.g. A, B and park, each with why it was or was not picked.'),
           reuse_check: { type: 'string', description: 'What the reuse check found and what was done with it.' },
-          sop_gates: items({ sop: text, status: { type: 'string', enum: ['satisfied', 'violated', 'missing', 'not_applicable'] }, note: text }, 'Each SOP that applies.'),
+          sop_gates: items({ sop: text, status: { type: 'string', enum: ['satisfied', 'pending', 'violated', 'missing', 'not_applicable'] }, note: text }, 'Each SOP that applies. pending: this build will meet it once it is live, and the note says what is left. missing: no SOP is on record for it.'),
           plan: items({ step: text, role: text, window: text }, 'Steps, each with its role and time window.'),
           automation_plan: items({ node: text, status: { type: 'string', enum: ['LIVE', 'HYPOTHETICAL'] }, detail: text }, 'Every automation node.'),
           proof_path: { type: 'object', properties: { evidence: text, proof_type: { type: 'string', enum: ['test_forced', 'live_natural'] }, run_time: text, pass: text, fail: text }, required: ['evidence', 'proof_type', 'run_time', 'pass', 'fail'] },
