@@ -70,6 +70,8 @@ jobs:
       # 24 Dec 2026 (ERC2): scanned proof is read, and checked against the parts list.
       - run: npm run test:document-check
       - run: npm run test:self-improvement-feedback
+      # 25 Dec 2026 (MPMD): a status change is written with who made it.
+      - run: npm run test:change-record
       - run: npm run test:p1-failure
       - run: npm run test:genie-builder-v15
       # 20 Dec 2026 (7YOS): Self-Improvement Twin v1, T1 to T5, no network and no live n8n.

@@ -18841,6 +18841,15 @@ Fix:        A record the answer rules out in words is not one it rests on (ruled
 Decision:   The expected answers did not change. LOOP-1798204260905-JE51, opened on the false fail, is the grader's fault and is closed as that. LOOP-1798204391989-KU71 stays open: nothing in Genie's own code holds the front door's field list.
 Proof:      npm run test:builder-harness. A second production run is owed after deploy.
 
+## 2026-12-25 — A status change says who made it (LOOP-1791317275796-MPMD, Destiny)
+
+Intent:     Jason, 25 Dec (C0ASMPYQLG3 1798208328.773469): the close of MPMD has to be accurate.
+Files:      server/src/store.ts, server/test/change-record.test.cjs, .github/workflows/ci.yml, CLAUDE.md.
+Problem:    The change record read no actor, run or door on any status change since 25 Nov: 0 of 1,059 on loops, 0 of 217 on Codex. store.db() handed back the bare pool, and only pg.query carries who is asking. The version history, which is written through pg.query, had them all along.
+Fix:        store.db() falls back to pg.query. A caller's own transaction is used as before. The test is now in CI, where it was not.
+Decision:   Rows already written stay as they are. The version history holds who made those changes; nothing is filled in after the fact.
+Proof:      npm run test:change-record, which fails on the old code. A real status change read back with its actor is owed after deploy.
+
 ## 2026-12-25 — A card decided on Destiny's yes in chat, so nobody has to open it (LOOP-1797623981983-3H8B, Destiny)
 
 Intent:     Destiny, 17:18 UTC, after typing an approval and then meeting a second pop-up on GAP-1798200728668-1Z16: "I'm not going to touch them anymore ever again." Destiny then chose one yes per card, in chat with Claude; the option of Claude deciding routine cards alone was not chosen.

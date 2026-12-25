@@ -3,6 +3,8 @@
  * the change context, and that every part of the union yields the same columns. The SQL itself was
  * run against the live database before it shipped; the trigger and defaults against a local one.
  */
+// Nothing connects: the pool is stubbed below. pg.ts only refuses to start without an address.
+process.env.DATABASE_URL ||= 'postgres://nobody@127.0.0.1:1/none_test';
 const assert = require('node:assert/strict');
 const cr = require('../../server-dist/server/src/changeRecord.js');
 const cc = require('../../server-dist/server/src/changeContext.js');
@@ -37,4 +39,20 @@ for (const k of Object.keys(cr.EVENT_KINDS)) assert.ok(sql.includes(`e.kind = '$
 assert.ok(/a\.status = 'approved' THEN a\.decided_by/.test(sql), 'a denied card names no approver');
 ok('the union reads every status-ledger kind, incidents both ways and approval cards');
 
-console.log(`change record: ${passed} checks passed`);
+// The status ledger is written through store.db(); on a bare pool the write carries nobody (25 Dec 2026).
+(async () => {
+  const { Pool } = require('pg');
+  const store = require('../../server-dist/server/src/store.js');
+  const sent = [];
+  const answer = async (text, values) => (sent.push({ text, values }), { rows: [], rowCount: 0 });
+  Pool.prototype.connect = async () => ({ query: answer, release() {} });
+  Pool.prototype.query = answer;
+  const insert = 'INSERT INTO events (kind) VALUES ($1)';
+  await cc.run({ actor: 'U0AEW3TBYH1', run_id: 'mcp-1', via: 'mcp:update_record', handler: 'genie' }, () => store.db().query(insert, ['loops']));
+  assert.deepEqual(sent.map((q) => q.text.split(' ')[0]), ['BEGIN', 'SELECT', 'INSERT', 'COMMIT']);
+  assert.deepEqual(sent[1].values, ['U0AEW3TBYH1', 'mcp-1', 'mcp:update_record', 'genie']);
+  const tx = { query: answer };
+  assert.equal(store.db(tx), tx, "a caller's own transaction is used as it is");
+  ok('a status-ledger write from the store carries who made it');
+  console.log(`change record: ${passed} checks passed`);
+})().catch((e) => { console.error(e); process.exit(1); });
