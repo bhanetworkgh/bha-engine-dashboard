@@ -38,7 +38,7 @@ import * as codex_ from './codex';
 import * as loops_ from './loops';
 import { infraGate } from './infraGate';
 import * as mirror from './mirror';
-import { getPool, withTransaction, type Queryable } from './pg';
+import { query as contextQuery, withTransaction, type Queryable } from './pg';
 import * as events from './events';
 import * as sameDay from './sameDay';
 import type {
@@ -250,8 +250,13 @@ function lastWeeks(n: number): string[] {
 /* ----------------------------------------------------------------- boot */
 
 /** The pool, or one client inside a caller's transaction. */
-function db(on?: Queryable): Queryable {
-  return on ?? getPool();
+/**
+ * The connection a write uses: the caller's transaction, or `pg.query`. Never the bare pool: only
+ * `pg.query` carries who made the change, and until 25 Dec 2026 this returned the pool, so every row
+ * of the status ledger was written with no actor, run or door.
+ */
+export function db(on?: Queryable): Queryable {
+  return on ?? { query: contextQuery };
 }
 
 /**
