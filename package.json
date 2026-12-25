@@ -236,6 +236,7 @@
     "test:nudge-repeat": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudge-repeat.test.cjs",
     "test:nudges": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudges.test.cjs",
     "test:dashboard-close": "node server/test/dashboard-close.test.cjs",
+    "test:sensor-trust": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/sensor-trust.test.cjs",
     "test:reading-offsets": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/reading-offsets.test.cjs",
     "test:nudge-retry": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/nudge-retry.test.cjs",
     "test:milestone-dates": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/milestone-dates.test.cjs",

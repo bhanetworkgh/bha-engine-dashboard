@@ -18858,3 +18858,12 @@ Problem:    A Genie card could only be decided by a press in Slack, and an appro
 Fix:        decide_card takes the card, the decision, Destiny's own words and where they were said, and the reasons. An APR- card goes through approvals.decide; a GAP- card goes to Genie, which takes the button's path, so the why, the build gate, Jason-only cards and the run-once rule all still hold. dry_run says what is missing and changes nothing.
 Decision:   Refused on every agent token, so no agent can approve its own request. The reason on record opens with Destiny's words and says Claude wrote the rest; one card_decided_on_word event per card, which cannot be posted from outside. When Genie is not heard back from, the request's row decides what is reported, and it is never sent twice.
 Proof:      npm run test:decide-card-db (9 checks) and test:genie-approval-contract-db (17) on a local database. Live proof owed after deploy: 1Z16.
+
+## 2026-12-25 — The twin says when a reading may not be believed, and what it cannot see (A1, A4; Destiny)
+
+Intent:     Jason, 25 Dec (C0ASMPYQLG3 1798234757.000479): A1 judge sensor trust, A4 name the blind spots, before the 28 Dec Stage 1 start.
+Files:      server/src/sensorTrust.ts (new), server/src/monitoringTwin.ts, server/src/mcp/tools.ts, src/data/types.ts, src/screens/MonitoringTwin.tsx, server/test/sensor-trust.test.cjs, package.json, .github/workflows/ci.yml.
+Problem:    rack1_ph has been on hold since 22 Dec and the twin still said "ok" and passed its range check. The DHT11 air sensors said "ok" with about 2 °C of error.
+Fix:        Each device carries trust (HELD or LOW_CONFIDENCE, with the reason). A held sensor's readings say held and its checks have no verdict. Each farm lists blind_spots. Stored readings, incidents and reportable_devices are unchanged.
+Decision:   DHT11 is marked by model, not corrected: no measured offset is on record. Soil band for rack1_soil set the same day as a threshold record (TH-21dde23e-rack1_soil-soil_moisture-v1), no code.
+Proof:      npm run test:sensor-trust (4), reading-offsets, vfarm-evidence, twin-envelope, first-flower, monitoring-recurrence, typecheck and build. A live read after deploy is owed.

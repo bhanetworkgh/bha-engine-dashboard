@@ -4265,7 +4265,8 @@ export interface MonitoringCheck {
   min: number | null;
   max: number | null;
   unit: string | null;
-  ok: boolean;
+  /** null when the sensor is held: neither pass nor fail. */
+  ok: boolean | null;
 }
 export interface MonitoringIncident {
   incident_id: string;
@@ -4305,8 +4306,12 @@ export interface MonitoringDevice {
   age_s: number | null;
   checks: MonitoringCheck[];
   evaluated_at: string | null;
+  /** HELD or LOW_CONFIDENCE, with the reason; null when nothing casts doubt. Optional: an older server does not send it. */
+  trust?: { status: 'HELD' | 'LOW_CONFIDENCE'; reason: string; sources: string[] } | null;
 }
 export interface MonitoringFarm {
+  /** What this read cannot see. Optional: an older server does not send it. */
+  blind_spots?: Array<{ what: string; status: 'BLIND'; why: string }>;
   farm_id: string;
   name: string;
   synthetic: boolean;

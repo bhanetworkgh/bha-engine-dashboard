@@ -143,6 +143,8 @@ jobs:
       - run: npm run test:nudge-retry
       - run: npm run test:healing-lanes
       - run: npm run test:reading-offsets
+      # 25 Dec 2026 (A1, A4): a held sensor is never "ok", and blind spots are named. Pure.
+      - run: npm run test:sensor-trust
       # 11 Dec 2026 (OERU): the dashboard page's own close needs why, evidence and assumptions. Pure.
       - run: npm run test:dashboard-close
       # 3 Dec 2026 (D5, 9YQU): vFarm Assist farm status, who is mapped and what is said. Pure.
