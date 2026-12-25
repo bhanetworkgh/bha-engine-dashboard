@@ -18795,6 +18795,16 @@ Fix:        One rule in stage1Run.ts, read by the board, the date engine and the
 Decision:   Nothing else moves: the four checks and the 28 days are the same, TU4O v1 stays the anchor, and a Stage 2 record still names its own Stage 1 record.
 Proof:      npm run test:income-board-v2, test:milestone-dates, test:media-p1-claims, test:media-farm-state, test:media-claims. Production read-back owed after deploy.
 
+## 2026-12-25 — P1 build debriefs stored and read (Destiny)
+
+Intent:     Jason (C0ASMPYQLG3 1798160434.086219, 25 Dec): run Genie Builder's debrief on P1 work, one JSON on the build gate plus an evidence record linked by proposal_ref, with build_platform_choice and its alternates, read by the Self-Improvement Twin.
+Files:      server/src/debrief.ts (new), buildGate.ts, genieControl.ts, index.ts, timers.ts, mcp/genieBuilderTools.ts, mcp/index.ts, server/test/debrief.test.cjs (new), ci.yml, CLAUDE.md.
+Problem:    The gate's debrief held a recommendation, a route and outside sources. Nothing held the options, SOPs, proof path, platform choice or owners, and nothing read debriefs back.
+Fix:        The full debrief is checked part by part and stored inside the same debrief object, so no migration. P1 gates from 26 Dec cannot be answered without it. The builder's answer is added by record_build_outcome.
+Decision:   Enforced at the answer and at production, not at the choice, like the route rule before it. A gate Genie opens for one approved call is exempt: it is not a build.
+Decision:   The Twin opens lane backlog tasks, not loops: a loop here would need a P1 milestone and an owner nobody has named.
+Proof:      npm run test:debrief (local Postgres 16, 12 checks). A real gate, BG-1798200509565-ID0Q, is owed its debrief after deploy.
+
 ## 2026-12-25 — A check that thinks past its allowance is asked again without thinking (Destiny)
 
 Intent:     Engine incidents INC-BAYS.AGENT-366 and -368: agent writes let through unchecked.

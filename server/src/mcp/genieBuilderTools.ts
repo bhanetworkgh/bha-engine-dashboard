@@ -11,7 +11,9 @@ import * as buildGate from '../buildGate';
 import * as builderTrail from '../builderTrail';
 import { ADMIN_IDS } from '../writeGuards';
 import type { ToolDefinition } from './tools';
-import { auditClose, auditOpen } from './writeTools';
+import { auditClose, auditOpen, WRITE_TOOLS } from './writeTools';
+import * as debrief from '../debrief';
+import { EvidenceError } from '../evidence';
 import { FeedError } from '../systemFeeds';
 
 export const readGenieBuilder: ToolDefinition = {
@@ -174,11 +176,12 @@ async function gateCall(tool: string, args: Record<string, unknown>, deps: { acc
     await auditClose(audit, { outcome: dry ? 'dry_run' : refused ? 'refused' : 'created', detail: String(r.message ?? r.next ?? r.status ?? '').slice(0, 500), natural_id: (r.gate_id as string | null) ?? null, after: r, guard_result: refused ? { reason: r.reason } : null });
     return { ...r, audit_id: audit };
   } catch (e) {
-    const status = e instanceof buildGate.GateError ? e.status : 500;
-    const reason = e instanceof buildGate.GateError ? e.reason : 'error';
+    const known = e instanceof buildGate.GateError || e instanceof debrief.DebriefError || e instanceof EvidenceError;
+    const status = e instanceof buildGate.GateError ? e.status : known ? 422 : 500;
+    const reason = known ? (e as { reason: string }).reason : 'error';
     const message = e instanceof Error ? e.message : String(e);
     await auditClose(audit, { outcome: status < 500 ? 'refused' : 'failed', detail: message, guard_result: { reason } });
-    return { ok: false, reason, message: `${message} Nothing was written.`, ...(status >= 500 ? { raise: true } : {}), audit_id: audit };
+    return { ok: false, reason, message: `${message} Nothing was written.`, ...(e instanceof debrief.DebriefError && e.missing.length ? { missing: e.missing } : {}), ...(status >= 500 ? { raise: true } : {}), audit_id: audit };
   }
 }
 
@@ -306,4 +309,69 @@ export const rerunBuilderTrail: ToolDefinition = {
 };
 
 export const GENIE_BUILDER_READ_TOOLS: ToolDefinition[] = [readGenieBuilder];
-export const GENIE_BUILDER_WRITE_TOOLS: ToolDefinition[] = [recordGenieBuild, startBuild, chooseBuildPath, recordBuildOutcome, rerunBuilderTrail];
+const items = (properties: Record<string, unknown>, description: string) => ({ type: 'array', description, items: { type: 'object', properties, required: Object.keys(properties).filter((k) => k !== 'note') } });
+const text = { type: 'string' };
+
+export const writeBuildDebrief: ToolDefinition = {
+  name: 'write_build_debrief',
+  description:
+    'Store the debrief of a build on its start_build gate, and the same text as an evidence record (EV-), linked by proposal_ref. Required on every P1 build (Stage 1, safety, charge path, front door, PY34): without it the gate cannot be answered or marked production. Write it after start_build and before the work. Name only sources you read, with the time you read them; an empty list says there were none. Mark each automation node LIVE only when a record shows it running, else HYPOTHETICAL. Every caveat and open question has an owner. An incomplete debrief stores nothing and is refused with every missing field named. A changed debrief replaces the old one as a new version. The builder answers later with record_build_outcome (used, reason, usefulness_rating): never fill that answer in for them. dry_run checks and writes nothing.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      gate_id: { type: 'string', description: 'BG-... from start_build.' },
+      requester_user_id: { type: 'string', description: 'Slack id of the person whose build it is.' },
+      proposal_ref: { type: 'string', description: 'Only when the gate has none: "<proposal id>:<loop id>", e.g. GENIE-DEBRIEF-001:LOOP-1796999749131-8KZ0.' },
+      debrief: {
+        type: 'object',
+        properties: {
+          request: { type: 'object', properties: { asker: text, lane: text, thread: text }, required: ['asker', 'lane', 'thread'] },
+          internal_sources_used: items({ id: text, read_at: text, used_for: text }, 'Codex, SOPs, loops, EVs and dashboard reads. At least one.'),
+          external_sources_used: items({ id: text, read_at: text, used_for: text }, 'Web, vendor docs, digests. [] when none was read.'),
+          options: items({ option: text, summary: text, reason: text }, 'At least two, e.g. A, B and park, each with why it was or was not picked.'),
+          reuse_check: { type: 'string', description: 'What the reuse check found and what was done with it.' },
+          sop_gates: items({ sop: text, status: { type: 'string', enum: ['satisfied', 'violated', 'missing', 'not_applicable'] }, note: text }, 'Each SOP that applies.'),
+          plan: items({ step: text, role: text, window: text }, 'Steps, each with its role and time window.'),
+          automation_plan: items({ node: text, status: { type: 'string', enum: ['LIVE', 'HYPOTHETICAL'] }, detail: text }, 'Every automation node.'),
+          proof_path: { type: 'object', properties: { evidence: text, proof_type: { type: 'string', enum: ['test_forced', 'live_natural'] }, run_time: text, pass: text, fail: text }, required: ['evidence', 'proof_type', 'run_time', 'pass', 'fail'] },
+          build_platform_choice: { type: 'object', properties: { chosen: { type: 'string', enum: [...debrief.RULE.platforms] }, why: text, alternates: items({ platform: text, why_not: text }, 'At least one.'), gates_applied: { type: 'array', items: text }, reversibility: text }, required: ['chosen', 'why', 'alternates', 'gates_applied', 'reversibility'] },
+          caveats: items({ text, owner: text }, '[] when none.'),
+          open_questions: items({ text, owner: text }, '[] when none.'),
+          autonomy_level: { type: 'string', description: 'Left out, the current level (L0) is written. A debrief cannot raise it.' },
+          recommendation: { type: 'object', properties: { verdict: { type: 'string', enum: ['APPROVE', 'REJECT', 'DEFER'] }, because: text }, required: ['verdict', 'because'] },
+        },
+        required: ['request', 'internal_sources_used', 'external_sources_used', 'options', 'reuse_check', 'sop_gates', 'plan', 'automation_plan', 'proof_path', 'build_platform_choice', 'caveats', 'open_questions', 'recommendation'],
+      },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['gate_id', 'requester_user_id', 'debrief'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Store a build debrief' },
+  handler: async (args, deps) => {
+    const by = sv(args.requester_user_id, 40);
+    const dry = args.dry_run === true;
+    return gateCall('write_build_debrief', args, deps, by || null, dry, () => debrief.write({ gate_id: sv(args.gate_id, 40), debrief: args.debrief, by, proposal_ref: sv(args.proposal_ref, 80) || null, via: 'mcp:write_build_debrief', dry_run: dry }, buildGate.proposalTags));
+  },
+};
+
+/** The Self-Improvement Twin's task goes in through create_record, so it is guarded and audited like any other. */
+export const openImprovementTask: debrief.OpenTask = async (fields) => {
+  const create = WRITE_TOOLS.find((t) => t.name === 'create_record')!;
+  const r = (await create.handler({ kind: 'lane_backlog', fields, requester_user_id: 'U0AEW3TBYH1', confirmed_new: true }, { access: 'write' } as never)) as { ok?: boolean; natural_id?: string | null; message?: string };
+  const id = r.natural_id ?? null;
+  return { ok: r.ok === true && Boolean(id), id, message: String(r.message ?? '') };
+};
+
+export const scanBuildDebriefs: ToolDefinition = {
+  name: 'scan_build_debriefs',
+  description: 'The Self-Improvement Twin\'s read of build debriefs over the last 7 days: how many gates, which P1 builds have no debrief, and which faults repeated (3 times, or twice for one SOP gap). dry_run (the default) only says what it would open. With dry_run false it opens a SELF_IMPROVEMENT backlog task per repeated fault, at most 3 a week and never the same fault twice in 30 days; the engine does this itself each weekday from 08:00 UTC.',
+  inputSchema: { type: 'object', properties: { requester_user_id: { type: 'string' }, dry_run: { type: 'boolean' } }, additionalProperties: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Scan build debriefs' },
+  handler: async (args, deps) => {
+    const dry = args.dry_run !== false;
+    return gateCall('scan_build_debriefs', args, deps, sv(args.requester_user_id, 40) || null, dry, () => debrief.scan({ open: openImprovementTask, dry_run: dry }));
+  },
+};
+
+export const GENIE_BUILDER_WRITE_TOOLS: ToolDefinition[] = [recordGenieBuild, startBuild, chooseBuildPath, writeBuildDebrief, scanBuildDebriefs, recordBuildOutcome, rerunBuilderTrail];
