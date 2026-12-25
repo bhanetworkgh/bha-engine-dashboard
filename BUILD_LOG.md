@@ -18849,3 +18849,12 @@ Problem:    The change record read no actor, run or door on any status change si
 Fix:        store.db() falls back to pg.query. A caller's own transaction is used as before. The test is now in CI, where it was not.
 Decision:   Rows already written stay as they are. The version history holds who made those changes; nothing is filled in after the fact.
 Proof:      npm run test:change-record, which fails on the old code. A real status change read back with its actor is owed after deploy.
+
+## 2026-12-25 — A card decided on Destiny's yes in chat, so nobody has to open it (LOOP-1797623981983-3H8B, Destiny)
+
+Intent:     Destiny, 17:18 UTC, after typing an approval and then meeting a second pop-up on GAP-1798200728668-1Z16: "I'm not going to touch them anymore ever again." Destiny then chose one yes per card, in chat with Claude; the option of Claude deciding routine cards alone was not chosen.
+Files:      server/src/mcp/approvalTools.ts (decide_card), server/src/genieSlack.ts, server/src/genieApprovals.ts (dry_run), server/src/engineEvents.ts, server/test/decide-card-db.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md. Genie's half is POST /api/genie/decide-approval in the genie repo.
+Problem:    A Genie card could only be decided by a press in Slack, and an approval off North Star's top lanes asks for labelled reasons, a revenue path and an asset plan in further pop-ups.
+Fix:        decide_card takes the card, the decision, Destiny's own words and where they were said, and the reasons. An APR- card goes through approvals.decide; a GAP- card goes to Genie, which takes the button's path, so the why, the build gate, Jason-only cards and the run-once rule all still hold. dry_run says what is missing and changes nothing.
+Decision:   Refused on every agent token, so no agent can approve its own request. The reason on record opens with Destiny's words and says Claude wrote the rest; one card_decided_on_word event per card, which cannot be posted from outside. When Genie is not heard back from, the request's row decides what is reported, and it is never sent twice.
+Proof:      npm run test:decide-card-db (9 checks) and test:genie-approval-contract-db (17) on a local database. Live proof owed after deploy: 1Z16.

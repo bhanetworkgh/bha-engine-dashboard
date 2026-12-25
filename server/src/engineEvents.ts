@@ -51,6 +51,7 @@ export const IN_PROCESS_ONLY: Readonly<Record<string, string>> = Object.freeze({
   VFARM_SUBSCRIBER_UPGRADED: 'it changes what a paying farm is on, so it is written only by the dashboard\'s own subscriber code',
   code_check_marked_reviewed: "it stops a log's code check reminders, so it is written only by the dashboard when Destiny or Jason marks the card reviewed",
   typed_approval_recorded: "it says Destiny or Jason typed a decision on a request (typedApproval.ts, 3H8B), so it is written only by the dashboard's own read of the thread",
+  card_decided_on_word: "it says Destiny decided a card in chat (decide_card, 25 Dec 2026), so it is written only when decide_card has decided one",
   loop_close_proposed: "a yes to it closes a loop (loopClosure.ts, JQBA), so it is written only by the dashboard's own check",
   p1_safety_bar_checked: "it says a loop's closure was read against the P1 safety bar, so it is written only by the dashboard's own check (safetyBarShadow.ts)",
   document_claims_checked: "an agent's close is refused while the newest one on the loop is not a pass (documentCheck.ts, mediaCheck.ts, ERC2), so it is written only by check_document_evidence and check_media_evidence inside the dashboard",

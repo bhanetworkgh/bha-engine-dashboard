@@ -1469,6 +1469,13 @@ Jason's approval in C0AFR4BH9UH `1797967748.754029`, spec BHARAG `03417d33`, LOO
   rejected and Full why lines (or `DENY GAP-...`) in the card's thread; it is checked, kept as one `typed_approval_recorded` or
   `_refused` event and answered there. The file never calls `genieApprovals.decide`: **only the card decides**. Making the typed
   message decide is Destiny's call, after it has run cleanly.
+- **A card can be decided on Destiny's word in chat** (25 Dec 2026, Destiny, 3H8B): `decide_card` (`mcp/approvalTools.ts`, write
+  connection, refused on every agent token). Destiny chose **one yes per card**: Claude says what the card does, gets a yes or no,
+  writes the reasons and decides that one card, `said` and `said_in` kept on the audit line and one `card_decided_on_word` event.
+  The reason on record opens with Destiny's words and says Claude wrote the rest. Every rule still holds, because the card's own
+  functions decide: `approvals.decide` for APR-, and for GAP- Genie's `POST /api/genie/decide-approval`, the button's own path.
+  Always `dry_run` first. `decided: null` means Genie was not heard back from: read the row, never send it again blind.
+  `npm run test:decide-card-db`.
 - **The one consent request** (23 Dec 2026, Jason in C0AFR4BH9UH 1798061920.754429, SOP 3255c0a9): `server/src/pilotConsentRequest.ts`,
   `pilot_stream` action `request_consent` (a preview unless `source` is `POST CARD <buyer_intake_id>`), migration 261. The one email a P1 buyer may get before their yes. The
   gate reads `card_type: CONSENT_REQUEST` from the approval card, never from the sender, and lifts the yes for that card only: the

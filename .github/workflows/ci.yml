@@ -281,6 +281,12 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1p2-doctrine-db failed."; exit 1; }
           if grep -q 'part 2 skipped' p1p2-doctrine-db.log; then echo "::error::test:p1p2-doctrine-db skipped its database half."; exit 1; fi
           grep -q 'is withdrawn by the engine' p1p2-doctrine-db.log || { echo "::error::test:p1p2-doctrine-db did not reach its last checks."; exit 1; }
+      # One card decided on Destiny's word in chat (25 Dec 2026, decide_card).
+      - name: test:decide-card-db (database must run)
+        run: |
+          npm run test:decide-card-db 2>&1 | tee decide-card.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:decide-card-db failed."; exit 1; }
+          grep -q 'decide card checks passed' decide-card.log || { echo "::error::test:decide-card-db did not finish."; exit 1; }
       # The approval contract on a Genie request (22 Dec 2026, Jason in C0ASMPYQLG3 1797907688.206299).
       - name: test:genie-approval-contract-db (database must run)
         run: |
