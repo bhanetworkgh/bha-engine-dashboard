@@ -18815,6 +18815,14 @@ Decision:   Enforced at the answer and at production, not at the choice, like th
 Decision:   The Twin opens lane backlog tasks, not loops: a loop here would need a P1 milestone and an owner nobody has named.
 Proof:      npm run test:debrief (local Postgres 16, 12 checks). A real gate, BG-1798200509565-ID0Q, is owed its debrief after deploy.
 
+## 2026-12-25 — Every MCP read says when it was read (Destiny)
+
+Intent:     Let Genie finish a debrief on real reads.
+Files:      server/src/mcp/index.ts, debrief.ts, mcp/genieBuilderTools.ts, server/test/debrief.test.cjs, CLAUDE.md.
+Problem:    Genie's first real debrief (BG-1798200509565-ID0Q, audit 21323) was refused: read_genie_builder and find_records return no read time, and Genie would not make one up. It also had no honest word for an SOP the build meets only once it is live.
+Fix:        Every read-only tool's answer carries read_at unless it has its own. sop_gates takes `pending`, which never counts as a repeated fault.
+Proof:      npm run test:debrief. The same debrief, stored by Genie, is owed after deploy.
+
 ## 2026-12-25 — A check that thinks past its allowance is asked again without thinking (Destiny)
 
 Intent:     Engine incidents INC-BAYS.AGENT-366 and -368: agent writes let through unchecked.

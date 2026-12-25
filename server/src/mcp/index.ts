@@ -557,6 +557,15 @@ export function agentTokensConfigured(): string[] {
   return AGENT_KEYS.map((k) => `${k.agent} (${k.env}, ${k.access}, ${k.tools ? k.tools.size : 'all'} tools)`);
 }
 
+/**
+ * 25 Dec 2026: a build debrief names when each source was read, and most reads never said (Genie's first real debrief was
+ * refused on two of four). Every read's answer now carries read_at; one that has its own keeps it, a cached time included.
+ */
+export function stampRead(reads: boolean, value: unknown): unknown {
+  if (!reads || !value || typeof value !== 'object' || Array.isArray(value) || 'read_at' in value) return value;
+  return { read_at: new Date().toISOString(), ...value };
+}
+
 /** What a request resolved to: its access, and for an agent token, who and what. */
 interface Resolved {
   access: McpAccess;
@@ -790,7 +799,7 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
           const note = await copyNote(name).catch(() => null);
           if (note) value = { ...(value as Record<string, unknown>), copy_of: note };
         }
-        const text = JSON.stringify(value, null, 2);
+        const text = JSON.stringify(stampRead(tool.annotations?.readOnlyHint === true, value), null, 2);
         logCall(mcpAccess(deps.access), name, args, 'ok', Date.now() - t0, Buffer.byteLength(text));
         return result(req.id, { content: [{ type: 'text', text }], isError: false });
       } catch (e) {
