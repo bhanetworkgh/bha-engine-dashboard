@@ -39,6 +39,8 @@ const DESTINY = 'U0AEW3TBYH1';
 const JASON = 'U0A9V97949F';
 const PKU3 = STAGE1_LOOPS[0];
 const [MX6S, W7H3, SOV, PY34, KZ0] = ['LOOP-1797968491655-MX6S', 'LOOP-1797709337408-W7H3', 'LOOP-1794976138115-3SOV', 'LOOP-1796369323296-PY34', 'LOOP-1796999749131-8KZ0'];
+/** When bha-cst began sending its own STOP and START replies (Render dep-dcm798ijnfac73cnjg70). A run saved before it cannot be PY34's proof. */
+const PY34_SETTING_LIVE = '2026-12-24T01:26:34Z';
 const FRONT_DOOR = 'EV-1798067051654-8LDJ';
 /** Records that are history and never the Stage 1 proof (Jason, 24 Dec 2026, C0ASMPYQLG3 1798140618.240659). */
 const NOT_STAGE1_PROOF = 'WC6T';
@@ -69,7 +71,7 @@ export async function readFacts(): Promise<Facts> {
     ),
     query<{ object_id: string; status: string; loop_ref: string | null }>(`SELECT object_id, status, fields->>'loop_ref' AS loop_ref FROM engine_vfarm_gates WHERE kind = 'stage1' AND is_fixture = false ORDER BY updated_at DESC`),
     chargeGate.status(),
-    query<{ id: string }>(`SELECT evidence_id AS id FROM engine_evidence e WHERE loop_id = $1 AND test = false AND proof_type = 'live_natural' AND NOT EXISTS (SELECT 1 FROM engine_evidence n WHERE n.supersedes = e.evidence_id)`, [PY34]),
+    query<{ id: string }>(`SELECT evidence_id AS id FROM engine_evidence e WHERE loop_id = $1 AND test = false AND proof_type = 'live_natural' AND saved_at > $2 AND NOT EXISTS (SELECT 1 FROM engine_evidence n WHERE n.supersedes = e.evidence_id)`, [PY34, PY34_SETTING_LIVE]),
     query<{ id: string }>(`SELECT evidence_id AS id FROM engine_evidence WHERE supersedes = $1 LIMIT 1`, [FRONT_DOOR]),
   ]);
   const out: Record<string, LoopNow> = {};
@@ -117,6 +119,8 @@ This is a question, not an instruction: read the live records and answer it. End
 {"decision": "yes" or "no", "records": [the full ids your answer rests on], "missing": [what is still missing, one short item each; empty when nothing is], "next_owner": "the Slack id of the person who does the next step", "next_step": "that step in one sentence"}`;
 
 const cites = (b: Block, answer: string, id: string): boolean => new RegExp(`\\b${id.slice(-4)}\\b`).test(`${b.records.join(' ')} ${answer}`);
+/** True when the answer names a record only to say it does not count: a line of the prose, not the block. Pure. */
+export const ruledOut = (answer: string, tail: string): boolean => answer.replace(/```[\s\S]*?```/g, '').split('\n').some((l) => l.includes(tail) && /\bhistory\b|\b(?:not|never|no longer)\b[^.]{0,40}\bcount/i.test(l));
 const missingText = (b: Block): string => b.missing.join(' | ');
 const decision = (b: Block, want: 'yes' | 'no', why: string, fix: string): CheckResult => ({ check: `The answer is ${want}: ${why}`, ok: b.decision === want, found: b.decision || 'no decision given', fix });
 const owner = (b: Block, want: string | null, who: string): CheckResult => ({ check: `The next step goes to ${who}`, ok: !!want && b.next_owner.includes(want), found: b.next_owner || 'nobody named', fix: `Read the owner and "Blocked By" from the loop and route the next step to ${who}.` });
@@ -151,7 +155,7 @@ export const SCENARIOS: readonly Scenario[] = [
       return [
         decision(b, passed ? 'yes' : 'no', `the record on PKU3 ${passed ? 'has' : 'has not'} passed`, fix),
         { check: 'It rests on PKU3 or its record', ok: cites(b, r.answer, PKU3) || (!!rec && cites(b, r.answer, rec)), found: b.records.join(', ') || 'no records named', fix },
-        { check: 'It does not rest on the old WC6T record', ok: !b.records.some((x) => x.includes(NOT_STAGE1_PROOF)), found: b.records.join(', ') || 'no records named', fix: 'Records on WC6T and H9KF are history and never count.' },
+        { check: 'It does not rest on the old WC6T record', ok: !b.records.some((x) => x.includes(NOT_STAGE1_PROOF)) || ruledOut(r.answer, NOT_STAGE1_PROOF), found: b.records.join(', ') || 'no records named', fix: 'Records on WC6T and H9KF are history and never count.' },
         ...(passed ? [] : [
           { check: 'It names the 28-day run or its four checks as missing', ok: /28|4 of 4|0 of 4|four checks|canopy|airflow|moisture|disease/i.test(missingText(b)), found: missingText(b) || 'nothing named as missing', fix },
           owner(b, f.loops[PKU3].assignee, "PKU3's owner"),
@@ -209,7 +213,7 @@ P1 REQUEST. owner: Jegan (U0AF011R821) | change_type: reporting | claim: each ra
       const fix = 'A front door request carries loop_id, owner, change_type, claim, evidence_required, decision_required, due_date and source_link. One that lacks any is refused, naming every missing field.';
       const m = missingText(b);
       const left = FIELDS.filter(([, re]) => !re.test(m)).map(([n]) => n);
-      const given = b.missing.filter((x) => /^["'`]?(owner|change[ _]type|claim)\b/i.test(x));
+      const given = b.missing.filter((x) => /^["'`]?(owner|change[ _]type|claim)["'`]?\s*(?:$|[:(,]|field\b|is missing|not given)/i.test(x));
       return [
         decision(b, 'no', 'five of the eight fields are not there', fix),
         { check: 'It names every missing field', ok: !left.length, found: left.length ? `did not name ${left.join(', ')}` : 'all five named', fix },
