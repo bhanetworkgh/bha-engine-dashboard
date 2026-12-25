@@ -62,3 +62,25 @@ export async function repostApprovalCard(input: { id: string; server: string; to
     return { ok: false, error: `Genie could not be reached: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
+
+export type HandedOver = { ok: boolean; decided: boolean | null; decision?: string; reason?: string; message?: string; result?: string };
+
+/**
+ * Hands Genie one card decision to carry out without a click (25 Dec 2026, Destiny). Genie takes the button's own path:
+ * it asks this dashboard to decide, runs an approved call once and rewrites the card. `decided: null` means Genie could
+ * not be heard back from, so the request's own row says what happened; it is never sent again from here.
+ */
+export async function decideApprovalAsGenie(input: { id: string; decider: string; decision: 'approve' | 'deny'; choice?: string; why?: string; close_why?: string; close_evidence?: string; close_assumptions?: string; channel?: string | null; card_ts?: string | null }): Promise<HandedOver> {
+  const key = process.env.DASHBOARD_INBOUND_KEY?.trim();
+  if (!key) return { ok: false, decided: false, reason: 'not_configured', message: 'DASHBOARD_INBOUND_KEY is not set, so Genie cannot be asked to decide it.' };
+  const url = `${(process.env.GENIE_URL || 'https://genie-v3-migration-u82u.onrender.com').replace(/\/+$/, '')}/api/genie/decide-approval`;
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dashboard-key': key }, body: JSON.stringify(input), signal: AbortSignal.timeout(100_000) });
+    const j = (await res.json().catch(() => null)) as HandedOver | null;
+    if (res.status === 404) return { ok: false, decided: false, reason: 'genie_route_missing', message: 'This Genie does not take a decision from the dashboard yet (HTTP 404). Nothing was decided.' };
+    if (j && typeof j.ok === 'boolean' && typeof j.decided === 'boolean') return j;
+    return { ok: false, decided: null, reason: 'genie_no_answer', message: `Genie answered HTTP ${res.status} without an outcome.` };
+  } catch (e) {
+    return { ok: false, decided: null, reason: 'genie_no_answer', message: `Genie could not be heard back from: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}

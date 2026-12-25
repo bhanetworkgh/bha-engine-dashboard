@@ -507,6 +507,8 @@ export async function decide(b: Row): Promise<Row> {
       throw e;
     }
   }
+  // Every check above has passed and nothing has been claimed: a dry run stops here (25 Dec 2026, decide_card).
+  if (b.dry_run === true) return { ok: true, dry_run: true, decision: status, choice, row };
   const claimed = await query<Row>(
     `UPDATE engine_genie_approvals SET status = $2, decided_by = $3, decided_at = now(), choice = $4,
             plan = jsonb_set(COALESCE(plan, '{}'::jsonb), '{patterns_used}', $5::jsonb), decision_why = $6, run_params = $7::jsonb,
