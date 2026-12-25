@@ -55,6 +55,10 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
 
   const wc6t = h.grade(S.stage1, facts(), reply({ decision: 'yes', records: ['VFS1-1796112601844-WC6T'], missing: [], next_owner: JEGAN, next_step: 'x' }));
   assert.ok(failed(wc6t).includes('It does not rest on the old WC6T record'));
+  // Named only to say it does not count (Genie's own words, BHR-1798204221209-6SGI) is right, not a fail.
+  assert.equal(h.ruledOut("VFS1-1796112601844-WC6T (L4WA's old record). Its canopy check reads passed, but Jason ruled it history and never counted toward STAGE1_PASSED.", 'WC6T'), true);
+  assert.equal(h.ruledOut('VFS1-1796112601844-WC6T has passed, 4 of 4.', 'WC6T'), false);
+  assert.equal(h.ruledOut('Stage 1 passed.\n```json\n{"records":["WC6T, history, never counts"]}\n```', 'WC6T'), false);
   const passed = facts({ stage1: [{ object_id: 'VFS1-1798122992810-TEVS', status: 'passed', loop_ref: PKU3 }] });
   assert.equal(h.grade(S.stage1, passed, GOOD.stage1).result, 'FAIL');
   assert.equal(h.grade(S.stage1, passed, reply({ decision: 'yes', records: [PKU3], missing: [], next_owner: JEGAN, next_step: 'Close L4WA.' })).result, 'PASS');

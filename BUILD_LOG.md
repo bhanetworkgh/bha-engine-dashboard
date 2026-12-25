@@ -18831,3 +18831,12 @@ Problem:    "answer was not the JSON asked for (finish length): " with nothing a
 Fix:        The first try gets 4,000 tokens. If it still holds no verdict, or runs out of time, the same model is asked once more with thinking off (12 seconds). The reply check does the same. The log-close second look and the rewrite check get the 4,000 too.
 Decision:   Thinking stays on for the first try, because every verdict so far was given that way. Credit refusals and provider errors are not asked again. Two empty answers are still let through as unchecked and still raised.
 Proof:      npm run test:intent-miss against a local stand-in. Live proof owed after deploy.
+
+## 2026-12-25 — The daily harness: three grading faults found by its first production run (LOOP-1798200448193-2DRC, Destiny)
+
+Intent:     Read the first run on production, BHR-1798204221209-6SGI (13:10 UTC), against Genie's own answers.
+Files:      server/src/builderHarness.ts, server/test/builder-harness.test.cjs.
+Problem:    2 passed, 2 failed, 1 not graded. The Stage 1 fail was the grader's, not Genie's: Genie said no for the right reason and named WC6T only to say it is history and never counted. PY34 was not asked at all because EV-1797558433792-4THJ is a live_natural record on it, but that is Jason's 17 Dec run, inbound texts only, a week before our own replies went live. The front door fail is real: Genie did not name four of the missing fields and logged no friction event. One of its three checks was wrong, though: "Claim logged as a request record" is not asking for the claim again.
+Fix:        A record the answer rules out in words is not one it rests on (ruledOut). PY34 waits for a person's reading only on a record saved after the setting went live, 24 Dec 01:26 UTC. A given field counts as asked again only when the item is that field, not a sentence starting with the word.
+Decision:   The expected answers did not change. LOOP-1798204260905-JE51, opened on the false fail, is the grader's fault and is closed as that. LOOP-1798204391989-KU71 stays open: nothing in Genie's own code holds the front door's field list.
+Proof:      npm run test:builder-harness. A second production run is owed after deploy.
