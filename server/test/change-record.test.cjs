@@ -3,6 +3,8 @@
  * the change context, and that every part of the union yields the same columns. The SQL itself was
  * run against the live database before it shipped; the trigger and defaults against a local one.
  */
+// Nothing connects: the pool is stubbed below. pg.ts only refuses to start without an address.
+process.env.DATABASE_URL ||= 'postgres://nobody@127.0.0.1:1/none_test';
 const assert = require('node:assert/strict');
 const cr = require('../../server-dist/server/src/changeRecord.js');
 const cc = require('../../server-dist/server/src/changeContext.js');
