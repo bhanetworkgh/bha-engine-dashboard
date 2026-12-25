@@ -48,6 +48,7 @@
  */
 import * as engineEvents from './engineEvents';
 import * as readingOffsets from './readingOffsets';
+import * as sensorTrust from './sensorTrust';
 import { hostname } from 'node:os';
 import * as vfarmHistory from './vfarmHistory';
 import { query, withTransaction, type Queryable } from './pg';
@@ -1491,6 +1492,12 @@ export async function monitoringData(db: Queryable = { query }) {
             : 'The newest report names no ledger lane for this farm, so nothing it sent there is known to have landed.',
         };
       })(),
+      blind_spots: sensorTrust.blindSpots({
+        devices: devs.map((d) => ({ device_id: d.device_id, trust: d.state === 'LIVE' || d.state === 'STALE' ? sensorTrust.trustFor(f.farm_id, d.device_id, d.model) : null })),
+        ledger_reported: !!ledgerReports?.get(f.synthetic),
+        burn_in_state: identity.burn_in_state,
+        cad_revision: identity.cad_revision,
+      }),
       devices: devs.map((d) => ({
         device_id: d.device_id,
         ...(({ sources, ...id }) => ({ ...id, identity_sources: sources }))(identityOf(d.fields, f.fields)),
@@ -1498,13 +1505,14 @@ export async function monitoringData(db: Queryable = { query }) {
         device_type: d.device_type,
         model: d.model,
         name_shared_with: d.name_shared_with ?? [],
-        latest: d.latest,
+        trust: sensorTrust.trustFor(f.farm_id, d.device_id, d.model),
+        latest: sensorTrust.latestWithTrust(d.latest, sensorTrust.trustFor(f.farm_id, d.device_id, d.model)),
         last_reading_at: d.last_reading_at,
         last_seen_at: d.last_seen_at,
         state: d.state,
         since: d.since,
         age_s: d.age_s,
-        checks: d.checks ?? [],
+        checks: sensorTrust.checksWithTrust(d.checks ?? [], sensorTrust.trustFor(f.farm_id, d.device_id, d.model)),
         evaluated_at: d.evaluated_at,
       })),
       open_incidents: openInc,

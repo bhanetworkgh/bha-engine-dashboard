@@ -197,6 +197,18 @@ function FarmCard({ f }: { f: MonitoringFarm }) {
       {f.rover && 'runs_24h' in f.rover && f.rover.rover_devices.length > 0 && <RoverStrip r={f.rover} />}
       {f.rover && 'runs_24h' in f.rover && f.rover.passes?.value && f.rover.passes.value.length > 0 && <RoverPasses passes={f.rover.passes.value} note={f.rover.passes.note} />}
       {f.ledger_writes && <LedgerWrites w={f.ledger_writes} />}
+      {f.blind_spots && f.blind_spots.length > 0 && (
+        <Card className="pb-3">
+          <CardHeader title="What this view cannot see" />
+          <ul className="space-y-1 px-4 text-[12px] text-dim">
+            {f.blind_spots.map((b) => (
+              <li key={b.what}>
+                <Pill tone="degraded">blind</Pill> {b.what}: {b.why}.
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {f.feed_history && <FeedHistory h={f.feed_history} />}
       <Card className="pb-3">
         <CardHeader title="Devices" right={<span className="tabular text-[11.5px] text-faint">readings checked against the {c?.stage?.label ?? c?.stage?.stage ?? 'current'} stage</span>} />
@@ -227,6 +239,11 @@ function FarmCard({ f }: { f: MonitoringFarm }) {
                   <td className="td text-dim">{[d.device_type, d.model].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="td whitespace-nowrap">
                     <StatePill state={d.state} />
+                    {d.trust && (
+                      <span className="ml-1.5" title={d.trust.reason}>
+                        <Pill tone="degraded">{d.trust.status === 'HELD' ? 'held' : 'low confidence'}</Pill>
+                      </span>
+                    )}
                     {d.since && <span className="ml-1.5 text-[11px] text-faint">since {relativeTime(d.since) ?? '—'}</span>}
                   </td>
                   <td className="td tabular text-dim">{ago(d.age_s)}</td>
@@ -239,7 +256,7 @@ function FarmCard({ f }: { f: MonitoringFarm }) {
                     ) : (
                       <span className="flex flex-wrap gap-x-3 gap-y-0.5">
                         {d.checks.map((k) => (
-                          <span key={k.metric} className={k.ok ? 'text-dim' : 'text-failing'} title={`${k.min ?? '−∞'} to ${k.max ?? '∞'}${k.unit ? ` ${k.unit}` : ''}`}>
+                          <span key={k.metric} className={k.ok === null ? 'text-degraded' : k.ok ? 'text-dim' : 'text-failing'} title={`${k.min ?? '−∞'} to ${k.max ?? '∞'}${k.unit ? ` ${k.unit}` : ''}`}>
                             {k.metric} {k.value}
                             {k.unit ? ` ${k.unit}` : ''} <span className="text-faint">({k.min ?? '−∞'}–{k.max ?? '∞'})</span>
                           </span>
