@@ -36,6 +36,7 @@
  * not_useful down on what was recommended. Nothing here changes pay.
  */
 import { query, type Queryable } from './pg';
+import * as p1Debrief from './debrief';
 import * as reuseCheck from './reuseCheck';
 import * as trust from './patternTrust';
 import * as engineEvents from './engineEvents';
@@ -429,6 +430,8 @@ export interface Debrief {
   outside_sources: string[] | null;
   route: string | null;
   updated_at: string;
+  /** The P1 debrief and its evidence id (25 Dec 2026, debrief.ts). Kept whole through every rewrite of this object. */
+  structured?: unknown;
 }
 export function outsideSourcesOf(v: unknown): string[] | null {
   if (v === undefined || v === null) return null;
@@ -456,10 +459,11 @@ export function composeDebrief(prev: Partial<Debrief> | null | undefined, matche
     outside_sources: given ?? prev?.outside_sources ?? null,
     route: str(add.route, 600) || prev?.route || null,
     updated_at: new Date().toISOString(),
+    ...(prev?.structured ? { structured: prev.structured } : {}),
   };
 }
 /** What the debrief still lacks before an in-scope gate made after item 7 can be answered. Pure. */
-export function debriefBlockers(g: { in_scope?: unknown; created_at?: unknown; debrief?: unknown }): string[] {
+export function debriefBlockers(g: { in_scope?: unknown; created_at?: unknown; debrief?: unknown; [k: string]: unknown }): string[] {
   if (g.in_scope !== true) return [];
   const made = g.created_at instanceof Date ? g.created_at.toISOString() : str(g.created_at, 40);
   if (!made || made < RULE.debrief_effective) return [];
@@ -467,6 +471,7 @@ export function debriefBlockers(g: { in_scope?: unknown; created_at?: unknown; d
   const out: string[] = [];
   if (!d?.route) out.push('the debrief has no route: name the n8n workflow, tool or code path the build uses (route)');
   if (!d || !Array.isArray(d.outside_sources)) out.push('the debrief does not say which outside sources were read (outside_sources: a list, or [] when none was read)');
+  out.push(...p1Debrief.blockers(g));
   return out;
 }
 
@@ -637,7 +642,7 @@ export async function choose(b: { gate_id?: string; choice?: string; target?: st
   await event('build_gate_chosen', gate_id, by, { choice, target, exempt: v.exempt, in_scope: row.in_scope, aligned: ns.aligned ?? null, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, upside: exploration ? upside : null, revenue_path: revenue, asset_plan: assetPlan });
   const notes = [v.warning, whyMissing ? 'The WHY was asked for and not given (Genie\'s chat app has no box for it yet): recorded as missing.' : null].filter(Boolean).join(' ');
   const owed = debriefBlockers({ ...row, debrief });
-  return { ok: true, gate_id, accepted: true, choice, target, exempt: v.exempt, status, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, revenue_path: revenue, asset_plan: assetPlan, debrief, ...(notes ? { warning: notes } : {}), next: row.in_scope ? `In scope: record used or not used (record_build_outcome) before this build is marked done.${owed.length ? ` The debrief still needs: ${owed.join('; ')}. Pass route and outside_sources on record_build_outcome.` : ''}` : 'Record used or not used when the build is finished.' };
+  return { ok: true, gate_id, accepted: true, choice, target, exempt: v.exempt, status, why: parsed.why, why_missing: whyMissing, exploration: track.exploration, exploration_kind: track.kind, revenue_path: revenue, asset_plan: assetPlan, debrief, ...(notes ? { warning: notes } : {}), next: row.in_scope ? `In scope: record used or not used (record_build_outcome) before this build is marked done.${owed.length ? ` The debrief still needs: ${owed.join('; ')}. The P1 debrief goes in with write_build_debrief; route and outside_sources can go on record_build_outcome.` : ''}` : 'Record used or not used when the build is finished.' };
 }
 
 /** The three feedback fields an answer may carry, checked. Pure. */
@@ -670,7 +675,13 @@ export async function outcome(b: { gate_id?: string; used?: unknown; reason?: st
   const debrief = composeDebrief(row.debrief as Partial<Debrief> | null, matchesOf(row), { target: str(row.choice_target, 80) || null, route: b.route, outside_sources: b.outside_sources });
   const owed = debriefBlockers({ ...row, debrief });
   if (owed.length) throw new GateError(422, 'debrief_required', `${gate_id} is in Jason's mandatory scope, so its debrief comes before the answer: ${owed.join('; ')}.`);
+  // The builder's own answer on a stored debrief: adopted, why, and a rating (Jason, 25 Dec 2026).
+  const p1 = p1Debrief.structuredOf(row);
+  const adoption = p1 ? p1Debrief.adoptionOf({ used: b.used, reason, rating: fb.usefulness_rating, by }) : null;
+  if (typeof adoption === 'string') throw new GateError(422, 'adoption_required', `${gate_id} holds a P1 debrief, so the builder's answer needs ${adoption}.`);
   if (b.dry_run) return { ok: true, dry_run: true, gate_id, would: { outcome: out, reason: reason || null, not_used_category: fb.not_used_category, builder_decision: fb.builder_decision, usefulness_rating: fb.usefulness_rating, debrief } };
+  const answered = adoption ? await p1Debrief.recordAdoption(row, adoption, db) : null;
+  if (answered) debrief.structured = answered;
   await db.query(
     `UPDATE engine_build_gates SET outcome = $2, outcome_reason = $3, outcome_by = $4, outcome_at = now(), status = 'done',
             interaction_id = coalesce($5, interaction_id), debrief = $6::jsonb, not_used_category = $7, builder_decision = $8, usefulness_rating = $9,
@@ -699,7 +710,7 @@ export async function forInteraction(interaction_id: string | null, build_ref: s
  */
 export async function productionBlockers(h: { interaction_id?: string | null; build_ref?: string | null; plan_summary?: string | null; queued_at?: string | null; received_at?: string | null }, db: Queryable = { query } as Queryable): Promise<string[]> {
   const g = await forInteraction(h.interaction_id ?? null, h.build_ref ?? null, db);
-  if (g) return doneBlockers({ in_scope: g.in_scope === true, status: String(g.status), outcome: (g.outcome as string | null) ?? null, created_at: g.created_at, debrief: g.debrief } as { in_scope: boolean; status: string; outcome: string | null });
+  if (g) return doneBlockers({ in_scope: g.in_scope === true, status: String(g.status), outcome: (g.outcome as string | null) ?? null, created_at: g.created_at, debrief: g.debrief, surface: g.surface, source_ref: g.source_ref, text: g.text, scope_why: g.scope_why, build_ref: g.build_ref } as { in_scope: boolean; status: string; outcome: string | null });
   const at = Date.parse(String(h.queued_at ?? h.received_at ?? ''));
   if (Number.isNaN(at) || at < Date.parse(RULE.effective)) return [];
   const scope = inGenieBuilderScope({ text: h.plan_summary, build_ref: h.build_ref, income_board_ids: await incomeBoardIds(db) });

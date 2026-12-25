@@ -147,6 +147,8 @@ import * as proofWatch from './proofWatch';
 import * as loopClosure from './loopClosure';
 import * as safetyBarShadow from './safetyBarShadow';
 import * as p1NudgeFlow from './p1NudgeFlow';
+import * as debrief from './debrief';
+import { openImprovementTask } from './mcp/genieBuilderTools';
 import * as p1Failure from './p1Failure';
 import * as codexAlerting from './codexAlerting';
 import * as acceptanceCheckTools from './mcp/acceptanceCheckTools';
@@ -4624,6 +4626,7 @@ async function boot(): Promise<void> {
     loopClosure.startSweeping();
     safetyBarShadow.startSweeping();
     p1NudgeFlow.startSweeping();
+    debrief.startScan(openImprovementTask);
     closedEvidence.startSweeping();
     patternTrust.startSweeping();
     genieApprovals.startSweeping();
