@@ -67,6 +67,18 @@ export function rowRefs(text: string): RowRef[] {
 
 const STATE_READ = /\bvfarm_(?:device_status|vision_images)\b[^;\n]{0,160}\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/i;
 
+/**
+ * Whether the close claims live_natural proof. The Proof Type field decides when it is set; without it, the close's own
+ * words must say live_natural and not deny it ("not live_natural") anywhere (26 Dec 2026, seen on P7D4, audit 20351).
+ */
+const LIVE = /\blive[_ -]natural\b/i;
+const DENIED = /\b(?:not|never|no|isn['’]?t|without)\b(?:\s+(?:yet|a|an|been|any|marked|proven|as)){0,3}\s+["'`]?live[_ -]natural\b/i;
+export function provenLive(after: Obj, text: string): boolean {
+  const field = `${str(after['Proof Type'])} ${str(after.proof_type)}`.trim();
+  const say = field || text;
+  return LIVE.test(say) && !DENIED.test(say) && !(field && /\btest[_ -]forced\b/i.test(field));
+}
+
 /** Judges one loop write. `before` is the stored row (null for a new one). */
 export async function judge(before: Obj | null, fields: Obj, lookup: Lookup = heldRow, m: Mode = mode(), now: Date = new Date()): Promise<Verdict> {
   const none: Verdict = { applies: false, ok: true, mode: m, message: null, line: null, missing: [] };
@@ -95,8 +107,7 @@ export async function judge(before: Obj | null, fields: Obj, lookup: Lookup = he
   }
   const state = STATE_READ.test(text);
   if (!refs.length && !state) missing.push('no engine-readable row named (for example "hw_events row 72" or "log_excerpts id 354")');
-  const proof = `${text} ${str(after.proof_type)} ${str(after['Proof Type'])}`;
-  if (!/\blive[_ -]natural\b/i.test(proof)) missing.push('the proof type live_natural');
+  if (!provenLive(after, text)) missing.push('the proof type live_natural');
 
   if (!missing.length) {
     const read = held.map((r) => `${r.section} ${r.id} (farm ${r.farm_id}, at ${r.at ?? 'unknown'})`);

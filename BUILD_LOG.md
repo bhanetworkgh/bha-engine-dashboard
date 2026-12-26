@@ -18867,3 +18867,12 @@ Problem:    rack1_ph has been on hold since 22 Dec and the twin still said "ok" 
 Fix:        Each device carries trust (HELD or LOW_CONFIDENCE, with the reason). A held sensor's readings say held and its checks have no verdict. Each farm lists blind_spots. Stored readings, incidents and reportable_devices are unchanged.
 Decision:   DHT11 is marked by model, not corrected: no measured offset is on record. Soil band for rack1_soil set the same day as a threshold record (TH-21dde23e-rack1_soil-soil_moisture-v1), no code.
 Proof:      npm run test:sensor-trust (4), reading-offsets, vfarm-evidence, twin-envelope, first-flower, monitoring-recurrence, typecheck and build. A live read after deploy is owed.
+
+## 2026-12-26 — "Not live_natural" no longer passes the infrastructure close rule (Destiny)
+
+Intent:     Refuse mode for SOP 56c788ee started today. Close a gap seen on P7D4 on 23 Dec (audit 20351) before it lets a real close through.
+Files:      server/src/infraEvidence.ts, server/test/infra-evidence.test.cjs.
+Problem:    The rule looked for the word live_natural anywhere in the close, so a log line saying the proof is "not live_natural" counted as live_natural.
+Fix:        The Proof Type field decides when it is set. Without it, the words must say live_natural and not deny it.
+Decision:   A stated test_forced in the field is refused even if the text says live_natural.
+Proof:      npm run test:infra-evidence, typecheck. Live check after deploy: two dry-run closes.
