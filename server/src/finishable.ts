@@ -19,8 +19,9 @@ export const BUCKETS = ['ready_to_close', 'nothing_recorded_blocking', 'your_dec
 export type Bucket = (typeof BUCKETS)[number];
 /** Buckets the asker can act on today: their rows carry the next step. */
 const ACTIONABLE: ReadonlySet<Bucket> = new Set(['ready_to_close', 'nothing_recorded_blocking', 'your_decision']);
-/** The answer is held under this, so a 40,000-character reader gets every loop. */
-export const MAX_CHARS = 32_000;
+/** The loops are held under this as the MCP sends them (indented), so a 40,000-character reader gets every one. */
+export const MAX_CHARS = 36_000;
+const sent = (v: unknown): number => JSON.stringify(v, null, 2).length;
 
 export interface Extra {
   people: Person[];
@@ -101,9 +102,13 @@ export function fit(items: Item[]): Record<Bucket, Item[]> {
   };
   for (const [what, next, wait] of [[110, 200, 160], [90, 120, 100], [70, 80, 70]] as const) {
     const out = shape(what, next, wait);
-    if (JSON.stringify(out).length <= MAX_CHARS) return out;
+    if (sent(out) <= MAX_CHARS) return out;
   }
-  return shape(50, 40, 50);
+  // Still over: the buckets nobody can act on today give up their text, never a loop.
+  const out = shape(50, 40, 50);
+  for (const b of BUCKETS) if (!ACTIONABLE.has(b)) out[b] = out[b].map((i) => ({ loop_id: i.loop_id, bucket: i.bucket, what: '', status: '', lane: '', ...(i.p1 ? { p1: true as const } : {}), ...(i.days_late ? { days_late: i.days_late } : {}), ...(i.waiting_on ? { waiting_on: clip(i.waiting_on, 30) } : {}) }));
+  for (const b of BUCKETS) if (!ACTIONABLE.has(b)) for (const i of out[b]) for (const k of ['what', 'status', 'lane'] as const) if (!i[k]) delete (i as Partial<Item>)[k];
+  return out;
 }
 
 export async function read(asker: string, now = new Date()): Promise<Record<string, unknown>> {

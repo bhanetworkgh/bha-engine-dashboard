@@ -26,7 +26,7 @@ assert.equal(c({ 'Source Link': 'x', Note: 'https://github.com/bhanetworkgh/geni
 const many = Array.from({ length: 150 }, (_, i) => m.classify(`LOOP-1796930429032-${1000 + i}`, { Status: 'Open', What: 'w '.repeat(200), 'Next Step': 'n '.repeat(200), 'Blocked By': i % 2 ? 'Jegan: '.concat('z '.repeat(100)) : '' }, ME, x()));
 const out = m.fit(many);
 assert.equal(Object.values(out).flat().length, 150);
-assert.ok(JSON.stringify(out).length < 45_000, String(JSON.stringify(out).length));
+assert.ok(JSON.stringify(out, null, 2).length <= m.MAX_CHARS, String(JSON.stringify(out, null, 2).length));
 assert.deepEqual(namedId('update_record', { kind: 'loops', id: 'LOOP-1-TLW9' }), { kind: 'loops', natural_id: 'LOOP-1-TLW9' });
 assert.deepEqual(namedId('update_record', { kind: 'loops', id: '42' }), { kind: 'loops', id: '42' });
 assert.deepEqual(namedId('delete_sop', { id: 'DW-1-AAAA' }), { id: 'DW-1-AAAA' });
