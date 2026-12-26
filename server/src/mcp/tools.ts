@@ -90,6 +90,7 @@ import { CLOSED_LOOP_READ_TOOLS, CLOSED_LOOP_WRITE_TOOLS } from './closedLoopFol
 import { SAFETY_BAR_WRITE_TOOLS } from './safetyBarTools';
 import { BUILDER_HARNESS_READ_TOOLS, BUILDER_HARNESS_WRITE_TOOLS } from './builderHarnessTools';
 import { LOOP_CLOSURE_READ_TOOLS, LOOP_CLOSURE_WRITE_TOOLS } from './loopClosureTools';
+import { FINISHABLE_TOOLS } from './finishableTools';
 import { MILESTONE_READ_TOOLS, MILESTONE_WRITE_TOOLS } from './milestoneTools';
 import { ESSENCE_READ_TOOLS, ESSENCE_WRITE_TOOLS } from './essenceTools';
 import { HELP_READ_TOOLS, HELP_WRITE_TOOLS } from './helpPageTools';
@@ -1225,6 +1226,7 @@ export const TOOLS: ToolDefinition[] = [
   ...NUDGE_STORE_READ_TOOLS,
   ...CLOSED_LOOP_READ_TOOLS,
   ...LOOP_CLOSURE_READ_TOOLS,
+  ...FINISHABLE_TOOLS,
   ...MILESTONE_READ_TOOLS,
   ...HELP_READ_TOOLS,
   ...OUTSIDE_READ_TOOLS,

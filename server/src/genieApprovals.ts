@@ -21,6 +21,7 @@
  * any request. A request from Slack is unchanged: only Destiny or Jason decide it. Who decided is on the row.
  */
 import { createHash } from 'node:crypto';
+import { namedId } from './recordArgs';
 import { query } from './pg';
 import * as engineEvents from './engineEvents';
 import * as reuse from './reuseCheck';
@@ -193,7 +194,9 @@ export async function request(b: Row): Promise<Row> {
     channel = 'chat';
   } else if (!CHANNEL.test(channel)) throw new ApprovalError(422, 'channel_id is required: where the approval card is posted.');
   const summary = str(b.summary, 1500) || `${server}: ${tool}`;
-  const args = b.args && typeof b.args === 'object' ? b.args : {};
+  // The same normalising the call itself gets, so the approved call and the one made match.
+  const args = b.args && typeof b.args === 'object' ? namedId(tool, b.args as Row) : {};
+  if (b.args && typeof b.args === 'object') b = { ...b, args };
   // In the app the same call asked by two people is two requests: each decides their own.
   const digest = surface === 'chat' ? createHash('sha256').update(JSON.stringify([server, tool, args ?? {}, 'chat', requester])).digest('hex') : digestOf(server, tool, args);
   const held = await query<Row>(`SELECT id, card_ts, plan FROM engine_genie_approvals WHERE digest = $1 AND status = 'pending' AND expires_at > now()`, [digest]);

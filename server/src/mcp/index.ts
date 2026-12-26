@@ -85,6 +85,7 @@ import { withSendBlock } from '../sendOutcome';
 import * as nudgeRetry from '../nudgeRetry';
 import * as nudgeGuard from '../nudgeGuard';
 import * as genieApprovals from '../genieApprovals';
+import { namedId } from '../recordArgs';
 
 /** The protocol revisions this server knows how to speak. Newest first. */
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -220,6 +221,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'list_closed_loop_followups', 'clear_closed_loop_followups',
         // 2026-12-23 (Destiny; Jason in C0BN30RU3UK 1796930429.232239, JQBA): is a loop finished, and put its close to its owner.
         'check_loop_closure', 'propose_loop_close',
+        // 2026-12-26 (Destiny): every open loop of one person, sorted into what can be done today. A read.
+        'read_finishable_loops',
         // 2026-12-24 (Jason, C0ASMPYQLG3 1798072605.472359, SOP 39b75a8f): a listed loop's closure read against the P1 safety bar, shadow only.
         'check_p1_safety_bar',
         // 2026-12-25 (Jason, C0ASMPYQLG3 1797785861.572699, 2DRC): the daily Genie Builder check, read only.
@@ -694,7 +697,8 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
 
     case 'tools/call': {
       const name = typeof params.name === 'string' ? params.name : '';
-      const args = (params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : {}) as Record<string, unknown>;
+      let args = (params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : {}) as Record<string, unknown>;
+      args = namedId(name, args);
       const tool = toolByName(name, mcpAccess(deps.access));
       const t0 = Date.now();
       // Outside the agent's scope (28 Sep, plan step 1.4): refused on the
