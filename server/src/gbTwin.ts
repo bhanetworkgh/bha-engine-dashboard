@@ -17,7 +17,7 @@ export interface TwinFarm {
   farm_id: string;
   synthetic: boolean;
   listed?: boolean;
-  cycle: { crop_day: number | null; first_flower_milestone?: string | null; stage: { stage: string; from_day: number; to_day: number; targets?: Record<string, { min?: number | null; max?: number | null } | undefined> } | null } | null;
+  cycle: { crop_day: number | null; first_flower_milestone?: string | null; stage: { stage: string; from_day: number; to_day: number; held?: string | null; counted_from?: string; targets?: Record<string, { min?: number | null; max?: number | null } | undefined> } | null } | null;
   uptime: { pct: number | null };
   devices: TwinDevice[];
 }
@@ -82,7 +82,9 @@ export function gradeTwin(farms: TwinFarm[], holds: Hold[]): TwinCheck[] | null 
       if (!s) found.C2.push(`crop day ${day} has no stage`);
       else if (ff === 'recorded' && EARLY_STAGES.includes(s.stage)) found.C2.push(`first flower is recorded but the stage is ${s.stage} on crop day ${day}`);
       else if (ff === 'not_recorded' && LATE_STAGES.includes(s.stage)) found.C2.push(`no first flower is recorded but the stage is ${s.stage} on crop day ${day}`);
-      else if (!ff && day !== null && (day < s.from_day || day >= s.to_day + 1)) found.C2.push(`crop day ${day} is outside ${s.stage} (days ${s.from_day} to ${s.to_day})`);
+      // A day outside the stage's own range is only honest when the answer says why: held for the first
+      // flower, or counted from it (3IOL). `ff` is 'not_recorded' on a transplant profile, so `!ff` never caught it.
+      else if (ff !== 'recorded' && !s.held && day !== null && (day < s.from_day || day >= s.to_day + 1)) found.C2.push(`crop day ${day} is outside ${s.stage} (days ${s.from_day} to ${s.to_day}) and nothing says the stage is held`);
       const band = s?.targets?.soil_moisture;
       if (band?.min !== SOIL_BAND.min || band?.max !== SOIL_BAND.max) found.C3.push(`the stage band is ${band?.min ?? 'none'} to ${band?.max ?? 'none'}`);
       for (const d of f.devices.filter(reporting)) {

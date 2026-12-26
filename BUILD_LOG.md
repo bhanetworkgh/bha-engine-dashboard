@@ -18938,3 +18938,10 @@ Files:      server/src/un9d.ts, server/test/un9d.test.cjs
 Problem:    INC-BAYS.MONITORING-2022 is open in the ledger and on Engine health (open_now true) but still carries resolved_at from 23 Dec, when one health read did not list it. UN9D read resolved_at and failed downstream_agrees, so the stress test could not pass.
 Fix:        UN9D treats an Engine health row as closed only when open_now is false. resolved_at is left on the row as the audit trace.
 Decision:   health.resync is unchanged. GitHub CI is off, so the tests were run on this machine.
+
+## 2026-12-26 18:25 — A held stage says it is held, and a first flower can be recorded on the page (3IOL, E2BV)
+Intent:     LOOP-1798243347102-3IOL (stage and crop day disagree) and LOOP-1796714600427-E2BV (Jegan records the first flower from the dashboard).
+Files:      server/src/{monitoringTwin,gbTwin,index}.ts, src/screens/MonitoringTwin.tsx, src/data/{index,types}.ts, server/test/{first-flower,gb-checks}.test.cjs
+Problem:    Day 58 answered "vegetative, days 0 to 27" with nothing saying why. GB-5 C2 meant to catch a day outside the stage but tested `!ff`, and ff is 'not_recorded', so it never ran. The first flower had no button on the page. Found beside it: the Codex Reject route sat inside the PATCH block while the page POSTs, so the button never reached it.
+Fix:        stageAt answers `held` (words) and `counted_from`; C2 fails a day outside its stage unless held or counted from the flower. Monitoring Twin shows the first-flower line with Record and Clear (POST /api/monitoring-twin/first-flower, the same handler, people and audit as record_first_flower). Reject moved beside the other POST routes.
+Decision:   The stage itself is unchanged: vegetative until a first flower is recorded (Jason, 7 Dec). GitHub CI is off, so typecheck, build and the twin tests were run here, and the page was driven in a browser on a local simulated farm.

@@ -716,6 +716,9 @@ export const getVfarmLive = () => api<VfarmLiveData>('/api/vfarm/live');
 /** The stage gates and the 5-rack pilot offer (2026-10-09, 7S0O). */
 export const getVfarmGates = () => api<VfarmGatesData>('/api/vfarm/gates');
 export const getMonitoringTwin = () => api<MonitoringTwinData>('/api/monitoring-twin');
+/** The first flower, recorded (or cleared with null) by a named person (E2BV). */
+export const recordFirstFlower = (body: { farm_id: string; first_flower_at: string | null; reason: string; requester_user_id: string }) =>
+  api<{ ok: boolean }>('/api/monitoring-twin/first-flower', { method: 'POST', body });
 /** The Halloween hero bay (FOCB): one bay, read only, every field classed. */
 export const getHeroBay = () => api<HeroBayData>('/api/vfarm-hero-bay');
 /** vFarm Assist's turns, as CST pushed them (2026-09-29). */

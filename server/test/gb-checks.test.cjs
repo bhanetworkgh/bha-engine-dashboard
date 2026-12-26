@@ -15,7 +15,7 @@ const b = D('incomeBoard.js');
 const g = D('gbChecks.js');
 const gt = D('gbTwin.js');
 const dev = (device_id, o = {}) => ({ device_id, model: 'x', state: 'LIVE', trust: null, latest: {}, checks: [], ...o });
-const rack = (o = {}) => ({ farm_id: 'farm-1', synthetic: false, listed: true, cycle: { crop_day: 58, first_flower_milestone: 'not_recorded', stage: { stage: 'vegetative', from_day: 0, to_day: 27, targets: { soil_moisture: { min: 55, max: 85 } } } }, uptime: { pct: 100 }, devices: [dev('rack1_ph', { trust: { status: 'HELD' }, checks: [{ metric: 'ph', ok: null, min: 5.5, max: 6.5 }] })], ...o });
+const rack = (o = {}) => ({ farm_id: 'farm-1', synthetic: false, listed: true, cycle: { crop_day: 58, first_flower_milestone: 'not_recorded', stage: { stage: 'vegetative', from_day: 0, to_day: 27, held: 'Held until a first flower is recorded.', targets: { soil_moisture: { min: 55, max: 85 } } } }, uptime: { pct: 100 }, devices: [dev('rack1_ph', { trust: { status: 'HELD' }, checks: [{ metric: 'ph', ok: null, min: 5.5, max: 6.5 }] })], ...o });
 const holds = [{ farm_id: 'farm-1', device_id: 'rack1_ph' }];
 const failedIds = (farm) => gt.gradeTwin([farm], holds).filter((c) => c.result === 'FAIL').map((c) => c.id);
 let n = 0;
@@ -66,6 +66,8 @@ const DGQ6 = 'LOOP-1795457002058-DGQ6';
   assert.deepEqual(failedIds(rack()), []);
   assert.deepEqual(failedIds(rack({ devices: [dev('rack1_ph', { checks: [{ metric: 'ph', ok: true, min: 5.5, max: 6.5 }] })] })), ['C1']);
   assert.deepEqual(failedIds(rack({ cycle: { ...rack().cycle, first_flower_milestone: 'recorded' } })), ['C2']);
+  // 3IOL: day 58 outside vegetative 0 to 27 with nothing saying it is held.
+  assert.deepEqual(failedIds(rack({ cycle: { ...rack().cycle, stage: { ...rack().cycle.stage, held: null } } })), ['C2']);
   assert.deepEqual(failedIds(rack({ cycle: { ...rack().cycle, stage: { ...rack().cycle.stage, targets: {} } } })), ['C3']);
   assert.deepEqual(failedIds(rack({ uptime: { pct: 0 } })), ['C4']);
   assert.deepEqual(failedIds(rack({ devices: [...rack().devices, dev('rack2_dht', { model: 'dht11' })] })), ['C5']);

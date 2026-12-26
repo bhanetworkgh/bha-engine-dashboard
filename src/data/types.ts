@@ -4272,6 +4272,9 @@ export interface MonitoringStage {
   from_day: number;
   to_day: number;
   targets: Record<string, MonitoringRange>;
+  /** Cycle stages only: why the crop day is past this stage's range. Null when it is not held. */
+  held?: string | null;
+  counted_from?: 'first_flower' | 'day0';
 }
 export interface MonitoringCheck {
   metric: string;
@@ -4339,6 +4342,10 @@ export interface MonitoringFarm {
     note: string | null;
     crop_day: number | null;
     stage: MonitoringStage | null;
+    /** Null on a profile that does not wait for a first flower. */
+    first_flower_milestone?: 'not_recorded' | 'recorded' | null;
+    first_flower_at?: string | null;
+    first_flower_by?: string | null;
     before_start: boolean;
     after_end: boolean;
   } | null;

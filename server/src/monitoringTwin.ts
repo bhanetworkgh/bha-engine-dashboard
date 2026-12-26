@@ -328,6 +328,10 @@ export function freshness(
  * flowering and later stages. Until a first flower is recorded the cycle holds the stage before flowering
  * (day 0 is not restarted and crop_day keeps counting rack days); once it is, flowering, fruit set and
  * harvest run from that date, each for the length the profile gives it.
+ *
+ * `held` says so out loud (26 Dec 2026, Destiny; LOOP-1798243347102-3IOL): once the crop day is past the held stage's
+ * own range, the answer read "vegetative, days 0 to 27" on day 58 and looked wrong. `counted_from` says which clock
+ * picked the stage: the rack day, or the recorded first flower.
  */
 export function stageAt(stages: Stage[], transplantedAt: string, timeScale: number, now = Date.now(), firstFlowerAt: string | null = null, day0: string | null = null) {
   const day = ((now - Date.parse(transplantedAt)) * timeScale) / 86_400_000;
@@ -346,7 +350,11 @@ export function stageAt(stages: Stage[], transplantedAt: string, timeScale: numb
     }
   }
   const stage = stages.find((s) => lookup >= s.from_day && lookup < s.to_day + 1) ?? null;
-  return { crop_day: Math.round(day * 10) / 10, stage, before_start: day < 0, after_end: !!last && lookup >= last.to_day + 1, first_flower: milestone };
+  const held = milestone === 'not_recorded' && stage && day >= stage.to_day + 1
+    ? `Days ${stage.from_day} to ${stage.to_day} are over. Held at ${(stage.label ?? stage.stage).toLowerCase()} until a first flower is recorded.`
+    : null;
+  const counted_from: 'first_flower' | 'day0' = milestone === 'recorded' ? 'first_flower' : 'day0';
+  return { crop_day: Math.round(day * 10) / 10, stage, held, counted_from, before_start: day < 0, after_end: !!last && lookup >= last.to_day + 1, first_flower: milestone };
 }
 
 /** A reading's value as vFarm sends it: `{ value, unit, status }` or a bare number. */
@@ -1507,7 +1515,7 @@ export async function monitoringData(db: Queryable = { query }) {
             time_scale: cyc.time_scale,
             note: cyc.note,
             crop_day: st?.crop_day ?? null,
-            stage: st?.stage ? { stage: st.stage.stage, label: st.stage.label, from_day: st.stage.from_day, to_day: st.stage.to_day, targets: targetsWithRecords(st.stage.targets, thresholdRecords.filter((t) => t.farm_id === f.farm_id)) } : null,
+            stage: st?.stage ? { stage: st.stage.stage, label: st.stage.label, from_day: st.stage.from_day, to_day: st.stage.to_day, held: st.held, counted_from: st.counted_from, targets: targetsWithRecords(st.stage.targets, thresholdRecords.filter((t) => t.farm_id === f.farm_id)) } : null,
             before_start: st?.before_start ?? false,
             after_end: st?.after_end ?? false,
             day0: cyc.content.day0 ?? 'transplant',

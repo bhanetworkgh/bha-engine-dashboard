@@ -3423,6 +3423,46 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
     }
   }
 
+  /**
+   * Record or clear a first flower from the Monitoring Twin page (26 Dec 2026, Destiny;
+   * LOOP-1796714600427-E2BV: Jegan records it from the dashboard). The same handler as the
+   * record_first_flower tool, so the same people, checks and audit line (access `page`). The page
+   * has one shared login, so who is recording is declared, as on the Codex Reject button.
+   */
+  if (p === '/api/monitoring-twin/first-flower' && method === 'POST') {
+    const body = await readJson(req);
+    const args = { farm_id: body.farm_id, first_flower_at: body.first_flower_at, reason: body.reason, note: body.reason, requester_user_id: body.requester_user_id };
+    const r = (await un9dTools.recordFirstFlowerTool.handler(args as Record<string, unknown>, { access: 'page' } as never)) as { ok: boolean; message?: string };
+    if (!r.ok) throw new HttpError(422, r.message ?? 'The first flower was not recorded.');
+    return send(res, 200, r);
+  }
+
+  /**
+   * Reject one Codex log (2026-10-15, Destiny): Jason's or Destiny's, with a
+   * reason, and only for a log that will never be approved. The rules and the
+   * Slack cards are codexReject.reject's; the MCP tool reject_codex_log calls
+   * the same function. Audited on engine_mcp_writes as access `page`.
+   */
+  const codexReject_ = p.match(/^\/api\/codex\/([^/]+)\/reject$/);
+  if (codexReject_) {
+    const body = await readJson(req);
+    const requester = typeof body.requester_user_id === 'string' ? body.requester_user_id : null;
+    const args = { id: decodeURIComponent(codexReject_[1]), reason: body.reason, requester_user_id: requester };
+    const audit = await writeTools.auditOpen({ tool: 'reject_codex_log', args, access: 'page', kind: 'codex', requester, dry_run: false });
+    try {
+      const r = await codexReject.reject({ ref: args.id, requester_user_id: requester, reason: typeof body.reason === 'string' ? body.reason : null, actor: sessionInfo(req).email });
+      await writeTools.auditClose(audit, { outcome: r.ok ? 'applied' : 'applied_with_errors', detail: 'message' in r ? String(r.message) : `rejected by ${r.rejected_by}`, record_id: r.row_id, natural_id: r.submission_id, after: r });
+      return send(res, 200, r);
+    } catch (e) {
+      if (e instanceof codexReject.RejectError) {
+        await writeTools.auditClose(audit, { outcome: 'refused', detail: `${e.reason}: ${e.message}`, guard_result: { reason: e.reason } });
+        throw new HttpError(e.status, e.message);
+      }
+      await writeTools.auditClose(audit, { outcome: 'error', detail: e instanceof Error ? e.message : String(e) });
+      throw e;
+    }
+  }
+
   if (method === 'PATCH') {
     /**
      * One lead's status, or its notes, or both. Nothing else about a lead is
@@ -3491,32 +3531,6 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
      * pending; "Input Added" is the pipeline's to set and is never a button
      * here, so it is not accepted.
      */
-    /**
-     * Reject one Codex log (2026-10-15, Destiny): Jason's or Destiny's, with a
-     * reason, and only for a log that will never be approved. The rules and the
-     * Slack cards are codexReject.reject's; the MCP tool reject_codex_log calls
-     * the same function. Audited on engine_mcp_writes as access `page`.
-     */
-    const codexReject_ = p.match(/^\/api\/codex\/([^/]+)\/reject$/);
-    if (codexReject_) {
-      const body = await readJson(req);
-      const requester = typeof body.requester_user_id === 'string' ? body.requester_user_id : null;
-      const args = { id: decodeURIComponent(codexReject_[1]), reason: body.reason, requester_user_id: requester };
-      const audit = await writeTools.auditOpen({ tool: 'reject_codex_log', args, access: 'page', kind: 'codex', requester, dry_run: false });
-      try {
-        const r = await codexReject.reject({ ref: args.id, requester_user_id: requester, reason: typeof body.reason === 'string' ? body.reason : null, actor: sessionInfo(req).email });
-        await writeTools.auditClose(audit, { outcome: r.ok ? 'applied' : 'applied_with_errors', detail: 'message' in r ? String(r.message) : `rejected by ${r.rejected_by}`, record_id: r.row_id, natural_id: r.submission_id, after: r });
-        return send(res, 200, r);
-      } catch (e) {
-        if (e instanceof codexReject.RejectError) {
-          await writeTools.auditClose(audit, { outcome: 'refused', detail: `${e.reason}: ${e.message}`, guard_result: { reason: e.reason } });
-          throw new HttpError(e.status, e.message);
-        }
-        await writeTools.auditClose(audit, { outcome: 'error', detail: e instanceof Error ? e.message : String(e) });
-        throw e;
-      }
-    }
-
     const codexEdit = p.match(/^\/api\/codex\/([^/]+)$/);
     if (codexEdit) {
       const body = await readJson(req);

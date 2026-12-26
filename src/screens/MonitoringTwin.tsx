@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useData } from '../app/useData';
-import { getMonitoringTwin, type MonitoringFarm, type MonitoringIncident, type MonitoringRover, type MonitoringRoverPass, type MonitoringState, type MonitoringTwinData } from '../data';
+import { getMonitoringTwin, recordFirstFlower, type MonitoringFarm, type MonitoringIncident, type MonitoringRover, type MonitoringRoverPass, type MonitoringState, type MonitoringTwinData } from '../data';
 import {
+  Button,
   Card,
   CardHeader,
   EmptyState,
@@ -181,6 +182,7 @@ function FarmCard({ f }: { f: MonitoringFarm }) {
         </span>
       </div>
       {f.envelope && <EnvelopeLine e={f.envelope} />}
+      {c?.first_flower_milestone && <FirstFlower farmId={f.farm_id} cycle={c} />}
       <StatStrip cols={5} flush>
         <FigureCell label="Devices live" value={live} caption={`of ${judged} listed`} note="A reading at most 90 s old when vFarm last looked." />
         <FigureCell label="Offline" value={offline} tone={offline ? 'degraded' : undefined} caption="no reading for over 15 min" note="Each one is an INC-VFARM.SENSOR incident until it reads again." />
@@ -189,7 +191,7 @@ function FarmCard({ f }: { f: MonitoringFarm }) {
           label="Crop day"
           value={c?.crop_day ?? null}
           missing={c ? (c.before_start ? 'Before transplant' : c.after_end ? 'Cycle complete' : 'No stage') : 'No cycle set'}
-          caption={c?.stage ? `${c.stage.label ?? c.stage.stage} · days ${c.stage.from_day}–${c.stage.to_day}` : c ? `${c.crop}` : 'no crop cycle set'}
+          caption={c?.stage ? `${c.stage.label ?? c.stage.stage} · ${c.stage.held ? 'held for first flower' : c.stage.counted_from === 'first_flower' ? 'counted from first flower' : `days ${c.stage.from_day}–${c.stage.to_day}`}` : c ? `${c.crop}` : 'no crop cycle set'}
           note={c ? `${c.profile_id} v${c.profile_version}${c.time_scale !== 1 ? ` · clock ×${c.time_scale}` : ''}` : 'Set one with POST /api/engine/monitoring-cycle.'}
         />
         <FigureCell label="Open incidents" value={f.open_incidents.length} tone={f.open_incidents.length ? 'degraded' : undefined} caption={`${f.recent_incidents.length} closed in 7 days`} note="Opened once per fault, closed when it clears." />
@@ -272,6 +274,88 @@ function FarmCard({ f }: { f: MonitoringFarm }) {
       </Card>
       {f.open_incidents.length > 0 && <IncidentTable rows={f.open_incidents} title="Open incidents" showFarm={false} />}
     </section>
+  );
+}
+
+const FLOWER_RECORDERS = [
+  { id: 'U0AF011R821', name: 'Jegan' },
+  { id: 'U0AEW3TBYH1', name: 'Destiny' },
+  { id: 'U0A9V97949F', name: 'Jason' },
+];
+
+/** The first-flower milestone of one farm's cycle, and the button that records it (E2BV). */
+function FirstFlower({ farmId, cycle }: { farmId: string; cycle: NonNullable<MonitoringFarm['cycle']> }) {
+  const recorded = cycle.first_flower_milestone === 'recorded';
+  const today = new Date().toLocaleDateString('en-CA');
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState(today);
+  const [who, setWho] = useState(FLOWER_RECORDERS[0].id);
+  const [seen, setSeen] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function save() {
+    setBusy(true);
+    setProblem(null);
+    // The day as picked. East of UTC, today's date can start after "now" in UTC: send now then.
+    const at = new Date(`${date}T00:00:00Z`).getTime() > Date.now() ? new Date().toISOString() : `${date}T00:00:00Z`;
+    try {
+      await recordFirstFlower({ farm_id: farmId, first_flower_at: recorded ? null : at, reason: seen.trim(), requester_user_id: who });
+      setOpen(false);
+      setSeen('');
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : 'Request failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="flex flex-wrap items-center gap-2 text-[12px] text-dim">
+        <span>
+          First flower: {recorded ? `${cycle.first_flower_at?.slice(0, 10)}, recorded by ${FLOWER_RECORDERS.find((p) => p.id === cycle.first_flower_by)?.name ?? cycle.first_flower_by}` : 'not recorded'}
+        </span>
+        {!open && (
+          <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+            {recorded ? 'Clear a wrong entry' : 'Record first flower'}
+          </Button>
+        )}
+      </p>
+      {cycle.stage?.held && <p className="text-[12px] text-degraded">{cycle.stage.held}</p>}
+      {open && (
+        <Card className="flex max-w-[520px] flex-col gap-2 px-4 py-3 text-[12px] text-dim">
+          {!recorded && (
+            <label className="flex items-center gap-2">
+              Day the first flower showed
+              <input type="date" className="input w-auto py-1" max={today} min={cycle.transplanted_at.slice(0, 10)} value={date} onChange={(e) => setDate(e.target.value)} />
+            </label>
+          )}
+          <label htmlFor={`flower-seen-${farmId}`}>{recorded ? 'Why is the entry wrong?' : 'What was seen, and where is the photo or log?'}</label>
+          <textarea id={`flower-seen-${farmId}`} className="input w-full" rows={2} maxLength={1000} value={seen} onChange={(e) => setSeen(e.target.value)} />
+          <label className="flex flex-wrap items-center gap-2">
+            Recording as
+            <select className="input w-auto py-1" value={who} onChange={(e) => setWho(e.target.value)}>
+              {FLOWER_RECORDERS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <span className="text-[11.5px] text-faint">One shared login, so this is declared, not checked.</span>
+          </label>
+          {problem && <p className="text-failing">{problem}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" loading={busy} disabled={busy || seen.trim().length < 3 || (!recorded && !date)} onClick={() => void save()}>
+              {recorded ? 'Clear it' : 'Record it'}
+            </Button>
+          </div>
+        </Card>
+      )}
+    </div>
   );
 }
 
