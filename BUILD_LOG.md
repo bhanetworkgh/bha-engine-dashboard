@@ -18891,6 +18891,12 @@ Problem:    Uptime read 0% while 42 of 50 devices were LIVE (any one device offl
 Fix:        describe() reads string fields through objectArg; records shown beside a new loop are headed as not a duplicate search (the write path's gate does duplicates). Uptime is each counted device's own offline share, averaged; rovers and GONE devices are not counted and are named (`excluded`, and in `covers`). Stage targets the profile leaves empty take the farm's active threshold record. A reading whose check failed reads `out_of_range`, never `ok`.
 Decision:   Rovers are left out on Jason's wording (they rest between passes and have their own verdict). Run here, GitHub CI being off: typecheck, intent-check (113), intent-miss, intent-heal, vfarm-evidence, sensor-trust, monitoring threshold, windows, rover, notify, recurrence, evidence, twin-envelope, un9d, on a local Postgres 16. test:monitoring-cst fails to load (circular import) with and without this change and is not in CI.
 
+## 2026-12-26 12:20 — Threshold incident wording showed only the high edge
+Intent:     Make a low-side threshold incident say its low edge.
+Files:      server/src/monitoringTwin.ts, BUILD_LOG.md
+Problem:    rack1_soil at 50% on a 55-85 record read "(warning from 85, critical from -)".
+Fix:        Both edges are written in words. test:monitoring-threshold and test:vfarm-evidence pass.
+
 ## 2026-12-26 12:10 — The seven P1 blockers whole, and the lock's own refusal, checked every day (M8XZ)
 Intent:     Close the two gaps Jason named on 25 Dec (C0ASMPYQLG3 1798160434.086219): P1 status came back with cut reasons and no missing conditions, and no refusal by Genie's L0 lock was on record.
 Files:      server/src/p1Seven.ts, server/src/gbChecks.ts, server/src/{incomeBoard,debrief,engineEvents,index}.ts, server/src/mcp/{incomeBoardTools,builderHarnessTools}.ts, server/test/gb-checks.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
