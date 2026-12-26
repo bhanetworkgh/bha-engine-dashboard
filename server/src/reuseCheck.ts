@@ -111,7 +111,7 @@ async function bySources(work: string): Promise<{ matches: Match[]; notes: strin
     const r = await within(SOURCE_MS, sops.read());
     if (!r.ok) notes.push(`sops: not read (${s(r.error, 120) || 'no reason given'})`);
     else {
-      for (const d of r.sops) add('sop', d.id, d.title, s(d.title, 300).replace(/^SOP\s*[-:\u2013\u2014]+\s*/i, ''));
+      for (const d of r.sops.filter(sops.isLive)) add('sop', d.id, d.title, s(d.title, 300).replace(/^SOP\s*[-:\u2013\u2014]+\s*/i, ''));
       notes.push(`sops: ${r.sops.length} read${r.complete ? '' : ' (partial)'}`);
     }
   } catch (e) {

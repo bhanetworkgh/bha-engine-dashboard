@@ -12,6 +12,10 @@
  * Codex log. A read that stopped early would hide the oldest SOPs and look
  * complete, so a read that hit the page cap says `complete: false`.
  *
+ * **Drafts and old versions are listed, and never counted as rules** (26 Dec 2026). A contract version has
+ * a `lifecycle` (draft, active, superseded, archived); only `active` is a rule (`isLive`), and an ordinary
+ * SOP is active.
+ *
  * Held for five minutes so the tab does not walk the workspace on every load;
  * `fresh` reads it again. Two reads at once share one walk.
  */
@@ -62,8 +66,25 @@ export interface SopRow {
   status: string | null;
   source_link: string | null;
   requested_by: string | null;
-  /** How many SOPs in BHARAG carry this exact title, case-blind. Above 1 means a copy. */
+  lifecycle: string;
+  contract_key: string | null;
+  revision: number | null;
+  /** How many live SOPs in BHARAG carry this exact title, case-blind. Above 1 means a copy. */
   same_title: number;
+}
+
+/** Whether this SOP is the rule in force. A draft, a superseded or an archived version is not. */
+export function isLive(s: { lifecycle?: string | null }): boolean {
+  return (s.lifecycle ?? 'active') === 'active';
+}
+
+/** What a reader must be told before quoting a version that is not in force; null for a live SOP. */
+export function notLiveWarning(s: { lifecycle: string; revision: number | null }): string | null {
+  if (isLive(s)) return null;
+  const v = s.revision ? ` (version ${s.revision})` : '';
+  return s.lifecycle === 'draft'
+    ? `DRAFT${v}: proposed text that nobody has made live. It is not a rule; do not act on it or quote it as one.`
+    : `${s.lifecycle.toUpperCase()}${v}: an old version that no longer applies. Do not act on it or quote it as a rule.`;
 }
 
 export interface SopsRead {
@@ -116,7 +137,7 @@ async function walk(): Promise<SopsRead> {
   // Nothing read at all is a failure, never an empty list.
   if (error && pages === 0) return { ...base, error: `BHARAG could not be read: ${error}` };
   const counts = new Map<string, number>();
-  for (const d of found) {
+  for (const d of found.filter(isLive)) {
     const k = String(d.title).trim().toLowerCase();
     counts.set(k, (counts.get(k) ?? 0) + 1);
   }
@@ -131,7 +152,10 @@ async function walk(): Promise<SopsRead> {
         status: d.status ?? null,
         source_link: sourceLink(d),
         requested_by: text(m.requested_by) ?? text(m.requestedBy) ?? null,
-        same_title: counts.get(String(d.title).trim().toLowerCase()) ?? 1,
+        lifecycle: d.lifecycle ?? 'active',
+        contract_key: d.contract_key ?? null,
+        revision: d.revision ?? null,
+        same_title: isLive(d) ? counts.get(String(d.title).trim().toLowerCase()) ?? 1 : 1,
       };
     })
     .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
@@ -227,6 +251,9 @@ export async function doc(idIn: string): Promise<SopDocResult> {
       status: d.status ?? null,
       source_link: sourceLink(d),
       requested_by: text(m.requested_by) ?? text(m.requestedBy) ?? null,
+      lifecycle: d.lifecycle ?? 'active',
+      contract_key: d.contract_key ?? null,
+      revision: d.revision ?? null,
       same_title: listed?.same_title ?? 1,
       content: typeof d.raw_content === 'string' ? d.raw_content : null,
       metadata: d.metadata ?? null,

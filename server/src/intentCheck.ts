@@ -329,7 +329,7 @@ export async function describe(tool: string, args: Args): Promise<string | null>
     case 'set_income_board_item':
       return `${str(args.action) === 'remove' ? 'Take' : 'Put'} ${str(args.record_id)} ${str(args.action) === 'remove' ? 'off' : 'on'} the Production-Income Board${str(args.target_date) ? `, target date ${str(args.target_date)}` : ''}. Reason given: "${clip(args.reason, 400)}".`;
     case 'log_sop':
-      return `Log a new ${/^Spec\s+--/i.test(str(args.title)) ? 'spec' : 'SOP'} in BHARAG titled "${clip(args.title, 300)}"${Array.isArray(args.tags) && args.tags.length ? `, tagged ${args.tags.join(', ')}` : ''}. Its text: "${shown(args.content, 6000)}".`;
+      return `Log a new ${/^Spec\s+--/i.test(str(args.title)) ? 'spec' : 'SOP'} in BHARAG titled "${clip(args.title, 300)}"${str(args.contract_key) ? `, saved as a DRAFT version of contract ${str(args.contract_key)} (not a live rule)` : ''}${Array.isArray(args.tags) && args.tags.length ? `, tagged ${args.tags.join(', ')}` : ''}. Its text: "${shown(args.content, 6000)}".`;
     case 'edit_sop':
       return `Edit SOP ${str(args.id) || str(args.title) || '(not named)'}. ${args.content !== undefined ? `Its text becomes: "${shown(args.content, 6000)}"` : `Replacements: ${clip(args.replacements, 1200)}`}. Reason given: "${clip(args.reason, 400)}".`;
     case 'append_sop':

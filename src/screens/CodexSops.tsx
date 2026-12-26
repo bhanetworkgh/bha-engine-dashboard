@@ -42,6 +42,22 @@ function columns(): RecordColumn<SopRow>[] {
       cell: (s) => shortTitle(s.title),
     },
     {
+      key: 'state',
+      header: 'state',
+      card: 'meta',
+      cell: (s) =>
+        s.lifecycle === 'active' ? (
+          <span className="text-faint">live</span>
+        ) : (
+          <span title="Not a rule in force.">
+            <Pill>
+              {s.lifecycle}
+              {s.revision ? ` v${s.revision}` : ''}
+            </Pill>
+          </span>
+        ),
+    },
+    {
       key: 'copies',
       header: 'copies',
       card: 'meta',
@@ -101,6 +117,7 @@ function SopDialog({ id, onClose, getSop }: { id: string; onClose: () => void; g
             <h2 className="mt-1 text-[18px] leading-tight">{doc ? shortTitle(doc.title) : err ? 'SOP' : 'Loading the SOP…'}</h2>
             {doc && (
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-faint">
+                {doc.lifecycle !== 'active' && <Pill>{doc.lifecycle}, not a rule</Pill>}
                 <span className="tabular">logged {when(doc.created_at)}</span>
                 {doc.requested_by && <span>asked by {doc.requested_by}</span>}
                 {doc.source_link && (
@@ -179,6 +196,8 @@ export default function CodexSops({
   if (!data) return <Loading />;
 
   const copies = data.sops.filter((s) => s.same_title > 1).length;
+  const live = data.sops.filter((s) => s.lifecycle === 'active').length;
+  const drafts = data.sops.filter((s) => s.lifecycle === 'draft').length;
 
   return (
     <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
@@ -187,7 +206,7 @@ export default function CodexSops({
           <p className="text-[12px] text-faint">
             {data.ok ? (
               <>
-                <span className="text-ink">{data.sops.length}</span> {data.sops.length === 1 ? 'SOP' : 'SOPs'} in BHARAG&rsquo;s codex workspace, read {ago(data.read_at)} from {data.documents_scanned} documents with {data.key_variable}.
+                <span className="text-ink">{live}</span> live {live === 1 ? 'SOP' : 'SOPs'}{drafts > 0 && ` and ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`} in BHARAG&rsquo;s codex workspace, read {ago(data.read_at)} from {data.documents_scanned} documents with {data.key_variable}.
                 {copies > 0 && ` ${copies} share a title with another SOP.`}
               </>
             ) : (

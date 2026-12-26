@@ -4727,6 +4727,9 @@ export interface SopRow {
   status: string | null;
   source_link: string | null;
   requested_by: string | null;
+  lifecycle: string;
+  contract_key: string | null;
+  revision: number | null;
   same_title: number;
 }
 export interface SopsData {

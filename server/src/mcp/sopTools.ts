@@ -44,6 +44,10 @@ const READ_BACK = {
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
+/** BHARAG's own rule for a contract key. */
+const CONTRACT_KEY = /^[a-z0-9][a-z0-9/_-]{1,127}$/;
+const isRetired = (s: { lifecycle?: string | null }) => s.lifecycle === 'superseded' || s.lifecycle === 'archived';
+
 /**
  * The Slack link an SOP came from, in the one shape it is stored in (23 Nov 2026, Destiny: Genie's
  * Claude Team SOP was refused twice, sent as slack://channel?id=…&thread_ts=… and as
@@ -76,7 +80,7 @@ const SOURCE_LINK_RULE = 'source_link must be the Slack thread the SOP came from
 export const logSopTool: ToolDefinition = {
   name: 'log_sop',
   description:
-    'Write one SOP or spec into BHARAG, in the workspace Bays writes and reads SOPs in (BHARAG_SOPS_KEY), through the write guard. title must start "SOP -- ", or "Spec -- " for a spec (e.g. "Spec -- spec/vfarm-land-rover v0.1"). tags: labels such as VFARM_P1, stored on the document and searchable. content is stored as sent. source_link: the Slack thread the SOP came from (required): its Copy link URL, or "<channel id> <ts>"; stored as https://bayshorizonnetwork.slack.com/archives/<channel>/p<ts>. supersedes: BHARAG ids of SOPs this one replaces, recorded on it (they are not removed; use delete_sop). requester_user_id: Destiny or Jason. Refused when an SOP with the same title is already held. After the ingest the SOP is read back and its stored text compared with what was sent: verified true only when every word and punctuation mark matches; whitespace BHARAG normalises, such as sub-bullet indentation, is ignored and reported. dry_run checks everything and writes nothing. Returns {ok, id, verified}. Audited on engine_mcp_writes.',
+    'Write one SOP or spec into BHARAG, in the workspace Bays writes and reads SOPs in (BHARAG_SOPS_KEY), through the write guard. title must start "SOP -- ", or "Spec -- " for a spec (e.g. "Spec -- spec/vfarm-land-rover v0.1"). tags: labels such as VFARM_P1, stored on the document and searchable. content is stored as sent. source_link: the Slack thread the SOP came from (required): its Copy link URL, or "<channel id> <ts>"; stored as https://bayshorizonnetwork.slack.com/archives/<channel>/p<ts>. supersedes: BHARAG ids of SOPs this one replaces, recorded on it (they are not removed; use delete_sop). requester_user_id: Destiny or Jason. Refused when an SOP with the same title is already held. To save a DRAFT VERSION that is not yet a rule, send contract_key, the stable name shared by every version of one document (lower case, e.g. "sop/sovereign-context-layer"): the first is saved as draft version 1, a later one as the next draft of the same contract, and nothing goes live until a person runs activate_sop. One open draft per contract: correct it with edit_sop. After the ingest the SOP is read back and its stored text compared with what was sent: verified true only when every word and punctuation mark matches; whitespace BHARAG normalises, such as sub-bullet indentation, is ignored and reported. dry_run checks everything and writes nothing. Returns {ok, id, verified}. Audited on engine_mcp_writes.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -86,6 +90,8 @@ export const logSopTool: ToolDefinition = {
       source_link: { type: 'string', description: 'The Slack thread it came from: its Copy link URL (https://bayshorizonnetwork.slack.com/archives/C…/p…), or "<channel id> <ts>". A slack:// app link or a slack.com link without the workspace is rewritten to the workspace link.' },
       supersedes: { type: 'array', items: { type: 'string' }, description: 'BHARAG ids of SOPs this replaces.' },
       requester_user_id: { type: 'string', description: 'Slack id of the person asking: Destiny or Jason.' },
+      contract_key: { type: 'string', description: 'Saves this as a draft version of the named contract, not as a live rule. 2 to 128 lower case letters, digits, "/", "_" or "-".' },
+      draft: { type: 'boolean', description: 'Say true when a draft is asked for; it needs contract_key. With a contract_key the document is always a draft.' },
       dry_run: { type: 'boolean' },
     },
     required: ['title', 'content', 'source_link', 'requester_user_id'],
@@ -102,6 +108,7 @@ export const logSopTool: ToolDefinition = {
     const tags = Array.isArray(args.tags) ? [...new Set(args.tags.map((t) => str(t).toUpperCase()).filter(Boolean))] : [];
     const isSpec = /^Spec\s+--\s+/i.test(title);
     const dry = args.dry_run === true;
+    const contractKey = str(args.contract_key);
     const audit = await auditOpen({ tool: 'log_sop', args: { ...args, content: `${content.length} characters` }, access: deps.access, kind: 'bharag_sop', requester, dry_run: dry });
     const refuse = async (why: string, message: string, extra: Record<string, unknown> = {}) => {
       await auditClose(audit, { outcome: 'refused', detail: `${why}: ${message}`, guard_result: { reason: why, ...extra } });
@@ -113,9 +120,12 @@ export const logSopTool: ToolDefinition = {
     if (badTag) return refuse('bad_tag', `A tag is upper case letters, digits and underscores, 2 to 40 characters: "${badTag}" is not.`);
     if (!content.trim()) return refuse('empty', 'content is empty.');
     if (!slackSourceLink(linkRaw)) return refuse('bad_source', SOURCE_LINK_RULE, { sent: linkRaw.slice(0, 200) });
+    if (contractKey && !CONTRACT_KEY.test(contractKey)) return refuse('bad_contract_key', 'contract_key is 2 to 128 lower case letters, digits, "/", "_" or "-", starting with a letter or digit.');
+    if (args.draft === true && !contractKey) return refuse('contract_key_required', 'A draft needs a contract_key, the stable name its versions share (e.g. "sop/sovereign-context-layer").');
+    if (args.draft === false && contractKey) return refuse('draft_only', 'A version is always saved as a draft. Make it live with activate_sop.');
     const now = await sops.read({ fresh: true });
     if (!now.ok || !now.complete) return refuse('cannot_check_duplicates', `The SOP list could not be read whole (${now.error ?? now.note ?? 'incomplete'}), so a duplicate cannot be ruled out.`);
-    const same = now.sops.find((s) => s.title.toLowerCase() === title.toLowerCase());
+    const same = now.sops.find((s) => s.title.toLowerCase() === title.toLowerCase() && !isRetired(s) && !(contractKey && s.contract_key === contractKey));
     if (same) return refuse('already_held', `An SOP titled "${title}" is already held (${same.id}).`, { existing_id: same.id });
     const missing = supersedes.filter((id) => !now.sops.some((s) => s.id === id));
     if (missing.length) return refuse('unknown_supersedes', `supersedes names ids that are not SOPs held: ${missing.join(', ')}.`, { missing });
@@ -129,9 +139,11 @@ export const logSopTool: ToolDefinition = {
     };
     if (dry) {
       await auditClose(audit, { outcome: 'dry_run', detail: `would log "${title}" (${content.length} characters)`, guard_result: { key_variable: sops.keyVar(), supersedes } });
-      return { ok: true, logged: false, dry_run: true, title, doc_type: isSpec ? 'spec' : 'sop', tags, characters: content.length, key_variable: sops.keyVar(), supersedes, message: 'Dry run: nothing was written.', audit_id: audit };
+      return { ok: true, logged: false, dry_run: true, title, doc_type: isSpec ? 'spec' : 'sop', ...(contractKey ? { lifecycle: 'draft', contract_key: contractKey } : {}), tags, characters: content.length, key_variable: sops.keyVar(), supersedes, message: 'Dry run: nothing was written.', audit_id: audit };
     }
-    const r = await bharag.ingestWithKey(sops.keyVar(), doc, 'mcp:log_sop');
+    const r = contractKey
+      ? await bharag.saveDraft(sops.keyVar(), doc, contractKey, 'mcp:log_sop')
+      : { ...(await bharag.ingestWithKey(sops.keyVar(), doc, 'mcp:log_sop')), revision: null };
     if (!r.ok || !r.id) {
       await auditClose(audit, { outcome: 'failed', detail: r.detail });
       return { ok: false, logged: false, reason: 'ingest_failed', message: `Not stored in BHARAG: ${r.detail}`, raise: true, audit_id: audit };
@@ -142,13 +154,15 @@ export const logSopTool: ToolDefinition = {
     try {
       const back = await bharag.getDocument('codex', r.id, sops.keyVar());
       const m = back ? sameStoredText(back.raw_content ?? '', content) : 'differs';
-      verified = !!back && back.title?.trim() === title && m !== 'differs';
-      readBack = !back ? 'not found on read-back' : verified ? READ_BACK[m] : 'stored text differs from what was sent (the guard may have redacted something)';
+      const stateOk = !contractKey || back?.lifecycle === 'draft';
+      verified = !!back && back.title?.trim() === title && m !== 'differs' && stateOk;
+      readBack = !back ? 'not found on read-back' : !stateOk ? `read back as ${back.lifecycle ?? 'no lifecycle'}, not draft` : verified ? READ_BACK[m] : 'stored text differs from what was sent (the guard may have redacted something)';
     } catch (e) {
       readBack = `read-back failed: ${e instanceof Error ? e.message : String(e)}`;
     }
     await auditClose(audit, { outcome: 'created', detail: `logged ${r.id}; ${readBack}`, natural_id: r.id, after: { id: r.id, title, verified } });
-    return { ok: true, logged: true, id: r.id, title, doc_type: isSpec ? 'spec' : 'sop', tags, verified, read_back: readBack, key_variable: sops.keyVar(), supersedes, audit_id: audit };
+    const draftNote = contractKey ? { lifecycle: 'draft', contract_key: contractKey, revision: r.revision, message: `Saved as a draft. It is not a rule until activate_sop is run on ${r.id}.` } : {};
+    return { ok: true, logged: true, id: r.id, title, doc_type: isSpec ? 'spec' : 'sop', ...draftNote, tags, verified, read_back: readBack, key_variable: sops.keyVar(), supersedes, audit_id: audit };
   },
 };
 
@@ -294,6 +308,7 @@ export const editSopTool: ToolDefinition = {
     if (newLinkRaw !== null && !slackSourceLink(newLinkRaw)) return refuse('bad_source', `${SOURCE_LINK_RULE} Sent: ${newLinkRaw.slice(0, 200)}`);
     const d = await sops.doc(id);
     if (!d.ok) return refuse('not_an_sop', d.reason);
+    if (d.sop.contract_key && d.sop.lifecycle !== 'draft') return refuse('version_locked', `This is a ${d.sop.lifecycle} version of contract "${d.sop.contract_key}", and only a draft can be edited. Save the new text with log_sop and the same contract_key, then run activate_sop.`);
     const oldText = d.sop.content ?? '';
     let text = oldText;
     if (newContent !== null) text = newContent;
@@ -306,7 +321,7 @@ export const editSopTool: ToolDefinition = {
     if (newTitle !== null && newTitle.toLowerCase() !== d.sop.title.toLowerCase()) {
       const all = await sops.read({ fresh: true });
       if (!all.ok || !all.complete) return refuse('cannot_check_duplicates', `The SOP list could not be read whole (${all.error ?? all.note ?? 'incomplete'}), so a title clash cannot be ruled out.`);
-      const clash = all.sops.find((s) => s.id !== id && s.title.toLowerCase() === newTitle.toLowerCase());
+      const clash = all.sops.find((s) => s.id !== id && s.title.toLowerCase() === newTitle.toLowerCase() && !isRetired(s) && !(s.contract_key && s.contract_key === d.sop.contract_key));
       if (clash) return refuse('title_taken', `Another SOP already has that title (${clash.id}).`);
     }
     const changes: { title?: string; content?: string; metadata?: Record<string, unknown> } = {};
@@ -432,7 +447,7 @@ const normTitle = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').tri
 export const readSopTool: ToolDefinition = {
   name: 'read_sop',
   description:
-    'Read one SOP in full: its whole text, title, id, dates, tags and source link. Use it after a search finds an SOP, because a search returns pieces of a document and the piece you need may not be among them. Before telling a blocked person how to clear something from a builder\'s Operator Playbook ("SOP -- Operator Playbook: <name>"), read that playbook whole with this tool and answer from the section that matches. Name the SOP by id (the BHARAG document id a search returns) or by its exact title. A title that matches nothing returns the closest SOP titles and their ids; nothing is guessed. Read only.',
+    'Read one SOP in full: its whole text, title, id, dates, tags and source link. Use it after a search finds an SOP, because a search returns pieces of a document and the piece you need may not be among them. Before telling a blocked person how to clear something from a builder\'s Operator Playbook ("SOP -- Operator Playbook: <name>"), read that playbook whole with this tool and answer from the section that matches. Name the SOP by id (the BHARAG document id a search returns) or by its exact title. A title that matches nothing returns the closest SOP titles and their ids; nothing is guessed. Only an SOP whose lifecycle is active is a rule: a draft, superseded or archived version comes with a warning, and must never be acted on or quoted as a rule. Read by title, the live version is the one returned. Read only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -482,7 +497,8 @@ export const readSopTool: ToolDefinition = {
         await log(`title "${title}" → no exact match, ${close.length} close`);
         return { ok: false, reason: 'no_such_title', message: `No SOP is titled "${title}". The closest titles are listed; read one by its id.${list.complete ? '' : ' The SOP list was read only in part, so one may be missing from it.'}`, close_matches: close };
       }
-      id = exact[0].id; // newest first, so a repeated title reads its newest copy
+      // Newest first, so a repeated title reads its newest live copy; a draft is read only when nothing is live.
+      id = (exact.find(sops.isLive) ?? exact.find((s) => s.lifecycle === 'draft') ?? exact[0]).id;
     }
     const d = await sops.doc(id);
     if (!d.ok) {
@@ -502,6 +518,9 @@ export const readSopTool: ToolDefinition = {
       },
       id: d.sop.id,
       title: d.sop.title,
+      lifecycle: d.sop.lifecycle,
+      ...(d.sop.contract_key ? { contract_key: d.sop.contract_key, revision: d.sop.revision } : {}),
+      ...(sops.notLiveWarning(d.sop) ? { warning: sops.notLiveWarning(d.sop) } : {}),
       created_at: d.sop.created_at,
       updated_at: d.sop.updated_at,
       source_link: d.sop.source_link,
@@ -513,6 +532,66 @@ export const readSopTool: ToolDefinition = {
       ...(d.sop.content === null ? { note: 'BHARAG returned no text for this SOP.' } : {}),
       ...(truncated ? { note: `Cut at ${MAX_SOP_CHARS} of ${content.length} characters.` } : {}),
     };
+  },
+};
+
+/**
+ * activate_sop (26 Dec 2026, Destiny). The one way a draft becomes a rule. A person's tool: Destiny or Jason,
+ * write connection, in no agent's scope, confirm "ACTIVATE <id>". BHARAG supersedes the version before it in
+ * the same step, and the result is read back.
+ */
+export const activateSopTool: ToolDefinition = {
+  name: 'activate_sop',
+  description:
+    'Make one DRAFT version of an SOP the live rule, by its BHARAG id. The version before it on the same contract becomes superseded in the same step. confirm must be exactly "ACTIVATE <id>"; reason is required; requester_user_id: Destiny or Jason only, and only on their yes to this exact text. dry_run says what would go live and changes nothing. Read back: verified true only when the document reads active. Audited on engine_mcp_writes.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', description: "The draft's BHARAG document id (a UUID)." },
+      confirm: { type: 'string', description: 'Exactly "ACTIVATE <id>".' },
+      reason: { type: 'string' },
+      requester_user_id: { type: 'string', description: 'Slack id of the person deciding: Destiny or Jason.' },
+      dry_run: { type: 'boolean' },
+    },
+    required: ['id', 'reason', 'requester_user_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true, title: 'Make a draft SOP the live rule' },
+  handler: async (args, deps) => {
+    const id = str(args.id);
+    const reason = str(args.reason).slice(0, 300);
+    const requester = str(args.requester_user_id) || null;
+    const dry = args.dry_run === true;
+    const audit = await auditOpen({ tool: 'activate_sop', args, access: deps.access, kind: 'bharag_sop', requester, dry_run: dry });
+    const refuse = async (why: string, message: string) => {
+      await auditClose(audit, { outcome: 'refused', detail: `${why}: ${message}`, natural_id: id || null, guard_result: { reason: why } });
+      return { ok: false, activated: false, reason: why, message: `${message} Nothing was changed.`, audit_id: audit };
+    };
+    if (deps.agent) return refuse('agent_not_permitted', `An agent (${deps.agent}) may not make a draft live.`);
+    if (!requester || !ADMIN_IDS.includes(requester)) return refuse('not_permitted', 'Only Destiny or Jason can make a draft live.');
+    if (!reason) return refuse('reason_required', 'Send a reason.');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return refuse('bad_id', 'id must be a BHARAG document id.');
+    const d = await sops.doc(id);
+    if (!d.ok) return refuse('not_an_sop', d.reason);
+    if (d.sop.lifecycle !== 'draft') return refuse('not_a_draft', `"${d.sop.title}" is ${d.sop.lifecycle}, not a draft.`);
+    const before = { id, title: d.sop.title, lifecycle: d.sop.lifecycle, contract_key: d.sop.contract_key, revision: d.sop.revision, content: d.sop.content };
+    if (dry) {
+      await auditClose(audit, { outcome: 'dry_run', detail: `would make ${id} "${d.sop.title}" live`, natural_id: id });
+      return { ok: true, activated: false, dry_run: true, id, title: d.sop.title, contract_key: d.sop.contract_key, revision: d.sop.revision, message: 'Dry run: nothing was changed.', audit_id: audit };
+    }
+    if (str(args.confirm) !== `ACTIVATE ${id}`) return refuse('confirm_required', `confirm must be exactly "ACTIVATE ${id}".`);
+    const r = await bharag.activateDocument(sops.keyVar(), id);
+    if (!r.ok) {
+      await auditClose(audit, { outcome: 'failed', detail: r.detail, natural_id: id, before });
+      return { ok: false, activated: false, reason: 'activate_failed', message: `BHARAG did not make it live: ${r.detail}`, raise: true, audit_id: audit };
+    }
+    sops.forget();
+    const after = await sops.doc(id);
+    const verified = after.ok && after.sop.lifecycle === 'active';
+    await auditClose(audit, { outcome: verified ? 'updated' : 'failed', detail: `activated ${id} "${d.sop.title}"${r.superseded ? `, superseding ${r.superseded}` : ''} — ${reason}`, natural_id: id, before, after: { id, lifecycle: after.ok ? after.sop.lifecycle : null, superseded: r.superseded } });
+    return verified
+      ? { ok: true, activated: true, verified: true, id, title: d.sop.title, contract_key: d.sop.contract_key, revision: d.sop.revision, superseded_id: r.superseded, message: `"${d.sop.title}" is now the live rule.`, audit_id: audit }
+      : { ok: false, activated: true, verified: false, id, reason: 'not_verified', message: 'BHARAG took the activation, but reading it back does not show it as active.', raise: true, audit_id: audit };
   },
 };
 
@@ -691,4 +770,4 @@ export const deleteCodexDocTool: ToolDefinition = {
 
 export const SOP_READ_TOOLS: ToolDefinition[] = [readSopTool];
 
-export const SOP_WRITE_TOOLS: ToolDefinition[] = [logSopTool, deleteSopTool, editSopTool, appendSopTool, editCodexDocTool, deleteCodexDocTool];
+export const SOP_WRITE_TOOLS: ToolDefinition[] = [logSopTool, activateSopTool, deleteSopTool, editSopTool, appendSopTool, editCodexDocTool, deleteCodexDocTool];

@@ -272,7 +272,7 @@ export async function buildData(opts: { now?: string } = {}) {
   try {
     const s = await sops.read();
     if (s.ok) {
-      sopRows = s.sops;
+      sopRows = s.sops.filter(sops.isLive);
       if (!s.complete) sopNote = 'the SOP read was cut short, so the SOP figures are a floor';
     } else sopNote = `SOPs could not be read from BHARAG (${s.error ?? 'no reason given'})`;
   } catch (e) {

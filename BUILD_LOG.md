@@ -18876,3 +18876,10 @@ Problem:    The rule looked for the word live_natural anywhere in the close, so 
 Fix:        The Proof Type field decides when it is set. Without it, the words must say live_natural and not deny it.
 Decision:   A stated test_forced in the field is refused even if the text says live_natural.
 Proof:      npm run test:infra-evidence, typecheck. Live check after deploy: two dry-run closes.
+
+## 2026-12-26 11:30 — Draft versions of an SOP, and rack incidents on VFARM_HARDWARE
+Intent:     Let the SOP tools save and handle drafts (draft, contract_key), promised for 5 Jan in the Sovereign Context Layer thread; file rack incidents under VFARM_HARDWARE (GA3K step 2).
+Files:      server/src/{bharag,sops,monitoringTwin,healthReport,reuseCheck,sitCompliance,intentCheck}.ts, server/src/mcp/sopTools.ts, src/data/types.ts, src/screens/CodexSops.tsx, server/test/sop-versions.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    The dashboard could only log live SOPs, and its SOP list ignored BHARAG's `lifecycle`, so a draft or superseded version would have been read as a rule.
+Fix:        log_sop with contract_key saves a draft; new activate_sop makes it live (a person only); only drafts are editable; lists, read_sop, reuse check and weekly report treat only `active` as a rule. ledgerBody's payload.lane is VFARM_HARDWARE; source and the key that writes are unchanged.
+Decision:   GitHub Actions is off (billing), and Destiny said to work without it for now, so the unit and database jobs from ci.yml were run here: 121 unit steps (typecheck failed once when run beside the builds, passed alone) and 40 database tests on a local Postgres 16 (production is 18.6), none skipped.

@@ -891,7 +891,8 @@ export function ledgerBody(r: LedgerRow) {
     severity: LEDGER_SEVERITY[r.severity] ?? 'warning',
     summary: `${sim}Monitoring Twin / ${where}: ${what}`.slice(0, 200),
     payload: {
-      lane: LEDGER_LANE,
+      // The rack's own lane (Jason, 23 Dec 2026). `source` and the key that writes it stay the engine's.
+      lane: 'VFARM_HARDWARE',
       workflow_or_scenario: r.synthetic ? 'Monitoring Twin (simulated farm)' : 'Monitoring Twin',
       failed_node_or_component: where + (r.metric ? ` · ${r.metric}` : ''),
       error_class: LEDGER_CLASS[r.kind] ?? 'MONITORING',

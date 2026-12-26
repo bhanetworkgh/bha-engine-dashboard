@@ -5325,6 +5325,15 @@ guard, refuses a title already held, and reads the stored text back to compare
 and a reason, keeps its whole text on the audit line first, and reads the id
 again to confirm it is gone. Both audited on `engine_mcp_writes` (kind
 `bharag_sop`).
+**Draft versions of an SOP** (26 Dec 2026, Destiny, promised for 5 Jan; BHARAG's contract documents,
+bharag2-v0.1.28). `log_sop` with `contract_key` saves a **draft**, never a live rule: the first version is an
+ingest on the `rag` lane born draft, a later one a revision of the chain's head (`bharag.saveDraft`), one open
+draft per contract. `activate_sop` (Destiny or Jason, confirm `ACTIVATE <id>`, no agent's scope) is the only way
+a draft goes live, and BHARAG supersedes the version before it. Only a draft can be edited (`version_locked`
+otherwise). **Only `lifecycle: active` is a rule** (`sops.isLive`): the SOPs tab labels the rest, `read_sop` by
+title returns the live one and warns on any other, and the reuse check and the weekly report count live SOPs
+only. Anything new that lists SOPs as rules filters with `isLive`. Activation needs the key's
+`documents:lifecycle`. `npm run test:sop-versions`.
 **`read_sop`, the whole SOP for an agent** (2026-10-14, Destiny — ZZVU).
 Same file, read only, both connections, in Bays' scope (and North Star's,
 Research Twin's and Genie's from 18 Oct 2026): one SOP's full text by

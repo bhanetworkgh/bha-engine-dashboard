@@ -107,6 +107,9 @@ export class BharagError extends Error {
   constructor(
     message: string,
     public status: number,
+    /** BHARAG's own error code and details, where it sent them. */
+    public code: string | null = null,
+    public details: Record<string, unknown> | null = null,
   ) {
     super(message);
     this.name = 'BharagError';
@@ -133,7 +136,7 @@ export interface LedgerIncident {
   [k: string]: unknown;
 }
 
-async function call<T>(path: string, key: string, body?: unknown, method?: 'DELETE' | 'PATCH'): Promise<T> {
+async function call<T>(path: string, key: string, body?: unknown, method?: 'DELETE' | 'PATCH' | 'POST', headers: Record<string, string> = {}): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   let res: Response;
@@ -141,7 +144,7 @@ async function call<T>(path: string, key: string, body?: unknown, method?: 'DELE
   try {
     res = await fetch(`${BHARAG_URL}${path}`, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),
-      headers: { 'x-api-key': key, Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      headers: { 'x-api-key': key, Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: controller.signal,
     });
@@ -161,13 +164,18 @@ async function call<T>(path: string, key: string, body?: unknown, method?: 'DELE
   if (!res.ok) {
     const raw = json && typeof json === 'object' ? (json as Record<string, unknown>) : {};
     // BHARAG nests its error as `{ error: { message, code } }`; older answers were flat.
-    const err = (raw.error && typeof raw.error === 'object' ? raw.error : raw) as { error?: unknown; message?: unknown; detail?: unknown; code?: unknown };
+    const err = (raw.error && typeof raw.error === 'object' ? raw.error : raw) as { error?: unknown; message?: unknown; detail?: unknown; code?: unknown; details?: unknown };
     const msg =
       (typeof err.message === 'string' && err.message) ||
       (typeof err.detail === 'string' && err.detail) ||
       (typeof err.error === 'string' && err.error) ||
       `BHARAG answered ${res.status}.`;
-    throw new BharagError(typeof err.code === 'string' ? `${msg} (${err.code})` : msg, res.status);
+    throw new BharagError(
+      typeof err.code === 'string' ? `${msg} (${err.code})` : msg,
+      res.status,
+      typeof err.code === 'string' ? err.code : null,
+      err.details && typeof err.details === 'object' ? (err.details as Record<string, unknown>) : null,
+    );
   }
   return json as T;
 }
@@ -492,6 +500,11 @@ export interface WorkspaceDocument {
   source_url?: string | null;
   content_type?: string | null;
   status?: string | null;
+  /** draft, active, superseded or archived. An ordinary document is active. */
+  lifecycle?: string | null;
+  /** Set only on a contract version; every version of one contract shares it. */
+  contract_key?: string | null;
+  revision?: number | null;
   project_tag?: unknown;
   metadata?: Record<string, unknown> | null;
   created_at?: string | null;
@@ -543,6 +556,62 @@ export async function ingestWithKey(keyVar: string, doc: IngestDocument, source:
     return id ? { ok: true, id: String(id), detail: `ingested as ${String(id)}` } : { ok: false, id: null, detail: 'BHARAG answered without a document id.' };
   } catch (e) {
     return { ok: false, id: null, detail: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/* ------------------------------------------------- contract versions */
+
+/**
+ * Save one draft version of a contract (26 Dec 2026, Destiny — the draft and contract_key support BHARAG
+ * has had since bharag2-v0.1.28). The first version of a `contract_key` is an ingest on the `rag` lane born
+ * `draft`; a later one is a revision of the chain's head. **Nothing here makes a version live**: that is
+ * `activateDocument`, a separate act. A draft needs `ingest`; a later revision needs `documents:write`.
+ */
+export async function saveDraft(
+  keyVar: string,
+  doc: IngestDocument,
+  contractKey: string,
+  source: string,
+): Promise<{ ok: boolean; id: string | null; revision: number | null; detail: string }> {
+  const fail = (detail: string) => ({ ok: false, id: null, revision: null, detail });
+  const key = process.env[keyVar]?.trim();
+  if (!key) return fail(`${keyVar} is not set on this server, so nothing was sent to BHARAG.`);
+  const g = await guard({ workspace: 'codex', title: doc.title, content: doc.content, kind: 'record', source, metadata: doc.metadata, via: 'dashboard' });
+  if (!g.allow) return fail(`refused by the BHARAG write guard: ${g.reason}`);
+  const clean = { ...doc, title: g.title, content: g.content, metadata: g.metadata };
+  const read = (r: Record<string, unknown> | null) => {
+    const d = (r?.document ?? r?.data) as Record<string, unknown> | undefined;
+    const id = (r?.document_id ?? r?.id ?? d?.id ?? d?.document_id ?? null) as string | null;
+    const revision = typeof d?.revision === 'number' ? d.revision : null;
+    return id ? { ok: true, id: String(id), revision, detail: `saved as draft ${String(id)}` } : fail('BHARAG answered without a document id.');
+  };
+  try {
+    return read(await call<Record<string, unknown>>('/ingest', key, { ...clean, contract_key: contractKey, lifecycle: 'draft' }, 'POST', { 'payload-type': 'rag' }));
+  } catch (e) {
+    const head = e instanceof BharagError && e.code === 'CONTRACT_REVISION_REQUIRED' ? e.details?.document_id : null;
+    if (typeof head !== 'string') return fail(e instanceof Error ? e.message : String(e));
+    try {
+      return read(await call<Record<string, unknown>>(`/documents/${encodeURIComponent(head)}/revisions`, key, { content: clean.content, title: clean.title, metadata: clean.metadata }, 'POST'));
+    } catch (e2) {
+      const msg = e2 instanceof Error ? e2.message : String(e2);
+      const hint = e2 instanceof BharagError && e2.code === 'CONTRACT_DRAFT_EXISTS'
+        ? ' One open draft is allowed per contract: correct that draft with edit_sop, or remove it with delete_sop.'
+        : e2 instanceof BharagError && e2.status === 403 ? ' The key may lack documents:write.' : '';
+      return fail(`${msg}${hint}`);
+    }
+  }
+}
+
+/** Make a draft the contract's live version; BHARAG supersedes the one before it in the same step. */
+export async function activateDocument(keyVar: string, id: string): Promise<{ ok: boolean; superseded: string | null; detail: string }> {
+  const key = process.env[keyVar]?.trim();
+  if (!key) return { ok: false, superseded: null, detail: `${keyVar} is not set on this server.` };
+  try {
+    const r = await call<{ superseded?: { document_id?: string } | null }>(`/documents/${encodeURIComponent(id)}/activate`, key, {}, 'POST');
+    return { ok: true, superseded: r?.superseded?.document_id ?? null, detail: 'activated' };
+  } catch (e) {
+    const hint = e instanceof BharagError && e.status === 403 ? ' The key lacks documents:lifecycle: ask Jegan for a key that carries it, or issue one in the BHARAG console.' : '';
+    return { ok: false, superseded: null, detail: `${e instanceof Error ? e.message : String(e)}${hint}` };
   }
 }
 

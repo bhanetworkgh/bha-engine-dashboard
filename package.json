@@ -126,6 +126,7 @@
     "test:docx": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/docx.test.cjs",
     "test:n8n-mcp": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/n8n-mcp.test.cjs",
     "test:sops": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/sops.test.cjs",
+    "test:sop-versions": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/sop-versions.test.cjs",
     "test:pattern-capture": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/pattern-capture.test.cjs",
     "test:bharag-db-watch": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/bharag-db-watch.test.cjs",
     "test:media-log": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/media-log.test.cjs",
