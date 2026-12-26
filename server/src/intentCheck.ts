@@ -272,7 +272,9 @@ export async function describe(tool: string, args: Args): Promise<string | null>
     }
     case 'create_record': {
       if (args.kind !== 'loops') return null;
-      const f = (args.fields && typeof args.fields === 'object' ? args.fields : {}) as Args;
+      // Genie sometimes sends fields as a JSON string (26 Dec 2026, INC-BAYS.AGENT-379: a full loop was shown
+      // to the check as an empty one, which spent the one correction).
+      const f = objectArg(args.fields) ?? {};
       return `Open a new loop: "${clip(f.What, 600)}", lane ${str(f.lane_tag) || '(none)'}, assigned to ${person(str(f['Assignee Slack User ID']))}, status ${str(f.Status) || 'Open'}.`;
     }
     case 'archive_record': {
@@ -831,6 +833,9 @@ async function evidenceRecordsFor(action: string): Promise<string> {
     return '';
   }
 }
+/** Said above the records shown for a new loop (26 Dec 2026, INC-BAYS.AGENT-379). */
+export const NEW_LOOP_RECORDS_NOTE = 'The loops below are shown only because the new loop\'s text names their id or four-character code. They are not a duplicate search: never refuse a new loop as a duplicate of one of them, because the write path checks duplicates itself.';
+export const recordsHeader = (action: string, records: string): string => (records && action.startsWith('Open a new loop:') ? `${NEW_LOOP_RECORDS_NOTE}\n${records}` : records);
 export async function recordsFor(action: string): Promise<string> {
   const { ids, codes } = loopIdsIn(action);
   const evidence = await evidenceRecordsFor(action);
@@ -1178,7 +1183,7 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
       await friction.recordQuietly({ kind: 'other', agent, what_failed: `${tool} (not a P1 message) named ${bad.join(', ')}, which no held loop carries; sent anyway.`, rule_applied: 'Non-P1 nudges are not refused for an unknown loop id; it is logged so the Twin can learn from it (Jason, 20 Dec 2026).', suggested_correction: 'Check the loop id for a typo.', subject_id: bad[0], source_ref: ask.key });
     }
   }
-  const v = await askModel(prompt(ask, action, tool, await recordsFor(action), await attemptsFor(agent, ask)));
+  const v = await askModel(prompt(ask, action, tool, recordsHeader(action, await recordsFor(action)), await attemptsFor(agent, ask)));
 
   if (v.match === null) {
     const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'unchecked', reason: v.error, asked: null, provider: null, attempt: 0 });

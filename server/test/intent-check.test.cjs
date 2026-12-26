@@ -45,6 +45,12 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
 
   assert.equal(await ic.describe('update_record', { kind: 'patterns', fields: {} }), null); ok('a write to another kind is not checked');
   assert.equal(await ic.describe('create_record', { kind: 'loops', fields: { What: 'x' }, dry_run: true }), null); ok('a dry run is not checked');
+  { // INC-BAYS.AGENT-379 (26 Dec 2026): a create whose fields came as a JSON string was shown as an empty loop.
+    const d = await ic.describe('create_record', { kind: 'loops', fields: JSON.stringify({ What: 'PKU3 soil band reads OWNER_THRESHOLD_REQUIRED', lane_tag: 'BAYS', Assignee: 'U0AEW3TBYH1' }) });
+    assert.match(d, /PKU3 soil band/); assert.match(d, /lane BAYS/); ok('a create sent as JSON text is read, never shown as an empty loop');
+    assert.equal(ic.recordsHeader(d, '- LOOP-1: x'), `${ic.NEW_LOOP_RECORDS_NOTE}\n- LOOP-1: x`); assert.equal(ic.recordsHeader('Change loop x', 'r'), 'r'); assert.equal(ic.recordsHeader(d, ''), '');
+    ok('records shown beside a new loop are marked as not a duplicate search');
+  }
   { const d = await ic.describe('update_record', { kind: 'loops', fields: { Status: 'Closed' }, why: 'Merged PR 66 and proved it live', evidence: 'PR #66 commit 66c19f8', assumptions: 'none' });
     assert.match(d, /Close reason: "Merged PR 66 and proved it live"/); assert.match(d, /Evidence: "PR #66 commit 66c19f8"/); assert.match(d, /Assumptions: "none"/);
     const f = await ic.describe('update_record', { kind: 'loops', fields: { Status: 'Closed', 'Close Why': 'Decided and shipped' } });
