@@ -279,6 +279,10 @@ async function target(kind: mirror.MirrorKind, args: Record<string, unknown>, ct
   if (!/^\d+$/.test(rowId)) throw new McpError('bad_argument', `"id": "${rowId}" is not a row id. It is this table's own number, as the lookup returns it; use natural_id for the row's own key.`);
   const row = await mirror.readRow(kind, rowId);
   if (!row) throw new McpError('not_found', `${kind} holds no row ${rowId}.`);
+  // Both given and they disagree: never pick one. On 26 Dec a note meant for OX1F went to the loop holding the id.
+  if (id && natural && String(row.natural_id ?? '') !== natural) {
+    throw new McpError('id_mismatch', `"id": "${id}" is ${row.natural_id ?? 'a row with no natural id'}, not ${natural}. Nothing was written. Send natural_id alone.`);
+  }
   return row;
 }
 

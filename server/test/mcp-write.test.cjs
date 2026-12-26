@@ -171,6 +171,12 @@ async function call(token, name, args) {
     assert.equal(badLane.reason, 'invalid_value');
 
     // 5. update to In Progress
+    // An id and a natural_id naming two different rows is refused, never resolved by picking one.
+    const two = await call(WRITE, 'update_record', { kind: 'loops', id: '999999999', natural_id: created.natural_id, requester_user_id: 'U0AEW3TBYH1', fields: { Status: 'In Progress' } });
+    assert.equal(two.error, 'not_found', JSON.stringify(two));
+    const other = await call(WRITE, 'create_record', { kind: 'loops', fields: { What: `Unrelated second row ${T} for the id mismatch`, 'Raised By': 'Test', lane_tag: 'BAYS' }, confirmed_new: true, requester_user_id: 'U0AEW3TBYH1' });
+    const mixed = await call(WRITE, 'update_record', { kind: 'loops', id: String(other.id), natural_id: created.natural_id, requester_user_id: 'U0AEW3TBYH1', append: { decision_log: 'should not land' } });
+    assert.equal(mixed.error, 'id_mismatch', JSON.stringify(mixed));
     const upd = await call(WRITE, 'update_record', { kind: 'loops', natural_id: created.natural_id, requester_user_id: 'U0AEW3TBYH1', fields: { Status: 'in progress' } });
     assert.equal(upd.ok, true, JSON.stringify(upd));
     assert.equal(upd.row.fields.Status, 'In Progress');
