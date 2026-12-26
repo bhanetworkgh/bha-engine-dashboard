@@ -15,6 +15,7 @@
  * board can never disagree with the loop table. A target date is the item's own, else the loop's Due Date, else
  * "not set": never guessed.
  */
+import { P1_SEVEN, conditionsOf, gradeSeven, type Seven } from './p1Seven';
 import { query } from './pg';
 import * as chargeGate from './chargeGate';
 import { ADMIN_IDS } from './writeGuards';
@@ -74,6 +75,13 @@ export { STAGE1_LOOPS, STAGE1_HISTORY_LOOPS };
 export const STAGE1_ANCHOR = 'LOOP-1791428275782-TU4O';
 /** CHARGE_GATE_OPEN also needs one live end-to-end payment above the $1 team tests (amount in cents). */
 export const TEAM_TEST_CENTS = 100;
+/** The four Stage 1 checks, by the contract's own field names (vfarmGates.ts). */
+const STAGE1_CHECKS = [
+  { key: 'canopy_climate_check', label: 'Canopy climate' },
+  { key: 'root_zone_moisture_check', label: 'Root-zone moisture' },
+  { key: 'airflow_velocity_check', label: 'Airflow velocity' },
+  { key: 'early_disease_detection_check', label: 'Early disease detection' },
+] as const;
 /** "Moved this week" looks back this far. */
 export const WEEK_DAYS = 7;
 
@@ -107,6 +115,8 @@ export interface Blocker {
   last_change: string | null;
   moved_this_week: boolean;
   reason: string;
+  /** Every condition still open, whole: a gate's from its records, a loop's from its Blocked By (p1Seven.ts). */
+  missing?: string[];
   link: string | null;
 }
 
@@ -176,6 +186,18 @@ export function stage1Reason(
   return `${head}: ${filed}. The run that counts: ${racks}.${old.length ? ` History, not counted: ${old.join('; ')}.` : ''}`;
 }
 
+/** What the Stage 1 run still owes, check by check, from its own record. Pure. */
+export function stage1Missing(per_loop: { loop_id: string; record: string | null; state: string }[], records: { object_id: string; fields?: Record<string, unknown> }[]): string[] {
+  return per_loop.filter((x) => x.state !== 'passed').flatMap((x) => {
+    const loop = x.loop_id.slice(-4);
+    if (!x.record) return [`No real Stage 1 record names ${loop}`];
+    const f = records.find((r) => r.object_id === x.record)?.fields ?? {};
+    const checks = STAGE1_CHECKS.filter((c) => (f[c.key] as { status?: unknown } | undefined)?.status !== 'passed')
+      .map((c) => `${c.label} not passed on ${x.record} (${String((f[c.key] as { status?: unknown } | undefined)?.status ?? 'nothing recorded')})`);
+    return [`The 28-day unattended run on ${loop} is ${x.state}, not passed (${x.record})`, ...checks];
+  });
+}
+
 /** The two gates (26 Nov 2026, Jason in C0ASMPYQLG3 1795696380.626199: a gate with no owner and no date is a fault). */
 export const GATE_IDS = ['STAGE1_PASSED', 'CHARGE_GATE_OPEN'] as const;
 type GateSet = { owner: string | null; target_date: string | null; set_by: string; set_at: string; reason: string };
@@ -200,9 +222,9 @@ export async function gateSets(): Promise<Record<string, GateSet>> {
   return Object.fromEntries([...r.rows, ...ms.rows].map((x) => [x.gate_id, x]));
 }
 
-function gateRow(id: string, title: string, open: boolean, status: string, reason: string, lane: string, link: string | null, today: string, set?: GateSet): Blocker {
+function gateRow(id: string, title: string, open: boolean, status: string, reason: string, lane: string, link: string | null, today: string, set?: GateSet, missing: string[] = []): Blocker {
   const target = set?.target_date ?? null;
-  return { kind: 'gate', id, title, status, open, lane, owner: set?.owner ? nameOf(set.owner) : null, target_date: target, ...dateState(target, open, today), section: null, section_label: null, impact: 'BLOCKS_PILOT_1', last_change: set?.set_at ?? null, moved_this_week: false, reason, link };
+  return { kind: 'gate', id, title, status, open, lane, owner: set?.owner ? nameOf(set.owner) : null, target_date: target, ...dateState(target, open, today), section: null, section_label: null, impact: 'BLOCKS_PILOT_1', last_change: set?.set_at ?? null, moved_this_week: false, reason, missing: open ? missing : [], link };
 }
 
 async function gates(today: string): Promise<{ list: Blocker[]; errors: string[] }> {
@@ -216,8 +238,8 @@ async function gates(today: string): Promise<{ list: Blocker[]; errors: string[]
   }
   const vfarmPage = `${PAGE.replace('/income-board', '')}/vfarm?tab=gates`;
   try {
-    const recs = (await query<{ object_id: string; status: string; loop_ref: string | null }>(
-      `SELECT object_id, status, fields->>'loop_ref' AS loop_ref FROM engine_vfarm_gates WHERE kind = 'stage1' AND is_fixture = false ORDER BY updated_at DESC`,
+    const recs = (await query<{ object_id: string; status: string; loop_ref: string | null; fields: Record<string, unknown> }>(
+      `SELECT object_id, status, fields->>'loop_ref' AS loop_ref, fields FROM engine_vfarm_gates WHERE kind = 'stage1' AND is_fixture = false ORDER BY updated_at DESC`,
     )).rows;
     const s = stage1Passed(recs);
     const a = (await query<{ status: string | null; due: string | null }>(
@@ -225,7 +247,7 @@ async function gates(today: string): Promise<{ list: Blocker[]; errors: string[]
       [STAGE1_ANCHOR],
     ).catch(() => ({ rows: [] as { status: string | null; due: string | null }[] }))).rows[0] ?? null;
     list.push(gateRow('STAGE1_PASSED', 'Anchored on TU4O v1: the 28-day Stage 1 run on PKU3 (VFARM-CAB-001, day 0 28 Dec 2026) has passed 4 of 4', !s.passed, s.passed ? 'true' : 'false',
-      stage1Reason(a, recs, s.per_loop), 'VFARM_HARDWARE', vfarmPage, today, sets.STAGE1_PASSED));
+      stage1Reason(a, recs, s.per_loop), 'VFARM_HARDWARE', vfarmPage, today, sets.STAGE1_PASSED, stage1Missing(s.per_loop, recs)));
   } catch (e) {
     errors.push(`STAGE1_PASSED: ${(e as Error).message}`);
     list.push(gateRow('STAGE1_PASSED', 'The Stage 1 run on PKU3 has passed 4 of 4', true, 'unread', 'Could not be read, so it counts as false.', 'VFARM_HARDWARE', null, today, sets.STAGE1_PASSED));
@@ -242,7 +264,8 @@ async function gates(today: string): Promise<{ list: Blocker[]; errors: string[]
       paid ? `A live end-to-end payment above $1 is recorded (largest $${(Number(pay?.biggest) / 100).toFixed(2)}).` : 'No live end-to-end payment above the $1 team tests is recorded yet.',
     ];
     list.push(gateRow('CHARGE_GATE_OPEN', "Real buyers may be charged: Jason's offer_approved recorded, the charge gate open, and one live end-to-end payment beyond the $1 team test",
-      !(cg.can_charge_live && paid), cg.can_charge_live && paid ? 'true' : 'false', parts.join(' '), 'CST', null, today, sets.CHARGE_GATE_OPEN));
+      !(cg.can_charge_live && paid), cg.can_charge_live && paid ? 'true' : 'false', parts.join(' '), 'CST', null, today, sets.CHARGE_GATE_OPEN,
+      [...cg.missing, ...(paid ? [] : ['One live end-to-end payment above the $1 team tests has not been recorded'])]));
   } catch (e) {
     errors.push(`CHARGE_GATE_OPEN: ${(e as Error).message}`);
     list.push(gateRow('CHARGE_GATE_OPEN', 'Real buyers may be charged', true, 'unread', 'Could not be read, so it counts as false.', 'CST', null, today, sets.CHARGE_GATE_OPEN));
@@ -302,6 +325,7 @@ async function resolve(rows: ItemRow[], now: Date): Promise<Blocker[]> {
         lane: l ? (f.lane_tag ? String(f.lane_tag) : null) : null,
         owner: l ? nameOf(String(f['Assignee Slack User ID'] ?? '') || l.builder_id) : null,
         target_date: target, ...dateState(target, open, today), last_change: changed, moved_this_week: !!changed && changed >= weekAgo,
+        missing: open ? conditionsOf(typeof f['Blocked By'] === 'string' ? f['Blocked By'] : '') : [],
         ...common, link: `${LOOP_PAGE}${r.record_id}`,
       } as Blocker;
     }
@@ -677,4 +701,10 @@ export async function setBlocked(
   }
   await patchRecord('loops', row.id, fields, { endpoint: '/api/income-board/blockers', method: 'POST', key_label: 'session cookie', t0: Date.now() }, id);
   return { ok: true, loop_id: id, cleared: body.clear === true };
+}
+
+/** The seven P1 blockers whole, graded against the P1 Governance Read Contract (p1Seven.ts). */
+export function p1Seven(r: { gates: Blocker[]; items: Blocker[]; read_at: string }): Seven & { read_at: string } {
+  const all = [...r.gates, ...r.items].filter((x) => x.impact === 'BLOCKS_PILOT_1' || (P1_SEVEN as readonly string[]).includes(x.id));
+  return { ...gradeSeven(all.map((x) => ({ ...x, unread: x.status === 'unread' || x.status === 'not held' }))), read_at: r.read_at };
 }

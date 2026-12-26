@@ -147,6 +147,7 @@ import * as proofWatch from './proofWatch';
 import * as loopClosure from './loopClosure';
 import * as safetyBarShadow from './safetyBarShadow';
 import * as builderHarness from './builderHarness';
+import * as gbChecks from './gbChecks';
 import * as p1NudgeFlow from './p1NudgeFlow';
 import * as debrief from './debrief';
 import { openImprovementTask } from './mcp/genieBuilderTools';
@@ -4627,6 +4628,7 @@ async function boot(): Promise<void> {
     loopClosure.startSweeping();
     safetyBarShadow.startSweeping();
     builderHarness.startSweeping();
+    gbChecks.startSweeping();
     p1NudgeFlow.startSweeping();
     debrief.startScan(openImprovementTask);
     closedEvidence.startSweeping();

@@ -466,6 +466,12 @@ jobs:
           npm run test:builder-harness 2>&1 | tee builder-harness.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:builder-harness failed."; exit 1; }
           grep -q 'builder-harness: all' builder-harness.log || { echo "::error::test:builder-harness skipped its database half."; exit 1; }
+      # GB-1 to GB-4 and the P1 Governance Read Contract (26 Dec 2026, M8XZ): graded by code, one carrier loop, one run a day.
+      - name: test:gb-checks (database half must run)
+        run: |
+          npm run test:gb-checks 2>&1 | tee gb-checks.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:gb-checks failed."; exit 1; }
+          grep -q 'gb-checks: all' gb-checks.log || { echo "::error::test:gb-checks skipped its database half."; exit 1; }
       # The five-step P1 and waterfall pattern (23 Dec 2026, SOP e8688a56): need-by, one huddle offer, then Jason.
       - name: test:p1-nudge-flow (database half must run)
         run: |

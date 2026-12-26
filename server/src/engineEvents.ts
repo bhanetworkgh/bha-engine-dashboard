@@ -56,6 +56,7 @@ export const IN_PROCESS_ONLY: Readonly<Record<string, string>> = Object.freeze({
   p1_safety_bar_checked: "it says a loop's closure was read against the P1 safety bar, so it is written only by the dashboard's own check (safetyBarShadow.ts)",
   document_claims_checked: "an agent's close is refused while the newest one on the loop is not a pass (documentCheck.ts, mediaCheck.ts, ERC2), so it is written only by check_document_evidence and check_media_evidence inside the dashboard",
   builder_harness_run: "it is the daily Genie Builder check's own result (builderHarness.ts, 2DRC), so it is written only by the dashboard's own run",
+  gb_checks_run: "it is evidence toward Genie's autonomy ladder (gbChecks.ts), so it is written only by the dashboard's own run",
   p1_safety_bar_dm: 'it holds back the next owner DM, so it is written only when the dashboard sent one',
   acceptance_evidence_recorded: "it will be an acceptance decision (U0MN, PR #23), so it is written only by the dashboard's trusted acceptance writer once that exists",
   acceptance_evidence_checked: "it is the validator's own result on a real record (acceptanceCheck.ts, 13 Nov 2026), so it is written only by check_acceptance_evidence inside the dashboard",
