@@ -18952,3 +18952,10 @@ Files:      server/src/finishable.ts, server/src/mcp/finishableTools.ts, server/
 Problem:    read_open_loops returns 40 of 104 loops and says nothing about who a loop waits on. In 24 hours update_record was refused 8 times: "\"id\": \"LOOP-...\" is not a row id".
 Fix:        read_finishable_loops puts every open loop of one person in one bucket, from the database only. A record's name sent as id is read as natural_id before any gate looks at the call.
 Decision:   No autonomy change: the new tool only reads, and L0 allows it for that. It does not call anything finished by itself; check_loop_closure still decides. Run locally: typecheck, finishable, mcp-write, loop-closure, protected-records, build-trail, agent-descriptions, intent-check, loop-close-guard. GitHub CI is not running (billing), per Destiny.
+
+## 2026-12-26 23:20 — A save naming two different rows is refused
+Intent:     Destiny: Genie just hit an error, fix it.
+Files:      server/src/mcp/writeTools.ts, server/test/mcp-write.test.cjs
+Problem:    At 23:09 UTC Genie's update_record carried "id": "2243" with "natural_id": "LOOP-1796244665722-OX1F" (audit 21889). The id won, silently, and two notes meant for OX1F were written to the closed loop K3PT.
+Fix:        target() refuses id_mismatch and writes nothing when the row the id names is not the natural_id sent.
+Decision:   Refuse rather than prefer the natural_id: either could be the mistake. Run here (GitHub CI is off): typecheck, test:mcp-write on Postgres 16, test:update-append.
