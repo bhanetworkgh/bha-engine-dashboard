@@ -376,6 +376,33 @@ export function checkReadings(latest: unknown, targets: Record<string, Range> | 
   return out;
 }
 
+/**
+ * A reading outside its band is not "ok" (26 Dec 2026, Destiny; Jason: cab02_ph out of band but shown ok). The
+ * status vFarm sent says the sensor answered; this says what the twin's own check found. A held or low-confidence
+ * label, or a fault the sensor reported, is left as it is.
+ */
+export function latestWithChecks(latest: unknown, checks: Array<{ metric: string; ok: boolean | null }>): unknown {
+  if (!isObj(latest)) return latest;
+  const failed = new Set(checks.filter((c) => c.ok === false).map((c) => c.metric));
+  return Object.fromEntries(Object.entries(latest).map(([metric, r]) => [metric, failed.has(metric) && isObj(r) && r.status === 'ok' ? { ...r, status: 'out_of_range' } : r]));
+}
+
+/**
+ * The stage's targets with this farm's own threshold records put where they apply (26 Dec 2026): the profile said
+ * OWNER_THRESHOLD_REQUIRED for soil moisture while the twin was already judging rack1_soil on a record.
+ * Only a band the profile leaves empty is filled; where two devices hold records that differ, it stays empty.
+ */
+export function targetsWithRecords(targets: Record<string, Range>, records: Array<{ threshold_id: string; device_id: string; metric: string; warning_low: number | null; warning_high: number | null }>): Record<string, Range> {
+  const out = { ...targets };
+  for (const [metric, t] of Object.entries(targets)) {
+    if (t.min !== null || t.max !== null) continue;
+    const own = records.filter((r) => r.metric === metric && (r.warning_low !== null || r.warning_high !== null));
+    if (!own.length || new Set(own.map((r) => `${r.warning_low}|${r.warning_high}`)).size > 1) continue;
+    out[metric] = { ...t, min: own[0].warning_low, max: own[0].warning_high, source: own.map((r) => r.threshold_id).join(', '), note: `From this farm's threshold record for ${own.map((r) => r.device_id).join(', ')}; the crop profile holds no band.` };
+  }
+  return out;
+}
+
 /** Readings judged on threshold records (migration 233): the band, and the record it was judged on. */
 export function checkThresholds(latest: unknown, own: thresholds.Threshold[]) {
   if (!isObj(latest)) return [];
@@ -1098,6 +1125,33 @@ export function unionMs(intervals: Interval[], lo: number, hi: number): number {
   return total;
 }
 
+/** A rover rests between passes, so it is not part of the farm's uptime (26 Dec 2026). */
+export const isRover = (d: { device_id: string; device_type: string | null }): boolean => /rover/i.test(d.device_type ?? '') || /rover/i.test(d.device_id);
+
+/**
+ * The farm's uptime, pure (26 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1798243192.132949: the twin said 0% while
+ * 42 of 50 devices were LIVE). Each counted device's own offline time, averaged: one dead device no longer makes
+ * the whole farm 0%. Rovers and GONE devices are left out of the count and named, never dropped silently.
+ */
+export function fleetUptime(
+  devs: Array<{ device_id: string; device_type: string | null; state: string | null }>,
+  offline: Array<{ device_id: string | null; from: number; to: number }>,
+  observedMs: number,
+  lo: number,
+  now: number,
+) {
+  const gone = devs.filter((d) => d.state === 'GONE').map((d) => d.device_id);
+  const rovers = devs.filter((d) => d.state !== 'GONE' && isRover(d)).map((d) => ({ device_id: d.device_id, state: d.state }));
+  const counted = devs.filter((d) => d.state !== 'GONE' && !isRover(d));
+  const reported = counted.filter((d) => d.state && d.state !== 'NOT_WIRED' && d.state !== 'NO_FEED');
+  const total = reported.reduce((n, d) => n + unionMs(offline.filter((o) => o.device_id === d.device_id), lo, now), 0);
+  const downMs = reported.length ? total / reported.length : 0;
+  const figure = uptimeOf(observedMs, downMs, counted.map((d) => d.state));
+  const left = [rovers.length ? `${rovers.length} rover(s)` : '', gone.length ? `${gone.length} no longer listed` : ''].filter(Boolean).join(' and ');
+  if (left) figure.covers = `${figure.covers} Not counted: ${left}.`;
+  return { downMs, figure, excluded: { rovers, gone } };
+}
+
 /**
  * A farm's uptime figure, pure (29 Nov 2026, Destiny; Jason's Rule-1 checklist ask on the 28 Nov log,
  * #workflow-logs-destiny 1794599763.338649: a partly wired farm must never be smoothed over).
@@ -1394,6 +1448,8 @@ export async function monitoringData(db: Queryable = { query }) {
   const watchOf = new Map(watch.rows.map((w) => [w.farm_id, w]));
   const windowMs = UPTIME_WINDOW_H * 3_600_000;
 
+  // For the stage targets: a band the crop profile leaves empty is taken from the farm's threshold record.
+  const thresholdRecords = await thresholds.active(db).then((m) => [...m.values()]).catch(() => []);
   const farmsOut = farms.rows.map((f) => {
     const feedAge = Math.round((now - Date.parse(f.snapshot_at)) / 1000);
     const cyc = cycleOf.get(f.farm_id) ?? null;
@@ -1403,10 +1459,10 @@ export async function monitoringData(db: Queryable = { query }) {
     const w = watchOf.get(f.farm_id);
     const lo = Math.max(now - windowMs, w ? Number(w.first_watched_ms) : now);
     // Planned maintenance (monitoringWindows) is never downtime.
-    const offline = inc.filter((i) => i.kind === 'offline' && !i.planned_window_id).map((i) => ({ from: Number(i.opened_ms), to: i.closed_ms ? Number(i.closed_ms) : now }));
+    const offline = inc.filter((i) => i.kind === 'offline' && !i.planned_window_id).map((i) => ({ device_id: i.device_id, from: Number(i.opened_ms), to: i.closed_ms ? Number(i.closed_ms) : now }));
     const silent = inc.filter((i) => i.kind === 'feed_silent').map((i) => ({ from: Number(i.opened_ms), to: i.closed_ms ? Number(i.closed_ms) : now }));
     const observed = now - lo - unionMs(silent, lo, now);
-    const down = unionMs(offline, lo, now);
+    const up = fleetUptime(devs, offline, observed, lo, now);
     const counts: Record<string, number> = {};
     for (const d of devs) counts[d.state ?? 'NOT_JUDGED'] = (counts[d.state ?? 'NOT_JUDGED'] ?? 0) + 1;
     const identity = identityOf(f.fields);
@@ -1448,7 +1504,7 @@ export async function monitoringData(db: Queryable = { query }) {
             time_scale: cyc.time_scale,
             note: cyc.note,
             crop_day: st?.crop_day ?? null,
-            stage: st?.stage ? { stage: st.stage.stage, label: st.stage.label, from_day: st.stage.from_day, to_day: st.stage.to_day, targets: st.stage.targets } : null,
+            stage: st?.stage ? { stage: st.stage.stage, label: st.stage.label, from_day: st.stage.from_day, to_day: st.stage.to_day, targets: targetsWithRecords(st.stage.targets, thresholdRecords.filter((t) => t.farm_id === f.farm_id)) } : null,
             before_start: st?.before_start ?? false,
             after_end: st?.after_end ?? false,
             day0: cyc.content.day0 ?? 'transplant',
@@ -1459,12 +1515,13 @@ export async function monitoringData(db: Queryable = { query }) {
       uptime: {
         window_h: UPTIME_WINDOW_H,
         observed_s: Math.max(0, Math.round(observed / 1000)),
-        offline_s: Math.round(down / 1000),
+        offline_s: Math.round(up.downMs / 1000),
         // No devices on the farm: nothing could be offline, so 100% would be a claim about
         // nothing (28 Nov 2026, DW-1794181771227-53O8). Unknown, never 100.
         // 29 Nov 2026: nor is it a farm-wide figure while some devices have never reported (uptimeOf).
-        ...uptimeOf(observed, down, devs.map((d) => d.state)),
-        note: `Share of the observed time (the last ${UPTIME_WINDOW_H} h, or since the twin started watching this farm if later, less any time the feed was silent) with no device OFFLINE. Offline time inside a planned maintenance window is not counted.`,
+        ...up.figure,
+        excluded: up.excluded,
+        note: `Average share of the observed time (the last ${UPTIME_WINDOW_H} h, or since the twin started watching this farm if later, less any time the feed was silent) that each counted device was not OFFLINE. Rovers and devices vFarm no longer lists (GONE) are not counted and are named under excluded. Offline time inside a planned maintenance window is not counted.`,
       },
       state_counts: counts,
       reading_history: history
@@ -1507,7 +1564,7 @@ export async function monitoringData(db: Queryable = { query }) {
         model: d.model,
         name_shared_with: d.name_shared_with ?? [],
         trust: sensorTrust.trustFor(f.farm_id, d.device_id, d.model),
-        latest: sensorTrust.latestWithTrust(d.latest, sensorTrust.trustFor(f.farm_id, d.device_id, d.model)),
+        latest: latestWithChecks(sensorTrust.latestWithTrust(d.latest, sensorTrust.trustFor(f.farm_id, d.device_id, d.model)), d.checks ?? []),
         last_reading_at: d.last_reading_at,
         last_seen_at: d.last_seen_at,
         state: d.state,

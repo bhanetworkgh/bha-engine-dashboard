@@ -78,6 +78,34 @@ ok('a partly wired farm (one device LIVE, others never reported or not judged) i
   ok('uptime: null with no devices or none that ever reported; with some never reported it says it covers only the others, never the whole farm');
 }
 
+{
+  // 26 Dec 2026 (Jason, C0ASMPYQLG3 1798243192.132949): 0% uptime while most devices were LIVE.
+  const tw = require(path.join(DIST, 'server/src', 'monitoringTwin.js'));
+  const H = 3_600_000;
+  const dev = (device_id, state, device_type = 'sensor') => ({ device_id, state, device_type });
+  const devs = [dev('a', 'LIVE'), dev('b', 'LIVE'), dev('c', 'LIVE'), dev('d', 'OFFLINE'), dev('VFARM-LANDROVER-01', 'OFFLINE', 'rover'), dev('old', 'GONE')];
+  const down = [{ device_id: 'd', from: 0, to: 24 * H }, { device_id: 'VFARM-LANDROVER-01', from: 0, to: 24 * H }, { device_id: 'old', from: 0, to: 24 * H }];
+  const u = tw.fleetUptime(devs, down, 24 * H, 0, 24 * H);
+  assert.equal(u.figure.pct, 75); assert.equal(u.figure.devices, 4);
+  assert.deepEqual(u.excluded, { rovers: [{ device_id: 'VFARM-LANDROVER-01', state: 'OFFLINE' }], gone: ['old'] });
+  assert.match(u.figure.covers, /Not counted: 1 rover\(s\) and 1 no longer listed/);
+  ok('uptime is each counted device averaged: one dead device is not 0%, and rovers and gone devices are named, not counted');
+
+  const latest = { ph: { value: 7.15, status: 'ok' }, temperature: { value: 26, status: 'ok' }, humidity: { value: 53, status: 'low_confidence' } };
+  const l = tw.latestWithChecks(latest, [{ metric: 'ph', ok: false }, { metric: 'temperature', ok: true }, { metric: 'humidity', ok: false }]);
+  assert.equal(l.ph.status, 'out_of_range'); assert.equal(l.temperature.status, 'ok'); assert.equal(l.humidity.status, 'low_confidence');
+  ok('a reading that fails its check never says ok');
+
+  const targets = { soil_moisture: { min: null, max: null, note: 'OWNER_THRESHOLD_REQUIRED' }, ph: { min: 5.5, max: 6.5 } };
+  const rec = (device_id, lo, hi) => ({ threshold_id: `TH-${device_id}`, device_id, metric: 'soil_moisture', warning_low: lo, warning_high: hi });
+  let t = tw.targetsWithRecords(targets, [rec('rack1_soil', 55, 85)]);
+  assert.equal(t.soil_moisture.min, 55); assert.equal(t.soil_moisture.max, 85); assert.equal(t.soil_moisture.source, 'TH-rack1_soil'); assert.match(t.soil_moisture.note, /rack1_soil/);
+  assert.equal(t.ph.min, 5.5);
+  t = tw.targetsWithRecords(targets, [rec('a', 55, 85), rec('b', 40, 60)]);
+  assert.equal(t.soil_moisture.min, null);
+  ok('a band the profile leaves empty comes from the threshold record; two differing records leave it empty');
+}
+
 s = ev.noRealFarm();
 assert.equal(s.state, 'absent'); assert.equal(s.degraded, true);
 ok('no real farm held is absent, never "no problems"');
