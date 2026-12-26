@@ -18931,3 +18931,10 @@ Files:      server/src/oedt.ts, server/src/outsideDigest.ts, server/src/migratio
 Problem:    The digest carried title, link, section and tags only: no themes, flags or per-item object.
 Fix:        Each digest is classified as it lands into one oedt-digest/v1 object, stored on its row and read with `read_outside_digest` (`oedt: true`, filters for theme and build logic).
 Decision:   Keyword rules, labelled `flags_by: keywords`, per Jason's 26 Dec decision to defer thresholds until a model classifier exists. Three builder sources added to BHA RSS (Simon Willison and n8n feeds; LangChain's blog page, which has no feed) on Destiny's yes.
+
+## 2026-12-26 19:20 — Stress test check 3 read a stale close
+Intent:     SK22's real-rack run needs check 3 to judge what Engine health actually shows.
+Files:      server/src/un9d.ts, server/test/un9d.test.cjs
+Problem:    INC-BAYS.MONITORING-2022 is open in the ledger and on Engine health (open_now true) but still carries resolved_at from 23 Dec, when one health read did not list it. UN9D read resolved_at and failed downstream_agrees, so the stress test could not pass.
+Fix:        UN9D treats an Engine health row as closed only when open_now is false. resolved_at is left on the row as the audit trace.
+Decision:   health.resync is unchanged. GitHub CI is off, so the tests were run on this machine.

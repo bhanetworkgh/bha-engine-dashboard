@@ -160,6 +160,15 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
     assert.match(c.claim, /NOT_SAFE_TO_CLAIM/);
     assert.equal(c.tests.length, 2);
     assert.equal(c.recorded, true);
+    // Open again after a close that left resolved_at behind: Engine health shows it open, so it agrees with an open twin incident.
+    await query(`UPDATE engine_monitoring_incidents SET closed_at = NULL, ledger_state = 'open' WHERE incident_id = 'INC-VFARM-TEST-UN9D'`);
+    await query(`UPDATE engine_incidents SET open_now = true WHERE natural_id = 'INC-TEST-UN9D-001'`);
+    const reopened = await un9d.check(SIM, { record: false });
+    assert.equal(reopened.tests[1].conditions.find((x) => x.id === 'downstream_agrees').verdict, 'pass');
+    // And a row Engine health really holds closed still disagrees with an open twin incident.
+    await query(`UPDATE engine_incidents SET open_now = false WHERE natural_id = 'INC-TEST-UN9D-001'`);
+    const shut = await un9d.check(SIM, { record: false });
+    assert.equal(shut.tests[1].conditions.find((x) => x.id === 'downstream_agrees').verdict, 'fail');
     const ce = await query(`SELECT detail FROM engine_events WHERE event_type = 'un9d_acceptance_checked' AND subject_id = $1`, [SIM]);
     assert.equal(ce.rows.length, 1);
     assert.equal(ce.rows[0].detail.simulated, true);

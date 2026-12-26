@@ -331,8 +331,10 @@ export async function check(farmId: string, opts: { record?: boolean; actor?: st
     [farmId],
   );
   const ids = incidents.rows.map((i) => i.ledger_id).filter((x): x is string => !!x);
+  // Engine health's open or closed is `open_now`. `resolved_at` is never cleared on an incident the ledger lists open
+  // again (it stays as the audit trace), so on its own it read INC-BAYS.MONITORING-2022 as closed (26 Dec 2026).
   const health = ids.length
-    ? await query<HealthRow>(`SELECT natural_id, resolved_at::text AS resolved_at, fields->>'resolution_status' AS status FROM engine_incidents WHERE natural_id = ANY($1::text[])`, [ids])
+    ? await query<HealthRow>(`SELECT natural_id, CASE WHEN open_now THEN NULL ELSE resolved_at::text END AS resolved_at, fields->>'resolution_status' AS status FROM engine_incidents WHERE natural_id = ANY($1::text[])`, [ids])
     : { rows: [] as HealthRow[] };
   const twin = (await monitoringTwin.monitoringData()) as unknown as { farms: Array<{ farm_id: string; feed: { silent: boolean }; devices: Array<{ device_id: string; state: string | null; last_reading_at: string | null; last_seen_at: string | null; device_type: string | null }> }> };
   const mine = twin.farms.find((x) => x.farm_id === farmId) ?? null;
