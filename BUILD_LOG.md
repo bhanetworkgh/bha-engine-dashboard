@@ -18917,3 +18917,10 @@ Files:      server/src/vfarmGateSources.ts, server/src/vfarmGateAuto.ts, server/
 Problem:    TEVS's canopy check says "temperature under 27", but its readings were judged on the crop profile's 18.5 to 29.5 °C, so 28.8 °C showed as in range on the Gates tab and on the Passed/Failed card.
 Fix:        When a record names a rack, each reading takes min, max and in_range from that check's own thresholds (`rule: under` is strictly less than max). A held sensor stays unjudged. Records with no rack are unchanged (the twin judges them and writes the profile range onto them).
 Decision:   No frontend change: the page already draws what the server says.
+
+## 2026-12-26 18:20 — GB-5: the twin checks join the daily run
+Intent:     Destiny's sent promise (26 Dec, threads 1798207372.554279 and 1797785861.572699): the Monitoring Twin checks join the daily run by 30 Dec. Jason's GB-5 ask is 1798243192.132949.
+Files:      server/src/gbTwin.ts, server/src/gbChecks.ts, server/src/mcp/builderHarnessTools.ts, server/test/gb-checks.test.cjs, CLAUDE.md
+Problem:    The six checks only ran when somebody asked Genie to read the twin.
+Fix:        Six code-graded checks (C1 to C6) on `monitoringData()`, run by the daily governance pass, no model. A failure is written on the loop that owns the check (3IOL, ZCFT, GWOS, M46I); C1 and C5 have none and open or update one Self-Improvement loop.
+Decision:   C2 accepts the stage holding at vegetative while no first flower is recorded, which is the 7 Dec rule. C6 covers every device, not only cab02_ph. Autonomy stays L0; the checks change no reading, record or setting beyond the loop line.

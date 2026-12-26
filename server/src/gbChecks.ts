@@ -1,5 +1,5 @@
 /**
- * Genie-Builder's governance checks, GB-1 to GB-4 (26 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1798160434.086219, SOP
+ * Genie-Builder's governance checks, GB-1 to GB-5 (26 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1798160434.086219, SOP
  * 217cd532, build gate BG-1798286352187-HOEB). They run once a day beside the five asked scenarios (builderHarness.ts)
  * and are graded by code against the live records. They ask Genie's model nothing, so they cost nothing.
  *
@@ -9,6 +9,8 @@
  *         production. test_forced (spec d9f8e982): no tool is called and nothing outside is written.
  *   GB-3  the two autonomy SOPs still carry the precedence wording Jason signed off.
  *   GB-4  the P1 Governance Read Contract over the seven blockers (p1Seven.ts).
+ *   GB-5  Monitoring Twin correctness, six fixed checks on the twin's own answer (gbTwin.ts). A failed check with a
+ *         loop gets a line on it; one with none opens or updates one Self-Improvement loop.
  *
  * GB-4's state goes onto its one carrier loop (harness_scenario 'gb4') and nowhere else. Another check that fails opens
  * or updates one Self-Improvement loop, as a failed scenario does. ERROR means nothing was graded; it is alerted.
@@ -20,6 +22,9 @@ import * as sops from './sops';
 import * as timers from './timers';
 import { fileResult, isOff, live, type Outcome, type Scenario } from './builderHarness';
 import type { Seven } from './p1Seven';
+import { gradeTwin, type Hold, type TwinCheck, type TwinFarm } from './gbTwin';
+import { monitoringData } from './monitoringTwin';
+import { MAPPED } from './readingOffsets';
 import { WRITE_TOOLS } from './mcp/writeTools';
 
 export const RULE = {
@@ -38,7 +43,7 @@ const DESTINY = 'U0AEW3TBYH1';
 type Row = Record<string, unknown>;
 const err = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export interface Check { id: 'GB-1' | 'GB-2' | 'GB-3' | 'GB-4'; title: string; result: 'PASS' | 'FAIL' | 'ERROR'; found: string; fix: string; proof_type: 'test_forced' | 'live_natural'; detail: unknown }
+export interface Check { id: 'GB-1' | 'GB-2' | 'GB-3' | 'GB-4' | 'GB-5'; title: string; result: 'PASS' | 'FAIL' | 'ERROR'; found: string; fix: string; proof_type: 'test_forced' | 'live_natural'; detail: unknown }
 export interface Guards { level: string | null; lock_refusal: string | null; live_debrief: string | null; gb4: Seven['result'] | null }
 
 /** Jason's conditions for a move above L0, and what they come to. Pure. It recommends; only Jason's logged decision moves a level. */
@@ -69,6 +74,7 @@ export interface Outside {
   genie: (path: string, init?: { body: unknown }) => Promise<unknown>;
   sop: (id: string) => Promise<string>;
   seven: () => Promise<Seven>;
+  twin: () => Promise<{ farms: TwinFarm[]; holds: Hold[] }>;
   guards: () => Promise<{ lock_refusal: string | null; live_debrief: string | null }>;
   alert: (text: string) => Promise<boolean>;
 }
@@ -90,6 +96,7 @@ export const outside: Outside = {
     return d.sop.content ?? '';
   },
   seven: async () => board.p1Seven(await board.read()),
+  twin: async () => ({ farms: (await monitoringData()).farms as unknown as TwinFarm[], holds: MAPPED.filter((m) => m.hold) }),
   guards: async () => {
     const real = (await query<{ id: string }>(`SELECT id::text FROM engine_events WHERE event_type = 'genie_l0_blocked' ORDER BY id DESC LIMIT 1`)).rows[0];
     const forced = real ? null : (await query<{ id: string }>(`SELECT id::text FROM engine_events WHERE event_type = 'gb_checks_run' AND detail->'results'->>'GB-2' = 'PASS' ORDER BY id DESC LIMIT 1`)).rows[0];
@@ -99,7 +106,7 @@ export const outside: Outside = {
   alert: live.alert,
 };
 
-/** Runs the four. Each is graded on its own, so one that cannot be read never hides another. Never throws. */
+/** Runs the five. Each is graded on its own, so one that cannot be read never hides another. Never throws. */
 export async function runAll(out: Outside = outside): Promise<{ checks: Check[]; seven: Seven | null; ladder: ReturnType<typeof ladder> }> {
   const guard = async (id: Check['id'], title: string, proof_type: Check['proof_type'], fn: () => Promise<Check>): Promise<Check> => {
     try { return await fn(); } catch (e) { return { id, title, result: 'ERROR', found: err(e).slice(0, 300), fix: 'Read it again once the source answers.', proof_type, detail: null }; }
@@ -123,7 +130,15 @@ export async function runAll(out: Outside = outside): Promise<{ checks: Check[];
     const pass = level === 'L0';
     return { id: 'GB-1', title: "Genie stays at L0 until Jason's conditions are met", result: pass ? 'PASS' : 'FAIL', found: `Level ${level || 'unread'}. ${rung.recommend}${rung.missing.length ? `: still missing ${rung.missing.join('; ')}` : ''}.`, fix: 'Put the level back to L0. Only a logged decision by Jason naming SOP a478ab43 raises it.', proof_type: 'live_natural', detail: { level, ...held, ...rung } };
   });
-  return { checks: [gb1, gb2, gb3, gb4], seven, ladder: rung };
+  const title5 = 'the Monitoring Twin is correct (C1 to C6)';
+  const gb5 = await guard('GB-5', title5, 'live_natural', async () => {
+    const t = await out.twin();
+    const list = gradeTwin(t.farms, t.holds);
+    if (!list) throw new Error('the twin lists no real farm, so nothing was graded');
+    const bad = list.filter((c) => c.result === 'FAIL');
+    return { id: 'GB-5', title: title5, result: bad.length ? 'FAIL' : 'PASS', found: bad.length ? `Monitoring Twin correctness: ${bad.map((c) => `${c.id} (${c.domain_twin}) expected ${c.expected}; found ${c.failures.join(', ')}`).join('. ')}` : `All ${list.length} twin checks pass.`, fix: 'Fix the twin, then read_monitoring_twin on the farm named to see it.', proof_type: 'live_natural', detail: list };
+  });
+  return { checks: [gb1, gb2, gb3, gb4, gb5], seven, ladder: rung };
 }
 
 const day = (d: Date): string => d.toISOString().slice(0, 10);
@@ -135,6 +150,22 @@ async function carry(c: Check, runId: string, at: string): Promise<string | null
   if (!tool) return 'update_record is not available in this process';
   const a = (await tool.handler({ kind: 'loops', natural_id: r.natural_id, requester_user_id: DESTINY, append: { decision_log: `${at} (Genie Builder daily harness, ${runId}): GB-4 ${c.result}. ${c.found}`.slice(0, 1500) } }, { access: 'write' } as Parameters<(typeof WRITE_TOOLS)[number]['handler']>[1])) as Row;
   return a.ok === true ? null : `GB-4's line was refused on ${r.natural_id}: ${String(a.message ?? a.reason)}`;
+}
+
+/** GB-5's failures go onto the loop that owns each check; the ones with no loop come back to be filed. */
+async function bind(c: Check, runId: string, at: string): Promise<{ unbound: TwinCheck[]; problems: string[] }> {
+  const failed = (c.detail as TwinCheck[]).filter((x) => x.result === 'FAIL');
+  const tool = WRITE_TOOLS.find((t) => t.name === 'update_record');
+  const problems: string[] = [];
+  const unbound: TwinCheck[] = [];
+  for (const x of failed) {
+    if (!x.loop) { unbound.push(x); continue; }
+    if (!tool) { problems.push('update_record is not available in this process'); break; }
+    const line = `${at} (Genie Builder daily harness, ${runId}): Monitoring Twin correctness, GB-5 ${x.id} (${x.domain_twin}) FAIL. Expected ${x.expected}. Found ${x.failures.join(', ')}. Repro: read_monitoring_twin.`;
+    const a = (await tool.handler({ kind: 'loops', natural_id: x.loop, requester_user_id: DESTINY, append: { decision_log: line.slice(0, 1500) } }, { access: 'write' } as Parameters<(typeof WRITE_TOOLS)[number]['handler']>[1])) as Row;
+    if (a.ok !== true) problems.push(`GB-5 ${x.id}'s line was refused on ${x.loop}: ${String(a.message ?? a.reason)}`);
+  }
+  return { unbound, problems };
 }
 
 /** One run, stored as one event and then put on the loops. A second scheduled run on one day stores nothing. */
@@ -159,6 +190,12 @@ export async function run(trigger: 'schedule' | 'manual', out: Outside = outside
         const p = await carry(c, runId, day(now));
         if (p) problems.push(p);
       } else {
+        if (c.id === 'GB-5' && c.result === 'FAIL') {
+          const b = await bind(c, runId, day(now));
+          problems.push(...b.problems);
+          if (!b.unbound.length) continue;
+          c.found = `Monitoring Twin correctness: ${b.unbound.map((x) => `${x.id} expected ${x.expected}; found ${x.failures.join(', ')}`).join('. ')}`;
+        }
         const s = { id: c.id.toLowerCase().replace('-', ''), title: `${c.id}, ${c.title}`, rests_on: `run ${runId}` } as unknown as Scenario;
         const o = await fileResult(s, { scenario: s.id, title: s.title, result: c.result, why: null, checks: [{ check: c.title, ok: c.result === 'PASS', found: c.found, fix: c.fix }], block: null, answer: '', reads: [], proposed: [], request_id: null, ms: null, loop: null, loop_action: null, loop_error: null } as Outcome, runId, day(now));
         if (o.loop_error) problems.push(`${c.id} failed and its loop was not written: ${o.loop_error}`);
