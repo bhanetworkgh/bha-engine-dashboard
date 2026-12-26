@@ -469,7 +469,7 @@ const faultKey = (f: { farm_id: string; device_id: string | null; kind: string; 
 export interface LedgerReportRow {
   taken_at: string;
   synthetic: boolean;
-  lanes: Array<{ lane: string; farm_id: string; corpus: string | null; sent: number; written: number; refused: number; reasons: Array<{ code: string; count: number }> }>;
+  lanes: Array<{ lane: string; farm_id: string; corpus: string | null; sent: number; written: number; refused: number; reasons: Array<{ code: string; count: number }>; window_from?: string | null; window_to?: string | null }>;
 }
 
 /**
@@ -498,13 +498,15 @@ export function ledgerFaults(
       reported.add(`${l.farm_id}|${l.lane}`);
       if (l.refused <= 0) continue;
       const why = l.reasons.length ? ` Reasons: ${l.reasons.map((r) => `${r.code} ×${r.count}`).join(', ')}.` : '';
+      // The window vFarm says the report covers, so whoever reads the incident knows which history to look for.
+      const span = l.window_from && l.window_to ? ` Window covered: ${l.window_from} to ${l.window_to}.` : '';
       out.push({
         farm_id: l.farm_id,
         device_id: null,
         kind: 'ledger_refused',
         metric: l.lane,
         severity: 'critical',
-        detail: `The ledger refused ${l.refused} of ${l.sent} ${l.lane}${l.corpus ? ` (${l.corpus})` : ''} entries in the report of ${rep.taken_at}; ${l.written} were written.${why} History sent there in that window has a gap until it is re-sent or documented.`,
+        detail: `The ledger refused ${l.refused} of ${l.sent} ${l.lane}${l.corpus ? ` (${l.corpus})` : ''} entries in the report of ${rep.taken_at}; ${l.written} were written.${why}${span} History sent there in that window has a gap until it is re-sent or documented.`,
         value: l.refused,
         min: null,
         max: 0,
@@ -1546,18 +1548,18 @@ export async function monitoringData(db: Queryable = { query }) {
           }
         : { sections: null, last_report: null, note: 'The vFarm history could not be read.' },
       rover: roverOf.get(f.farm_id) ?? { note: 'The rover signals could not be read.' },
-      ledger_writes: ((): { taken_at: string | null; lanes: Array<{ lane: string; corpus: string | null; sent: number; written: number; refused: number; reasons: Array<{ code: string; count: number }>; last_pass_at: string | null }>; note: string } => {
+      ledger_writes: ((): { taken_at: string | null; lanes: Array<{ lane: string; corpus: string | null; sent: number; written: number; refused: number; reasons: Array<{ code: string; count: number }>; window_from: string | null; window_to: string | null; last_pass_at: string | null }>; note: string } => {
         if (!ledgerReports) return { taken_at: null, lanes: [], note: 'The ledger write reports could not be read.' };
         const rep = ledgerReports.get(f.synthetic);
         if (!rep) return { taken_at: null, lanes: [], note: 'Ledger write reports are not sent by vFarm yet. Until they are, a write the ledger refuses is only a line in vFarm\'s own log.' };
         const lanes = (Array.isArray(rep.ledger_writes?.lanes) ? rep.ledger_writes.lanes : [])
           .filter((l): l is Record<string, unknown> => typeof l === 'object' && l !== null && (l as Record<string, unknown>).farm_id === f.farm_id)
-          .map((l) => ({ lane: String(l.lane), corpus: (l.corpus as string | null) ?? null, sent: Number(l.sent), written: Number(l.written), refused: Number(l.refused), reasons: Array.isArray(l.reasons) ? (l.reasons as Array<{ code: string; count: number }>) : [], last_pass_at: (l.last_pass_at as string | null) ?? null }));
+          .map((l) => ({ lane: String(l.lane), corpus: (l.corpus as string | null) ?? null, sent: Number(l.sent), written: Number(l.written), refused: Number(l.refused), reasons: Array.isArray(l.reasons) ? (l.reasons as Array<{ code: string; count: number }>) : [], window_from: (l.window_from as string | null) ?? null, window_to: (l.window_to as string | null) ?? null, last_pass_at: (l.last_pass_at as string | null) ?? null }));
         return {
           taken_at: rep.taken_at,
           lanes,
           note: lanes.length
-            ? 'What each vFarm ledger lane sent to BHARAG for this farm since its last report, what was written and what was refused. Any refused entry opens an incident, closed once a later report shows the lane writing everything.'
+            ? 'What each vFarm ledger lane sent to BHARAG for this farm since its last report, what was written, what was refused and why (reasons), and the window it covered (window_from to window_to). vFarm re-sends an unwritten entry by itself; no person or separate sender is named. Any refused entry opens an incident, closed once a later report shows the lane writing everything.'
             : 'The newest report names no ledger lane for this farm, so nothing it sent there is known to have landed.',
         };
       })(),

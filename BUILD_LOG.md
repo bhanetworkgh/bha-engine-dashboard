@@ -18959,3 +18959,10 @@ Files:      server/src/mcp/writeTools.ts, server/test/mcp-write.test.cjs
 Problem:    At 23:09 UTC Genie's update_record carried "id": "2243" with "natural_id": "LOOP-1796244665722-OX1F" (audit 21889). The id won, silently, and two notes meant for OX1F were written to the closed loop K3PT.
 Fix:        target() refuses id_mismatch and writes nothing when the row the id names is not the natural_id sent.
 Decision:   Refuse rather than prefer the natural_id: either could be the mistake. Run here (GitHub CI is off): typecheck, test:mcp-write on Postgres 16, test:update-append.
+
+## 2026-12-27 00:30 — The refused-write window reaches the Monitoring Twin read (OX1F, G689)
+Intent:     Genie told Jason the refusal reason and the missing window could not be read from the twin.
+Files:      server/src/monitoringTwin.ts, server/test/rover-ledger.test.cjs
+Problem:    vFarm sends reasons, window_from and window_to per ledger lane; the twin read passed reasons and dropped the window.
+Fix:        The read carries window_from and window_to, the incident's text names the window, and the note says vFarm re-sends unwritten entries by itself.
+Decision:   No re-sender field is asked of vFarm: in its code an unwritten entry is not stamped and the same lane sends it again (sensor lane: last 3 windows; alert lane: 24 hours).

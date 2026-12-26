@@ -97,6 +97,8 @@ assert.equal(faults[0].metric, 'bharag_ledger');
 assert.equal(faults[0].farm_id, 'F1');
 assert.equal(faults[0].severity, 'critical');
 assert.match(faults[0].detail, /refused 8 of 8 bharag_ledger \(vfarm\.sensor\)/);
+const spanned = twin.ledgerFaults([{ ...report, lanes: [{ lane: 'bharag_ledger', farm_id: 'F1', corpus: null, sent: 8, written: 0, refused: 8, reasons: [], window_from: '2026-10-28T09:45:00Z', window_to: '2026-10-28T09:54:00Z' }] }], fs, []);
+assert.match(spanned[0].detail, /Window covered: 2026-10-28T09:45:00Z to 2026-10-28T09:54:00Z\./);
 ok('a refused lane is one critical fault naming the lane and the counts; a clean lane is none');
 
 faults = twin.ledgerFaults([{ ...report, lanes: [{ lane: 'bharag_ledger', farm_id: 'F1', corpus: null, sent: 8, written: 8, refused: 0, reasons: [] }] }], fs, [{ farm_id: 'F1', metric: 'bharag_ledger' }]);
