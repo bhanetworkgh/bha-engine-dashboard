@@ -16,6 +16,7 @@ import { changed } from './events';
 import * as bharag from './bharag';
 import * as rssReports from './rssReports';
 import * as digestCost from './digestCost';
+import * as oedt from './oedt';
 
 export class DigestError extends Error {
   constructor(public status: number, message: string) {
@@ -32,7 +33,9 @@ export interface DigestRow {
   items_used: number;
   sources_used: number;
   model: string | null;
-  items: Array<{ title?: string; url?: string; kind?: string; source?: string }>;
+  items: oedt.SourceItem[];
+  /** The oedt-digest/v1 object (oedt.ts), null for a digest stored before 26 Dec 2026. */
+  oedt: oedt.Oedt | null;
   bharag_doc_id: string | null;
   bharag_detail: string | null;
   /** What the day cost (20 Nov 2026, digestCost.ts): Apify's line for the day and the model that wrote it. */
@@ -45,7 +48,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const int = (v: unknown): number => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0);
 
-export function parse(b: Record<string, unknown>): Omit<DigestRow, 'bharag_doc_id' | 'bharag_detail' | 'cost' | 'received_at' | 'updated_at'> & { model_cost_usd: number | null } {
+export function parse(b: Record<string, unknown>): Omit<DigestRow, 'oedt' | 'bharag_doc_id' | 'bharag_detail' | 'cost' | 'received_at' | 'updated_at'> & { model_cost_usd: number | null } {
   const digest_date = str(b.digest_date, 10);
   if (!DATE.test(digest_date)) throw new DigestError(422, 'digest_date is required as YYYY-MM-DD.');
   const title = str(b.title, 300);
@@ -58,7 +61,7 @@ export function parse(b: Record<string, unknown>): Omit<DigestRow, 'bharag_doc_i
   const items = Array.isArray(b.items)
     ? (b.items as unknown[]).slice(0, 300).map((x) => {
         const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
-        return { title: str(o.title, 300), url: str(o.url, 1000), kind: str(o.kind, 20), source: str(o.source, 300) };
+        return { title: str(o.title, 300), url: str(o.url, 1000), kind: str(o.kind, 20), source: str(o.source, 300), published_at: str(o.published_at, 40) || null };
       })
     : [];
   return {
@@ -81,15 +84,16 @@ export async function store(b: Record<string, unknown>): Promise<Record<string, 
   if (dry) return { ok: true, dry_run: true, digest_date: d.digest_date, inserted: 0, updated: 0, unchanged: 1 };
   const prev = await query<{ body: string; bharag_doc_id: string | null }>('SELECT body, bharag_doc_id FROM engine_outside_digests WHERE digest_date = $1', [d.digest_date]);
   const had = prev.rows[0];
+  const object = oedt.classify(d, new Date().toISOString());
   await withTransaction(async (c) => {
     await c.query(
-      `INSERT INTO engine_outside_digests (digest_date, title, body, period_start, period_end, items_used, sources_used, model, items)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      `INSERT INTO engine_outside_digests (digest_date, title, body, period_start, period_end, items_used, sources_used, model, items, oedt)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
        ON CONFLICT (digest_date) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body, period_start = EXCLUDED.period_start,
          period_end = EXCLUDED.period_end, items_used = EXCLUDED.items_used, sources_used = EXCLUDED.sources_used,
-         model = EXCLUDED.model, items = EXCLUDED.items, updated_at = now(),
+         model = EXCLUDED.model, items = EXCLUDED.items, oedt = EXCLUDED.oedt, updated_at = now(),
          bharag_doc_id = CASE WHEN engine_outside_digests.body = EXCLUDED.body THEN engine_outside_digests.bharag_doc_id ELSE NULL END`,
-      [d.digest_date, d.title, d.body, d.period_start, d.period_end, d.items_used, d.sources_used, d.model, JSON.stringify(d.items)],
+      [d.digest_date, d.title, d.body, d.period_start, d.period_end, d.items_used, d.sources_used, d.model, JSON.stringify(d.items), JSON.stringify(object)],
     );
     await record(
       {
@@ -149,7 +153,7 @@ export async function read(opts: { date?: string; days?: number } = {}): Promise
   const all = await query<{ n: string; newest: string | null }>('SELECT count(*)::text n, max(digest_date)::text newest FROM engine_outside_digests');
   const days = Math.min(Math.max(opts.days ?? 1, 1), 14);
   const r = opts.date
-    ? await query<DigestRow>('SELECT digest_date::text, title, body, period_start, period_end, items_used, sources_used, model, items, bharag_doc_id, bharag_detail, cost, received_at, updated_at FROM engine_outside_digests WHERE digest_date = $1', [opts.date])
-    : await query<DigestRow>('SELECT digest_date::text, title, body, period_start, period_end, items_used, sources_used, model, items, bharag_doc_id, bharag_detail, cost, received_at, updated_at FROM engine_outside_digests ORDER BY digest_date DESC LIMIT $1', [days]);
+    ? await query<DigestRow>('SELECT digest_date::text, title, body, period_start, period_end, items_used, sources_used, model, items, oedt, bharag_doc_id, bharag_detail, cost, received_at, updated_at FROM engine_outside_digests WHERE digest_date = $1', [opts.date])
+    : await query<DigestRow>('SELECT digest_date::text, title, body, period_start, period_end, items_used, sources_used, model, items, oedt, bharag_doc_id, bharag_detail, cost, received_at, updated_at FROM engine_outside_digests ORDER BY digest_date DESC LIMIT $1', [days]);
   return { digests: r.rows, held: Number(all.rows[0]?.n ?? 0), newest: all.rows[0]?.newest ?? null };
 }

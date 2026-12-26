@@ -6861,6 +6861,12 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE UNIQUE INDEX IF NOT EXISTS engine_builder_harness_one_a_day ON engine_builder_harness_runs (day) WHERE trigger = 'schedule' AND status <> 'interrupted'`,
     ],
   },
+  {
+    // 26 Dec 2026, Destiny (LOOP-1798306150450-6G8T): the OEDT daily object, kept beside the digest it was made from.
+    id: 267,
+    name: 'the outside digest keeps its oedt-digest/v1 object',
+    statements: ['ALTER TABLE engine_outside_digests ADD COLUMN IF NOT EXISTS oedt jsonb'],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

@@ -18924,3 +18924,10 @@ Files:      server/src/gbTwin.ts, server/src/gbChecks.ts, server/src/mcp/builder
 Problem:    The six checks only ran when somebody asked Genie to read the twin.
 Fix:        Six code-graded checks (C1 to C6) on `monitoringData()`, run by the daily governance pass, no model. A failure is written on the loop that owns the check (3IOL, ZCFT, GWOS, M46I); C1 and C5 have none and open or update one Self-Improvement loop.
 Decision:   C2 accepts the stage holding at vegetative while no first flower is recorded, which is the 7 Dec rule. C6 covers every device, not only cab02_ph. Autonomy stays L0; the checks change no reading, record or setting beyond the loop line.
+
+## 2026-12-26 18:15 — OEDT: the daily outside object, classified by keywords
+Intent:     LOOP-1798306150450-6G8T closure (a), due 31 Dec: a classifier step in the daily digest run.
+Files:      server/src/oedt.ts, server/src/outsideDigest.ts, server/src/migrations.ts (267), server/src/mcp/outsideDigestTools.ts, server/test/outside-digest.test.cjs, CLAUDE.md
+Problem:    The digest carried title, link, section and tags only: no themes, flags or per-item object.
+Fix:        Each digest is classified as it lands into one oedt-digest/v1 object, stored on its row and read with `read_outside_digest` (`oedt: true`, filters for theme and build logic).
+Decision:   Keyword rules, labelled `flags_by: keywords`, per Jason's 26 Dec decision to defer thresholds until a model classifier exists. Three builder sources added to BHA RSS (Simon Willison and n8n feeds; LangChain's blog page, which has no feed) on Destiny's yes.

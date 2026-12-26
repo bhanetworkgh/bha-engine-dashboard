@@ -6,6 +6,7 @@
  * The raw items stay in BHA RSS's Supabase tables and are never served here.
  */
 import * as outside from '../outsideDigest';
+import * as oedt from '../oedt';
 import * as mirror from '../mirror';
 import type { ToolDefinition } from './tools';
 import * as sources from '../outsideSources';
@@ -16,10 +17,14 @@ import { auditClose, auditOpen } from './writeTools';
 export const readOutsideDigest: ToolDefinition = {
   name: 'read_outside_digest',
   description:
-    "The daily outside digest from BHA RSS: what moved yesterday in the outside sources BHA follows (news and blog feeds, about 150 YouTube channels, LinkedIn profiles, web pages), compiled once a day. Sections: What moved outside; Post ideas for the Media Twin; Questions for Research Twin; Signals for North Star; Context for Genie. Every point carries the link of the item it came from: cite that link, never the digest alone, and never state anything the digest does not say. No arguments: the newest digest. date (YYYY-MM-DD) for one day; days (up to 14) for the newest few. An empty answer means no digest has been received yet, not that nothing happened outside. Read only.",
+    "The daily outside digest from BHA RSS: what moved yesterday in the outside sources BHA follows (news and blog feeds, about 150 YouTube channels, LinkedIn profiles, web pages), compiled once a day. Sections: What moved outside; Post ideas for the Media Twin; Questions for Research Twin; Signals for North Star; Context for Genie. Every point carries the link of the item it came from: cite that link, never the digest alone, and never state anything the digest does not say. No arguments: the newest digest. date (YYYY-MM-DD) for one day; days (up to 14) for the newest few. An empty answer means no digest has been received yet, not that nothing happened outside. oedt: true adds each day's oedt-digest/v1 object (items with link, tags, themes, has_build_logic, is_vfarm_relevant, used_by), narrowed by theme (vfarm_cea, autonomous_infra, ai_infra_capital, builder_patterns) or has_build_logic: true, top_n 10 by default; its flags are keyword rules (flags_by), so say that and give the theme tags whenever you pass an item on. Read only.",
   inputSchema: {
     type: 'object',
     properties: {
+      oedt: { type: 'boolean' },
+      theme: { type: 'string', enum: [...oedt.THEMES] },
+      has_build_logic: { type: 'boolean', description: 'Only items flagged as carrying build logic.' },
+      top_n: { type: 'number', description: 'Items per day, 1 to 100. Default 10.' },
       date: { type: 'string', description: 'One day, YYYY-MM-DD (the day the digest covers).' },
       days: { type: 'number', description: 'How many of the newest digests, 1 to 14. Default 1.' },
     },
@@ -53,6 +58,7 @@ export const readOutsideDigest: ToolDefinition = {
         sources_used: d.sources_used,
         in_bharag: Boolean(d.bharag_doc_id),
         cost: d.cost ?? null,
+        ...(args.oedt === true ? { oedt: d.oedt ? oedt.view(d.oedt, { theme: typeof args.theme === 'string' ? args.theme : undefined, build_logic: args.has_build_logic === true, top_n: typeof args.top_n === 'number' ? args.top_n : undefined }) : null } : {}),
         received_at: d.received_at,
       })),
       rule: 'Cite the item links inside the digest. Raw items are not served here; the digest is the only outside read.',
