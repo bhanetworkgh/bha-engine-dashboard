@@ -38,6 +38,7 @@ import * as events from './events';
 import * as timers from './timers';
 import * as approvals from './approvals';
 import * as approvalDoctrine from './approvalDoctrine';
+import * as sources from './vfarmGateSources';
 
 const DESTINY = 'U0AEW3TBYH1';
 const JASON = 'U0A9V97949F';
@@ -72,6 +73,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const checkOf = (r: gates.Row, c: gates.CheckName) => (isObj(r.fields[c]) ? (r.fields[c] as Record<string, unknown>) : null);
 const statusOf = (r: gates.Row, c: gates.CheckName) => String(checkOf(r, c)?.status ?? 'pending');
 const farmIdOf = (r: gates.Row) => (typeof r.fields.monitoring_farm_id === 'string' ? r.fields.monitoring_farm_id : null);
+const cabinetOf = (r: gates.Row) => (typeof r.fields.monitoring_cabinet_id === 'string' ? r.fields.monitoring_cabinet_id : null);
 const mention = (id: string) => (USER_RE.test(id) ? `<@${id}>` : id);
 
 async function openRows(): Promise<gates.Row[]> {
@@ -127,7 +129,8 @@ async function syncSensors(rows: gates.Row[], twin: Twin, out: SweepResult): Pro
       const tag = `${farm.cycle.crop}_${STAGE_TAG[stage]}`.toLowerCase().replace(/[^a-z0-9_]/g, '_');
       if (r.fields.growth_stage !== tag) fields.growth_stage = tag;
     }
-    if (r.kind === 'stage1') {
+    // A record tied to one rack (K5JB) is never judged by the twin: a person decides each check.
+    if (r.kind === 'stage1' && !cabinetOf(r)) {
       for (const c of Object.keys(METRICS) as gates.CheckName[]) {
         const v = sensorVerdict(farm, c);
         if (!v) continue;
@@ -192,11 +195,18 @@ const PCOLS = `prompt_id, kind, object_id, check_name, asked_user, may_answer, c
 const newPromptId = () => `VFP-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X')}`;
 export const isPromptId = (id: string) => /^VFP-\d+-[A-Z0-9]{4}$/.test(id);
 
-function promptBlocks(p: Pick<Prompt, 'prompt_id' | 'kind' | 'object_id' | 'check_name' | 'is_fixture' | 'expires_at'>, ask: number): { text: string; blocks: unknown[] } {
+/** What the rack's sensors read now, said beside a check a person decides. */
+function readingLine(readings: sources.Reading[]): string {
+  if (!readings.length) return 'No sensor covers this one yet, so it needs you.';
+  const said = readings.map((r) => `${r.device_id} ${r.metric.replace('_', ' ')} ${r.value}${r.in_range === false ? ' (out of range)' : ''}${r.trust ? ` (${r.trust.toLowerCase().replace('_', ' ')})` : ''}`);
+  return `Rack sensors now: ${said.join(', ')}. They are shown to help; you decide.`;
+}
+
+function promptBlocks(p: Pick<Prompt, 'prompt_id' | 'kind' | 'object_id' | 'check_name' | 'is_fixture' | 'expires_at'>, ask: number, readings: sources.Reading[] = []): { text: string; blocks: unknown[] } {
   const mark = p.is_fixture ? ':test_tube: *TEST FIXTURE, not a real record.* ' : '';
   const body =
     p.kind === 'check'
-      ? `${mark}*vFarm Stage 1 check: ${CHECK_LABEL[p.check_name as gates.CheckName]}* on \`${p.object_id}\`\nNo sensor covers this one yet, so it needs you. Has it passed or failed? One tap records it with your name and the time.${ask > 1 ? `\n_Ask ${ask} of ${MAX_ASKS}._` : ''}`
+      ? `${mark}*vFarm Stage 1 check: ${CHECK_LABEL[p.check_name as gates.CheckName]}* on \`${p.object_id}\`\n${readingLine(readings)} Has it passed or failed? One tap records it with your name and the time.${ask > 1 ? `\n_Ask ${ask} of ${MAX_ASKS}._` : ''}`
       : `${mark}*vFarm Stage 1* \`${p.object_id}\`: all four checks have passed.\nMark Stage 1 as *passed*? That is what lets Stage 2 start. Nothing changes until you choose.`;
   const yes = p.kind === 'check' ? 'Passed' : 'Mark passed';
   const no = p.kind === 'check' ? 'Failed' : 'Not yet';
@@ -243,7 +253,7 @@ async function failed(about: string, objectId: string, fixture: boolean, error: 
   }
 }
 
-async function sendPrompt(input: { kind: 'check' | 'status'; row: gates.Row; check: gates.CheckName | null; to: string; ask: number }, out: SweepResult): Promise<void> {
+async function sendPrompt(input: { kind: 'check' | 'status'; row: gates.Row; check: gates.CheckName | null; to: string; ask: number; readings?: sources.Reading[] }, out: SweepResult): Promise<void> {
   const { row, to } = input;
   const may = [...new Set([to, DESTINY, JASON])];
   const id = newPromptId();
@@ -253,7 +263,7 @@ async function sendPrompt(input: { kind: 'check' | 'status'; row: gates.Row; che
     [id, input.kind, row.object_id, input.check, to, may, row.is_fixture, String(ASK_TTL_HOURS)],
   );
   const p = ins.rows[0];
-  const card = promptBlocks(p, input.ask);
+  const card = promptBlocks(p, input.ask, input.readings);
   const r = slack.slackConfigured() ? await slack.botCall('chat.postMessage', { channel: to, text: card.text, blocks: card.blocks, unfurl_links: false, unfurl_media: false }) : { ok: false, error: `${slack.SLACK_TOKEN_VAR} is not set`, http_status: 0 };
   if (!r.ok || typeof r.ts !== 'string') {
     const why = String(r.error ?? 'no message timestamp came back');
@@ -313,14 +323,14 @@ async function askWhereNeeded(rows: gates.Row[], twin: Twin | null, out: SweepRe
       for (const c of gates.CHECKS) {
         if (statusOf(r, c) !== 'pending') continue;
         // A check a live sensor is about to decide is not asked of a person.
-        if (farm && sensorVerdict(farm, c)) continue;
+        if (farm && !cabinetOf(r) && sensorVerdict(farm, c)) continue;
         if (!owner) continue;
         const asks = mine.filter((h) => h.kind === 'check' && h.check_name === c && h.status !== 'card_failed');
         if (asks.some((h) => h.status === 'pending')) continue;
         if (asks.length >= MAX_ASKS) continue;
         const last = asks[asks.length - 1];
         if (last && Number(last.age_h) < REASK_HOURS) continue;
-        await sendPrompt({ kind: 'check', row: r, check: c, to: owner, ask: asks.length + 1 }, out);
+        await sendPrompt({ kind: 'check', row: r, check: c, to: owner, ask: asks.length + 1, readings: farm && cabinetOf(r) ? sources.readingsFor(farm, cabinetOf(r), c) : [] }, out);
       }
     }
 
@@ -519,11 +529,15 @@ export async function scoreboard(opts: { events?: number } = {}) {
       b.checks = Object.fromEntries(
         gates.CHECKS.map((c) => {
           const ask = prompts.find((p) => p.object_id === r.object_id && p.kind === 'check' && p.check_name === c);
-          const fed = !!(farm && sensorVerdict(farm, c));
+          const fed = !!(farm && !cabinetOf(r) && sensorVerdict(farm, c));
           return [c, { fed_by: fed ? 'sensor' : 'person', asked_user: ask?.asked_user ?? null, asked_at: ask?.created_at ?? null }];
         }),
       );
       const proposal = prompts.find((p) => p.object_id === r.object_id && p.kind === 'status');
+      if (farm) {
+        const fed = new Set<string>([...gates.CHECKS, 'growth_stage']);
+        b.sources = sources.sourcesFor(farm, cabinetOf(r), gates.fieldNames('stage1').filter((n) => !fed.has(n) && n !== 'status' && !n.startsWith('monitoring_')));
+      }
       b.status_proposed_to = proposal?.asked_user ?? null;
       b.status_proposed_at = proposal?.created_at ?? null;
     }

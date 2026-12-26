@@ -132,6 +132,15 @@ so a person or Bays decides.
   it), so today it is still a person's. A feed that has gone silent, or a
   device that is not LIVE, changes nothing. It writes on a change of verdict
   only, so one event per change.
+- **One rack (26 Dec 2026, K5JB; Jason's A3, C0ASMPYQLG3 1798234757.000479).**
+  A Stage 1 record may also carry `monitoring_cabinet_id` (a logged addition),
+  one cabinet vFarm reports on that farm (`unknown_cabinet`, `cabinet_needs_farm`
+  otherwise). Then only that cabinet's sensors count, the sweep records **no
+  check** (a sensor verdict is refused `person_decides`), every check is asked of
+  a person with the rack's readings on the card, and the Gates tab and
+  `get_vfarm_gates` (`boards[id].sources`) show which sensors and farm feed each
+  field, what is left out and why, and what is blind. The growth stage still
+  comes from the farm's crop cycle, and says so.
 - **Growth stage.** Set from the twin's crop day: `<crop>_veg`, `_flower`,
   `_fruit`, `_harvest`.
 - **Checks no sensor covers.** While a Stage 1 is `in_progress`, its

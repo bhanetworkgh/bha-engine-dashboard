@@ -104,6 +104,43 @@ function FarmLine({ b }: { b: VfarmGateBoard }) {
   );
 }
 
+/** The audit of the link: what feeds each field, what is left out, and what nothing can see. */
+function Sources({ s }: { s: NonNullable<VfarmGateBoard['sources']> }) {
+  return (
+    <div className="mt-3">
+      <p className="mb-1 text-[12px] text-dim">
+        {s.cabinet_id ? `Tied to rack ${s.cabinet_id} on ${s.farm_name}.` : `Tied to the whole farm ${s.farm_name}, not to one rack.`} What feeds each field:
+      </p>
+      <TableFrame flat grow={false} label="Where each field comes from">
+        <thead>
+          <tr>
+            <Th>field</Th>
+            <Th>fed by</Th>
+            <Th>sensor readings now</Th>
+            <Th>blind</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {s.fields.map((f) => (
+            <tr key={f.field}>
+              <td className="td">{words(f.field)}</td>
+              <td className="td text-dim">{f.fed_by}</td>
+              <td className="td text-dim">
+                {f.readings.length
+                  ? f.readings.map((r) => `${r.device_id} ${words(r.metric)} ${r.value}${r.in_range === false ? ' (out of range)' : ''}${r.state && r.state !== 'LIVE' ? ` (${r.state.toLowerCase()})` : ''}`).join(' · ')
+                  : '—'}
+              </td>
+              <td className={`td ${f.blind ? 'text-degraded' : 'text-faint'}`}>{f.blind ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </TableFrame>
+      {s.left_out.length ? <p className="mt-2 text-[12px] text-faint">Left out: {s.left_out.map((d) => `${d.device_id} (${d.why})`).join(', ')}.</p> : null}
+      <p className="mt-1 text-[12px] text-degraded">Blind: {s.blind_spots.map((b) => `${b.what} (${b.why})`).join('; ')}.</p>
+    </div>
+  );
+}
+
 function Stage1Card({ r, b, checks }: { r: VfarmGateRecord; b: VfarmGateBoard; checks: VfarmGatesData['checks'] }) {
   const total = b.checks_total ?? checks.length;
   return (
@@ -163,6 +200,7 @@ function Stage1Card({ r, b, checks }: { r: VfarmGateRecord; b: VfarmGateBoard; c
           })}
         </tbody>
       </TableFrame>
+      {b.sources ? <Sources s={b.sources} /> : null}
     </div>
   );
 }

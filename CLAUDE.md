@@ -4743,6 +4743,15 @@ action ids, so n8n's Front Door forwards a click unchanged, and
 read is `vfarmGateAuto.scoreboard()`: the three-step strip from the newest real
 record of each kind (a fixture never stands there) and each record's numbers.
 
+**A Stage 1 record is tied to one physical rack** (26 Dec 2026, Destiny —
+LOOP-1798235330010-K5JB; Jason's A3, C0ASMPYQLG3 1798234757.000479):
+`monitoring_cabinet_id` beside `monitoring_farm_id`. A farm can hold two
+cabinets, so a farm id alone judged one rack with the other's sensor and with
+water probes. With a cabinet set, only its sensors count, the twin never records
+a check (`person_decides` in `writeGate`), and `vfarmGateSources.sourcesFor`
+lists what feeds each field, what is left out and what is blind, on the Gates tab
+and in `get_vfarm_gates`. `npm run test:vfarm-gates` check 11.
+
 **The contract's field lists are fixed.** A change is a new Architect Answer
 from Jason, then an edit to `FIELDS` in `vfarmGates.ts` and to the contract
 doc, logged here.

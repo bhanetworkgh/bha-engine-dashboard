@@ -80,7 +80,7 @@ export const MANUAL_ONLY: readonly CheckName[] = CHECKS.filter((c) => !SENSOR_BA
 export const CHECK_STATUSES = ['pending', 'passed', 'failed'] as const;
 const CHECK_FIELDS = ['status', 'thresholds', 'notes', 'value', 'source', 'checked_by', 'checked_at', 'evidence_ref'];
 
-type FieldType = 'text' | 'number' | 'date' | 'json' | 'tag' | 'check' | 'leads' | 'farm';
+type FieldType = 'text' | 'number' | 'date' | 'json' | 'tag' | 'check' | 'leads' | 'farm' | 'cabinet';
 /** The contract's own field names, per object. status, the refs, id and the two timestamps are columns. */
 const FIELDS: Record<GateKind, Record<string, FieldType>> = {
   stage1: {
@@ -103,6 +103,8 @@ const FIELDS: Record<GateKind, Record<string, FieldType>> = {
     growth_stage: 'tag',
     // 9 Oct: the farm the Monitoring Twin watches for this record, so sensor checks and the growth stage fill themselves.
     monitoring_farm_id: 'farm',
+    // 26 Dec (K5JB): the one physical rack on that farm. With it, only that cabinet's sensors count and a person decides every check.
+    monitoring_cabinet_id: 'cabinet',
   },
   stage2: {
     loop_ref: 'text',
@@ -240,6 +242,10 @@ function cleanField(name: string, type: FieldType, v: unknown): unknown {
     case 'text': {
       if (typeof v !== 'string' || !v.trim()) throw bad('text');
       return v.trim().slice(0, 4000);
+    }
+    case 'cabinet': {
+      if (typeof v !== 'string' || !v.trim()) throw bad('a cabinet id, as vFarm sends it for that farm');
+      return v.trim().slice(0, 100);
     }
     case 'farm': {
       if (typeof v !== 'string' || !v.trim()) throw bad('a vFarm farm id, as the Monitoring Twin lists it');
@@ -508,6 +514,27 @@ async function plan(db: Queryable, input: WriteInput, now: string): Promise<Plan
     const farm = await db.query<{ synthetic: boolean }>(`SELECT coalesce((fields->>'synthetic')::boolean, false) AS synthetic FROM engine_vfarm_farms WHERE farm_id = $1`, [fields.monitoring_farm_id]);
     if (!farm.rows[0]) throw new GateRefused('unknown_farm', `vFarm has never sent a farm with the id "${String(fields.monitoring_farm_id)}", so there is nothing for the Monitoring Twin to read. Use a farm id from the Monitoring Twin page.`);
     if (farm.rows[0].synthetic && !fixture) throw new GateRefused('simulated_farm', `${String(fields.monitoring_farm_id)} is a simulated farm. A real ${LABEL[kind]} cannot take its checks from simulated readings.`);
+  }
+
+  // One physical rack (K5JB). The cabinet must be one vFarm reports on the named farm, and while a
+  // record names it, no check on it is ever a sensor's own verdict: a person clicks.
+  const cabinet = typeof fields.monitoring_cabinet_id === 'string' ? fields.monitoring_cabinet_id : null;
+  if (cabinet) {
+    const farmId = typeof fields.monitoring_farm_id === 'string' ? fields.monitoring_farm_id : null;
+    if (!farmId) throw new GateRefused('cabinet_needs_farm', 'monitoring_cabinet_id names a rack on a farm, so set monitoring_farm_id too (or clear both).');
+    if (cabinet !== before?.fields.monitoring_cabinet_id || farmId !== before?.fields.monitoring_farm_id) {
+      const known = (
+        await db.query<{ cabinet: string }>(`SELECT DISTINCT fields->>'cabinet_id' AS cabinet FROM engine_vfarm_devices WHERE farm_id = $1 AND fields->>'cabinet_id' <> '' ORDER BY 1`, [farmId])
+      ).rows.map((r) => r.cabinet);
+      if (!known.includes(cabinet)) throw new GateRefused('unknown_cabinet', `vFarm reports no device in cabinet "${cabinet}" on farm ${farmId}. Cabinets on that farm: ${known.join(', ') || 'none'}.`, { cabinets: known });
+    }
+    const bySensor = CHECKS.filter((c) => {
+      const v = isObj(fields[c]) ? (fields[c] as Record<string, unknown>) : null;
+      return v?.source === 'sensor' && v.status !== 'pending';
+    });
+    if (bySensor.length) {
+      throw new GateRefused('person_decides', `This record is tied to one rack (${cabinet}), so a check is decided by a person: ${bySensor.join(', ')} cannot be a sensor's verdict. Record it as source "manual", or set it back to pending with source "manual".`);
+    }
   }
 
   const statusChange = !before || before.status !== status ? { from: before ? before.status : null, to: status } : null;

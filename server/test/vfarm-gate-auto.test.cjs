@@ -356,6 +356,45 @@ const slack = http.createServer((req, res) => {
     ok('the scoreboard carries checks passed of four, days to target, who was asked, the Stage 2 lock and uptime against its target');
   }
 
+  /* 11 */
+  {
+    const CAB = 'CAB-A';
+    const at = new Date(Date.now() + ++snapN * 1000).toISOString();
+    const dev = (id, cabinet_id, latest) => ({ id, farm_id: FARM, device_type: 'temp_humidity_sensor', cabinet_id, last_seen_at: at, last_reading_at: at, latest });
+    const air = (t, h) => ({ temperature: { value: t, unit: 'C' }, humidity: { value: h, unit: '%' } });
+    await feeds.storeVfarmSnapshot({
+      schema: 'vfarm.snapshot.v1',
+      taken_at: at,
+      farms: [{ id: FARM, name: 'Gate test rack', synthetic: true }],
+      devices: [dev(`${FARM}-th`, CAB, air(24, 70)), dev(`${FARM}-other`, 'CAB-B', air(35, 20)), dev(`${FARM}-water`, null, { temperature: { value: 12, unit: 'C' } })],
+      open_alerts: [],
+    });
+    await twin.evaluate('snapshot');
+    await refused(() => write('stage1', { monitoring_cabinet_id: CAB }), 'cabinet_needs_farm');
+    await refused(() => write('stage1', { monitoring_farm_id: FARM, monitoring_cabinet_id: 'CAB-Z' }), 'unknown_cabinet');
+    const made = await write('stage1', { monitoring_farm_id: FARM, monitoring_cabinet_id: CAB, owner_slack_id: JEGAN, status: 'in_progress' });
+    const id = made.record.id;
+    const p = posts.length;
+    const r = await auto.sweep();
+    assert.deepEqual(r.errors, []);
+    assert.ok(!r.sensor_writes.some((w) => w.object_id === id && w.fields.includes('canopy_climate_check')), 'the twin records no check on a rack-linked record');
+    assert.equal((await rowOf(id)).fields.canopy_climate_check, undefined);
+    const mine = r.prompts_sent.filter((x) => x.object_id === id);
+    assert.equal(mine.length, 4, 'all four checks are asked of a person, canopy included');
+    const canopy = posts.slice(p).find((m) => /Canopy climate/.test(m.text) && m.text.includes(id));
+    assert.match(canopy.text, new RegExp(`${FARM}-th temperature 24`));
+    assert.doesNotMatch(canopy.text, /-other|-water/);
+    await refused(() => write('stage1', { canopy_climate_check: { status: 'passed', source: 'sensor' } }, { object_id: id }), 'person_decides');
+    const s = (await auto.scoreboard()).boards[id].sources;
+    assert.equal(s.cabinet_id, CAB);
+    const c = s.fields.find((f) => f.field === 'canopy_climate_check');
+    assert.deepEqual([...new Set(c.readings.map((x) => x.device_id))], [`${FARM}-th`]);
+    assert.deepEqual(s.left_out.map((d) => d.device_id).sort(), [`${FARM}-other`, `${FARM}-water`]);
+    assert.ok(s.blind_spots.some((b) => /relay/.test(b.what)));
+    for (const d of [`${FARM}-other`, `${FARM}-water`]) for (const t of ['engine_monitoring_device_state', 'engine_vfarm_devices']) await query(`DELETE FROM ${t} WHERE device_id = $1`, [d]);
+    ok('a record tied to one rack reads only that cabinet, is never judged by the twin, and shows what feeds each field');
+  }
+
   await gates.deleteFixtures();
   const left = await auto.sweep();
   assert.deepEqual(left.errors, []);

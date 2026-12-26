@@ -3442,6 +3442,20 @@ export interface VfarmGateBoard {
   checks_failed?: number;
   checks_pending?: number;
   checks?: Record<string, { fed_by: string; asked_user: string | null; asked_at: string | null }>;
+  /** Which farm, rack and sensors feed each field of a Stage 1 record (K5JB). */
+  sources?: {
+    farm_id: string;
+    farm_name: string;
+    cabinet_id: string | null;
+    fields: {
+      field: string;
+      fed_by: string;
+      readings: { device_id: string; metric: string; value: number; unit: string | null; state: string | null; min: number | null; max: number | null; in_range: boolean | null; trust: string | null }[];
+      blind: string | null;
+    }[];
+    left_out: { device_id: string; why: string }[];
+    blind_spots: { what: string; why: string }[];
+  };
   status_proposed_to?: string | null;
   status_proposed_at?: string | null;
   locked?: boolean;
