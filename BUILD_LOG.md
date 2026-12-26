@@ -18883,3 +18883,11 @@ Files:      server/src/{bharag,sops,monitoringTwin,healthReport,reuseCheck,sitCo
 Problem:    The dashboard could only log live SOPs, and its SOP list ignored BHARAG's `lifecycle`, so a draft or superseded version would have been read as a rule.
 Fix:        log_sop with contract_key saves a draft; new activate_sop makes it live (a person only); only drafts are editable; lists, read_sop, reuse check and weekly report treat only `active` as a rule. ledgerBody's payload.lane is VFARM_HARDWARE; source and the key that writes are unchanged.
 Decision:   GitHub Actions is off (billing), and Destiny said to work without it for now, so the unit and database jobs from ci.yml were run here: 121 unit steps (typecheck failed once when run beside the builds, passed alone) and 40 database tests on a local Postgres 16 (production is 18.6), none skipped.
+
+## 2026-12-26 12:10 — The seven P1 blockers whole, and the lock's own refusal, checked every day (M8XZ)
+Intent:     Close the two gaps Jason named on 25 Dec (C0ASMPYQLG3 1798160434.086219): P1 status came back with cut reasons and no missing conditions, and no refusal by Genie's L0 lock was on record.
+Files:      server/src/p1Seven.ts, server/src/gbChecks.ts, server/src/{incomeBoard,debrief,engineEvents,index}.ts, server/src/mcp/{incomeBoardTools,builderHarnessTools}.ts, server/test/gb-checks.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    read_income_board shortened the two gates' reasons to 240 characters and gave the five loops no conditions, so GB-4 could only fail. SK22's Blocked By was empty, DGQ6's said only "Jegan", and the board still dated L4WA 8 Dec and X4EI 14 Dec. Debrief records were saved with no proof type.
+Fix:        read_income_board part p1_seven returns the seven uncut with PASS or FAIL. gbChecks runs GB-1 to GB-4 daily, graded by code. The records themselves were corrected on the loops and the board (audits 21653 to 21660). A debrief's evidence now carries its proof type.
+Decision:   Conditions are read from Blocked By, not a new field, so there is one place to keep right. GB-5 (the Monitoring Twin) belongs to another build and is not here. GitHub Actions is off, so the tests were run on this machine.
+

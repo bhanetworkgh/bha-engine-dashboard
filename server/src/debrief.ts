@@ -173,6 +173,7 @@ async function put(gate: Row, d: Stored, by: string, via: string, db: Queryable)
       proves: `The plan, sources, options, platform choice and proof path for build ${gate_id} (${String(gate.proposal_ref)}), as they stood when it was written. It does not prove the build works.`,
       gate: gate_id,
       loop_id: /LOOP-\d{10,}-[A-Z0-9]{4}/.exec(String(gate.proposal_ref))?.[0] ?? null,
+      proof_type: d.proof_path.proof_type,
       author_id: by,
       requester_user_id: by,
       text: asText(gate, { ...d, evidence_id: null }),
