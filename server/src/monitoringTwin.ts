@@ -403,16 +403,19 @@ export function targetsWithRecords(targets: Record<string, Range>, records: Arra
   return out;
 }
 
+/** A band's edges in words (26 Dec 2026): a low reading was shown only the high edge ("warning from 85" at 50%). */
+export const bandEdges = (low: number | null, high: number | null): string => [low !== null ? `at ${low} or lower` : '', high !== null ? `at ${high} or higher` : ''].filter(Boolean).join(' or ') || 'not set';
+
 /** Readings judged on threshold records (migration 233): the band, and the record it was judged on. */
 export function checkThresholds(latest: unknown, own: thresholds.Threshold[]) {
   if (!isObj(latest)) return [];
-  const out: Array<{ metric: string; value: number; unit: string | null; band: thresholds.Band; threshold_id: string; warning_low: number | null; warning_high: number | null; critical_high: number | null }> = [];
+  const out: Array<{ metric: string; value: number; unit: string | null; band: thresholds.Band; threshold_id: string; warning_low: number | null; warning_high: number | null; critical_low: number | null; critical_high: number | null }> = [];
   for (const t of own) {
     const raw = (latest as Record<string, unknown>)[t.metric];
     const value = readingValue(raw);
     if (value === null) continue;
     const unit = isObj(raw) && typeof raw.unit === 'string' ? raw.unit : t.unit;
-    out.push({ metric: t.metric, value, unit, band: thresholds.bandOf(value, t), threshold_id: t.threshold_id, warning_low: t.warning_low, warning_high: t.warning_high, critical_high: t.critical_high });
+    out.push({ metric: t.metric, value, unit, band: thresholds.bandOf(value, t), threshold_id: t.threshold_id, warning_low: t.warning_low, warning_high: t.warning_high, critical_low: t.critical_low, critical_high: t.critical_high });
   }
   return out;
 }
@@ -795,7 +798,7 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
           faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'out_of_range', metric: c.metric, severity: 'warning', detail: `${c.metric} ${c.value}${c.unit ? ` ${c.unit}` : ''} is outside ${c.min ?? '−∞'}–${c.max ?? '∞'} for the ${st?.stage?.stage ?? '?'} stage.`, value: c.value, min: c.min, max: c.max, stage: st?.stage?.stage ?? null, synthetic: f.synthetic });
         }
         for (const c of thChecks.filter((x) => x.band !== 'ok')) {
-          faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'out_of_range', metric: c.metric, severity: c.band === 'critical' ? 'critical' : 'warning', detail: `${c.metric} ${c.value}${c.unit ? ` ${c.unit}` : ''} is in the ${c.band.toUpperCase()} band per threshold record ${c.threshold_id} (warning from ${c.warning_high ?? '-'}, critical from ${c.critical_high ?? '-'}).`, value: c.value, min: c.warning_low, max: c.warning_high, stage: st?.stage?.stage ?? null, synthetic: f.synthetic, threshold_id: c.threshold_id });
+          faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'out_of_range', metric: c.metric, severity: c.band === 'critical' ? 'critical' : 'warning', detail: `${c.metric} ${c.value}${c.unit ? ` ${c.unit}` : ''} is in the ${c.band.toUpperCase()} band per threshold record ${c.threshold_id} (warning ${bandEdges(c.warning_low, c.warning_high)}, critical ${bandEdges(c.critical_low, c.critical_high)}).`, value: c.value, min: c.warning_low, max: c.warning_high, stage: st?.stage?.stage ?? null, synthetic: f.synthetic, threshold_id: c.threshold_id });
         }
         await db.query(
           `INSERT INTO engine_monitoring_device_state (device_id, farm_id, state, since, age_s, checks, evaluated_at)
