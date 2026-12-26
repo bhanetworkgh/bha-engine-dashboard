@@ -66,19 +66,36 @@ export function rackOf<D extends { cabinet_id: string | null }, F extends { devi
   return cabinet ? { ...farm, devices: farm.devices.filter((d) => d.cabinet_id === cabinet) } : farm;
 }
 
-function reading(d: SourceDevice, metric: string): Reading | null {
+/**
+ * The record's own pass bar for one metric (`thresholds` on its check), which a rack-tied record is judged on
+ * instead of the crop profile's range (26 Dec 2026, Destiny: the Stage 1 canopy bar is under 27 °C while the
+ * profile allows 29.5 °C, so the screen called 28.8 °C in range). `rule: 'under'` is strictly less than max.
+ */
+function barOf(check: unknown, metric: string): { min: number | null; max: number | null; under: boolean } | null {
+  const t = asObj(asObj(asObj(check).thresholds)[metric]);
+  const min = typeof t.min === 'number' ? t.min : null;
+  const max = typeof t.max === 'number' ? t.max : null;
+  return min === null && max === null ? null : { min, max, under: t.rule === 'under' };
+}
+
+function reading(d: SourceDevice, metric: string, check?: unknown): Reading | null {
   const r = asObj(asObj(d.latest)[metric]);
   if (typeof r.value !== 'number') return null;
   const c = d.checks.find((x) => x.metric === metric);
+  const bar = check === undefined ? null : barOf(check, metric);
+  const value = r.value;
+  const held = d.trust?.status === 'HELD';
   return {
     device_id: d.device_id,
     metric,
-    value: r.value,
+    value,
     unit: typeof r.unit === 'string' && r.unit ? r.unit : (c?.unit ?? null),
     state: d.state,
-    min: c?.min ?? null,
-    max: c?.max ?? null,
-    in_range: c ? c.ok : null,
+    min: bar ? bar.min : (c?.min ?? null),
+    max: bar ? bar.max : (c?.max ?? null),
+    in_range: bar
+      ? held ? null : (bar.min === null || value >= bar.min) && (bar.max === null || (bar.under ? value < bar.max : value <= bar.max))
+      : c ? c.ok : null,
     trust: d.trust?.status ?? null,
   };
 }
@@ -90,20 +107,24 @@ const FEEDS: ReadonlyArray<{ field: string; needs: string; metrics: string[] }> 
 ];
 const NO_SENSOR = ['airflow_velocity_check', 'early_disease_detection_check'];
 
-/** The canopy and root-zone devices of one rack, for readings shown beside a person's decision. */
-export function readingsFor(farm: SourceFarm, cabinet: string | null, field: string): Reading[] {
+/**
+ * The canopy and root-zone devices of one rack, for readings shown beside a person's decision. `check` is the
+ * record's own check for this field; its thresholds apply only when the record names a rack, because the twin
+ * judges every other record and writes the profile's range onto it.
+ */
+export function readingsFor(farm: SourceFarm, cabinet: string | null, field: string, check?: unknown): Reading[] {
   const feed = FEEDS.find((f) => f.field === field);
   if (!feed) return [];
   return rackOf(farm, cabinet)
     .devices.filter((d) => d.state !== 'GONE' && reading(d, feed.needs))
-    .flatMap((d) => feed.metrics.map((m) => reading(d, m)).filter((r): r is Reading => !!r));
+    .flatMap((d) => feed.metrics.map((m) => reading(d, m, cabinet ? check : undefined)).filter((r): r is Reading => !!r));
 }
 
-export function sourcesFor(farm: SourceFarm, cabinet: string | null, typedFields: string[]): GateSources {
+export function sourcesFor(farm: SourceFarm, cabinet: string | null, typedFields: string[], checks: Record<string, unknown> = {}): GateSources {
   const fields: FieldSource[] = [];
   const left = new Map<string, string>();
   for (const feed of FEEDS) {
-    const readings = readingsFor(farm, cabinet, feed.field);
+    const readings = readingsFor(farm, cabinet, feed.field, checks[feed.field]);
     fields.push({
       field: feed.field,
       fed_by: !readings.length

@@ -330,7 +330,7 @@ async function askWhereNeeded(rows: gates.Row[], twin: Twin | null, out: SweepRe
         if (asks.length >= MAX_ASKS) continue;
         const last = asks[asks.length - 1];
         if (last && Number(last.age_h) < REASK_HOURS) continue;
-        await sendPrompt({ kind: 'check', row: r, check: c, to: owner, ask: asks.length + 1, readings: farm && cabinetOf(r) ? sources.readingsFor(farm, cabinetOf(r), c) : [] }, out);
+        await sendPrompt({ kind: 'check', row: r, check: c, to: owner, ask: asks.length + 1, readings: farm && cabinetOf(r) ? sources.readingsFor(farm, cabinetOf(r), c, r.fields[c]) : [] }, out);
       }
     }
 
@@ -536,7 +536,7 @@ export async function scoreboard(opts: { events?: number } = {}) {
       const proposal = prompts.find((p) => p.object_id === r.object_id && p.kind === 'status');
       if (farm) {
         const fed = new Set<string>([...gates.CHECKS, 'growth_stage']);
-        b.sources = sources.sourcesFor(farm, cabinetOf(r), gates.fieldNames('stage1').filter((n) => !fed.has(n) && n !== 'status' && !n.startsWith('monitoring_')));
+        b.sources = sources.sourcesFor(farm, cabinetOf(r), gates.fieldNames('stage1').filter((n) => !fed.has(n) && n !== 'status' && !n.startsWith('monitoring_')), r.fields);
       }
       b.status_proposed_to = proposal?.asked_user ?? null;
       b.status_proposed_at = proposal?.created_at ?? null;

@@ -18910,3 +18910,10 @@ Files:      server/src/{vfarmGates,vfarmGateAuto,vfarmGateSources}.ts, server/sr
 Problem:    A record could name only a farm, and farm 21dde23e holds two cabinets. The sweep would have judged canopy from cab02_dht, cab02_wtemp and RACK1_WTEMP (water probes report `temperature`) beside rack2_dht, and written passed or failed with no click.
 Fix:        monitoring_cabinet_id on Stage 1. With it: that cabinet's sensors only, canopy counts air sensors only, no sensor verdict is ever recorded, all four checks are asked of a person with the readings shown, and boards[id].sources lists fields, devices, what is left out and what is blind (including that a relay's state is only what the board set).
 Decision:   A new field, logged in the contract doc on Jason's A3. The growth stage stays farm-wide, because the crop cycle is set per farm. GitHub CI is off, so test:vfarm-gates and typecheck and build were run here.
+
+## 2026-12-26 18:05 — A rack-tied Stage 1 record is judged on its own bar
+Intent:     Destiny's sent promise (26 Dec, thread 1798207372.554279): the Stage 1 screen judges canopy at 27 °C.
+Files:      server/src/vfarmGateSources.ts, server/src/vfarmGateAuto.ts, server/test/vfarm-gate-sources.test.cjs, package.json
+Problem:    TEVS's canopy check says "temperature under 27", but its readings were judged on the crop profile's 18.5 to 29.5 °C, so 28.8 °C showed as in range on the Gates tab and on the Passed/Failed card.
+Fix:        When a record names a rack, each reading takes min, max and in_range from that check's own thresholds (`rule: under` is strictly less than max). A held sensor stays unjudged. Records with no rack are unchanged (the twin judges them and writes the profile range onto them).
+Decision:   No frontend change: the page already draws what the server says.
