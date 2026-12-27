@@ -2013,10 +2013,16 @@ where an agent turns an ask into a decision, a loop move or a reply. `server/src
   message goes to and what it says) matches. A miss writes nothing and answers `intent_mismatch` with the reason;
   a second miss on the same ask and tool within 6 hours answers `intent_mismatch_repeated` and opens a warning
   incident on the Bays lane (subsystem AGENT, class INTENT_MISMATCH), copied to Engine health. No ask is
-  `ask_required`, not counted as a miss. A model that cannot be reached lets the write through as `unchecked`
-  with one alert an hour; every unchecked pass (here or on the reply check) is an `intent_check_unchecked` or
-  `answer_check_unchecked` event, and the third in an hour opens one Bays-lane incident (class CHECK_UNCHECKED).
-  Dry runs, approved calls and every other caller are not checked.
+  `ask_required`, not counted as a miss. **When neither model gives a verdict nothing is written** (27 Dec 2026,
+  SH-1, LOOP-1798309080887-OQEJ; `server/src/writeReplay.ts`, migration 268, `engine_write_retries`): the answer
+  is `intent_check_unavailable` with `held_as` WR-…, one incident opens (class CHECK_UNAVAILABLE), and a
+  one-minute sweep replays it with the check run again (2, 10, 30 minutes, then hourly). A refusal on replay
+  ends it; so does a replace or close on a record changed since (`stale`) and 24 hours unchecked (`expired`);
+  each of those is alerted, and only a replay that lands closes the incident. A guard refusal is never held.
+  `INTENT_OUTAGE_PASS=1` on Render puts the old pass-through back; it comes out after two clean scheduled days.
+  An unchecked reply (or a pass-through write) is an `answer_check_unchecked` / `intent_check_unchecked` event,
+  and the third in an hour opens one Bays-lane incident (class CHECK_UNCHECKED). Dry runs, approved calls and
+  every other caller are not checked. `npm run test:intent-provider-outage`.
 - **Every Bays and North Star reply** (n8n `Bays — Agent Delivery`, Slack and panel paths, and `North Star —
   Agent Delivery`, Logstream's guidance asks included): `POST /api/engine/answer-check` before anything is
   posted. A miss is asked once more on a fresh memory; a second miss is delivered as a failure and raised. The

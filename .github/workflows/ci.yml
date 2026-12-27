@@ -507,6 +507,12 @@ jobs:
           npm run test:intent-check 2>&1 | tee intent-check.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:intent-check failed."; exit 1; }
           grep -q 'intent-check: .* passed' intent-check.log || { echo "::error::test:intent-check did not finish."; exit 1; }
+      # SH-1 (27 Dec 2026): no intent-check verdict means no write. The write is held and replayed with the check.
+      - name: test:intent-provider-outage (database half must run)
+        run: |
+          npm run test:intent-provider-outage 2>&1 | tee intent-provider-outage.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:intent-provider-outage failed."; exit 1; }
+          grep -q 'intent-provider-outage: all' intent-provider-outage.log || { echo "::error::test:intent-provider-outage skipped its database half."; exit 1; }
       # Form 2 invites (7 Dec 2026, Jason, C0ASMPYQLG3 1796585151.549819): a send to an address the lead no
       # longer holds is not "already sent", and a repeat names the address it went to. In CI from today.
       - name: test:intake2 (database)

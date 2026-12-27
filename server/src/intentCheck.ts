@@ -19,10 +19,11 @@
  *     answers `intent_mismatch_repeated`, and opens an incident on the Bays lane.
  *
  * A call with no ask it can read is refused `ask_required` (not counted as a miss: it is a missing
- * argument, and the answer says exactly what to send). When the model cannot be reached the call is
- * let through, marked `unchecked`, and one alert an hour says so: a model outage must not stop Bays
- * acting, and it must not pass in silence either. A dry run, an approved call and every caller that
- * is not Bays are not checked. Every check is a row in `engine_intent_checks` (migration 135).
+ * argument, and the answer says exactly what to send). When neither model can give a verdict nothing is
+ * written (SH-1, 27 Dec 2026): the call is held, recorded `unchecked`, opened as an incident and replayed
+ * with the check run again (writeReplay.ts). `INTENT_OUTAGE_PASS=1` switches back to the old pass-through.
+ * A dry run, an approved call and every caller that is not Bays or Genie are not checked. Every check is a
+ * row in `engine_intent_checks` (migration 135).
  */
 import * as p1Rank from './p1NudgeRank';
 import { createHash, randomUUID } from 'node:crypto';
@@ -37,6 +38,7 @@ import * as friction from './friction';
 import * as engineEvents from './engineEvents';
 import { PEOPLE } from './mcp/northStarTools';
 import * as intentHeal from './intentHeal';
+import * as writeReplay from './writeReplay';
 import { transcribe as transcribeAudio } from './mcp/audioTools';
 
 /** Which agents are checked. Bays is the one turning founder and builder asks into actions. */
@@ -1081,7 +1083,7 @@ export function patternLoopExemption(tool: string, args: Args, current: Record<s
   return 'note-style update to an existing GENIE or BAYS pattern loop';
 }
 
-export async function gate(agent: string, tool: string, rawArgs: Args): Promise<GateResult> {
+export async function gate(agent: string, tool: string, rawArgs: Args, opts: { replay?: boolean } = {}): Promise<GateResult> {
   const { ask: _ask, ...args } = rawArgs;
   void _ask;
   if (!CHECKED_AGENTS.has(agent) || !CHECKED.includes(tool)) return { refusal: null, args };
@@ -1186,11 +1188,22 @@ export async function gate(agent: string, tool: string, rawArgs: Args): Promise<
   const v = await askModel(prompt(ask, action, tool, recordsHeader(action, await recordsFor(action)), await attemptsFor(agent, ask)));
 
   if (v.match === null) {
-    const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'unchecked', reason: v.error, asked: null, provider: null, attempt: 0 });
-    await alert(`The intent check on Bays' writes could not reach a model (${clip(v.error, 300)}). Bays' ${tool} went through unchecked (${id}). The third unchecked write in an hour opens an incident.`, `intent_check_unchecked:${new Date().toISOString().slice(0, 13)}`);
-    await uncheckedSeen('intent_check', v.error || 'unknown', id);
-    return { refusal: null, args: attachedArgs };
+    // SH-1 (27 Dec 2026, LOOP-1798309080887-OQEJ): no verdict means no write. The call is held and replayed with the
+    // check run again (writeReplay). INTENT_OUTAGE_PASS=1 is the one switch back to letting it through.
+    const pass = writeReplay.passThrough();
+    const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'unchecked', reason: pass ? v.error : `not written: ${v.error}`, asked: null, provider: null, attempt: 0 });
+    if (pass) {
+      await alert(`The intent check on Bays' writes could not reach a model (${clip(v.error, 300)}). Bays' ${tool} went through unchecked (${id}) because INTENT_OUTAGE_PASS is on. The third unchecked write in an hour opens an incident.`, `intent_check_unchecked:${new Date().toISOString().slice(0, 13)}`);
+      await uncheckedSeen('intent_check', v.error || 'unknown', id);
+      return { refusal: null, args: attachedArgs };
+    }
+    const held = opts.replay ? null : await writeReplay.hold({ agent, tool, args: rawArgs, askKey: ask.key, checkId: id, action, error: v.error || 'unknown' });
+    const message = held
+      ? `Nothing was written yet. The checker could not be reached, so this call is held as ${held.retry_id} and will be checked and run by itself. Do not send it again. Tell the person it is waiting, not done.`
+      : 'Nothing was written. The checker could not be reached and the call could not be held. Tell the person it was not done.';
+    return { refusal: { ok: false, reason: writeReplay.UNAVAILABLE, written: false, check_id: id, ...(held ? { held_as: held.retry_id } : {}), message }, args };
   }
+  if (v.match && !opts.replay) await writeReplay.supersede(agent, tool, rawArgs);
   if (v.match) {
     await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'match', reason: v.reason, asked: v.asked, provider: v.provider, attempt: 0 });
     // A pass after a repeated miss may be the fix: look once its write has landed (intentHeal, 19 Nov 2026).

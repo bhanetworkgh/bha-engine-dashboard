@@ -18987,3 +18987,10 @@ Files:      server/src/mcp/slackDeleteTools.ts
 Problem:    edit_genie_message swaps passages only; the old reply's list and paragraphs stayed, and Destiny said the formatting looked terrible.
 Fix:        edit_genie_message takes blocks and text instead of edits. Same guards: Genie's own post, Destiny or Jason, preview then confirm, before and after on the audit line.
 Decision:   No new route and no new credential; Genie's post-card route already takes blocks with update_ts.
+
+## 2026-12-27 20:30 — SH-1: no intent-check verdict, no write
+Intent:     Build SH-1 (LOOP-1798309080887-OQEJ), which Jason named as a missing piece on 27 Dec: when both models fail, block the write, hold it and replay it with the check run again.
+Files:      server/src/writeReplay.ts, server/src/mcp/writeReplayRunner.ts, server/src/intentCheck.ts, server/src/index.ts, server/src/migrations.ts (268), server/test/intent-provider-outage.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    The check failed open. IC-1798138062879-674A and IC-1798164490247-0276 went through unchecked, and at 18:21 UTC on 27 Dec an update_records did too (Anthropic "credit balance is too low", OpenRouter 402).
+Fix:        A call with no verdict is not made. It is held (engine_write_retries), opens one CHECK_UNAVAILABLE incident and is replayed by a one-minute sweep that runs the check first. A refusal ends it. A replace or close on a record changed since is not replayed. After 24 hours it expires. INTENT_OUTAGE_PASS=1 restores the pass-through.
+Decision:   The verdict stays 'unchecked' with the reason "not written: …", so engine_intent_checks needs no new value. A resend that passes drops the held copy so nothing is written twice. Proof here is test_forced only (both models stood in); a natural outage has not happened since. Run here (GitHub CI is off): typecheck, the new test with its database half (14), intent-check (113), intent-miss, intent-heal, mcp-write, nudge, approvals, bays-tools and the other suites that touch agent writes.

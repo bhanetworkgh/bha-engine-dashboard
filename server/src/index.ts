@@ -157,6 +157,8 @@ import * as acceptanceCheckTools from './mcp/acceptanceCheckTools';
 import * as renewalReminder from './renewalReminder';
 import * as skillWatch from './skillWatch';
 import * as nudgeRetry from './nudgeRetry';
+import * as writeReplay from './writeReplay';
+import { realReplayer as heldWriteReplayer } from './mcp/writeReplayRunner';
 import * as nudgeSweepJob from './nudgeSweep';
 import { realReplayer as nudgeRealReplayer } from './mcp/nudgeTools';
 import * as codeCheckWatch from './codeCheckWatch';
@@ -4401,6 +4403,18 @@ async function boot(): Promise<void> {
     };
     setTimeout(tick, 240_000).unref();
     gateTimers.every(tick, 6 * 60 * 60_000).unref();
+  }
+
+  // 27 Dec 2026 (SH-1): replay writes held while the intent check could not reach a model.
+  {
+    const tick = () => {
+      gateTimers.beat('held write sweep');
+      void writeReplay.sweep(heldWriteReplayer())
+        .then((r) => { if (r.length) console.log(`  held writes: ${r.map((x) => `${x.retry_id} ${x.outcome}`).join(', ')}`); })
+        .catch((e: unknown) => console.error(`  held write sweep failed: ${e instanceof Error ? e.message : String(e)}`));
+    };
+    setTimeout(tick, 120_000).unref();
+    gateTimers.every(tick, 60_000).unref();
   }
 
   // 11 Dec 2026 (VR1E): the nudge-lane retry sweep. A scheduled check, not a promise: it replays only saved records.
