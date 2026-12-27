@@ -428,7 +428,43 @@ export function checkThresholds(latest: unknown, own: thresholds.Threshold[]) {
   return out;
 }
 
-const SUBSYSTEM: Record<string, string> = { offline: 'SENSOR', out_of_range: 'ENVIRONMENT', feed_silent: 'FEED', ledger_refused: 'LEDGER', rover_pass: 'ROVER' };
+/**
+ * A relay left on (27 Dec 2026, Destiny; Jason in C0AFPJ5S1C1 1798376534.495569: a real-fault
+ * proof or a precise tested alert). From 26 Dec 01:30 UTC five channels of the v-farm rack stayed
+ * ON for 31 hours with no schedule and no command (UNO test keys; Kavin in C0ASMPYQLG3
+ * 1798367142.135999), and nothing told a person. Judged from the board's own relay events, so it
+ * does not depend on the Pi knowing it switched the channel.
+ *
+ * Only the channels that move water or power on that rack, and the unused ones. The light
+ * (relay_m2_3) runs 12 h by design and is not judged; the NFT rack (cab02_*) is not judged.
+ * 35 minutes: the longest planned run is the 30 minute supply valve safety stop. A change to a
+ * number or a channel is an edit here and a BUILD_LOG line.
+ */
+export const RELAY_LEFT_ON = {
+  farm_id: '21dde23e-f7f6-46bc-9b54-e97fabaaafd7',
+  devices: ['relay_m1_1', 'relay_m1_2', 'relay_m1_3', 'relay_m1_4', 'relay_m2_1', 'relay_m2_2', 'relay_m3_1'],
+  max_on_s: 2100,
+} as const;
+
+/**
+ * Pure: how long a relay has been on, from its events. `rows` are one device's events in any
+ * order. On since the first ON after the last OFF, so a repeated ON (a board restart) never
+ * restarts the clock. vFarm's current state saying off wins over a lost OFF event.
+ */
+export function relayLeftOn(rows: Array<{ at: string; state: string }>, currentState: string | null, now: number, maxOnS: number = RELAY_LEFT_ON.max_on_s) {
+  if ((currentState ?? '').toLowerCase() === 'off') return null;
+  const sorted = rows.map((r) => ({ t: Date.parse(r.at), state: String(r.state).toLowerCase() })).filter((r) => Number.isFinite(r.t) && r.t <= now).sort((a, b) => a.t - b.t);
+  let since: number | null = null;
+  for (const r of sorted) {
+    if (r.state === 'off') since = null;
+    else if (r.state === 'on' && since === null) since = r.t;
+  }
+  if (since === null) return null;
+  const on_s = Math.round((now - since) / 1000);
+  return on_s > maxOnS ? { on_since: new Date(since).toISOString(), on_s } : null;
+}
+
+const SUBSYSTEM: Record<string, string> = { offline: 'SENSOR', out_of_range: 'ENVIRONMENT', feed_silent: 'FEED', ledger_refused: 'LEDGER', rover_pass: 'ROVER', relay_left_on: 'RELAY' };
 
 /**
  * Why an open incident is closing. A fault that stopped being true is "cleared"; one whose device
@@ -452,7 +488,7 @@ const newIncidentId = (kind: string) => `INC-VFARM.${SUBSYSTEM[kind] ?? 'MONITOR
 interface Fault {
   farm_id: string;
   device_id: string | null;
-  kind: 'offline' | 'out_of_range' | 'feed_silent' | 'ledger_refused' | 'rover_pass';
+  kind: 'offline' | 'out_of_range' | 'feed_silent' | 'ledger_refused' | 'rover_pass' | 'relay_left_on';
   metric: string | null;
   severity: 'warning' | 'critical';
   detail: string;
@@ -702,9 +738,9 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
               coalesce((fields->>'synthetic')::boolean, false) AS synthetic, unlisted_at IS NOT NULL AS unlisted
          FROM engine_vfarm_farms`,
     );
-    const devices = await db.query<{ device_id: string; farm_id: string; device_type: string | null; last_reading_at: string | null; last_seen_at: string | null; status: string | null; latest: unknown; gone: boolean }>(
+    const devices = await db.query<{ device_id: string; farm_id: string; device_type: string | null; last_reading_at: string | null; last_seen_at: string | null; status: string | null; latest: unknown; relay_state: string | null; gone: boolean }>(
       `SELECT device_id, farm_id, device_type, to_char(last_reading_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_reading_at,
-              to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_seen_at, status, latest, gone_at IS NOT NULL AS gone
+              to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_seen_at, status, latest, fields->'relay'->>'state' AS relay_state, gone_at IS NOT NULL AS gone
          FROM engine_vfarm_devices`,
     );
     const cycles = await db.query<{ farm_id: string; transplanted_at: string; first_flower_at: string | null; time_scale: number; content: { stages: Stage[]; day0?: string } }>(
@@ -756,6 +792,24 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
       await db.query('ROLLBACK TO SAVEPOINT rover_passes');
       console.log(`[monitoring-twin] rover_passes not read: ${(e as Error).message}`);
     }
+    // The watched relay channels' events, for a relay left on. Read on their own, as above.
+    const relayEvents = new Map<string, Array<{ at: string; state: string }>>();
+    let relayRead = true;
+    await db.query('SAVEPOINT relay_events');
+    try {
+      const ev = await db.query<{ device_id: string; at: string; state: string }>(
+        `SELECT row->>'device_id' AS device_id, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at, row->>'state' AS state
+           FROM engine_vfarm_history
+          WHERE section = 'relay_events' AND farm_id = $1 AND gone_at IS NULL AND at >= now() - interval '14 days' AND row->>'device_id' = ANY($2)`,
+        [RELAY_LEFT_ON.farm_id, RELAY_LEFT_ON.devices],
+      );
+      for (const r of ev.rows) (relayEvents.get(r.device_id) ?? relayEvents.set(r.device_id, []).get(r.device_id)!).push(r);
+      await db.query('RELEASE SAVEPOINT relay_events');
+    } catch (e) {
+      await db.query('ROLLBACK TO SAVEPOINT relay_events');
+      relayRead = false;
+      console.error(`[monitoring-twin] relay events not read: ${(e as Error).message}`);
+    }
     const faults: Fault[] = [];
     const unlistedFarms = new Set<string>();
     const goneDevices = new Set<string>();
@@ -800,6 +854,12 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
         const passV = d.gone || f.unlisted || feedSilent ? null : roverPassVerdict(roverPasses.get(`${f.farm_id}|${d.device_id}`));
         if (passV?.fault) {
           faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'rover_pass', metric: passV.fault.metric, severity: 'warning', detail: passV.fault.detail, value: passV.fault.value, min: null, max: null, stage: st?.stage?.stage ?? null, synthetic: f.synthetic });
+        }
+        if (!d.gone && !f.unlisted && f.farm_id === RELAY_LEFT_ON.farm_id && (RELAY_LEFT_ON.devices as readonly string[]).includes(d.device_id)) {
+          const on = relayLeftOn(relayEvents.get(d.device_id) ?? [], d.relay_state, now);
+          if (on) {
+            faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'relay_left_on', metric: null, severity: 'critical', detail: `${d.device_id} has been ON since ${on.on_since.slice(0, 16).replace('T', ' ')} UTC, over ${RELAY_LEFT_ON.max_on_s / 60} min. No planned run on this channel is that long (the longest is the 30 min supply safety stop). Switch it off and check the board.`, value: on.on_s, min: null, max: RELAY_LEFT_ON.max_on_s, stage: st?.stage?.stage ?? null, synthetic: f.synthetic });
+          }
         }
         if (state === 'OFFLINE' && !rover?.decides) {
           faults.push({ farm_id: f.farm_id, device_id: d.device_id, kind: 'offline', metric: null, severity: 'warning', detail: (d.status ?? '').trim().toLowerCase() === 'offline' ? `vFarm reports it offline${age !== null ? ` (last seen ${Math.round(age / 60)} min before vFarm looked)` : ''}.` : `No reading for ${Math.round((age ?? 0) / 60)} min when vFarm last looked (offline after ${THRESHOLDS.offline_s / 60} min).`, value: age, min: null, max: THRESHOLDS.offline_s, stage: st?.stage?.stage ?? null, synthetic: f.synthetic });
@@ -874,6 +934,8 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
     }
     for (const o of open.rows) {
       if (nowKeys.has(faultKey(o))) continue;
+      // Events that could not be read are not a relay that switched off.
+      if (o.kind === 'relay_left_on' && !relayRead) continue;
       await db.query(`UPDATE engine_monitoring_incidents SET closed_at = now(), close_reason = $2 WHERE incident_id = $1`, [o.incident_id, closeReason(o, trigger, unlistedFarms, goneDevices)]);
       closed++;
     }
@@ -893,7 +955,7 @@ export async function evaluate(trigger: 'snapshot' | 'tick' | 'manual' = 'manual
  */
 export const LEDGER_LANE = 'bays';
 export const LEDGER_SUBSYSTEM = 'MONITORING';
-const LEDGER_CLASS: Record<string, string> = { offline: 'SENSOR_OFFLINE', out_of_range: 'ENVIRONMENT_OUT_OF_RANGE', feed_silent: 'FEED_SILENT', ledger_refused: 'LEDGER_WRITE_REFUSED', rover_pass: 'ROVER_PASS_FAULT' };
+const LEDGER_CLASS: Record<string, string> = { offline: 'SENSOR_OFFLINE', out_of_range: 'ENVIRONMENT_OUT_OF_RANGE', feed_silent: 'FEED_SILENT', ledger_refused: 'LEDGER_WRITE_REFUSED', rover_pass: 'ROVER_PASS_FAULT', relay_left_on: 'RELAY_LEFT_ON' };
 const LEDGER_SEVERITY: Record<string, string> = { warning: 'warning', critical: 'critical' };
 
 type LedgerRow = {
@@ -922,7 +984,7 @@ type LedgerRow = {
  */
 export function ledgerBody(r: LedgerRow) {
   const where = r.device_id ? `${r.farm_id} / ${r.device_id}` : r.farm_id;
-  const what = r.kind === 'offline' ? 'sensor offline' : r.kind === 'out_of_range' ? `${r.metric ?? 'reading'} out of range` : r.kind === 'ledger_refused' ? `ledger refused writes on ${r.metric ?? 'a lane'}` : r.kind === 'rover_pass' ? `rover ${(r.metric ?? 'pass fault').replace(/_/g, ' ')}` : 'vFarm feed silent';
+  const what = r.kind === 'offline' ? 'sensor offline' : r.kind === 'out_of_range' ? `${r.metric ?? 'reading'} out of range` : r.kind === 'ledger_refused' ? `ledger refused writes on ${r.metric ?? 'a lane'}` : r.kind === 'rover_pass' ? `rover ${(r.metric ?? 'pass fault').replace(/_/g, ' ')}` : r.kind === 'relay_left_on' ? 'relay left on' : 'vFarm feed silent';
   const sim = r.synthetic ? '[SIMULATED] ' : '';
   return {
     type: 'INC' as const,

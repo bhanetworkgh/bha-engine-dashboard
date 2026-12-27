@@ -18973,3 +18973,10 @@ Files:      server/src/monitoringTwin.ts, server/test/cabinet-farms.test.cjs
 Problem:    VFARM-CAB-002 was put back on v-farm on 23 Dec. vFarm sends no farm cabinet_id for a farm with two, so /api/engine/cabinet-farms named none and bha_cst answered "rack check cabinet_not_found for cabinet VFARM-CAB-001".
 Fix:        Each farm also carries cabinets [{cabinet_id, device_ids}] from its listed devices.
 Decision:   The farm envelope is unchanged (vFarm's rule stands). GitHub CI is off (billing), so tests are run here.
+
+## 2026-12-27 14:05 — A relay left on is an incident on the Monitoring Twin
+Intent:     Jason (C0AFPJ5S1C1 1798376534.495569): by 30 Dec a real-fault proof or a precise tested alert for the relay safety net.
+Files:      server/src/monitoringTwin.ts, server/src/monitoringNotify.ts, server/test/monitoring-relay-left-on.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    26 Dec 01:30 to 27 Dec 08:25:36 UTC relay channels 2, 3, 4, 5 and 9 stayed ON with no schedule or command; no incident opened and nobody was told.
+Fix:        New fault relay_left_on: a watched v-farm channel ON over 35 min (from its relay events) opens a critical incident, posted to the monitoring channel after 15 min as every incident is.
+Decision:   Light and NFT rack left out (they run long by design). Replayed on the held events from 15 Dec: the rule would have fired on three real episodes (15 Dec 2.6 h and 18-19 Dec 26 h on channel 1; 26-27 Dec 31 h on five channels) and on no other run of these channels. Run here (GitHub CI is off): typecheck, build, the new test with its database half, and the monitoring, vFarm and drain tests.

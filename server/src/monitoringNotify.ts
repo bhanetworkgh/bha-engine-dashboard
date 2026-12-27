@@ -76,6 +76,7 @@ const KIND_WORDS: Record<string, string> = {
   feed_silent: 'feed silent',
   ledger_refused: 'ledger refused writes',
   rover_pass: 'rover pass fault',
+  relay_left_on: 'relay left on',
 };
 
 /** What the alert says. Pure. */

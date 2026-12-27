@@ -69,6 +69,7 @@
     "test:simulate-params": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/simulate-params.test.cjs",
     "test:monitoring-windows": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/monitoring-windows.test.cjs",
     "test:monitoring-threshold": "npm run build:server --silent && node server/test/monitoring-threshold.test.cjs",
+    "test:monitoring-relay": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/monitoring-relay-left-on.test.cjs",
     "test:monitoring-rover": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/monitoring-rover-state.test.cjs",
     "test:monitoring-owner": "node --no-warnings=ExperimentalWarning server/test/monitoring-judge-owner.test.cjs",
     "test:vfarm-readings": "node --no-warnings=ExperimentalWarning server/test/vfarm-readings.test.cjs",
