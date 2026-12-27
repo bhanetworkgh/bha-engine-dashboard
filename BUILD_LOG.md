@@ -18973,3 +18973,10 @@ Files:      server/src/monitoringTwin.ts, server/test/cabinet-farms.test.cjs
 Problem:    VFARM-CAB-002 was put back on v-farm on 23 Dec. vFarm sends no farm cabinet_id for a farm with two, so /api/engine/cabinet-farms named none and bha_cst answered "rack check cabinet_not_found for cabinet VFARM-CAB-001".
 Fix:        Each farm also carries cabinets [{cabinet_id, device_ids}] from its listed devices.
 Decision:   The farm envelope is unchanged (vFarm's rule stands). GitHub CI is off (billing), so tests are run here.
+
+## 2026-12-27 15:40 — A Genie post can be laid out again, not only patched
+Intent:     Replace the first live session reply with a proper Block Kit card, in place.
+Files:      server/src/mcp/slackDeleteTools.ts
+Problem:    edit_genie_message swaps passages only; the old reply's list and paragraphs stayed, and Destiny said the formatting looked terrible.
+Fix:        edit_genie_message takes blocks and text instead of edits. Same guards: Genie's own post, Destiny or Jason, preview then confirm, before and after on the audit line.
+Decision:   No new route and no new credential; Genie's post-card route already takes blocks with update_ts.
