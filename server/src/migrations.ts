@@ -6867,6 +6867,33 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     name: 'the outside digest keeps its oedt-digest/v1 object',
     statements: ['ALTER TABLE engine_outside_digests ADD COLUMN IF NOT EXISTS oedt jsonb'],
   },
+  {
+    // 27 Dec 2026, Destiny (SH-1, LOOP-1798309080887-OQEJ): writes held because neither model could check them.
+    id: 268,
+    name: 'writes held while the intent check is unavailable, replayed with the check run again (SH-1)',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_write_retries (
+         retry_id        text PRIMARY KEY,
+         agent           text NOT NULL,
+         tool            text NOT NULL,
+         args            jsonb NOT NULL,
+         digest          text NOT NULL,
+         check_id        text,
+         action          text NOT NULL,
+         error           text NOT NULL,
+         status          text NOT NULL CHECK (status IN ('queued', 'replaying', 'replayed', 'refused', 'stale', 'expired', 'failed', 'superseded')),
+         reason          text,
+         attempts        integer NOT NULL DEFAULT 0,
+         incident_id     text,
+         created_at      timestamptz NOT NULL DEFAULT now(),
+         claimed_at      timestamptz,
+         next_attempt_at timestamptz,
+         closed_at       timestamptz
+       )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_write_retries_one_waiting ON engine_write_retries (digest) WHERE status IN ('queued', 'replaying')`,
+      `CREATE INDEX IF NOT EXISTS engine_write_retries_due ON engine_write_retries (next_attempt_at) WHERE status = 'queued'`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
