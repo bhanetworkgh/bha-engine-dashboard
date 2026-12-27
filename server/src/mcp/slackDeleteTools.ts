@@ -101,7 +101,7 @@ type RawMsg = { ts?: string; text?: string; blocks?: unknown; user?: string; bot
 export const editGenieMessageTool: ToolDefinition = {
   name: 'edit_genie_message',
   description:
-    'Correct one of Genie\'s own Slack posts in place: Genie rewrites the post (chat.update as Genie), so the thread keeps one right answer instead of a wrong one plus a correction. Name the post by link (or channel, ts and thread_ts for a reply) and give edits: exact passages to find and what to put instead, applied to the post\'s text and its blocks; nothing else in the post changes, and a find that is not there refuses the whole call. Only a post Genie made. Without confirm it is a preview with the new text; with confirm exactly "EDIT <ts>" it edits. The text before and after is kept on the audit line. A reason is required. requester_user_id: Destiny or Jason.',
+    'Correct one of Genie\'s own Slack posts in place: Genie rewrites the post (chat.update as Genie), so the thread keeps one right answer instead of a wrong one plus a correction. Name the post by link (or channel, ts and thread_ts for a reply) and give edits: exact passages to find and what to put instead, applied to the post\'s text and its blocks; nothing else in the post changes, and a find that is not there refuses the whole call. To lay a post out again, send blocks (Block Kit) and text instead of edits. Only a post Genie made. Without confirm it is a preview with the new text; with confirm exactly "EDIT <ts>" it edits. The text before and after is kept on the audit line. A reason is required. requester_user_id: Destiny or Jason.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -110,11 +110,13 @@ export const editGenieMessageTool: ToolDefinition = {
       ts: { type: 'string' },
       thread_ts: { type: 'string', description: 'The thread root, for a reply.' },
       edits: { type: 'array', items: { type: 'object', properties: { find: { type: 'string' }, with: { type: 'string' } }, required: ['find', 'with'] }, description: 'Exact passages to replace, in order. 1 to 10.' },
+      blocks: { type: 'array', items: { type: 'object' }, description: 'Lay the post out again: Slack Block Kit blocks (at most 50) that replace all of its blocks. Use instead of edits, with text.' },
+      text: { type: 'string', description: 'With blocks: the plain text Slack shows in notifications.' },
       confirm: { type: 'string', description: '"EDIT <ts>". Leave out for a preview.' },
       reason: { type: 'string', description: 'Why, for the audit line. Required.' },
       requester_user_id: { type: 'string', description: 'Destiny or Jason.' },
     },
-    required: ['edits', 'reason', 'requester_user_id'],
+    required: ['reason', 'requester_user_id'],
     additionalProperties: false,
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true, title: 'Correct one of Genie\'s own Slack posts' },
@@ -133,7 +135,19 @@ export const editGenieMessageTool: ToolDefinition = {
     const ref = str(args.message) ? del.parseRef(str(args.message)) : str(args.channel) && str(args.ts) ? { channel: str(args.channel), ts: str(args.ts), thread_ts: str(args.thread_ts) || null } : null;
     if (!ref) return refuse('no_message', 'Name the post: message (its Slack link), or channel and ts.');
     const edits = (Array.isArray(args.edits) ? args.edits : []).map((e) => ({ find: typeof (e as Edit)?.find === 'string' ? (e as Edit).find : '', with: typeof (e as Edit)?.with === 'string' ? (e as Edit).with : '' }));
-    if (!edits.length || edits.length > 10 || edits.some((e) => !e.find)) return refuse('bad_edits', 'edits is 1 to 10 of {find, with}, each find not empty.');
+    // A whole new layout (27 Dec 2026, Destiny: a rewritten reply has to be a proper Block Kit card, which swapping
+    // passages cannot do, because the old post's list and paragraphs stay).
+    // A client holding an older tool list sends the new argument as JSON text.
+    let given: unknown = args.blocks;
+    if (typeof given === 'string') {
+      try { given = JSON.parse(given); } catch { return refuse('bad_blocks', 'blocks is not valid JSON.'); }
+    }
+    const layout = Array.isArray(given) ? (given as unknown[]) : null;
+    if (layout) {
+      if (edits.length) return refuse('bad_edits', 'Send blocks or edits, not both.');
+      if (!layout.length || layout.length > 50 || layout.some((b) => !b || typeof b !== 'object' || typeof (b as { type?: unknown }).type !== 'string')) return refuse('bad_blocks', 'blocks is 1 to 50 Block Kit blocks, each with a type.');
+      if (!str(args.text)) return refuse('bad_blocks', 'text is required with blocks.');
+    } else if (!edits.length || edits.length > 10 || edits.some((e) => !e.find)) return refuse('bad_edits', 'edits is 1 to 10 of {find, with}, each find not empty.');
     const thread = await readThreadAsGenie(ref.channel, ref.thread_ts || ref.ts);
     if (!thread.ok) return refuse('unreadable', thread.error);
     const msg = (thread.messages as RawMsg[]).find((m) => m.ts === ref.ts);
@@ -142,7 +156,7 @@ export const editGenieMessageTool: ToolDefinition = {
     if (!genie) return refuse('genie_unknown', 'Genie could not be asked who it is, so the post cannot be checked as Genie\'s.');
     if (!((msg.bot_id && msg.bot_id === genie.bot_id) || (msg.user && msg.user === genie.user_id))) return refuse('not_genies', 'That post is not Genie\'s.');
     const before = { text: msg.text ?? '', blocks: msg.blocks };
-    const after = applyEdits(before.text, before.blocks, edits);
+    const after = layout ? { text: str(args.text), blocks: layout as unknown, counts: [] as number[] } : applyEdits(before.text, before.blocks, edits);
     const missing = edits.filter((_, i) => after.counts[i] === 0).map((e) => e.find.slice(0, 120));
     if (missing.length) return refuse('find_not_found', `Not in the post: ${missing.map((m) => `"${m}"`).join('; ')}.`);
     const link = del.permalink(ref.channel, ref.ts);
@@ -158,7 +172,7 @@ export const editGenieMessageTool: ToolDefinition = {
     }
     await auditClose(audit, { outcome: 'applied', detail: `edited ${link}: ${str(args.reason)}`, before, after: { text: after.text, blocks: after.blocks } });
     await engineEvents
-      .record({ event_type: 'genie_message_edited', subject_id: link, lane: 'GENIE', actor: requester, detail: { reason: str(args.reason), audit_id: audit, edits: edits.length } })
+      .record({ event_type: 'genie_message_edited', subject_id: link, lane: 'GENIE', actor: requester, detail: { reason: str(args.reason), audit_id: audit, edits: edits.length, blocks: layout?.length ?? 0 } })
       .catch((e) => console.error(`[genie-edit] event not recorded: ${e instanceof Error ? e.message : String(e)}`));
     return { ok: true, edited: true, link, new_text: after.text, audit_id: audit };
   },

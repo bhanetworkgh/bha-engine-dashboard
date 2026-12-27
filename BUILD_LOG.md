@@ -18980,3 +18980,10 @@ Files:      server/src/monitoringTwin.ts, server/src/monitoringNotify.ts, server
 Problem:    26 Dec 01:30 to 27 Dec 08:25:36 UTC relay channels 2, 3, 4, 5 and 9 stayed ON with no schedule or command; no incident opened and nobody was told.
 Fix:        New fault relay_left_on: a watched v-farm channel ON over 35 min (from its relay events) opens a critical incident, posted to the monitoring channel after 15 min as every incident is.
 Decision:   Light and NFT rack left out (they run long by design). Replayed on the held events from 15 Dec: the rule would have fired on three real episodes (15 Dec 2.6 h and 18-19 Dec 26 h on channel 1; 26-27 Dec 31 h on five channels) and on no other run of these channels. Run here (GitHub CI is off): typecheck, build, the new test with its database half, and the monitoring, vFarm and drain tests.
+
+## 2026-12-27 15:40 — A Genie post can be laid out again, not only patched
+Intent:     Replace the first live session reply with a proper Block Kit card, in place.
+Files:      server/src/mcp/slackDeleteTools.ts
+Problem:    edit_genie_message swaps passages only; the old reply's list and paragraphs stayed, and Destiny said the formatting looked terrible.
+Fix:        edit_genie_message takes blocks and text instead of edits. Same guards: Genie's own post, Destiny or Jason, preview then confirm, before and after on the audit line.
+Decision:   No new route and no new credential; Genie's post-card route already takes blocks with update_ts.
