@@ -20,7 +20,7 @@ export type Bucket = (typeof BUCKETS)[number];
 /** Buckets the asker can act on today: their rows carry the next step. */
 const ACTIONABLE: ReadonlySet<Bucket> = new Set(['ready_to_close', 'nothing_recorded_blocking', 'your_decision']);
 /** The loops are held under this as the MCP sends them (indented), so a 40,000-character reader gets every one. */
-export const MAX_CHARS = 36_000;
+export const MAX_CHARS = 32_000;
 const sent = (v: unknown): number => JSON.stringify(v, null, 2).length;
 
 export interface Extra {
