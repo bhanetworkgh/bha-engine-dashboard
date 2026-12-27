@@ -21,14 +21,20 @@ const rows = [
   { farm_id: 'farm-quiet', name: 'Quiet', code: 'quiet', snapshot_at: iso(3_600_000), synthetic: false, fields: { cabinet_id: '   ' }, unlisted_at: null },
 ];
 const calls = [];
-const db = { query: async (text, values) => { calls.push({ text, values }); return { rows, rowCount: rows.length }; } };
+const deviceRows = [
+  { farm_id: 'farm-empty', cabinet_id: 'VFARM-CAB-001', device_id: 'rack1_ph' },
+  { farm_id: 'farm-empty', cabinet_id: 'VFARM-CAB-002', device_id: 'cab02_ph' },
+  { farm_id: 'farm-empty', cabinet_id: 'VFARM-CAB-002', device_id: 'cab02_temp' },
+];
+const db = { query: async (text, values) => { calls.push({ text, values }); const r = /FROM engine_vfarm_devices/.test(text) ? deviceRows : rows; return { rows: r, rowCount: r.length }; } };
 
 (async () => {
   const r = await twin.cabinetFarms(db);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.match(calls[0].text, /FROM engine_vfarm_farms/);
-  assert.doesNotMatch(calls[0].text, /engine_vfarm_readings|engine_vfarm_history|engine_monitoring_incidents|engine_vfarm_devices/);
-  ok('one query, on the farms table only');
+  assert.match(calls[1].text, /FROM engine_vfarm_devices WHERE gone_at IS NULL/);
+  for (const c of calls) assert.doesNotMatch(c.text, /engine_vfarm_readings|engine_vfarm_history|engine_monitoring_incidents/);
+  ok('two small queries, the farms and their devices, and no heavy read');
 
   assert.equal(r.schema, 'monitoring.cabinet-farms.v1');
   assert.ok(!Number.isNaN(Date.parse(r.as_of)));
@@ -67,6 +73,15 @@ const db = { query: async (text, values) => { calls.push({ text, values }); retu
     assert.equal(by[row.farm_id].envelope.sources.cabinet_id, id.sources.cabinet_id);
   }
   ok('cabinet id and source match identityOf, the reader monitoringData uses');
+
+  const two = r.farms.find((f) => f.farm_id === 'farm-empty');
+  assert.deepEqual(two.cabinets, [
+    { cabinet_id: 'VFARM-CAB-001', device_ids: ['rack1_ph'] },
+    { cabinet_id: 'VFARM-CAB-002', device_ids: ['cab02_ph', 'cab02_temp'] },
+  ]);
+  assert.equal(two.envelope.cabinet_id, null);
+  assert.deepEqual(r.farms.find((f) => f.farm_id === 'farm-real').cabinets, []);
+  ok('a farm with two cabinets names both, with the devices on each');
 
   console.log(`\ncabinet-farms: ${n} checks passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

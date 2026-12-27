@@ -18966,3 +18966,10 @@ Files:      server/src/monitoringTwin.ts, server/test/rover-ledger.test.cjs
 Problem:    vFarm sends reasons, window_from and window_to per ledger lane; the twin read passed reasons and dropped the window.
 Fix:        The read carries window_from and window_to, the incident's text names the window, and the note says vFarm re-sends unwritten entries by itself.
 Decision:   No re-sender field is asked of vFarm: in its code an unwritten entry is not stamped and the same lane sends it again (sensor lane: last 3 windows; alert lane: 24 hours).
+
+## 2026-12-27 13:40 — A farm with two cabinets lists both (vFarm Assist rack check)
+Intent:     Destiny: the voice line could not read the rack; track it down and fix it.
+Files:      server/src/monitoringTwin.ts, server/test/cabinet-farms.test.cjs
+Problem:    VFARM-CAB-002 was put back on v-farm on 23 Dec. vFarm sends no farm cabinet_id for a farm with two, so /api/engine/cabinet-farms named none and bha_cst answered "rack check cabinet_not_found for cabinet VFARM-CAB-001".
+Fix:        Each farm also carries cabinets [{cabinet_id, device_ids}] from its listed devices.
+Decision:   The farm envelope is unchanged (vFarm's rule stands). GitHub CI is off (billing), so tests are run here.

@@ -1335,7 +1335,10 @@ export async function farmForStatus(ref: string, db: Queryable = { query }) {
  * Which farm holds which cabinet, read lean for vFarm Assist's rack check (L2KX, SOP 64a268b0): every farm
  * with its evidence class, whether vFarm still lists it, its feed age and the cabinet id its snapshot
  * carries, in the same field names and from the same row `monitoringData` reads, so both give the same
- * answer. One query on one table. None of the device, incident, history, uptime or rover reads: on
+ * answer. `cabinets` lists every cabinet the farm's listed devices name, with the devices naming each:
+ * a farm with two cabinets carries no farm cabinet id (engine_snapshot.farm_cabinet), so without this
+ * list neither cabinet could be found (27 Dec 2026: a second rack put on v-farm stopped every rack check).
+ * Two small queries, the farms and their devices' cabinet ids. None of the incident, history, uptime or rover reads: on
  * 14 Dec 2026 the whole twin read took 4.9 to 41 s from outside, against the call line's 8 s.
  */
 export async function cabinetFarms(db: Queryable = { query }) {
@@ -1344,6 +1347,16 @@ export async function cabinetFarms(db: Queryable = { query }) {
     `SELECT farm_id, name, code, ${ISO('snapshot_at')} AS snapshot_at, coalesce((fields->>'synthetic')::boolean, false) AS synthetic, fields, ${ISO('unlisted_at')} AS unlisted_at
        FROM engine_vfarm_farms ORDER BY farm_id`,
   );
+  const devices = await db.query<{ farm_id: string; cabinet_id: string; device_id: string }>(
+    `SELECT farm_id, btrim(fields->>'cabinet_id') AS cabinet_id, device_id
+       FROM engine_vfarm_devices WHERE gone_at IS NULL AND btrim(coalesce(fields->>'cabinet_id', '')) <> ''
+      ORDER BY farm_id, cabinet_id, device_id`,
+  );
+  const cabinetsOf = (farmId: string) => {
+    const byCabinet = new Map<string, string[]>();
+    for (const d of devices.rows.filter((x) => x.farm_id === farmId)) byCabinet.set(d.cabinet_id, [...(byCabinet.get(d.cabinet_id) ?? []), d.device_id]);
+    return [...byCabinet].map(([cabinet_id, device_ids]) => ({ cabinet_id, device_ids }));
+  };
   return {
     schema: 'monitoring.cabinet-farms.v1',
     as_of: new Date(now).toISOString(),
@@ -1360,6 +1373,7 @@ export async function cabinetFarms(db: Queryable = { query }) {
         unlisted_since: f.unlisted_at,
         feed: { last_snapshot_at: f.snapshot_at, age_s: feedAge, silent: !f.unlisted_at && feedAge > THRESHOLDS.feed_silent_s },
         envelope: { farm_id: f.farm_id, cabinet_id: identity.cabinet_id, sources: { cabinet_id: identity.sources.cabinet_id } },
+        cabinets: cabinetsOf(f.farm_id),
       };
     }),
   };
