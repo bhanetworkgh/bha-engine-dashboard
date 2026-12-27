@@ -137,7 +137,12 @@ export const editGenieMessageTool: ToolDefinition = {
     const edits = (Array.isArray(args.edits) ? args.edits : []).map((e) => ({ find: typeof (e as Edit)?.find === 'string' ? (e as Edit).find : '', with: typeof (e as Edit)?.with === 'string' ? (e as Edit).with : '' }));
     // A whole new layout (27 Dec 2026, Destiny: a rewritten reply has to be a proper Block Kit card, which swapping
     // passages cannot do, because the old post's list and paragraphs stay).
-    const layout = Array.isArray(args.blocks) ? (args.blocks as unknown[]) : null;
+    // A client holding an older tool list sends the new argument as JSON text.
+    let given: unknown = args.blocks;
+    if (typeof given === 'string') {
+      try { given = JSON.parse(given); } catch { return refuse('bad_blocks', 'blocks is not valid JSON.'); }
+    }
+    const layout = Array.isArray(given) ? (given as unknown[]) : null;
     if (layout) {
       if (edits.length) return refuse('bad_edits', 'Send blocks or edits, not both.');
       if (!layout.length || layout.length > 50 || layout.some((b) => !b || typeof b !== 'object' || typeof (b as { type?: unknown }).type !== 'string')) return refuse('bad_blocks', 'blocks is 1 to 50 Block Kit blocks, each with a type.');
