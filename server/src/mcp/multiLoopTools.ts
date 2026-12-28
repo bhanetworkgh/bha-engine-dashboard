@@ -27,6 +27,8 @@ export const MAX_TARGETS = 25;
 const LOOP_ID = /^LOOP-\d{10,16}-[A-Z0-9]{4}$/;
 
 export interface TargetResult {
+  /** A close's downstream scan (closeDownstream.ts). */
+  downstream?: string;
   natural_id: string;
   preflight: 'passed' | 'failed' | 'not_run';
   outcome: 'updated' | 'unchanged' | 'failed' | 'not_written';
@@ -72,7 +74,7 @@ export function reportLines(results: TargetResult[]): string[] {
     if (r.preflight === 'not_run') return `${r.natural_id}: not checked, nothing written`;
     if (r.outcome === 'not_written') return `${r.natural_id}: preflight passed${r.preflight_audit_id ? ` (audit ${r.preflight_audit_id})` : ''}, nothing written`;
     if (r.outcome === 'failed') return `${r.natural_id}: write failed (${r.reason}): ${r.message}`;
-    return `${r.natural_id}: ${r.outcome}, audit ${r.audit_id}`;
+    return `${r.natural_id}: ${r.outcome}, audit ${r.audit_id}${r.downstream ? `. ${r.downstream}` : ''}`;
   });
 }
 
@@ -159,6 +161,7 @@ export const updateRecordsTool: ToolDefinition = {
           if (w && w.ok === true && w.saved === true) {
             r.outcome = w.changed ? 'updated' : 'unchanged';
             r.audit_id = w.audit_id ?? null;
+            if (typeof w.downstream === 'string') r.downstream = w.downstream;
           } else {
             r.outcome = 'failed';
             r.reason = String(w?.reason ?? 'not_written');

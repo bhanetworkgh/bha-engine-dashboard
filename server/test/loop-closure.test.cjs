@@ -165,7 +165,8 @@ if (!hasDb) {
   assert.equal(a.closed.length + b.closed.length, 1);
   for (const x of [HL7K, JX5, 'test_forced', pull(80), 'run 810']) assert.ok(f['Close Evidence'].includes(x), x);
   assert.match(f['Close Why'], /Accepted by Jason/);
-  assert.match(f.decision_log.at(-1), new RegExp(`approved by <@${KAVIN}>`));
+  assert.match(f.decision_log.at(-2), new RegExp(`approved by <@${KAVIN}>`));
+  assert.match(f.decision_log.at(-1), /\(engine, downstream scan at close\): /);
   const w = (await query(`SELECT requester_user_id, outcome FROM engine_mcp_writes WHERE natural_id = $1 AND tool = 'update_record' ORDER BY id DESC LIMIT 1`, [LOOP])).rows[0];
   assert.deepEqual(w, { requester_user_id: KAVIN, outcome: 'updated' });
   ok('the owner\'s yes closes it once, through update_record, with the proof and the approval on the record');

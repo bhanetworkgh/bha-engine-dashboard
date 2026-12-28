@@ -286,6 +286,7 @@
     "test:close-rationale": "node server/test/close-rationale.test.cjs",
     "test:loop-close-guard": "node server/test/loop-close-guard.test.cjs",
     "test:decision-close": "node server/test/decision-close.test.cjs",
+    "test:close-downstream": "node server/test/close-downstream.test.cjs",
     "test:sop-rules": "npm run build:server --silent && node server/test/sop-rules.test.cjs"
   },
   "dependencies": {
