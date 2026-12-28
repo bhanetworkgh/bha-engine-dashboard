@@ -37,6 +37,7 @@ import * as airtable from './airtable';
 import * as codex_ from './codex';
 import * as loops_ from './loops';
 import { infraGate } from './infraGate';
+import { paidConfirmGap } from './writeGuards';
 import * as mirror from './mirror';
 import { query as contextQuery, withTransaction, type Queryable } from './pg';
 import * as events from './events';
@@ -2566,6 +2567,11 @@ export async function applyInbound(kind: RecordKind, payload: { id: string; tabl
   if (kind === 'loops' && table && !loopTableById(table)) throw new StoreError(`${table} is not one of the builder tables.`, 422);
   if (kind === 'codex' && table && !codexTableById(table)) throw new StoreError(`${table} is not one of the submission tables.`, 422);
   const at = payload.at && Number.isFinite(Date.parse(payload.at)) ? new Date(payload.at).toISOString() : nowIso();
+  if (kind === 'codex') {
+    // The older inbound door holds the same paid rule as /api/engine (Q7).
+    const gap = paidConfirmGap((await mirrorRowById(kind, id))?.fields ?? null, payload.record.fields);
+    if (gap) throw new StoreError(gap, 403);
+  }
   try {
     const r = await mirror.upsert(MIRROR_KIND[kind], { record_id: id, created_time: payload.record.createdTime, fields: payload.record.fields, table_id: table, lane_id: null }, 'engine');
     bumpVersion();

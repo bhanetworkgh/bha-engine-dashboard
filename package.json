@@ -31,6 +31,7 @@
     "test:same-day": "npm run build:server --silent && node server/test/same-day.test.cjs",
     "test:pay-note": "npm run build:server --silent && node server/test/pay-note.test.cjs",
     "test:pay-note-delete": "npm run build:server --silent && node server/test/pay-note-delete.test.cjs",
+    "test:paid-reviewer": "npm run build:server --silent && node server/test/paid-reviewer.test.cjs",
     "test:pay": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/pay-sync.test.cjs",
     "test:recovery": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/recovery.test.cjs",
     "test:mcp-write": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/mcp-write.test.cjs",

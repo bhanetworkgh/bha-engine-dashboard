@@ -27,6 +27,7 @@ import * as engineEvents from './engineEvents';
 import * as loopCloseGuard from './loopCloseGuard';
 import { infraGate } from './infraGate';
 import { query } from './pg';
+import { paidConfirmGap } from './writeGuards';
 import * as mirror from './mirror';
 import * as store from './store';
 import { guardRejected } from './codexReject';
@@ -68,6 +69,18 @@ function ms(ctx: WriteCtx): number | undefined {
 
 function detail(ctx: WriteCtx, text: string): string {
   return ctx.note ? `${text} (${ctx.note})` : text;
+}
+
+/** Q7 (28 Dec 2026): a codex write that marks a log paid must name Jason or Destiny. See writeGuards.paidConfirmGap. */
+export async function guardPaid(by: { rowId?: string; submissionId?: string | null }, incoming: Record<string, unknown> | null): Promise<void> {
+  if (!incoming || !('Paid' in incoming || 'Paid By Slack ID' in incoming)) return;
+  const r = by.rowId
+    ? await query<{ fields: Record<string, unknown> }>('SELECT fields FROM engine_codex_submissions WHERE id = $1', [by.rowId])
+    : by.submissionId
+      ? await query<{ fields: Record<string, unknown> }>('SELECT fields FROM engine_codex_submissions WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1', [by.submissionId])
+      : { rows: [] as Array<{ fields: Record<string, unknown> }> };
+  const gap = paidConfirmGap(r.rows[0]?.fields ?? null, incoming);
+  if (gap) throw new mirror.MirrorError(gap, 403);
 }
 
 /**
@@ -138,6 +151,7 @@ export async function postRecord(kind: mirror.MirrorKind, body: mirror.MirrorInp
   try {
     // A rejected Codex log is closed to the engine (2026-10-15, codexReject.ts).
     if (kind === 'codex') await guardRejected({ submissionId: submissionOf(body.fields) }, (body.fields as Record<string, unknown> | null) ?? null);
+    if (kind === 'codex') await guardPaid({ submissionId: submissionOf(body.fields) }, (body.fields as Record<string, unknown> | null) ?? null);
     // A voided parked log is closed to the engine too (2026-10-25, layer0Void.ts).
     if (kind === 'layer0') await guardVoided({ submissionId: submissionOf(body.fields) }, (body.fields as Record<string, unknown> | null) ?? null);
     // The Builder trail (30 Nov 2026, SOP 0e0128ce, builderTrail.ts): a serious build from 1 Dec 2026 with no
@@ -246,6 +260,7 @@ export async function patchRecord(
 ): Promise<mirror.PatchResult & { ok: true; decisions?: ReturnType<typeof decisionClose.summary>; warning?: string }> {
   try {
     if (kind === 'codex') await guardRejected({ rowId }, fields);
+    if (kind === 'codex') await guardPaid({ rowId }, fields);
     if (kind === 'layer0') await guardVoided({ rowId }, fields);
     if (kind === 'codex' && ('Work Parts' in fields || 'Log Class' in fields)) {
       // The suggestion is worked out from the row as it will be after the merge.
