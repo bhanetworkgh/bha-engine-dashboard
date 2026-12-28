@@ -700,6 +700,7 @@ const createRecord: ToolDefinition = {
 
     let attachTo: string | null = null;
     const plan = await guards.planCreate(spec.kind, fields, {
+      agent: deps.agent ?? null,
       natural_id: s(args, 'natural_id'),
       builder_id: s(args, 'builder_id'),
       confirmed_new: b(args, 'confirmed_new'),

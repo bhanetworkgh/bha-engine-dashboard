@@ -25,6 +25,7 @@
  * written, and the caller writes it through `engineWrite`, the same function
  * n8n's POST and PATCH go through.
  */
+import { roleGap } from './genieRole';
 import * as documentCheck from './documentCheck';
 import * as safetyEvidence from './safetyEvidence';
 import * as ciGate from './ciGate';
@@ -192,6 +193,7 @@ export const WRITABLE: Record<string, WritableKind> = {
       { name: 'lane_owner_gate', applies_to: 'create', does: 'A loop is assigned to its lane owner. An assignee who is not the lane owner becomes the working_builder (unless working_builder is already set) and the lane owner becomes the assignee (Jason, 2 Dec 2026). confirmed_assignee: true keeps the named assignee instead, for an explicit override.' },
       { name: 'duplicate_gate', applies_to: 'create', does: `The new What is scored against the assignee’s open loops — tokens over 2 characters less stopwords, the higher of Jaccard and containment; a candidate counts when the score is at least ${DUPLICATE_THRESHOLD} and it shares at least ${DUPLICATE_MIN_SHARED} meaningful words or scores at least ${DUPLICATE_STRONG_SCORE}; top ${DUPLICATE_MAX}. Any survivor is refused (possible_duplicate) unless confirmed_new is true. Nothing is written.` },
       { name: 'update_permission', applies_to: 'create and update', does: `requester_user_id is required on update, archive and delete. ${ADMIN_IDS.join(' and ')} may change any loop; anyone else only a loop assigned to them, one where they are the working_builder, or an unassigned one.` },
+      { name: 'genie_role', applies_to: 'create and update', does: '"Genie Role" (steward or checker) lets Genie append evidence on the loop (log_loop_evidence). Only Destiny or Jason set or remove it, never through an agent token.' },
       { name: 'loop_id_shape', applies_to: 'create', does: 'loop_id is minted LOOP-<ms>-<4> when absent, and a supplied one must have that shape.' },
     ],
   },
@@ -348,6 +350,8 @@ export interface CreateOptions {
   confirmed_new?: boolean;
   confirmed_assignee?: boolean;
   requester_user_id?: string | null;
+  /** The agent token the create came in on, if any: it may not set a loop's `Genie Role`. */
+  agent?: string | null;
   /** True only when `candidateActions.register` is the caller: the one create allowed while its own candidate is still open. */
   registerPath?: boolean;
 }
@@ -558,6 +562,12 @@ export async function planCreate(kind: string, rawFields: Record<string, unknown
         });
       } else {
         checks.push({ guard: 'lane_owner_gate', result: owner && assignee !== owner ? 'skipped' : 'pass', note: owner && assignee !== owner ? 'confirmed_assignee' : undefined });
+      }
+
+      const roleRefused = roleGap(fields, null, opts.requester_user_id, opts.agent, ADMIN_IDS);
+      if (roleRefused) {
+        checks.push({ guard: 'genie_role', result: 'fail' });
+        return refuse('not_permitted', roleRefused, checks);
       }
 
       const missing = checkRequired(spec, fields, checks);
@@ -829,6 +839,11 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
   if (spec.kind === 'loops') {
     const denied = loopPermission(row, requester, checks);
     if (denied) return denied;
+    const roleRefused = roleGap(fields, row.fields, requester, opts.agent, ADMIN_IDS);
+    if (roleRefused) {
+      checks.push({ guard: 'genie_role', result: 'fail' });
+      return refuse('not_permitted', roleRefused, checks);
+    }
     if ('lane_tag' in fields && fields.lane_tag !== null) {
       // Sept 5: never write a lane that is not in the locked set.
       const lane = str(fields.lane_tag).toUpperCase().replace(/[\s-]+/g, '_');

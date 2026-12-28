@@ -19015,3 +19015,10 @@ Files:      server/src/intentCheck.ts, server/src/mcp/index.ts, server/src/mcp/w
 Problem:    Genie's create passed the check (IC-1798455703284-FE42), the build check then refused it (edvu_fields_missing, event 590176), and both retries were refused because the check counted the pass as the loop being opened.
 Fix:        A pass whose write is then refused is marked not_written. It never counts as carried out, and later checks are told nothing was written. Migration 269 marks the one stale pass. The two lanes are added.
 Decision:   Run here: typecheck, build, test:intent-check (117), intent-miss, intent-provider-outage (database half skipped), mcp-write, lane-ranking. The India loop itself is LOOP-1798459845308-A9CQ, opened by hand.
+
+## 2026-12-28 15:10 — Genie logs a builder's evidence on a loop it stewards (RE-2 on 8CVV)
+Intent:     Jason (C0ASMPYQLG3 1798467966.813809): review Genie's proposal and wire it into the permissions layer, so Genie attaches a builder's evidence and its readback on a loop it stewards.
+Files:      server/src/genieRole.ts, server/src/genieEvidence.ts, server/src/mcp/evidenceEntryTools.ts, server/src/writeGuards.ts, server/src/mcp/writeTools.ts, server/src/mcp/tools.ts, server/src/mcp/index.ts, server/test/genie-evidence.test.cjs, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    "not_permitted" (audit 22582): the loop is Kavin's, so Genie could not write Jegan's CAD link for Jegan.
+Fix:        A separate tool, log_loop_evidence, on loops carrying "Genie Role". update_record's permission rule is unchanged.
+Decision:   RE-2 approved with edits: a marker no agent can set; the server, not Genie, verifies the builder's Slack message; a new tool instead of a branch in the write guard, so it has no way to move owner, date or status; readbacks cannot state a proof type or a decision line. test:genie-evidence 5 checks (pure and database); loop-permission, update-append, mcp-write, build-record-gates, eg4n, agent-descriptions, genie-approval-edit, agent-inventory pass. test:intent-check stops at line 73 the same way on unchanged main here.
