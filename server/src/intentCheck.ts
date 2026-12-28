@@ -865,15 +865,15 @@ export async function recordsFor(action: string): Promise<string> {
  * Jason asked Genie to tell Destiny what it had tried and why it failed; the check refused the DM because the refusal
  * and its reason were not in the thread. They are on record here, so a message reporting them is supported.
  */
-export function attemptLines(rows: Array<{ at: string; tool: string; verdict: string; reason: string | null; action: string }>): string {
-  return rows.map((r) => `- ${String(r.at).slice(11, 16)} UTC ${r.tool}: ${r.verdict === 'match' ? 'passed the check' : r.verdict === 'mismatch' ? 'refused by the check' : r.verdict} (${clip(r.reason ?? '', 240)}). It was: ${clip(r.action, 240)}`).join('\n');
+export function attemptLines(rows: Array<{ at: string; tool: string; verdict: string; reason: string | null; action: string; not_written?: string | null }>): string {
+  return rows.map((r) => `- ${String(r.at).slice(11, 16)} UTC ${r.tool}: ${r.verdict === 'match' ? (r.not_written ? `passed the check, but the write was then refused (${r.not_written}) and NOTHING was written` : 'passed the check') : r.verdict === 'mismatch' ? 'refused by the check' : r.verdict} (${clip(r.reason ?? '', 240)}). It was: ${clip(r.action, 240)}`).join('\n');
 }
 async function attemptsFor(agent: string, ask: Ask): Promise<string> {
   const m = ask.key.match(/^(?:slack|handoff):([CDG][A-Z0-9]+):/);
   if (!m) return '';
   try {
-    const r = await query<{ at: string; tool: string; verdict: string; reason: string | null; action: string }>(
-      `SELECT at::text AS at, tool, verdict, reason, action FROM engine_intent_checks
+    const r = await query<{ at: string; tool: string; verdict: string; reason: string | null; action: string; not_written: string | null }>(
+      `SELECT at::text AS at, tool, verdict, reason, action, not_written FROM engine_intent_checks
         WHERE agent = $1 AND ask_key LIKE $2 AND at > now() - interval '1 hour' AND verdict IN ('match', 'mismatch')
         ORDER BY at DESC LIMIT 6`,
       [agent, `%:${m[1]}:%`],
@@ -892,6 +892,28 @@ export interface GateResult {
   refusal: Record<string, unknown> | null;
   /** The arguments to hand the tool, with `ask` taken out. */
   args: Args;
+  /** The check row a write passed on, so a write the tool then refuses can be marked (see `settle`). */
+  check_id?: string;
+}
+
+/** Why a tool's answer means nothing was written, or null. Pure. A call that failed after writing says so (`raise`, `saved`). */
+export function notWrittenWhy(answer: unknown): string | null {
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return null;
+  const a = answer as Record<string, unknown>;
+  const refused = a.written === false || (a.ok === false && a.written !== true && a.saved !== true && a.raise !== true);
+  return refused ? clip(String(a.reason ?? a.error ?? 'refused'), 200) : null;
+}
+
+/**
+ * A pass is not a write (28 Dec 2026, Destiny; Jason in C0AFR4BH9UH 1798456337.486939). Genie's India loop create passed
+ * the check, the build check then refused it, and both retries were refused as "already opened". The check row is marked
+ * here, so it never counts as this ask carried out, and later checks are told that nothing was written.
+ */
+export async function settle(checkId: string | undefined, answer: unknown): Promise<void> {
+  const why = checkId ? notWrittenWhy(answer) : null;
+  if (!why) return;
+  await query('UPDATE engine_intent_checks SET not_written = $2 WHERE check_id = $1', [checkId, why])
+    .catch((e: unknown) => console.error(`[intent-check] ${checkId} not marked as unwritten: ${e instanceof Error ? e.message : String(e)}`));
 }
 
 async function record(row: { agent: string; tool: string; ask_key: string | null; ask_source: string | null; ask_excerpt: string | null; action: string; verdict: string; reason: string | null; asked: string | null; provider: string | null; attempt: number; incident_id?: string | null }): Promise<string> {
@@ -943,7 +965,7 @@ async function priorMisses(agent: string, tool: string, key: string, target: str
 async function priorMatch(agent: string, tool: string, key: string, target: string | null = null): Promise<string | null> {
   const t = onTarget(target, 5);
   const r = await query<{ check_id: string }>(
-    `SELECT check_id FROM engine_intent_checks WHERE agent = $1 AND tool = $2 AND ask_key = $3 AND verdict = 'match' AND at > now() - ($4 || ' hours')::interval${t.sql} ORDER BY at DESC LIMIT 1`,
+    `SELECT check_id FROM engine_intent_checks WHERE agent = $1 AND tool = $2 AND ask_key = $3 AND verdict = 'match' AND not_written IS NULL AND at > now() - ($4 || ' hours')::interval${t.sql} ORDER BY at DESC LIMIT 1`,
     [agent, tool, key, String(MISS_WINDOW_HOURS), ...t.params],
   );
   return r.rows[0]?.check_id ?? null;
@@ -1216,10 +1238,10 @@ export async function gate(agent: string, tool: string, rawArgs: Args, opts: { r
   }
   if (v.match && !opts.replay) await writeReplay.supersede(agent, tool, rawArgs);
   if (v.match) {
-    await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'match', reason: v.reason, asked: v.asked, provider: v.provider, attempt: 0 });
+    const passed = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'match', reason: v.reason, asked: v.asked, provider: v.provider, attempt: 0 });
     // A pass after a repeated miss may be the fix: look once its write has landed (intentHeal, 19 Nov 2026).
     if (await priorMisses(agent, tool, ask.key, actionTarget(tool, action)) > 1) intentHeal.soon();
-    return { refusal: null, args: attachedArgs };
+    return { refusal: null, args: attachedArgs, check_id: passed };
   }
 
   const target = actionTarget(tool, action);

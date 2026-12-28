@@ -6894,6 +6894,16 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE INDEX IF NOT EXISTS engine_write_retries_due ON engine_write_retries (next_attempt_at) WHERE status = 'queued'`,
     ],
   },
+  {
+    // 28 Dec 2026, Destiny (Jason, C0AFR4BH9UH 1798456337.486939): a check that passed is not a write that landed.
+    // The second statement clears the one stale pass that blocked the India market loop.
+    id: 269,
+    name: 'an intent check whose write was then refused no longer counts as done',
+    statements: [
+      'ALTER TABLE engine_intent_checks ADD COLUMN IF NOT EXISTS not_written text',
+      `UPDATE engine_intent_checks SET not_written = 'edvu_fields_missing (engine event 590176)' WHERE check_id = 'IC-1798455703284-FE42' AND not_written IS NULL`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

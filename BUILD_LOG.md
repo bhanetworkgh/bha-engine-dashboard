@@ -19008,3 +19008,10 @@ Files:      server/src/writeGuards.ts (paidConfirmGap), server/src/engineWrite.t
 Problem:    a dry run on 27 Dec showed update_record would accept Paid "Yes" with no reviewer check.
 Fix:        a codex write that turns Paid to "Yes", or names a different "Paid By Slack ID", must name U0A9V97949F or U0AEW3TBYH1, else 403 paid_needs_reviewer. A repeat of an already paid log passes, so the run replay still works.
 Decision:   it checks the id the write carries, not the caller: the shared keys identify nobody, so a caller claiming a reviewer's id still passes. Tested: test:paid-reviewer 10 checks; refusal and allow through patchRecord on a local Postgres; pay-note, mcp-write, codex-reject, lookup pass. test:pay has 2 failures that are the same on unchanged main (Sent statement closing early; unpaying clears Paid At).
+
+## 2026-12-28 13:30 — A refused write no longer counts as done; two vFarm lanes
+Intent:     Jason (C0AFR4BH9UH 1798456337.486939): clear the intent state that blocked the India market loop. Jason (1798455672.992669, 1798455856.604519): add VFARM_ACQUISITION and VFARM_MARKETS.
+Files:      server/src/intentCheck.ts, server/src/mcp/index.ts, server/src/mcp/writeReplayRunner.ts, server/src/writeReplay.ts, server/src/migrations.ts (269), server/src/writeGuards.ts, server/src/sources.ts, server/src/buildGate.ts, src/data/names.ts, src/data/types.ts, server/test/intent-check.test.cjs, server/test/mcp-write.test.cjs
+Problem:    Genie's create passed the check (IC-1798455703284-FE42), the build check then refused it (edvu_fields_missing, event 590176), and both retries were refused because the check counted the pass as the loop being opened.
+Fix:        A pass whose write is then refused is marked not_written. It never counts as carried out, and later checks are told nothing was written. Migration 269 marks the one stale pass. The two lanes are added.
+Decision:   Run here: typecheck, build, test:intent-check (117), intent-miss, intent-provider-outage (database half skipped), mcp-write, lane-ranking. The India loop itself is LOOP-1798459845308-A9CQ, opened by hand.
