@@ -722,6 +722,7 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
         logCall(mcpAccess(deps.access), name || '(unnamed)', args, 'no such tool', Date.now() - t0, null);
         return failure(req.id, INVALID_PARAMS, `There is no tool called "${name}". This server offers: ${catalogueFor(deps).map((t) => t.name).join(', ')}.`);
       }
+      let passedCheck: string | undefined;
       try {
         // 13 Nov 2026 (SOPs 4c413e97, 05ccd8ab): Bays' writes are checked against the ask before they run.
         // A miss answers here and the tool is never called; `ask` is taken out before the tool sees it.
@@ -766,6 +767,7 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
             return result(req.id, { content: [{ type: 'text', text }], isError: false });
           }
           callArgs = g.args;
+          passedCheck = g.check_id;
         }
         // 20 Dec 2026 (Destiny): a nudge skips the intent check, so the ask object the check would have taken off stays on
         // the call. Take it off here so the send is the same as before, and nothing else about the call changes.
@@ -786,6 +788,8 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
           },
           () => tool.handler(callArgs, deps),
         );
+        // A pass whose write the tool then refused is not this ask carried out (28 Dec 2026).
+        await intentCheck.settle(passedCheck, value);
         // 11 Dec 2026 (VR1E): a send_nudge that failed on a transient Slack error is saved as a retry record (with the
         // ask the call came with, so the intent check can run again on the replay) and the answer carries its id.
         if (name === 'send_nudge' && deps.agent && intentCheck.CHECKED_AGENTS.has(deps.agent) && value && typeof value === 'object' && !Array.isArray(value)) {
@@ -811,6 +815,7 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
         // than a protocol error: the client is meant to read the reason and ask
         // something else, not treat the call as malformed.
         const explicit = e instanceof McpError;
+        if (explicit) await intentCheck.settle(passedCheck, { written: false, reason: (e as McpError).code });
         const message = e instanceof Error ? e.message : String(e);
         const code = explicit ? (e as McpError).code : 'unexpected_error';
         logCall(mcpAccess(deps.access), name, args, `failed (${code})`, Date.now() - t0, null);

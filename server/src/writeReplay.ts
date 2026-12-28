@@ -178,7 +178,9 @@ export async function supersede(agent: string, tool: string, args: Args): Promis
 
 export interface Replayer {
   /** Run the intent check again. A refusal with reason intent_check_unavailable means try later. */
-  gate: (agent: string, tool: string, args: Args) => Promise<{ refusal: Record<string, unknown> | null; args: Args }>;
+  gate: (agent: string, tool: string, args: Args) => Promise<{ refusal: Record<string, unknown> | null; args: Args; check_id?: string }>;
+  /** Marks the pass when the write was then refused. */
+  settle?: (checkId: string | undefined, answer: unknown) => Promise<void>;
   /** Run the tool itself, as the agent that asked. */
   run: (agent: string, tool: string, args: Args) => Promise<Record<string, unknown>>;
 }
@@ -243,6 +245,7 @@ export async function sweep(rep: Replayer, now = new Date()): Promise<Array<{ re
         continue;
       }
       const answer = await rep.run(r.agent, r.tool, g.args);
+      await rep.settle?.(g.check_id, answer);
       if (answer.ok === false && answer.reason === 'awaiting_approval') { await done('replayed', 'the check passed; the tool posted its approval card and waits on it'); continue; }
       if (answer.ok === false) { await done('refused', `the tool refused it: ${String(answer.reason ?? '')}. ${String(answer.message ?? '')}`); continue; }
       await done('replayed', 'the check passed and it was written');

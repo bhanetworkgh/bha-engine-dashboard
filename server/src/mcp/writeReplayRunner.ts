@@ -7,6 +7,7 @@ import { toolByName } from './tools';
 export function realReplayer(): writeReplay.Replayer {
   return {
     gate: (agent, tool, args) => intentCheck.gate(agent, tool, args, { replay: true }),
+    settle: (checkId, answer) => intentCheck.settle(checkId, answer),
     run: async (agent, tool, args) => {
       const t = toolByName(tool, 'write');
       if (!t) return { ok: false, reason: 'no_such_tool', message: `${tool} is not registered on the write connection.` };

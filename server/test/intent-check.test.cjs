@@ -229,5 +229,11 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
     assert.equal(ic.closeHint('send_nudge', note, jason), ''); assert.equal(ic.closeHint('update_record', { ...note, kind: 'codex' }, jason), ''); ok('only a loop update gets it');
     assert.match(ic.SYSTEM, /each thing may be its own call/); assert.match(ic.SYSTEM, /says or records that the part not done is done/); ok('one part of a several-part ask is a match, and claiming the rest done is not');
   }
+  { // 28 Dec 2026: a pass whose write was refused (Genie's India loop) is not the ask carried out.
+    assert.equal(ic.notWrittenWhy({ ok: false, written: false, reason: 'edvu_fields_missing' }), 'edvu_fields_missing'); ok('a refused write is read as unwritten');
+    assert.equal(ic.notWrittenWhy({ ok: false, reason: 'already_closed' }), 'already_closed'); ok('a refusal with no written flag counts too');
+    assert.equal(ic.notWrittenWhy({ ok: true, saved: true }), null); assert.equal(ic.notWrittenWhy({ ok: false, raise: true }), null); ok('a write that landed, or failed after writing, is left as done');
+    assert.match(ic.attemptLines([{ at: '2026-12-28 11:01:43+00', tool: 'create_record', verdict: 'match', reason: 'x', action: 'y', not_written: 'edvu_fields_missing' }]), /NOTHING was written/); ok('the next check is told the passed write never landed');
+  }
   console.log(`intent-check: ${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

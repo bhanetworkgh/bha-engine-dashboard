@@ -50,7 +50,7 @@ import { CODEX_JASON_STATUS, JOB_STATUSES, SLACK_TO_BUILDER } from './sources';
  * the Self-Improvement Twin's own P1 lane. It only proposes and tests; it never
  * executes, flips a gate or changes pay.
  */
-export const LANES = ['RT', 'NS', 'VFARM_HARDWARE', 'KIOSK', 'CAD_API', 'MEDIA', 'GENIE', 'CST', 'BAYS', 'CAPITAL', 'SELF_IMPROVEMENT', 'UNASSIGNED'] as const;
+export const LANES = ['RT', 'NS', 'VFARM_HARDWARE', 'KIOSK', 'CAD_API', 'MEDIA', 'GENIE', 'CST', 'BAYS', 'CAPITAL', 'SELF_IMPROVEMENT', 'VFARM_ACQUISITION', 'VFARM_MARKETS', 'UNASSIGNED'] as const;
 
 /**
  * Sept 3 -- the other half of the lane map. A lane with a known owner and an

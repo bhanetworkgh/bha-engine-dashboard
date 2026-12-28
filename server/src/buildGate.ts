@@ -99,7 +99,7 @@ const str = (v: unknown, n = 400) => (typeof v === 'string' ? v.replace(/\s+/g, 
  * outcome, outcome_reason, not_used_category, builder_decision, usefulness_rating, decided_by, decided_at and
  * interaction_id. read_genie_builder filters on lane and proposal_ref and shows the feedback before the next proposal.
  */
-export const GATE_LANES = ['RT', 'NS', 'VFARM_HARDWARE', 'KIOSK', 'CAD_API', 'MEDIA', 'GENIE', 'CST', 'BAYS', 'CAPITAL', 'SELF_IMPROVEMENT', 'UNASSIGNED'] as const;
+export const GATE_LANES = ['RT', 'NS', 'VFARM_HARDWARE', 'KIOSK', 'CAD_API', 'MEDIA', 'GENIE', 'CST', 'BAYS', 'CAPITAL', 'SELF_IMPROVEMENT', 'VFARM_ACQUISITION', 'VFARM_MARKETS', 'UNASSIGNED'] as const;
 export const GATE_NOT_USED = ['missing_tool', 'trust', 'too_slow', 'ux', 'not_applicable', 'other'] as const;
 export const GATE_DECISIONS = ['accepted', 'modified', 'rejected'] as const;
 const PROPOSAL_RE = /^([A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-\d{3}):(LOOP-\d{13}-[A-Z0-9]{4})$/;
