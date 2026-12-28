@@ -467,6 +467,9 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         // 2026-11-20 (Destiny, step 13): what Bays did through n8n nodes Genie had no tool for: read and change a
         // Google Doc, and post into another channel (as Genie; unknown destinations wait on an approval card).
         'read_doc', 'edit_doc', 'post_channel_message',
+        // 2026-12-28 (Jason in C0ASMPYQLG3 1798467966.813809, RE-2 on 8CVV): a builder's evidence onto a loop whose
+        // "Genie Role" names Genie, though someone else owns it. Genie's alone; the rules are genieEvidence.ts.
+        'log_loop_evidence',
         // 2026-11-23 (Destiny; Jason in C0ASMPYQLG3 1795434107.741089): Genie records what Jason rules, so an SOP
         // or a spec it is asked for is written, not handed back to a person. log_sop holds Destiny or Jason as the
         // only requesters, and the intent check reads the ask first.
