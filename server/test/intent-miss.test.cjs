@@ -14,6 +14,13 @@ const a = 'Send a Slack DM as Bays to Kavin (U0BNQGG020Y), with a marked copy to
 assert.equal(ic.actionTarget('send_nudge', a), 'Send a Slack DM as Bays to Kavin (U0BNQGG020Y), with a marked copy to Jason Bays (U0A9V97949F)');
 assert.equal(ic.actionTarget('send_nudge', 'Send a Slack DM as Bays to Destiny Arupi (U0AEW3TBYH1). The message says: "y"'), 'Send a Slack DM as Bays to Destiny Arupi (U0AEW3TBYH1)');
 assert.equal(ic.actionTarget('update_record', a), null); assert.equal(ic.actionTarget('send_nudge', 'no marker'), null);
+const tu = 'Change loop LOOP-1791428275782-TU4O ("Write the plan"; as it stands now). Adds: x.';
+assert.equal(ic.actionTarget('update_record', tu), 'Change loop LOOP-1791428275782-TU4O (');
+assert.ok(!'Change loop LOOP-1798383245977-I7V4 ("SPEC")'.startsWith(ic.actionTarget('update_record', tu)));
+assert.equal(ic.actionTarget('update_decision_watch', 'Change Decision Watch DW-1798060113701-Z8TH (as it stands now). This changes only: x.'), 'Change Decision Watch DW-1798060113701-Z8TH ');
+assert.equal(ic.actionTarget('update_records', 'Make the same change on 2 loops: loop LOOP-1-CLLJ ("a"); loop LOOP-2-P72M ("b").'), 'Make the same change on 2 loops: loop LOOP-1-CLLJ (');
+console.log('  ok  a loop note is only "already done" by a pass on the same loop, never by another loop from the same post');
+assert.ok(/Accepting a date/.test(ic.SYSTEM));
 console.log('  ok  a nudge is only "already done" by a pass to the same recipients, never by its wording or another person');
 assert.ok(/not a miss on its own/.test(ic.SYSTEM) && /IC-, NUD-/.test(ic.SYSTEM));
 console.log('  ok  the check is told a refs line of record ids is metadata and not a miss on its own');
