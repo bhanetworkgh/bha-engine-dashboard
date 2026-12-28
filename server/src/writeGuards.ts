@@ -477,12 +477,37 @@ function builderOf(slackId: string): string {
 
 /* ---------------------------------------------------------------- create */
 
+/**
+ * Who may say a log was paid (Q7 on LOOP-1798383285135-0RIG, 28 Dec 2026). The one door that marks a log paid is
+ * Bays' "Yes, Paid" button, gated to Jason or Destiny in n8n; this holds the same rule at the write itself, so no
+ * other caller of the engine or MCP write can set it without naming one of them in `Paid By Slack ID`.
+ * It checks the id the write carries, not who is calling: the shared keys do not identify a person.
+ * Pure: `current` is the row as it stands (null for a new one), `incoming` the keys being written.
+ */
+export function paidConfirmGap(current: Record<string, unknown> | null, incoming: Record<string, unknown>): string | null {
+  const said = (v: unknown) => String(v && typeof v === 'object' ? (v as { name?: unknown }).name ?? '' : v ?? '').trim();
+  const turnsPaid = 'Paid' in incoming && said(incoming.Paid).toLowerCase() === 'yes' && said(current?.Paid).toLowerCase() !== 'yes';
+  const payer = said(incoming['Paid By Slack ID']);
+  const renamesPayer = payer !== '' && payer !== said(current?.['Paid By Slack ID']);
+  if ((turnsPaid && !ADMIN_IDS.includes(payer)) || (renamesPayer && !ADMIN_IDS.includes(payer))) {
+    return 'paid_needs_reviewer: only Jason or Destiny confirm payment. A write that marks a log paid must name one of them in "Paid By Slack ID". Nothing was written.';
+  }
+  return null;
+}
+
 export async function planCreate(kind: string, rawFields: Record<string, unknown>, opts: CreateOptions): Promise<CreatePlan | Refusal> {
   const spec = writable(kind);
   const checks: Check[] = [];
   if (!spec) return refuse('not_writable', `"${kind}" is not a kind the MCP write tools can write. One of: ${WRITABLE_KINDS.join(', ')}.`, checks);
   const fields = cleanFields(rawFields);
   checks.push({ guard: 'control_characters', result: 'applied' });
+  if (spec.kind === 'codex') {
+    const paidGap = paidConfirmGap(null, fields);
+    if (paidGap) {
+      checks.push({ guard: 'paid_reviewer', result: 'fail' });
+      return refuse('not_permitted', paidGap, checks);
+    }
+  }
 
   let natural = '';
   const input: mirror.MirrorInput = { fields, created_time: new Date().toISOString() };
@@ -913,6 +938,13 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
     checks.push({ guard: 'register_path_only', result: 'pass' });
   }
 
+  if (spec.kind === 'codex') {
+    const paidGap = paidConfirmGap(row.fields, fields);
+    if (paidGap) {
+      checks.push({ guard: 'paid_reviewer', result: 'fail' });
+      return refuse('not_permitted', paidGap, checks);
+    }
+  }
   const bad = checkSelects(spec, fields, checks);
   if (bad) return bad;
   return { ok: true, fields, checks, ...(sopPass ? { sop_rule: sopPass } : {}) };

@@ -19002,6 +19002,13 @@ Problem:    Passes and misses were counted by agent, tool and Slack message. One
 Fix:        Loop and Decision Watch writes are counted per record, as nudges already are per recipient. The check is told that accepting a date does not move the work.
 Decision:   create_record is unchanged. The date rule guides a model and is not proven by the unit test.
 
+## 2026-12-28 13:35 — only Jason or Destiny can mark a log paid at the write (Q7, 0RIG)
+Intent:     hold the "Yes, Paid" reviewer rule at the dashboard write, not only in n8n (Q7 on LOOP-1798383285135-0RIG).
+Files:      server/src/writeGuards.ts (paidConfirmGap), server/src/engineWrite.ts (guardPaid on POST and PATCH), server/src/store.ts (the /api/inbound door), server/test/paid-reviewer.test.cjs, package.json.
+Problem:    a dry run on 27 Dec showed update_record would accept Paid "Yes" with no reviewer check.
+Fix:        a codex write that turns Paid to "Yes", or names a different "Paid By Slack ID", must name U0A9V97949F or U0AEW3TBYH1, else 403 paid_needs_reviewer. A repeat of an already paid log passes, so the run replay still works.
+Decision:   it checks the id the write carries, not the caller: the shared keys identify nobody, so a caller claiming a reviewer's id still passes. Tested: test:paid-reviewer 10 checks; refusal and allow through patchRecord on a local Postgres; pay-note, mcp-write, codex-reject, lookup pass. test:pay has 2 failures that are the same on unchanged main (Sent statement closing early; unpaying clears Paid At).
+
 ## 2026-12-28 13:30 — A refused write no longer counts as done; two vFarm lanes
 Intent:     Jason (C0AFR4BH9UH 1798456337.486939): clear the intent state that blocked the India market loop. Jason (1798455672.992669, 1798455856.604519): add VFARM_ACQUISITION and VFARM_MARKETS.
 Files:      server/src/intentCheck.ts, server/src/mcp/index.ts, server/src/mcp/writeReplayRunner.ts, server/src/writeReplay.ts, server/src/migrations.ts (269), server/src/writeGuards.ts, server/src/sources.ts, server/src/buildGate.ts, src/data/names.ts, src/data/types.ts, server/test/intent-check.test.cjs, server/test/mcp-write.test.cjs
