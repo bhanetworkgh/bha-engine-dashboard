@@ -681,6 +681,7 @@ Rules:
 - Text marked as shortened for the check is sent whole: judge the part shown, and never call it cut off.
 - A voice note is shown as its transcript ("[voice note, transcribed: ...]"): those are the person's own words, as good as typed. A short reply such as "yes" or "nudge him" means what the messages just before it make clear. A voice note that could not be transcribed is not a blank message: judge what the context shows.
 - In a scheduled task run there is no typed message: the action matches when it is what a task of that name exists to do.
+- Accepting a date (28 Dec 2026, GAP-1798458453648-E6RQ): in a message addressed to someone, words such as "I'll take 8 Jan", "8 Jan works" or "OK, 8 Jan", set under that person's dates or answering their offer, mean the writer accepts their date. The work stays theirs, so recording the date as that person's is a match. Read it as the writer taking on the work only when the message says the writer will do it.
 - A message that asks for several things (23 Dec 2026, IC-1798063980074-54AB: Jason approved a loop's close and asked for a reference line on it, and the reference line alone was refused twice because the close was not in the same call): each thing may be its own call. A call that correctly does one of the things asked is a match; it is never a miss only because another part is not done yet. It is a miss when it says or records that the part not done is done, or goes against that part.
 - When the message is ambiguous and the action is a reasonable reading of it, it matches. Only call a miss when the action is clearly not what was asked: a different loop or person, a different action, or words the message does not support.
 
@@ -925,37 +926,47 @@ async function record(row: { agent: string; tool: string; ask_key: string | null
   return id;
 }
 
-async function priorMisses(agent: string, tool: string, key: string): Promise<number> {
+/**
+ * What one call is aimed at, as the check's own action line states it, so that one ask which needs several calls is
+ * judged target by target. send_nudge: the recipients and the marked copy, never the wording (12 Dec 2026, Destiny;
+ * Jason in C0ASMPYQLG3 1797099632.223929: Jason's one message asked for a DM to Kavin, one to Jegan and one to
+ * Destiny, and a miss on the third was labelled "already carried out"). A loop or Decision Watch write: the verb and
+ * the record (28 Dec 2026, GAP-1798458453648-E6RQ: Destiny's one post was logged on 14 loops, and a miss on the TU4O
+ * note was refused intent_already_done, naming the I7V4 note as the one that had carried it out). Pure.
+ */
+export function actionTarget(tool: string, action: string): string | null {
+  if (tool === 'send_nudge') {
+    const at = action.indexOf('. The message says:');
+    return at > 0 ? action.slice(0, at) : null;
+  }
+  const m = /^(?:(?:Change|Close|Move) loop LOOP-[\w-]+ \(|Change Decision Watch DW-[\w-]+ |Make the same change on \d+ loops: loop LOOP-[\w-]+ \()/.exec(action);
+  return m ? m[0] : null;
+}
+
+/** The SQL for "the action starts with this target", or nothing when the call has no target of its own. */
+function onTarget(target: string | null, n: number): { sql: string; params: string[] } {
+  return target ? { sql: ` AND action LIKE $${n} ESCAPE '\\'`, params: [`${target.replace(/[\\%_]/g, (c) => `\\${c}`)}%`] } : { sql: '', params: [] };
+}
+
+async function priorMisses(agent: string, tool: string, key: string, target: string | null): Promise<number> {
+  const t = onTarget(target, 5);
   const r = await query<{ n: string }>(
-    `SELECT count(*)::text n FROM engine_intent_checks WHERE agent = $1 AND tool = $2 AND ask_key = $3 AND verdict = 'mismatch' AND at > now() - ($4 || ' hours')::interval`,
-    [agent, tool, key, String(MISS_WINDOW_HOURS)],
+    `SELECT count(*)::text n FROM engine_intent_checks WHERE agent = $1 AND tool = $2 AND ask_key = $3 AND verdict = 'mismatch' AND at > now() - ($4 || ' hours')::interval${t.sql}`,
+    [agent, tool, key, String(MISS_WINDOW_HOURS), ...t.params],
   );
   return Number(r.rows[0]?.n ?? 0);
 }
 
 /**
- * Who a send_nudge goes to, as the check's own action line states it (12 Dec 2026, Destiny; Jason in C0ASMPYQLG3
- * 1797099632.223929: a fresh "fix the tooling" nudge to Destiny was refused intent_already_done). One Slack ask
- * often means several nudges to different people (Jason's one message asked for a DM to Kavin, one to Jegan and one
- * to Destiny). A miss on the third was labelled "already carried out" because the first two, sent to other people,
- * had passed under the same ask. The target is the recipients and the marked copy, never the wording. Pure.
- */
-export function actionTarget(tool: string, action: string): string | null {
-  if (tool !== 'send_nudge') return null;
-  const at = action.indexOf('. The message says:');
-  return at > 0 ? action.slice(0, at) : null;
-}
-
-/**
- * The newest check that passed for this ask (agent, tool, ask key) inside the miss window, if any. For a
- * send_nudge it must be a pass to the same recipients (`target`), so a nudge to someone else is never "this ask,
- * already done".
+ * The newest check that passed for this ask (agent, tool, ask key) inside the miss window, if any. Where the call
+ * has a target (actionTarget) it must be a pass on the same one, so a nudge to someone else, or a note on another
+ * loop, is never "this ask, already done".
  */
 async function priorMatch(agent: string, tool: string, key: string, target: string | null = null): Promise<string | null> {
-  const like = target ? `${target.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  const t = onTarget(target, 5);
   const r = await query<{ check_id: string }>(
-    `SELECT check_id FROM engine_intent_checks WHERE agent = $1 AND tool = $2 AND ask_key = $3 AND verdict = 'match' AND not_written IS NULL AND at > now() - ($4 || ' hours')::interval${like ? ` AND action LIKE $5 ESCAPE '\\'` : ''} ORDER BY at DESC LIMIT 1`,
-    like ? [agent, tool, key, String(MISS_WINDOW_HOURS), like] : [agent, tool, key, String(MISS_WINDOW_HOURS)],
+    `SELECT check_id FROM engine_intent_checks WHERE agent = $1 AND tool = $2 AND ask_key = $3 AND verdict = 'match' AND not_written IS NULL AND at > now() - ($4 || ' hours')::interval${t.sql} ORDER BY at DESC LIMIT 1`,
+    [agent, tool, key, String(MISS_WINDOW_HOURS), ...t.params],
   );
   return r.rows[0]?.check_id ?? null;
 }
@@ -1229,12 +1240,13 @@ export async function gate(agent: string, tool: string, rawArgs: Args, opts: { r
   if (v.match) {
     const passed = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'match', reason: v.reason, asked: v.asked, provider: v.provider, attempt: 0 });
     // A pass after a repeated miss may be the fix: look once its write has landed (intentHeal, 19 Nov 2026).
-    if (await priorMisses(agent, tool, ask.key) > 1) intentHeal.soon();
+    if (await priorMisses(agent, tool, ask.key, actionTarget(tool, action)) > 1) intentHeal.soon();
     return { refusal: null, args: attachedArgs, check_id: passed };
   }
 
-  const before = await priorMisses(agent, tool, ask.key);
-  const done = await priorMatch(agent, tool, ask.key, actionTarget(tool, action));
+  const target = actionTarget(tool, action);
+  const before = await priorMisses(agent, tool, ask.key, target);
+  const done = await priorMatch(agent, tool, ask.key, target);
   if (missOutcome(before, done !== null) === 'already_done') {
     const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: v.reason, asked: v.asked, provider: v.provider, attempt: before + 1 });
     await engineEvents.record({ event_type: 'intent_check_extra_call_refused', subject_id: ask.key, lane: 'BAYS', actor: 'intent-check', detail: { tool, check_id: id, done_by: done, reason: v.reason }, dedupe_key: `intent_check_extra_call_refused:${id}` }).catch(() => undefined);

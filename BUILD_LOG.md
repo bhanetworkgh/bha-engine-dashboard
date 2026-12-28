@@ -18995,6 +18995,13 @@ Problem:    The check failed open. IC-1798138062879-674A and IC-1798164490247-02
 Fix:        A call with no verdict is not made. It is held (engine_write_retries), opens one CHECK_UNAVAILABLE incident and is replayed by a one-minute sweep that runs the check first. A refusal ends it. A replace or close on a record changed since is not replayed. After 24 hours it expires. INTENT_OUTAGE_PASS=1 restores the pass-through.
 Decision:   The verdict stays 'unchecked' with the reason "not written: …", so engine_intent_checks needs no new value. A resend that passes drops the held copy so nothing is written twice. Proof here is test_forced only (both models stood in); a natural outage has not happened since. Run here (GitHub CI is off): typecheck, the new test with its database half (14), intent-check (113), intent-miss, intent-heal, mcp-write, nudge, approvals, bays-tools and the other suites that touch agent writes.
 
+## 2026-12-28 12:00 — A note on one loop is no longer "already done" by a note on another
+Intent:     GAP-1798458453648-E6RQ (TU4O) was approved and then refused intent_already_done. Find and fix the cause.
+Files:      server/src/intentCheck.ts, server/test/intent-miss.test.cjs
+Problem:    Passes and misses were counted by agent, tool and Slack message. One post logged on 14 loops made the first miss look "already carried out" by the I7V4 note (IC-1798458505542-CAB7). The check also read "I'll take 8 Jan" as Destiny doing the work.
+Fix:        Loop and Decision Watch writes are counted per record, as nudges already are per recipient. The check is told that accepting a date does not move the work.
+Decision:   create_record is unchanged. The date rule guides a model and is not proven by the unit test.
+
 ## 2026-12-28 13:30 — A refused write no longer counts as done; two vFarm lanes
 Intent:     Jason (C0AFR4BH9UH 1798456337.486939): clear the intent state that blocked the India market loop. Jason (1798455672.992669, 1798455856.604519): add VFARM_ACQUISITION and VFARM_MARKETS.
 Files:      server/src/intentCheck.ts, server/src/mcp/index.ts, server/src/mcp/writeReplayRunner.ts, server/src/writeReplay.ts, server/src/migrations.ts (269), server/src/writeGuards.ts, server/src/sources.ts, server/src/buildGate.ts, src/data/names.ts, src/data/types.ts, server/test/intent-check.test.cjs, server/test/mcp-write.test.cjs
