@@ -145,7 +145,7 @@ const run = (o, hints = { shas: ['02ddd54'], runs: [] }, recs = [REC]) => g.gate
   await ew.patchRecord('loops', id, { ...close, 'Close Evidence': `${ev} (rerun)` }, ctx('test'));
   const done = (await row()).fields;
   assert.equal(done.Status, 'Closed');
-  assert.match(done.decision_log.at(-1), /\(engine, SOP 081b6e04\): CI GATE: vfarm-edge PR 45, CI green on its head f7d4934; CI run 7\./);
+  assert.match(done.decision_log.at(-2), /\(engine, SOP 081b6e04\): CI GATE: vfarm-edge PR 45, CI green on its head f7d4934; CI run 7\./);
   ok('once the proof is there it closes, and the gate\'s own line is on the loop (a run list past 30,000 characters is read whole)');
 
   await query('DELETE FROM engine_loops WHERE natural_id = $1', [LOOP]);

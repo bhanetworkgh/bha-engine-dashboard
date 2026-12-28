@@ -476,7 +476,7 @@ export async function readAnswers(out: Outside = live): Promise<{ closed: string
       // A refused close may be asked again once its record holds up, even with the same proof list.
       if (!res.ok) await query(`UPDATE engine_events SET dedupe_key = NULL WHERE id = $1`, [id]);
       await engineEvents.record({ event_type: res.ok ? 'loop_close_approved' : 'loop_close_refused', subject_id: loop, actor: m.user, source_ref: link, detail: { proposal: str(d.link), message: res.message, audit_id: res.audit_id ?? null }, dedupe_key: `lca:${id}` });
-      const said = await say(res.ok ? `Closed ${loop} with the proof above, approved by <@${m.user}> (audit ${res.audit_id}).` : `<@${m.user}> ${loop} was not closed: ${res.message}`);
+      const said = await say(res.ok ? `Closed ${loop} with the proof above, approved by <@${m.user}> (audit ${res.audit_id}).${res.downstream ? `\n${res.downstream}` : ''}` : `<@${m.user}> ${loop} was not closed: ${res.message}`);
       if (!said.ok) console.error(`[loop-closure] the outcome for ${loop} was not posted: ${said.error}`);
       (res.ok ? done.closed : done.failed).push(loop);
       break;
@@ -486,7 +486,7 @@ export async function readAnswers(out: Outside = live): Promise<{ closed: string
 }
 
 /** The approved close: checked again, then written by update_record's own handler as the person who approved it. */
-async function close(loop: string, approver: string, link: string, hash: string, out: Outside): Promise<{ ok: boolean; message: string; audit_id?: unknown }> {
+async function close(loop: string, approver: string, link: string, hash: string, out: Outside): Promise<{ ok: boolean; message: string; audit_id?: unknown; downstream?: string }> {
   const r = await check(loop, out);
   if (!r.ok) return { ok: false, message: r.message };
   if (!r.ready || !r.close) return { ok: false, message: `its record changed since I asked. Missing now: ${r.missing.join('; ')}.` };
@@ -505,7 +505,7 @@ async function close(loop: string, approver: string, link: string, hash: string,
     if (a.ok !== true || a.written === false) return { ok: false, message: str(a.message ?? a.reason ?? 'the write was refused'), audit_id: a.audit_id };
     const after = await newestRow(loop);
     if (str((after?.fields as Obj)?.Status).toLowerCase() !== 'closed') return { ok: false, message: 'the write was accepted but the loop does not read back as Closed.', audit_id: a.audit_id };
-    return { ok: true, message: 'closed', audit_id: a.audit_id };
+    return { ok: true, message: 'closed', audit_id: a.audit_id, downstream: str(a.downstream) };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }

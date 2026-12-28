@@ -22,6 +22,7 @@ import * as codeReview from './codeReview';
 import * as paySuggest from './paySuggest';
 import * as builderTrail from './builderTrail';
 import * as confidenceScore from './confidenceScore';
+import * as closeDownstream from './closeDownstream';
 import * as decisionClose from './decisionClose';
 import * as engineEvents from './engineEvents';
 import * as loopCloseGuard from './loopCloseGuard';
@@ -257,7 +258,7 @@ export async function patchRecord(
   fields: Record<string, unknown>,
   ctx: WriteCtx,
   naturalKey: string | null = null,
-): Promise<mirror.PatchResult & { ok: true; decisions?: ReturnType<typeof decisionClose.summary>; warning?: string }> {
+): Promise<mirror.PatchResult & { ok: true; decisions?: ReturnType<typeof decisionClose.summary>; warning?: string; downstream?: string }> {
   try {
     if (kind === 'codex') await guardRejected({ rowId }, fields);
     if (kind === 'codex') await guardPaid({ rowId }, fields);
@@ -270,6 +271,7 @@ export async function patchRecord(
     }
     if (kind === 'commercial' && !(confidenceScore.FIELD in fields)) fields = await withConfidence(fields, await currentCard({ rowId }));
     let closeWarning: string | undefined;
+    let downstream: string | undefined;
     if (kind === 'loops' && 'Status' in fields) {
       const cur = await mirror.readRow('loops', rowId);
       const before = (cur?.fields ?? null) as Record<string, unknown> | null;
@@ -277,6 +279,12 @@ export async function patchRecord(
       const infra = await infraGate(ctx.endpoint, before, fields, String(cur?.natural_id ?? rowId));
       fields = infra.fields;
       closeWarning = [closeWarning, infra.warning].filter(Boolean).join(' ') || undefined;
+      // What the close moves downstream goes on the log in the same write (closeDownstream.ts).
+      if (fields.Status === 'Closed' && before && before.Status !== 'Closed') {
+        const d = await closeDownstream.onClose(String(cur?.natural_id ?? rowId), fields.decision_log ?? before.decision_log, new Date().toISOString().slice(0, 10));
+        fields = { ...fields, decision_log: d.decision_log };
+        downstream = d.summary;
+      }
     }
     const r = await mirror.patchFields(kind, rowId, fields, 'engine');
     // Same as a POST: the row is stored, and this dates the status it was
@@ -298,7 +306,8 @@ export async function patchRecord(
       ms: ms(ctx),
     });
     const decisions = kind === 'loops' ? await closeOnDecisions(String(r.id ?? rowId), fields, ctx) : null;
-    return { ok: true, ...r, ...(decisions ? { decisions } : {}), ...(closeWarning ? { warning: closeWarning } : {}) };
+    const moved = downstream ?? (decisions && 'downstream' in decisions ? decisions.downstream : undefined);
+    return { ok: true, ...r, ...(moved ? { downstream: moved } : {}), ...(decisions ? { decisions } : {}), ...(closeWarning ? { warning: closeWarning } : {}) };
   } catch (e) {
     await logRefusal(kind, ctx, e);
     throw e;
@@ -312,7 +321,7 @@ export async function patchRecord(
  * Needed answers null and is never touched. A close that fails is reported in the answer and never fails the write
  * that triggered it.
  */
-async function closeOnDecisions(rowId: string, fields: Record<string, unknown>, ctx: WriteCtx): Promise<ReturnType<typeof decisionClose.summary> | null> {
+async function closeOnDecisions(rowId: string, fields: Record<string, unknown>, ctx: WriteCtx): Promise<(ReturnType<typeof decisionClose.summary> & { downstream?: string }) | null> {
   // Only a write that adds a decision or changes the list can close a loop: a reopened loop is not closed again by an
   // unrelated edit.
   if (!decisionClose.triggers(fields)) return null;
@@ -323,7 +332,7 @@ async function closeOnDecisions(rowId: string, fields: Record<string, unknown>, 
   const out = decisionClose.summary(state);
   if (!state.ready || !state.close) return out;
   try {
-    await patchRecord('loops', rowId, state.close, { ...ctx, note: `${ctx.note ? `${ctx.note}; ` : ''}closed on decisions` });
+    const closed = await patchRecord('loops', rowId, state.close, { ...ctx, note: `${ctx.note ? `${ctx.note}; ` : ''}closed on decisions` });
     await engineEvents.record({
       event_type: 'loop_closed_on_decisions',
       subject_id: String(row.natural_id ?? rowId),
@@ -332,7 +341,7 @@ async function closeOnDecisions(rowId: string, fields: Record<string, unknown>, 
       detail: { decided: out.decided, evidence: state.close['Close Evidence'], via: ctx.endpoint },
       dedupe_key: `closed_on_decisions:${row.natural_id ?? rowId}`,
     }).catch(() => undefined);
-    return out;
+    return { ...out, ...(closed.downstream ? { downstream: closed.downstream } : {}) };
   } catch (e) {
     return { ...out, closed: false, blocked: `the close write was refused: ${e instanceof Error ? e.message : String(e)}` };
   }

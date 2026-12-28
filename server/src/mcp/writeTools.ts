@@ -1027,6 +1027,7 @@ const updateRecord: ToolDefinition = {
         checks: plan.checks,
         ...(reingest ? { reingested_to_bharag: reingest.ok, bharag: reingest } : {}),
         ...(r.decisions ? { decisions: r.decisions } : {}),
+        ...(r.downstream ? { downstream: r.downstream } : {}),
         audit_id: audit,
       };
     } catch (e) {
@@ -1101,7 +1102,7 @@ const archiveRecord: ToolDefinition = {
     const r = await engineWrite.patchRecord(spec.kind, String(row.id), plan.fields, { ...ctx, note: `via MCP archive_record: ${reason}` });
     const after = await mirror.readRow(spec.kind, row.id);
     await auditClose(audit, { outcome: r.changed ? 'archived' : 'unchanged', detail: reason, record_id: row.id, natural_id: row.natural_id, before: row, after, guard_result: plan.checks });
-    return { ok: true, saved: true, archived: true, changed: r.changed, kind: spec.kind, id: row.id, natural_id: row.natural_id, row: after, audit_id: audit };
+    return { ok: true, saved: true, archived: true, changed: r.changed, kind: spec.kind, id: row.id, natural_id: row.natural_id, row: after, ...(r.downstream ? { downstream: r.downstream } : {}), audit_id: audit };
   },
 };
 

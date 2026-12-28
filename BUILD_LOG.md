@@ -19015,3 +19015,21 @@ Files:      server/src/intentCheck.ts, server/src/mcp/index.ts, server/src/mcp/w
 Problem:    Genie's create passed the check (IC-1798455703284-FE42), the build check then refused it (edvu_fields_missing, event 590176), and both retries were refused because the check counted the pass as the loop being opened.
 Fix:        A pass whose write is then refused is marked not_written. It never counts as carried out, and later checks are told nothing was written. Migration 269 marks the one stale pass. The two lanes are added.
 Decision:   Run here: typecheck, build, test:intent-check (117), intent-miss, intent-provider-outage (database half skipped), mcp-write, lane-ranking. The India loop itself is LOOP-1798459845308-A9CQ, opened by hand.
+
+---
+
+## 2026-12-28 — A loop close says what it moves downstream (Jason, C0ASMPYQLG3 1798469357.664969)
+
+Intent:    Jason, after the 6I43 close: report what changed downstream on a steward close. Genie saved
+           SOP 9aba6207 and did it once by hand; this makes the engine do it on every close.
+
+Change:    server/src/closeDownstream.ts. A patch that turns a loop Closed reads open milestones that link
+           it, the Stage 1 gate and the income board, open loops whose Blocked By names it, open child loops
+           and watches waiting on it; appends one line to decision_log in the same write and returns it as
+           `downstream` (update_record, update_records, archive_record, decision close, loop-closure reply).
+           A source that cannot be read is named and never refuses the close. No closure bar changed.
+
+Scope:     Every loop close through the engine's patch path, not only P1/P3. Not covered: the page's own
+           close and a whole-record POST.
+
+Tests:     test:close-downstream (new, in CI), test:decision-close, test:loop-closure, test:mcp-write.

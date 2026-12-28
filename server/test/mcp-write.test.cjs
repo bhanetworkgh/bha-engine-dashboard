@@ -201,7 +201,9 @@ async function call(token, name, args) {
     assert.equal(done.row.fields.Status, 'Closed');
     assert.match(done.row.fields['Close Why'], /Fix 1 \(Jason/);
     assert.match(done.row.fields['Close Evidence'], /#141/);
-    assert.match(done.row.fields.decision_log.at(-1), /\(engine, closed on decisions\)/);
+    assert.match(done.row.fields.decision_log.at(-2), /\(engine, closed on decisions\)/);
+    assert.match(done.row.fields.decision_log.at(-1), /\(engine, downstream scan at close\): /);
+    assert.ok(done.downstream, JSON.stringify(done));
     const ev = await query(`SELECT count(*)::int n FROM engine_events WHERE event_type = 'loop_closed_on_decisions' AND subject_id = $1`, [dl.natural_id]);
     assert.equal(ev.rows[0].n, 1, 'one loop_closed_on_decisions event');
     const reopen = await call(WRITE, 'update_record', { kind: 'loops', natural_id: dl.natural_id, requester_user_id: 'U0AEW3TBYH1', fields: { Status: 'Open' } });
