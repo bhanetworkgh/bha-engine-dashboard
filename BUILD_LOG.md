@@ -19033,3 +19033,20 @@ Scope:     Every loop close through the engine's patch path, not only P1/P3. Not
            close and a whole-record POST.
 
 Tests:     test:close-downstream (new, in CI), test:decision-close, test:loop-closure, test:mcp-write.
+
+---
+
+## 2026-12-28 — Lock refusals found by one name and by loop (RE-3, LOOP-1798464092199-8CVV)
+
+Intent:    Jason keeps OQEJ open on the indexing work under RE-3. Finding a lock refusal meant knowing the exact
+           event type (Genie searched "lock_refusal" and found nothing).
+
+Files:     server/src/lockRefusals.ts, server/src/mcp/logstreamTools.ts, server/src/mcp/agentDescriptions.ts,
+           server/test/lock-refusals.test.cjs, package.json, ci.yml, CLAUDE.md.
+
+Decision:  A read over records already held, not new fields on the writers: it covers refusals from before today
+           and needs no Genie change. What a row does not record reads not_recorded. Built: parts 4a (as a read),
+           4b, 4c (as a read) and 4g. Not built: 4d CI metadata, 4e Slack thread index, 4f BHARAG chunks.
+
+Tests:     Run here: typecheck, test:lock-refusals (6, database half), test:agent-descriptions,
+           test:intent-provider-outage (14, database half).
