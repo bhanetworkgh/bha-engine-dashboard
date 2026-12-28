@@ -28,6 +28,7 @@ import * as vfarmCustomers from '../vfarmCustomerEvents';
 import * as selfHealing from '../selfHealing';
 import * as healingLanes from '../healingLanes';
 import * as changeRecord from '../changeRecord';
+import * as lockRefusals from '../lockRefusals';
 import type { ToolDefinition } from './tools';
 
 const DEFAULT_CHARS = 20_000;
@@ -175,12 +176,13 @@ const DETAIL_CHARS = 600;
 export const readEngineEvents: ToolDefinition = {
   name: 'read_engine_events',
   description:
-    'The engine’s own structured events, in the shape engine.event.v1: { event_type, at, subject_id, lane, actor, source_ref, detail }. Append-only; this tool reads and never writes. What is recorded today: digest_dispatch_succeeded / digest_dispatch_failed (was a digest actually posted), lane_blocker_cleared, the vFarm gate events (VFARM_STAGE1_STATE_CHANGED, VFARM_STAGE2_STATE_CHANGED, VFARM_CHECK_UPDATED, VFARM_OFFER_STATE_CHANGED), approval_requested / approval_decided / approval_expired, monitoring_recurrence_detected, logstream_threshold_crossed, openrouter_credit_out and empty_read_check. Without arguments it returns counts by event type over the last 7 days and the newest 50 events. Narrow with event_type (one name or a list, exact), subject_id (exact), lane (exact) and since_hours (at most 720). Use it to answer "did the digest go out", "what changed on the vFarm gates and when", "what was approved or denied", "when did this blocker clear". No event of a type in the window means none was recorded, which is not proof that nothing happened: say so. For recurring faults use read_logstream instead. vFarm customers: the lead, buyer, subscriber and upgrade events (VFARM_LEAD_CAPTURED, VFARM_BUYER_STATE_CHANGED, VFARM_SUBSCRIBER_STATE_CHANGED, VFARM_SUBSCRIBER_DELIVERY, VFARM_SUBSCRIBER_UPGRADED) are held here too, and catalog: "vfarm_customers" returns them added up in one answer: leads by campaign (the flagship is vfarm_flagship_1031), buyers by state, and each subscriber with its state, subscription lane, config_hash, cad_revision, when its farm levelled up, whether a newer config_hash exists, and what it last received. Use that for "who are vFarm’s subscribers", "what did they last receive", "what spec is this subscriber on". Narrow it with subscriber_id or campaign. A lead is interest only, never a reservation or a payment; no name or email is returned.',
+    'The engine’s own structured events, in the shape engine.event.v1: { event_type, at, subject_id, lane, actor, source_ref, detail }. Append-only; this tool reads and never writes. What is recorded today: digest_dispatch_succeeded / digest_dispatch_failed (was a digest actually posted), lane_blocker_cleared, the vFarm gate events (VFARM_STAGE1_STATE_CHANGED, VFARM_STAGE2_STATE_CHANGED, VFARM_CHECK_UPDATED, VFARM_OFFER_STATE_CHANGED), approval_requested / approval_decided / approval_expired, monitoring_recurrence_detected, logstream_threshold_crossed, openrouter_credit_out and empty_read_check. Without arguments it returns counts by event type over the last 7 days and the newest 50 events. Narrow with event_type (one name or a list, exact), subject_id (exact), lane (exact) and since_hours (at most 720). Use it to answer "did the digest go out", "what changed on the vFarm gates and when", "what was approved or denied", "when did this blocker clear". No event of a type in the window means none was recorded, which is not proof that nothing happened: say so. For recurring faults use read_logstream instead. Lock refusals (a write or action a lock stopped): ask with event_type "lock_refusal", which is one name over genie_l0_blocked (Genie\u2019s L0 lock) and the writes held because no model could check them; add loop_id to get the refusals that belong to one loop. Each says lock_type, origin, proof_type, tool, check_id, retry_id and incident_id, with the code file and test for each lock and the intent checks per day. proof_type not_recorded means the record does not say: never call it live. vFarm customers: the lead, buyer, subscriber and upgrade events (VFARM_LEAD_CAPTURED, VFARM_BUYER_STATE_CHANGED, VFARM_SUBSCRIBER_STATE_CHANGED, VFARM_SUBSCRIBER_DELIVERY, VFARM_SUBSCRIBER_UPGRADED) are held here too, and catalog: "vfarm_customers" returns them added up in one answer: leads by campaign (the flagship is vfarm_flagship_1031), buyers by state, and each subscriber with its state, subscription lane, config_hash, cad_revision, when its farm levelled up, whether a newer config_hash exists, and what it last received. Use that for "who are vFarm’s subscribers", "what did they last receive", "what spec is this subscriber on". Narrow it with subscriber_id or campaign. A lead is interest only, never a reservation or a payment; no name or email is returned.',
   inputSchema: {
     type: 'object',
     properties: {
       event_type: { description: 'One event type, or a list of them, exactly as written.', oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
       subject_id: { type: 'string', description: 'The id of the thing the event is about, exactly.' },
+      loop_id: { type: 'string', description: 'With event_type "lock_refusal": only the refusals that belong to this loop, LOOP-...' },
       lane: { type: 'string', description: 'The lane on the event, exactly.' },
       catalog: { type: 'string', enum: ['vfarm_customers'], description: 'Return the vFarm customer catalog (leads, buyers, subscribers) in place of raw events. Over all time, not a window.' },
       subscriber_id: { type: 'string', description: 'With catalog: only this subscriber.' },
@@ -215,6 +217,34 @@ export const readEngineEvents: ToolDefinition = {
     const subject = typeof args.subject_id === 'string' && args.subject_id.trim() ? args.subject_id.trim() : null;
     const lane = typeof args.lane === 'string' && args.lane.trim() ? args.lane.trim() : null;
     const since = new Date(Date.now() - hours * 3_600_000).toISOString();
+    if (types.includes(lockRefusals.ALIAS)) {
+      // The alias reads the whole 30 days unless a window is named: a refusal is rare and is looked up later.
+      const h = Number(args.since_hours) ? hours : EVENT_HOURS_MAX;
+      const from = new Date(Date.now() - h * 3_600_000).toISOString();
+      const loopId = typeof args.loop_id === 'string' && args.loop_id.trim() ? args.loop_id.trim() : null;
+      const got = await lockRefusals.read(from, loopId);
+      const out = fit(
+        {
+          ok: true,
+          event_type: lockRefusals.ALIAS,
+          window: { since: from, hours: h },
+          asked_for: { loop_id: loopId },
+          total: got.refusals.length,
+          live_natural: got.live,
+          refusals: got.refusals.slice(0, limit),
+          intent_checks_by_day: got.intent_checks,
+          code_map: lockRefusals.CODE_MAP,
+          notes: [
+            got.refusals.length > limit ? `${got.refusals.length} refusals matched and the newest ${limit} are returned.` : 'Every matching refusal is returned.',
+            'Only proof_type live_natural is counted as live. not_recorded means the record does not say.',
+          ],
+        },
+        ['refusals'],
+        maxChars,
+      );
+      await mirror.logWrite({ endpoint: 'mcp:read_engine_events', kind: 'engine_events', method: 'MCP', key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read', detail: `lock_refusal ${h}h${loopId ? ` ${loopId}` : ''} → ${got.refusals.length}, ${out.result_chars} chars`, ms: Date.now() - t0 });
+      return out;
+    }
     const where = `at > $1 AND ($2::text[] IS NULL OR event_type = ANY($2)) AND ($3::text IS NULL OR subject_id = $3) AND ($4::text IS NULL OR lane = $4)`;
     const values = [since, types.length ? types : null, subject, lane];
     const counts = await query<{ event_type: string; n: number; last_at: string }>(
