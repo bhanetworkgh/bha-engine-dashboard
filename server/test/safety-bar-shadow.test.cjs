@@ -168,7 +168,8 @@ const out = {
   assert.match(dms[0].text, /high limit: no alert rule exists yet\. To prove it: create the rule/);
   assert.deepEqual((await pass('on')).done, []);
   assert.equal((await mine(WHZ)).length, 1);
-  assert.equal((await L(UW6)).fields.decision_log.length, 1);
+  assert.deepEqual((await L(UW6)).fields.decision_log.filter((x) => !x.includes('(engine, downstream scan at close)')).length, 1);
+  assert.equal((await mine(UW6)).length, 0);
   ok('on writes one line on that loop, sends one DM, leaves the status alone, and never logs the event twice');
 
   const ask = async (id) => m.review(id, DESTINY, 'on', out, readList);

@@ -30,6 +30,13 @@ export interface Scan { dependents: Dependent[]; open_children: Dependent[]; unr
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const LOOP_ID = /LOOP-\d+-[A-Z0-9]{4}/g;
 
+/**
+ * Another record's words, quoted onto this loop's log, never carry its proof: a PR or evidence id left in them would be
+ * read later as this loop's own (loopClosure.refsOf, ciGate). Pure.
+ */
+export const quote = (v: unknown, max: number): string =>
+  str(v).replace(/https?:\/\/\S+/g, '(link)').replace(/\b(?:EV|INC|CODEX)-[A-Za-z0-9.-]*[A-Za-z0-9]|\bPRs?\s*#?\d+|#\d{2,}/gi, '(ref)').slice(0, max);
+
 /** Whether free text names a loop, by its id or its last four characters as a word. Pure. */
 export function mentions(text: string, loopId: string): boolean {
   const tail = loopId.split('-').pop() ?? '';
@@ -64,7 +71,7 @@ async function openLoops(): Promise<LoopRow[]> {
 const NAMES: Record<string, string> = { U0A9V97949F: 'Jason', U0AEW3TBYH1: 'Destiny', U0AF011R821: 'Jegan', U0AC6RFNP3P: 'Ahad', U0BNQGG020Y: 'Kavin' };
 const who = (id: unknown): string | null => (str(id) ? NAMES[str(id)] ?? str(id) : null);
 const ownerOfLoop = (f: Record<string, unknown>): string | null => who(f.working_builder) ?? who(f['Assignee Slack User ID']);
-const nextOf = (f: Record<string, unknown>, fallback: string): string => str(f['Next Action']).slice(0, 160) || fallback;
+const nextOf = (f: Record<string, unknown>, fallback: string): string => quote(f['Next Action'], 160) || fallback;
 
 export interface Sources {
   openLoops: () => Promise<LoopRow[]>;
@@ -97,7 +104,7 @@ export async function scan(loopId: string, src: Sources = live): Promise<Scan> {
   for (const m of ms ?? []) {
     if (m.status !== 'planned' && m.status !== 'at_risk') continue;
     const still = m.linked_loops.filter((l) => open.has(l));
-    out.dependents.push({ what: `milestone ${m.milestone_id} ${m.name}`, next: `mark it met on proof: ${str(m.proof_condition).slice(0, 160) || 'no proof condition set'}`, owner: who(m.owner_slack_id), waits_also: loops ? still : ['loops that could not be read'] });
+    out.dependents.push({ what: `milestone ${m.milestone_id} ${quote(m.name, 80)}`, next: `mark it met on proof: ${quote(m.proof_condition, 160) || 'no proof condition set'}`, owner: who(m.owner_slack_id), waits_also: loops ? still : ['loops that could not be read'] });
   }
   if ((STAGE1_LOOPS as readonly string[]).includes(loopId)) {
     out.dependents.push({ what: 'gate STAGE1_PASSED', next: 'it moves only on a real Stage 1 record passing 4 of 4', owner: null, waits_also: [] });
@@ -115,7 +122,7 @@ export async function scan(loopId: string, src: Sources = live): Promise<Scan> {
       const others = (by.match(LOOP_ID) ?? []).filter((l) => l !== loopId && open.has(l));
       out.dependents.push({ what: id, next: nextOf(f, 'clear its Blocked By and carry on'), owner: ownerOfLoop(f), waits_also: others });
     } else if (str(f.Parent).toUpperCase() === loopId.toUpperCase()) {
-      out.open_children.push({ what: id, next: nextOf(f, str(f.What).slice(0, 120) || 'open'), owner: ownerOfLoop(f), waits_also: [] });
+      out.open_children.push({ what: id, next: nextOf(f, quote(f.What, 120) || 'open'), owner: ownerOfLoop(f), waits_also: [] });
     }
   }
   for (const w of watches ?? []) out.dependents.push({ what: `decision watch ${w.watch_id}`, next: 'its wait on this loop is over; answer it', owner: who(w.owner), waits_also: [] });

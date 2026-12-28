@@ -31,6 +31,9 @@ const src = (o = {}) => ({ openLoops: async () => o.loops ?? [], milestones: asy
   assert.ok(line.includes('Child loops still open: LOOP-1-DDDD: Child work (Jegan).'), line);
   ok('dependents are named with next action and owner; one still held is said apart; an open child is named');
 
+  assert.strictEqual(c.quote('rerun after PR 45, EV-1797314157785-WJEY and https://github.com/a/b/pull/9', 160), 'rerun after (ref), (ref) and (link)');
+  ok('another record\'s proof ids are never quoted onto this log');
+
   const broken = src(); broken.milestones = async () => { throw new Error('db down'); };
   const b = c.describe(await c.scan(ME, broken));
   assert.ok(b.includes('Not read: milestones (db down).') && !b.includes(c.NONE), b);
