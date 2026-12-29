@@ -19095,3 +19095,16 @@ Decision:  The timer skips the Anthropic watch unless ANTHROPIC_OUT_ALERT=on is 
            credit and not-responding watches, and every both-providers-failed alert, are unchanged.
 
 Tests:     test:credit-out, typecheck.
+
+## 2026-12-29 — The media check no longer asks a photo to prove a part's size
+
+Intent:    6K79: Kavin's two photos read unreadable twice and Genie asked for a reshoot, because the captions said
+           "150 L tank" and one of the two reads wanted the capacity legible. Nobody had asked to see it.
+
+Files:     server/src/mediaCheck.ts (the prompt), server/test/media-check.test.cjs. No migration.
+
+Decision:  A size, rating or model that only names a part is not something to be seen. A figure that is itself the
+           proof (a reading, a label asked for) is judged as before. Not changed: the close check still lists a merged
+           pull request on hardware loops (Jason's criteria of 12 Dec).
+
+Tests:     test:media-check (the prompt carries the rule; how the two models answer it is not tested here).
