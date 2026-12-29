@@ -18,7 +18,7 @@ export const readBuilderHarness: ToolDefinition = {
 export const runBuilderHarness: ToolDefinition = {
   name: 'run_builder_harness',
   description:
-    'Run the Genie Builder daily harness now, beside the daily run: all six fixed scenarios, or one with scenario (stage1, cab02_safety, charge_gate, front_door, text_stop_start, media). It answers at once with a run_id and works in the background for several minutes; read it with read_builder_harness. A FAIL opens or updates its Self-Improvement loop, as the daily run does. dry_run shows the questions and whether each still fits the records, and asks Genie nothing. Each scenario is a paid Genie ask. scenario governance runs GB-1 to GB-5 instead, at once, asks Genie\'s model nothing, writes a failure on its loop, and answers with the results. Destiny or Jason only.',
+    'Run the Genie Builder daily harness now, beside the daily run: the five core scenarios, or one with scenario (stage1, cab02_safety, charge_gate, front_door, text_stop_start). Media is marked only by the scheduled daily run, so a run by hand leaves it out and scenario media is refused (its dry_run still works). It answers at once with a run_id and works in the background for several minutes; read it with read_builder_harness. A FAIL opens or updates its Self-Improvement loop, as the daily run does. dry_run shows the questions and whether each still fits the records, and asks Genie nothing. Each scenario is a paid Genie ask. scenario governance runs GB-1 to GB-5 instead, at once, asks Genie\'s model nothing, writes a failure on its loop, and answers with the results. Destiny or Jason only.',
   inputSchema: { type: 'object', properties: { requester_user_id: { type: 'string' }, scenario: { type: 'string', enum: [...harness.SCENARIOS.map((x) => x.id), 'governance'] }, dry_run: { type: 'boolean' } }, required: ['requester_user_id'], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true, title: 'Run the Genie Builder harness' },
   handler: async (args, deps) => {
@@ -48,6 +48,8 @@ export const runBuilderHarness: ToolDefinition = {
       await auditClose(audit, { outcome: 'dry_run' });
       return { ok: true, dry_run: true, scenarios: harness.SCENARIOS.filter((x) => !only || x.id === only).map((x) => ({ id: x.id, title: x.title, rests_on: x.rests_on, question: x.question, cannot_be_graded_now: x.stale(facts) })), audit_id: audit };
     }
+    const held = only ? harness.cannotMark(harness.SCENARIOS.find((x) => x.id === only)!, 'manual', new Date()) : null;
+    if (held) return refuse('scheduled_only', held);
     const id = await harness.claim('manual', new Date(), by);
     if (!id) return refuse('already_running', 'A run is already going. Read it with read_builder_harness.');
     void harness.execute(id, only).catch((e) => console.error(`[builder-harness] ${id} failed: ${e instanceof Error ? e.message : String(e)}`));

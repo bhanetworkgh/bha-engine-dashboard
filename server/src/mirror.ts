@@ -30,6 +30,7 @@ import * as events from './events';
 import * as paySync from './paySync';
 import * as missingAtApproval from './missingAtApproval';
 import * as sameDay from './sameDay';
+import * as stage1Owner from './stage1Owner';
 
 export class MirrorError extends Error {
   constructor(
@@ -483,6 +484,11 @@ export async function upsert(kind: MirrorKind, input: MirrorInput, source: 'airt
    * line, and every change is announced to the open pages once it commits.
    */
   const run = async (db: Queryable): Promise<MirrorResult> => {
+    // Stage 1's start owner is held on every loop write (stage1Owner.ts). A loop not held yet has nothing to change.
+    if (kind === 'loops' && p.natural_id && stage1Owner.GUARDED_LOOPS.includes(p.natural_id)) {
+      const held = await latestLoop(db, p.natural_id);
+      if (held) await guardStage1(db, p.natural_id, held, p.fields as Record<string, unknown>);
+    }
     if (kind === 'pay_sessions') p.fields = await paySync.applyLogPaid(db, p.fields);
     // An approved log with gaps keeps them for the approved-gaps sweep (18 Dec 2026, missingAtApproval.ts).
     if (kind === 'codex') p.fields = missingAtApproval.fill(p.fields);
@@ -581,6 +587,17 @@ export async function upsert(kind: MirrorKind, input: MirrorInput, source: 'airt
   };
 
   return on ? run(on) : withTransaction(run);
+}
+
+async function latestLoop(db: Queryable, loopId: string): Promise<Record<string, unknown> | null> {
+  const r = await db.query<{ fields: Record<string, unknown> }>(`SELECT fields FROM ${KINDS.loops.table} WHERE natural_id = $1 ORDER BY updated_at DESC, id DESC LIMIT 1`, [loopId]);
+  return r.rows[0]?.fields ?? null;
+}
+
+async function guardStage1(db: Queryable, loopId: string, before: Record<string, unknown>, after: Record<string, unknown>): Promise<void> {
+  const runLoop = loopId === stage1Owner.RUN_LOOP ? null : await latestLoop(db, stage1Owner.RUN_LOOP);
+  const why = stage1Owner.loopRefusal(loopId, before, after, runLoop);
+  if (why) throw new MirrorError(why, 409);
 }
 
 /**
@@ -1035,9 +1052,16 @@ export async function patchFields(kind: MirrorKind, id: string, patch: Record<st
   }
 
   return withTransaction(async (db) => {
-    const before = await db.query<{ id: string; fields: Record<string, unknown> }>(`SELECT id, fields FROM ${spec.table} WHERE id = $1::bigint FOR UPDATE`, [id]);
+    const before = await db.query<{ id: string; fields: Record<string, unknown>; natural_id?: string | null }>(`SELECT id, fields${kind === 'loops' ? ', natural_id' : ''} FROM ${spec.table} WHERE id = $1::bigint FOR UPDATE`, [id]);
     if (!before.rows[0]) {
       throw new MirrorError(`No ${spec.label} row has id ${id}. GET /api/engine/${kind} to find it — the id in the path is this table's own id, not the Airtable record id.`, 404);
+    }
+
+    const loopId = kind === 'loops' ? before.rows[0].natural_id : null;
+    if (loopId && stage1Owner.GUARDED_LOOPS.includes(loopId)) {
+      const would: Record<string, unknown> = { ...(before.rows[0].fields ?? {}), ...set };
+      for (const k of drop) delete would[k];
+      await guardStage1(db, loopId, before.rows[0].fields ?? {}, would);
     }
 
     /**

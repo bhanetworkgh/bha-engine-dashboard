@@ -1648,6 +1648,15 @@ watch; and closes that watch only when a real run has hit the guard on every sur
 a dry run never counts). **A new P1 guard is an entry there plus a `hit` call on each surface**: a new `p1_` refusal
 code with no entry fails `npm run test:p1-guards`. State is in `engine_events` (`p1_guard_*`, in `IN_PROCESS_ONLY`).
 
+**The P1 cap and Stage 1's owner are held by code** (29 Dec 2026, Destiny; Jason in C0AESH975CY 1798565825.280079:
+"the enforcement must live in the engine, not memory"). Harness: `builderHarness.RULE.cap` is 6, the five `core` runs are
+never dropped or replaced (`setFault`, pinned by `test:builder-harness`), and a scenario with `scheduled_only_from`
+(Media, from 30 Dec 2026 07:00 UTC) is marked only by the daily timer: a run by hand leaves it out. Stage 1:
+`server/src/stage1Owner.ts` refuses a change that gives the run to anyone but Kavin (PKU3 and L4WA assignee, working
+builder and "Blocked By" start item; the gate record's `owner_slack_id` on PKU3), on every loop write through
+`mirror.upsert` and `patchFields` and on every gate write. It is changed only by a spec-change entry on PKU3's
+`decision_log`: `YYYY-MM-DD (Jason|Destiny): DECISION Stage 1 start owner: <Slack id> <why>`. `npm run test:stage1-owner`.
+
 **The evidence store: the documents decisions rest on, held once and read by name** (2026-10-28,
 Destiny — D3; Hardik's Stripe Honest Gate handoff, D0BKMFVU806 1793075715.810679: evidence lives on the
 dashboard, not in a Drive folder). `server/src/evidence.ts`, migration 103, `engine_evidence`.
