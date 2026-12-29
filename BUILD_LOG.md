@@ -19167,6 +19167,14 @@ Decision:  Destiny's lane as engine steward. The four conditions must be named o
 
 Tests:     test:build-record-gates (29), typecheck.
 
+## 2026-12-29 18:20 — A proof_id must name a held record (PUD6, second half)
+Intent:     Jason asked for an "openable" proof_id. PR 210 checked the shape only, so a made-up EV- id passed.
+Files:      server/src/proofHeld.ts (new), proofRule.ts, engineWrite.ts, store.ts, server/test/proof-id-required.test.cjs
+Problem:    Found on re-reading PR 210 against Jason's wording: no lookup of the id named.
+Fix:        heldGap: an EV- (not a test), FA- or CODEX- id on a close must be held, on the engine write path (MCP,
+            n8n, auto-closes) and the page. A link is still checked for shape only.
+Decision:   Links are not fetched: a media link may sit behind a sign-in, and PRs are used as software proof.
+
 ---
 
 ## 29 Dec 2026 — the P1 cap, Media's marking rule and Stage 1's owner are held by code (JWHR, MFDB)
