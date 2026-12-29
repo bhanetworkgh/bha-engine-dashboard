@@ -19253,3 +19253,16 @@ Files:      server/src/cab02Guard.ts, server/src/index.ts, server/src/engineEven
 Problem:    Main had moved (PRs 214-217) and BUILD_LOG.md conflicted.
 Fix:        Merged main, kept both log entries. Added drill(): POST /api/engine/cab02-guard-drill.
 Decision:   The forced report lives in memory only, so no made-up reading enters the vFarm record. The guard's three event types cannot be posted from outside.
+
+## 29 Dec 2026 — P1 coverage in the end of day report, and the text-only P1 loop ids (BKZY, 32P5)
+
+Intent:    Jason, C0ASMPYQLG3 1798576712.815399: a P1 coverage section in eodReport.build() (or p1CoverageSweep.ts) by
+           31 Dec, so coverage is read without anyone asking. LOOP-1798574508836-32P5 also needs the text-only ids.
+
+Files:     server/src/eodReport.ts, p1Coverage.ts, server/test/eod-report.test.cjs, p1-coverage.test.cjs, CLAUDE.md.
+           No migration.
+
+Decision:  The smaller of the two: the report section, not the sweep. N = 3 days for near-due P1 milestones (Genie's
+           proposal, taken as steward). It opens no watch and marks nothing; BKZY and EESN stay open for the sweep.
+
+Tests:     test:eod-report, test:p1-coverage, typecheck.
