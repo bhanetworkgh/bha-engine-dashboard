@@ -20,6 +20,7 @@ export interface TimerInfo {
 }
 
 const KNOWN: Array<{ name: string; what: string; every: string }> = [
+  { name: 'cab02 guard', what: 'While CAB-02\'s fuses are not logged fitted, flags any reading or hardware event from it as a safety violation on QA64 and in its thread, and keeps its offline cards as planned', every: '2 minutes' },
   { name: 'executions poll', what: 'Reads new n8n executions and checks the execution quota', every: '45 seconds' },
   { name: 'incident ledger poll', what: 'Reads open incidents from BHARAG, one lane at a time', every: '3 minutes' },
   { name: 'monitoring twin', what: 'Judges the latest vFarm readings and syncs monitoring incidents', every: '1 minute' },
