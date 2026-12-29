@@ -2150,7 +2150,23 @@ export interface OwedBuilder {
   sessions: PaySession[];
 }
 
+/** Money a builder paid for BHA from their own pocket (29 Dec 2026). The amount is the receipt's. */
+export interface PayExpense {
+  id: string;
+  paid_by: string;
+  vendor: string;
+  what: string;
+  receipt_ref: string;
+  paid_on: string;
+  amount_usd: number;
+  evidence_id: string | null;
+  loop_id: string | null;
+  reimbursed_on: string | null;
+  reimbursed_ref: string | null;
+}
+
 export interface PayData {
+  expenses: PayExpense[];
   builders: PayBuilder[];
   sessions: PaySession[];
   statements: PayStatement[];
