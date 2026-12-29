@@ -33,6 +33,7 @@
  *     fails is recorded on the loop, never rolled back.
  */
 import { isProofId, proofIdGap } from './proofRule';
+import { heldGap } from './proofHeld';
 import { getMeta, nowIso, setMetaIfAbsent, today } from './db';
 import * as airtable from './airtable';
 import * as codex_ from './codex';
@@ -1246,7 +1247,8 @@ export async function editLoop(id: string, patch: loops_.LoopPatch, actor = 'das
     const before = (mr.fields ?? {}) as Record<string, unknown>;
     const typed = String(closeFields.fields['Close Evidence'] ?? '').split(/[\s,;]+/).find((r) => isProofId(r));
     if (typed && !isProofId(before.proof_id)) closeFields.fields.proof_id = typed;
-    const idGap = proofIdGap(before, { ...fields, ...closeFields.fields });
+    const after = { ...fields, ...closeFields.fields };
+    const idGap = proofIdGap(before, after) ?? await heldGap(before, after);
     if (idGap) throw new StoreError(idGap, 422);
   }
   const fromBuilder = mr.builder_id;
