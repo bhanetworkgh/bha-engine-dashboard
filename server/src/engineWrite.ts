@@ -355,7 +355,7 @@ async function closeOnDecisions(rowId: string, fields: Record<string, unknown>, 
 async function closeGate(ctx: WriteCtx, before: Record<string, unknown> | null, fields: Record<string, unknown>, id: string): Promise<string | undefined> {
   const d = loopCloseGuard.decide(ctx.endpoint, before, fields);
   if (d.action === 'none' || !d.gap) return undefined;
-  if (d.action === 'refuse') throw new mirror.MirrorError(`close_rationale_missing: ${d.gap}`, 422);
+  if (d.action === 'refuse') throw new mirror.MirrorError(`${d.gap.includes('"proof_id"') ? 'proof_required' : 'close_rationale_missing'}: ${d.gap}`, 422);
   await engineEvents.record({
     event_type: 'loop_close_without_rationale',
     subject_id: id,

@@ -19124,6 +19124,18 @@ Decision:  A size, rating or model that only names a part is not something to be
 
 Tests:     test:media-check (the prompt carries the rule; how the two models answer it is not tested here).
 
+## 2026-12-29 — A proof type closes a loop only with a proof_id
+
+Intent:    Jason, C0AFEAEHWR2 1798557864.138769: PUD6 was closed live_natural on a Slack statement with no proof id.
+
+Files:     server/src/proofRule.ts (proofIdGap), writeGuards.ts, loopCloseGuard.ts, engineWrite.ts, decisionClose.ts,
+           loopClosure.ts, store.ts, intentCheck.ts, server/test/proof-id-required.test.cjs, ci.yml. No migration.
+
+Decision:  Any loop carrying test_forced or live_natural closes only with `proof_id` (a new field name): an EV-, CODEX-
+           or FA- id, or a media link. A Slack message link and a placeholder are refused. Applies to every closer,
+           people included, on the MCP, n8n and page doors. The page takes an id typed into the close evidence, and
+           the finished-work close fills it from the evidence record it rests on.
+
 ## 2026-12-29 — P1-EVID-1: a P1 line may not present plant vision as live evidence
 
 Intent:    Jason's ruling (C0ASMPYQLG3 1798559540.137539, spec BHARAG d299d2da): P1 evidence mode is SENSOR_ONLY, and

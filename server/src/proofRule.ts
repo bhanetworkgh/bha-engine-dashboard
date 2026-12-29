@@ -57,6 +57,33 @@ export function loopCloseGap(before: Record<string, unknown>, fields: Record<str
   return `This is ${who}'s loop, and Jason's rule (5 Dec 2026) is that it can't be closed until the proof type and the proof are on the record, not in Slack. Missing: ${missing}. Put them in the closing write (for example in decision_log or Closure Bar Change) and close again. Nothing was written.`;
 }
 
+/*
+ * proof_id (29 Dec 2026, Jason in C0AFEAEHWR2 1798557864.138769, after PUD6 was closed live_natural on a Slack
+ * statement): a loop that carries a proof type closes only with `proof_id`, something that can be opened: an EV-,
+ * CODEX- or FA- (file asset) id, or a link to the media. A Slack message link is a statement, not proof; a Slack
+ * file link is the file. Every door and every closer meets it, not only the watched builders.
+ */
+export const PROOF_ID_FIELD = 'proof_id';
+const PROOF_ID_RE = /^(?:EV-\d{6,}-[A-Z0-9]{4}|FA-\d{10,}-[A-Z0-9]{4}|CODEX-[\w-]*\d[\w-]*|https?:\/\/[^\s<>]+\.[^\s<>]+)$/i;
+const SLACK_MESSAGE_LINK = /slack\.com\/archives\//i;
+
+/** True when every reference in the value can be opened. A placeholder or a sentence is not one. Pure. */
+export function isProofId(value: unknown): boolean {
+  const refs = (Array.isArray(value) ? value.map(str) : str(value).split(/[\s,;]+/)).map((r) => r.trim()).filter(Boolean);
+  return refs.length > 0 && refs.every((r) => PROOF_ID_RE.test(r) && !SLACK_MESSAGE_LINK.test(r));
+}
+
+/** A close of a loop with a proof type and no proof_id, or null. `fields` is the write. Pure. */
+export function proofIdGap(before: Record<string, unknown>, fields: Record<string, unknown>): string | null {
+  const closing = str(fields.Status).toLowerCase() === 'closed' && str(before.Status).toLowerCase() !== 'closed';
+  if (!closing) return null;
+  const after: Record<string, unknown> = { ...before, ...fields };
+  if (!hasProofType(str(after['Proof Type'])) && !hasProofType(str(after.proof_type))) return null;
+  if (isProofId(after[PROOF_ID_FIELD])) return null;
+  const sent = str(after[PROOF_ID_FIELD]).trim();
+  return `This loop carries a proof type, so it closes only with "proof_id" (Jason, 29 Dec 2026): an EV-, CODEX- or FA- id, or a link to the media itself. A Slack message is a statement, not proof. ${sent ? `"${sent.slice(0, 200)}" is not one.` : '"proof_id" is empty.'} Save the file as evidence, send its id as "proof_id" in the closing write and close again. Nothing was written.`;
+}
+
 /** A close of a watched builder's watch, or null. Pure. */
 export function watchCloseGap(ownerUserId: string, proof: string, reason: string): string | null {
   const who = WATCHED[ownerUserId];
