@@ -19266,3 +19266,19 @@ Decision:  The smaller of the two: the report section, not the sweep. N = 3 days
            proposal, taken as steward). It opens no watch and marks nothing; BKZY and EESN stay open for the sweep.
 
 Tests:     test:eod-report, test:p1-coverage, typecheck.
+
+## 2026-12-29 - A duplicate close keeps one watch open (BKZY)
+
+Asked by:  Jason, C0ASMPYQLG3 1798580634.748459 (Destiny owns the PR, Ahad as architect).
+
+Fault:     YBTK was closed as a duplicate of 4Q6V, then 4Q6V as a duplicate of YBTK four minutes later. No open watch
+           was left on the DGQ6 order and label dates.
+
+Files:     server/src/decisionWatch.ts, mcp/decisionWatchTools.ts, server/test/decision-watch.test.cjs, CLAUDE.md.
+           No migration.
+
+Change:    A duplicate or folded close locks the survivor with the watch, in id order, and is refused unless the
+           survivor is watching. A duplicate that names no watch is refused.
+
+Tests:     test:decision-watch (new case: the YBTK/4Q6V order, and both closes at once) and the other watch suites,
+           typecheck. test:watch-classify fails on main too (owner of one fixture watch), untouched here.
