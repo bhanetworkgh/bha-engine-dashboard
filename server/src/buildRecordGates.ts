@@ -35,6 +35,7 @@ import { query } from './pg';
 import * as reuse from './reuseCheck';
 import * as engineEvents from './engineEvents';
 import * as milestones from './milestones';
+import * as usMains from './usMainsGuard';
 import type { Check } from './writeGuards';
 
 export const RULE = {
@@ -51,7 +52,7 @@ const APPROVERS = ['U0AEW3TBYH1', 'U0A9V97949F'];
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 
-export interface GateRefusal { ok: false; gate: 'EDVU' | 'WRY3' | 'RXRS'; reason: string; message: string; missing?: string[] }
+export interface GateRefusal { ok: false; gate: 'EDVU' | 'WRY3' | 'RXRS' | 'COOLER' | 'US_MAINS'; reason: string; message: string; missing?: string[] }
 export type GateResult = { ok: true; fields: Record<string, unknown>; checks: Array<Check>; attach?: string | null } | GateRefusal;
 
 const BUILD_WORDS = /\b(build|builds|building|implement\w*|wire|wiring|integrat\w*|automat\w*|ship|deploy\w*|develop\w*|prototyp\w*|refactor\w*|migrat\w*|firmware|pcb|fabricat\w*|assembl\w*|3d[- ]?print\w*|new (?:tool|route|endpoint|page|tab|workflow|gate|feature|agent|service|table|migration)s?)\b/i;
@@ -232,12 +233,89 @@ async function blocked(type: string, r: GateRefusal, subject: string, requester:
     .catch((e) => console.error(`[buildRecordGates] could not record ${type}: ${e instanceof Error ? e.message : e}`));
 }
 
+/**
+ * The cooler run gate (29 Dec 2026; Jason in C0ASMPYQLG3 1798553482.497169, SOP 25a30fe7, LOOP-1798553594889-8QO8):
+ * a loop that approves or runs a 24-hour or direct-mains cooler run opens, is reworded or starts only when the run
+ * meets the four conditions, each named on the record. A direct-mains run is refused outright. There is no
+ * exemption: the rule changes only by Jason's DECISION SAFETY_RULE_CHANGE, which is an edit here.
+ * Reads the loop's words only, so a loop that words the run some other way is not caught.
+ */
+const COOLER_RULE_LOOP = 'LOOP-1798553594889-8QO8';
+const RUN_KIND = String.raw`(?:24[- ]?(?:h|hr|hrs|hour)s?\b|direct[- ](?:on[- ])?mains|mains[- ]direct)`;
+const DIRECT_MAINS = /\bdirect[- ](?:on[- ])?mains\b|\bmains[- ]direct\b|\bdirectly (?:on|from|to) (?:the )?mains\b|\bon mains\b/i;
+/** A sentence that forbids the run is not a request for it. */
+const FORBIDS = new RegExp(String.raw`\b(?:no|never|block(?:s|ed|ing)?|refuse[sd]?|reject(?:s|ed)?)\s+(?:(?:a|an|any|the|every)\s+)?(?:approve[ -]+)?['"]?(?:${RUN_KIND}|cooler[ -](?:run|trial))[^.;]*|\bnot (?:approved|allowed|permitted)\b`, 'i');
+
+/** Pure: what kind of cooler run a loop's text asks for, or null. */
+export function coolerRunAsked(text: string): { direct: boolean } | null {
+  const said = text.split(/(?<=[.;!?])\s+/).filter((t) => !FORBIDS.test(t)).join(' ');
+  if (!/\bcooler\b/i.test(said) || !/\b(?:run|runs|running|trial|soak)\b/i.test(said)) return null;
+  const direct = DIRECT_MAINS.test(said);
+  const long = new RegExp(String.raw`\b24[- ]?(?:h|hr|hrs|hour)s?\b`, 'i').test(said);
+  const approving = /\bapprov\w*[^.;]{0,30}\bcooler\b[^.;]{0,20}\b(?:run|trial)\b/i.test(said);
+  return direct || long || approving ? { direct } : null;
+}
+
+const PROOF_REF = /https?:\/\/\S+|\b(?:EV-\d{10,}-[A-Z0-9]{4}|MS-\d{10,}-[A-Z0-9]{4})\b/;
+
+/** Pure: may a loop with these fields ask for this cooler run? */
+export function judgeCoolerRun(f: Record<string, unknown>): { ok: true; asked: boolean } | GateRefusal {
+  const run = coolerRunAsked(str(f.What));
+  if (!run) return { ok: true, asked: false };
+  const missing: string[] = [];
+  if (!PROOF_REF.test(str(f.cooler_f2_f3))) missing.push('cooler_f2_f3 (link or EV id showing F2 and F3 fitted on CAB-02)');
+  if (!PROOF_REF.test(str(f.cooler_low_test))) missing.push('cooler_low_test (link or EV id of the LOW test passed on the fused board)');
+  if (!/^(?:bench\b|approved rack\b)/i.test(str(f.cooler_board_location))) missing.push('cooler_board_location ("bench" or "approved rack: ...")');
+  if (run.direct || !/^yes\b/i.test(str(f.cooler_cutoff_in_path))) missing.push('cooler_cutoff_in_path ("yes": the tank-low cut-off switches this run)');
+  if (!missing.length) return { ok: true, asked: true };
+  return {
+    ok: false,
+    gate: 'COOLER',
+    reason: run.direct ? 'cooler_direct_mains_refused' : 'cooler_run_conditions_unmet',
+    missing,
+    message: `Cooler safety rule (SOP 25a30fe7, ${COOLER_RULE_LOOP}): ${run.direct ? 'a direct-mains cooler run is not permitted, the tank-low cut-off must be in the path. ' : ''}This cooler run does not open without ${missing.join('; ')}. Only Jason's DECISION SAFETY_RULE_CHANGE changes this rule. Nothing was written.`,
+  };
+}
+
+async function coolerCheck(fields: Record<string, unknown>, loop: string, requester: string, opts: { dry_run?: boolean }): Promise<{ ok: true; check: Check | null } | GateRefusal> {
+  const j = judgeCoolerRun(fields);
+  if (!j.ok) {
+    if (!opts.dry_run) await blocked('cooler_run_blocked', j, loop || 'new-loop', requester, { text: str(fields.What).slice(0, 300) });
+    return j;
+  }
+  return { ok: true, check: j.asked ? { guard: 'cooler_run_rule', result: 'pass', note: 'the four cooler conditions are named on the loop' } : null };
+}
+
+async function mainsCheck(before: Record<string, unknown> | null, change: Record<string, unknown>, loop: string, requester: string, opts: { dry_run?: boolean }): Promise<{ ok: true; check: Check | null } | GateRefusal> {
+  if (!(usMains.FIELD in change) && !(loop === usMains.GATE_LOOP && str(change.Status) === 'Closed')) return { ok: true, check: null };
+  let gate = before;
+  if (loop !== usMains.GATE_LOOP) {
+    const r = await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [usMains.GATE_LOOP]);
+    gate = r.rows[0]?.fields ?? null;
+  }
+  const v = usMains.judge(loop, before, change, gate);
+  if (!v.ok) {
+    const refusal: GateRefusal = { ok: false, gate: 'US_MAINS', reason: v.reason, message: v.message, missing: v.problems };
+    if (!opts.dry_run) await blocked('us_mains_blocked', refusal, loop || 'new-loop', requester, {});
+    return refusal;
+  }
+  return { ok: true, check: v.asked ? { guard: 'us_mains_guard', result: 'pass', note: v.note } : null };
+}
+
 /** On create_record (loops, commercial). Returns the fields to write (reuse_check added) or a refusal. */
 export async function onCreate(kind: string, fields: Record<string, unknown>, requester: string, opts: { dry_run?: boolean } = {}): Promise<GateResult> {
   const checks: Array<Check> = [];
   let attach: string | null = null;
   const out = { ...fields };
   if (kind !== 'loops' && kind !== 'commercial') return { ok: true, fields: out, checks };
+  if (kind === 'loops') {
+    const c = await coolerCheck(out, str(out.loop_id), requester, opts);
+    if (!c.ok) return c;
+    if (c.check) checks.push(c.check);
+    const m = await mainsCheck(null, out, str(out.loop_id), requester, opts);
+    if (!m.ok) return m;
+    if (m.check) checks.push(m.check);
+  }
   const text = workText(kind, out);
   const declared = Boolean(str(out.build_choice) || str(out.commercial_job) || str(out.scope));
   if (readsAsBuild(text) || declared || str(out.not_a_build)) {
@@ -293,6 +371,16 @@ export async function onUpdate(kind: string, before: Record<string, unknown>, ch
   let attach: string | null = null;
   if (kind !== 'loops') return { ok: true, checks, attach };
   const after: Record<string, unknown> = { ...before, ...change };
+  const mains = await mainsCheck(before, change, selfId, requester, opts);
+  if (!mains.ok) return mains;
+  if (mains.check) checks.push(mains.check);
+  const reworded = 'What' in change && str(change.What) !== str(before.What);
+  const started = str(change.Status) === 'In Progress' && str(before.Status) !== 'In Progress';
+  if (selfId !== COOLER_RULE_LOOP && (reworded || started)) {
+    const c = await coolerCheck(after, selfId, requester, opts);
+    if (!c.ok) return c;
+    if (c.check) checks.push(c.check);
+  }
   if (!isP1(after)) return { ok: true, checks, attach };
   const becameP1 = !isP1(before);
   if (reassigns(before, change) || becameP1) {

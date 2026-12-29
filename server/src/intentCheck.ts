@@ -660,7 +660,7 @@ export function closeHint(tool: string, args: Args, askText: string): string {
   // Only the words of the sentences that name this loop, so a close of another loop in the same message adds nothing.
   const about = askText.split(/\n+|(?<=[.!?])\s+/).filter((l) => new RegExp(`\\b${code}\\b`, 'i').test(l)).join('\n');
   if (!/\b(close|closed|closing)\b/i.test(about) || /\b(do not|don't|dont|not|never|cannot|can't)\b[^.\n]{0,40}\bclos/i.test(about)) return '';
-  return ` You can close a loop here, and this message appears to ask for ${id} to be closed: send ONE update_record with fields {"Status": "Closed", "Proof Type": "<test_forced or live_natural, as the evidence record states it>"} (and "Closure Bar Outcome" when the loop has a Closure Bar), why, evidence, assumptions, and the decision_log append with the close line and any other note the message asked for. Never tell the person that a loop's status cannot be changed.`;
+  return ` You can close a loop here, and this message appears to ask for ${id} to be closed: send ONE update_record with fields {"Status": "Closed", "Proof Type": "<test_forced or live_natural, as the evidence record states it>", "proof_id": "<that record's EV- or CODEX- id, or the media link>"} (and "Closure Bar Outcome" when the loop has a Closure Bar), why, evidence, assumptions, and the decision_log append with the close line and any other note the message asked for. Never tell the person that a loop's status cannot be changed.`;
 }
 
 /* ------------------------------------------------------------------ the model */
