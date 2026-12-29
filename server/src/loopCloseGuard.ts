@@ -10,6 +10,7 @@
  */
 import { closeRationaleCheck } from './writeGuards';
 import { gap as safetyGap } from './safetyEvidence';
+import { proofIdGap } from './proofRule';
 
 export type GuardMode = 'warn' | 'refuse';
 
@@ -30,6 +31,9 @@ export function decide(
   m: GuardMode = mode(),
 ): { action: 'none' | 'warn' | 'refuse'; gap: string | null } {
   if (!isEngineDoor(endpoint)) return { action: 'none', gap: null };
+  // A proof type with no proof_id is refused in either mode (Jason, 29 Dec 2026, PUD6).
+  const idGap = proofIdGap(before ?? {}, fields);
+  if (idGap) return { action: 'refuse', gap: idGap };
   const gap = closeRationaleCheck(before ?? {}, fields) ?? safetyGap(before ?? {}, fields, null);
   if (!gap) return { action: 'none', gap: null };
   return { action: m, gap };

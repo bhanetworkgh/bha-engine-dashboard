@@ -17,7 +17,7 @@
  * is never touched, so nothing closes that nobody listed.
  */
 import { closeRationaleCheck, closureBarCheck, CLOSE_EVIDENCE_REF } from './writeGuards';
-import { loopCloseGap } from './proofRule';
+import { loopCloseGap, proofIdGap } from './proofRule';
 
 export const FIELD = 'Decisions Needed';
 export const DECIDERS = ['Jason', 'Destiny'];
@@ -138,7 +138,7 @@ export function stateOf(fields: Record<string, unknown>, today: string): State {
     if (/^met\b/i.test(barDecision.text)) close['Closure Bar Outcome'] = 'met';
     else Object.assign(close, { 'Closure Bar Outcome': 'changed', 'Closure Bar Change': barDecision.text });
   }
-  const gap = closeRationaleCheck(fields, close) ?? closureBarCheck(fields, close) ?? loopCloseGap(fields, close, `${decisionsText} ${logText}`);
+  const gap = closeRationaleCheck(fields, close) ?? closureBarCheck(fields, close) ?? loopCloseGap(fields, close, `${decisionsText} ${logText}`) ?? proofIdGap(fields, close);
   if (gap) return { ...base, ready: false, blocked: gap, close: null };
   close.decision_log = [
     ...(Array.isArray(fields.decision_log) ? fields.decision_log : str(fields.decision_log) ? [fields.decision_log] : []),
