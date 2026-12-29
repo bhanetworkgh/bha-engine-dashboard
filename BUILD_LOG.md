@@ -19123,3 +19123,15 @@ Decision:  A size, rating or model that only names a part is not something to be
            pull request on hardware loops (Jason's criteria of 12 Dec).
 
 Tests:     test:media-check (the prompt carries the rule; how the two models answer it is not tested here).
+
+## 2026-12-29 — The Stage 1 gate title reads day 0 from PKU3
+
+Intent:    The Income Board still said "day 0 28 Dec 2026 ... has passed 4 of 4" after Jason ratified 19 Jan as the
+           earliest day 0 (C0ASMPYQLG3 1798554720.397499) and asked for the date to be wired into the board.
+
+Files:     server/src/incomeBoard.ts (stage1Title), server/test/income-board-v2.test.cjs. No migration.
+
+Decision:  The date is read from STAGE1_EARLIEST_START on PKU3; with none there the title names no date. It says
+           "needs 4 of 4", never "has passed". Gate logic, target dates and CHARGE_GATE_OPEN are unchanged.
+
+Tests:     typecheck, test:income-board-v2.
