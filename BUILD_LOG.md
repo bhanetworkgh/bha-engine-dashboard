@@ -19228,3 +19228,28 @@ Decision:  A 15-minute read of loops and decision_log lines from the gate's depl
            lines about the cooler: none flagged.
 
 Tests:     test:cooler-sweep, typecheck.
+
+## 2026-12-29 — CAB-02 fuse doctrine guard
+
+Intent:    Jason asked for an automatic flag when CAB-02 reports on the rack before F2/F3 are fitted, with its offline
+           alerts planned (C0ASMPYQLG3 1798565794.286989, C0BN30RU3UK 1798567630.636719, DW-1798567678491-L9LT,
+           SOP ce26b795). Until now the rule was checked by hand.
+
+Files:     server/src/cab02Guard.ts (new), server/src/index.ts, server/src/timers.ts, server/test/cab02-guard.test.cjs,
+           package.json, .github/workflows/ci.yml. No migration.
+
+Decision:  It lives here, not in the vFarm workers: the loops, the fit state, Slack and vFarm's readings and hardware
+           events are all held here. A report is flagged on QA64, MX6S and 940Q and posted in the QA64 thread. Lifted
+           only by cab02_f2_f3_fitted (link or EV id) or cab02_dry_bench (Slack post link "until <time>") on MX6S.
+           Not covered: it sees what vFarm sends, so a feed that is down shows nothing (the twin's feed-silent incident
+           is what says so); vFarm's own device-silent alerts still fire. It checks a reference is there, not what
+           it shows.
+
+Tests:     test:cab02-guard (pure and database), typecheck.
+
+## 2026-12-29 20:45 — CAB-02 guard drill, and main merged into PR 213
+Intent:     Jason's bar on DW-1798567678491-L9LT needs one run for CAB-02 off and one for CAB-02 on the rack before F2/F3, without powering it.
+Files:      server/src/cab02Guard.ts, server/src/index.ts, server/src/engineEvents.ts, server/test/cab02-guard.test.cjs, CLAUDE.md
+Problem:    Main had moved (PRs 214-217) and BUILD_LOG.md conflicted.
+Fix:        Merged main, kept both log entries. Added drill(): POST /api/engine/cab02-guard-drill.
+Decision:   The forced report lives in memory only, so no made-up reading enters the vFarm record. The guard's three event types cannot be posted from outside.
