@@ -210,6 +210,13 @@ async function call(token, name, args) {
     assert.equal(reopen.row.fields.Status, 'Open', 'a reopen is not closed again by itself');
     ok('5b decisions close a loop', () => true);
 
+    // 5c. INC-BAYS.AGENT-391 (29 Dec 2026): a list of loops sent as JSON text is written, not refused.
+    const asText = await call(WRITE, 'update_records', { natural_ids: JSON.stringify([created.natural_id, dl.natural_id]), requester_user_id: 'U0AEW3TBYH1', append: { decision_log: '2026-12-29 (Jason): one rule on both loops.' } });
+    assert.equal(asText.run, 'complete', JSON.stringify(asText));
+    const both = await query(`SELECT count(*)::int n FROM engine_loops WHERE natural_id = ANY($1) AND fields->'decision_log' @> $2::jsonb`, [[created.natural_id, dl.natural_id], JSON.stringify(['2026-12-29 (Jason): one rule on both loops.'])]);
+    assert.equal(both.rows[0].n, 2, 'both loops carry the line');
+    ok('5c a loop list sent as JSON text is written on every loop', () => true);
+
     // 6. archive
     const arch = await call(WRITE, 'archive_record', { kind: 'loops', id: String(created.id), requester_user_id: 'U0AEW3TBYH1', reason: 'MCP write test: the loop was made only for this test and its work is done', evidence: 'audit 1', assumptions: 'none' });
     assert.equal(arch.ok, true, JSON.stringify(arch));
