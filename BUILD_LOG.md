@@ -19193,3 +19193,17 @@ Decision:  Destiny's lane as engine steward. A spec-change entry is a `DECISION 
 
 Tests:     test:stage1-owner (4), test:builder-harness (15), gb-checks, income-board-v2, intent-check, milestone-dates,
            p1-nudge-flow, vfarm-gate-auto, vfarm-gates, typecheck.
+
+## 2026-12-29 — Cooler run sweep for approvals the gate cannot see
+
+Intent:    Jason asked for a watch that marks a violation by itself when a 24-hour or mains cooler run is approved
+           without the four conditions (C0ASMPYQLG3 1798567957.184609). The watch could only remind.
+
+Files:     server/src/coolerSweep.ts, server/src/index.ts, server/src/engineEvents.ts,
+           server/test/cooler-sweep.test.cjs, package.json, ci.yml, CLAUDE.md. No migration.
+
+Decision:  A 15-minute read of loops and decision_log lines from the gate's deploy on. It marks and tells, and refuses
+           nothing. Sentences that state the rule or refuse a run are not read as approvals. Run over 66 real decision
+           lines about the cooler: none flagged.
+
+Tests:     test:cooler-sweep, typecheck.
