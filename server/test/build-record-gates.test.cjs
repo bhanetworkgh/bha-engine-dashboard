@@ -159,6 +159,23 @@ const AHAD = 'U0AG9AHAD00';
   assert.equal((await g.onUpdate('loops', { ...open, p1: false }, { Status: 'Closed' }, 'LOOP-2', AHAD)).ok, true);
   ok('update_record: starting or closing a P1 loop needs its milestone; notes and dates do not, nor a loop already taken off P1');
 
+  // the cooler run rule (Jason, 29 Dec 2026)
+  const COOL = { cooler_f2_f3: 'https://x.slack.com/archives/C1/p1', cooler_low_test: 'EV-1797866603788-U76B', cooler_board_location: 'bench', cooler_cutoff_in_path: 'yes' };
+  const n = events.length;
+  c = await g.onCreate('loops', { What: 'Approve cooler run: 24-hour air cooler run on CAB-02' }, DESTINY);
+  assert.equal(c.ok, false); assert.equal(c.gate, 'COOLER'); assert.equal(c.missing.length, 4); assert.equal(events.length, n + 1);
+  assert.equal((await g.onCreate('loops', { What: '24h cooler trial on CAB-02', ...COOL }, DESTINY)).ok, true);
+  c = await g.onCreate('loops', { What: 'Run the air cooler directly on mains for the leak test', ...COOL }, DESTINY);
+  assert.equal(c.reason, 'cooler_direct_mains_refused');
+  assert.equal((await g.onCreate('loops', { What: 'Cooler 24-hour run. Not on the PCB, direct mains, tank refilled by hand' }, DESTINY)).ok, false);
+  for (const What of ['SAFETY RULE: cooler run gate. No 24-hour or direct-mains cooler run unless F2 and F3 are fitted.', 'Add a tank level switch to the cooler so its pump cannot run dry', 'Stage 1 28-day unattended run on VFARM-CAB-001']) {
+    assert.equal(g.judgeCoolerRun({ What }).asked, false, What);
+  }
+  assert.equal((await g.onUpdate('loops', { What: 'Cooler check' }, { What: 'Cooler 24 hour run' }, 'LOOP-9', DESTINY)).ok, false);
+  assert.equal((await g.onUpdate('loops', { What: 'Cooler 24 hour run', Status: 'Open' }, { Status: 'In Progress' }, 'LOOP-9', DESTINY)).ok, false);
+  assert.equal((await g.onUpdate('loops', { What: 'Cooler 24 hour run', Status: 'Open' }, { Status: 'Closed' }, 'LOOP-9', DESTINY)).ok, true);
+  ok('a cooler run loop needs the four conditions, direct mains is refused, and rule or design loops are not gated');
+
   console.log(`${passed} build-record-gates checks passed.`);
 })().catch((e) => { console.error(e); process.exit(1); });
 

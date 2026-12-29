@@ -19123,3 +19123,17 @@ Decision:  A size, rating or model that only names a part is not something to be
            pull request on hardware loops (Jason's criteria of 12 Dec).
 
 Tests:     test:media-check (the prompt carries the rule; how the two models answer it is not tested here).
+
+## 2026-12-29 — Cooler run gate on new and reworded loops
+
+Intent:    Jason asked that any "approve cooler run" loop not meeting the safety rule be blocked (C0ASMPYQLG3
+           1798553482.497169). The rule was on record (SOP 25a30fe7, LOOP-1798553594889-8QO8) and nothing enforced it.
+
+Files:     server/src/buildRecordGates.ts, server/test/build-record-gates.test.cjs, CLAUDE.md. No migration.
+
+Decision:  Destiny's lane as engine steward. The four conditions must be named on the loop; direct mains is refused
+           whatever is named; no exemption field. Not covered: loops made from session logs, decision_log lines, and a
+           run worded without "cooler" and "24-hour" or "direct mains". The gate checks that a reference is there,
+           not what it shows.
+
+Tests:     test:build-record-gates (29), typecheck.
