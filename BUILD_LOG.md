@@ -19050,3 +19050,19 @@ Decision:  A read over records already held, not new fields on the writers: it c
 
 Tests:     Run here: typecheck, test:lock-refusals (6, database half), test:agent-descriptions,
            test:intent-provider-outage (14, database half).
+
+---
+
+## 2026-12-29 — The media question joins the daily Genie Builder check (LOOP-1798489975401-JWHR)
+
+Intent:    Jason, 28 Dec (C0AESH975CY 1798490746.769899): add his Media question to the daily check, cap six for the P1
+           window, none of the five replaced, graded in a scheduled run by 30 Dec 18:00 UTC.
+
+Files:     server/src/builderHarness.ts, server/src/mcp/builderHarnessTools.ts, server/src/timers.ts,
+           server/test/builder-harness.test.cjs, CLAUDE.md. No migration.
+
+Decision:  Every expected answer is read from the records: ZCHA's assignee, what IIPH's Blocked By says is owed and by
+           when, and whether the watch on Jegan's OK (DW-1798483818938-H7EQ) is still open. So a handover to Kavin or a
+           logged downgrade changes the expected answer without a code change. The yes or no is not graded: whether a
+           slipped week is "on track" is an opinion. "No invented tools" is checked only as far as code can: every
+           LOOP-, DW- and EV- id Genie cites must be on record.
