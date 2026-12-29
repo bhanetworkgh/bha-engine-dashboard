@@ -25,4 +25,19 @@ assert.strictEqual(rule.proofIdGap({ Status: 'Closed', 'Proof Type': 'live_natur
 const full = close({ 'Proof Type': 'live_natural', 'Close Why': 'Jason directed the close on the builder package.', 'Close Evidence': 'audit 23259', 'Close Assumptions': 'none' });
 for (const mode of ['warn', 'refuse']) assert.strictEqual(guard.decide('/api/engine/loops/1', open, full, mode).action, 'refuse');
 ok('the n8n door refuses it in warn and in refuse mode');
-console.log(`proof-id-required: ${n} checks passed`);
+
+// An id of the right shape must name a held record; the stand-in database holds one of each.
+const pg = require(path.join(DIST, 'server/src/pg.js'));
+const HELD = new Set(['ev-1798535979468-2yll', 'codex-20261228-jeganathan-stage-one', 'fa-1798535979468-ab12']);
+pg.query = async (_sql, [ref]) => ({ rows: HELD.has(String(ref).toLowerCase()) ? [{}] : [] });
+const held = require(path.join(DIST, 'server/src/proofHeld.js'));
+(async () => {
+  const typed = (proof_id) => close({ 'Proof Type': 'live_natural', proof_id });
+  for (const made of ['EV-1798535979468-ZZZZ', 'CODEX-20261228-nobody-1', 'FA-1798535979468-ZZZZ']) {
+    assert((await held.heldGap(open, typed(made))).includes(made), made);
+  }
+  ok('a made-up EV, CODEX or file id is refused');
+  assert.strictEqual(await held.heldGap(open, typed('EV-1798535979468-2YLL, CODEX-20261228-jeganathan-stage-one, FA-1798535979468-AB12, https://example.org/board.jpg')), null);
+  ok('held ids and a media link pass');
+  console.log(`proof-id-required: ${n} checks passed`);
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -19178,3 +19178,11 @@ Fix:        A registry and a 5-minute pass. Guarded surfaces call p1Guards.hit; 
 Decision:   The evidence write waits on an approval card, as Jason asked ("ask once"). The existing watch for PR 209
             (DW-1798568140037-25R6) is tracked, not reopened, and its evidence is already on OH6X. Hits before this
             deploy are not counted. Proof so far is tests: 9 checks against a local Postgres and a Slack stand-in.
+
+## 2026-12-29 18:20 — A proof_id must name a held record (PUD6, second half)
+Intent:     Jason asked for an "openable" proof_id. PR 210 checked the shape only, so a made-up EV- id passed.
+Files:      server/src/proofHeld.ts (new), proofRule.ts, engineWrite.ts, store.ts, server/test/proof-id-required.test.cjs
+Problem:    Found on re-reading PR 210 against Jason's wording: no lookup of the id named.
+Fix:        heldGap: an EV- (not a test), FA- or CODEX- id on a close must be held, on the engine write path (MCP,
+            n8n, auto-closes) and the page. A link is still checked for shape only.
+Decision:   Links are not fetched: a media link may sit behind a sign-in, and PRs are used as software proof.
