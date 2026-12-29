@@ -19050,3 +19050,19 @@ Decision:  A read over records already held, not new fields on the writers: it c
 
 Tests:     Run here: typecheck, test:lock-refusals (6, database half), test:agent-descriptions,
            test:intent-provider-outage (14, database half).
+
+---
+
+## 2026-12-29 — list_milestones names P1 loops with no milestone (LOOP-1798496735295-OH6X, part 1)
+
+Intent:    Jason (C0ASMPYQLG3 1798494549.265149): undated P1 work is at least flagged. list_milestones
+           answered `gaps: []` while five loops marked P1 had no milestone and no exemption.
+
+Change:    server/src/p1Coverage.ts; list_milestones adds gap kind `p1_loop_without_milestone` and a
+           `p1_coverage` block (marked, covered, exempt, uncovered, text-only mentions). isP1 also reads
+           Priority = P1, so a loop set P1 that way meets the WRY3 and RXRS gates.
+
+Scope:     Read only apart from the tighter isP1. The text rule in isP1 is unchanged: about 64 open loops
+           only mention P1 and are counted for triage, not listed. No board page change, no backfill.
+
+Tests:     test:p1-coverage (new, in CI), test:milestones, test:build-record-gates, typecheck.

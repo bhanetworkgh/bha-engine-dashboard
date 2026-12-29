@@ -143,6 +143,7 @@ jobs:
       - run: npm run test:nudge-sweep
       # 12 Dec 2026 (RXRS): the Milestone model's rules and store. Pure.
       - run: npm run test:milestones
+      - run: npm run test:p1-coverage
       # 22 Dec 2026 (RXRS): the date engine's rule. Pure here; its database half runs in the job below.
       - run: npm run test:milestone-dates
       - run: npm run test:nudge-retry
