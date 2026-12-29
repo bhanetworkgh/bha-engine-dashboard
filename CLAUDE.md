@@ -1640,6 +1640,14 @@ as live evidence is blocked unless it says "experimental, not P1 claim" (or nega
 `edit_sop`). Loop notes are not guarded. The mode is a constant: SENSOR_PLUS_VISION needs a decision line with Jason's
 name and has no behaviour. `npm run test:media-p1-claims`.
 
+**A P1 guard rolls itself out** (29 Dec 2026, Destiny; Jason's standard in C0ASMPYQLG3 1798568136.990049: "default
+engine behavior, not manual patching"). `server/src/p1Guards.ts`, every 5 minutes, no migration. Each guard is one
+entry in `GUARDS`. It confirms from GitHub and Render that the pull request is merged, CI green and live; drafts the
+DEPLOY EVIDENCE line and asks once on an approval card (Approve writes it, a deny is never asked again); opens one
+watch; and closes that watch only when a real run has hit the guard on every surface (`p1Guards.hit`; a test record or
+a dry run never counts). **A new P1 guard is an entry there plus a `hit` call on each surface**: a new `p1_` refusal
+code with no entry fails `npm run test:p1-guards`. State is in `engine_events` (`p1_guard_*`, in `IN_PROCESS_ONLY`).
+
 **The evidence store: the documents decisions rest on, held once and read by name** (2026-10-28,
 Destiny — D3; Hardik's Stripe Honest Gate handoff, D0BKMFVU806 1793075715.810679: evidence lives on the
 dashboard, not in a Drive folder). `server/src/evidence.ts`, migration 103, `engine_evidence`.

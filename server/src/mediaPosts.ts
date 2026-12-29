@@ -30,6 +30,7 @@ import * as events from './events';
 import * as n8n from './n8n';
 import * as slack from './slack';
 import * as p1 from './mediaP1Claims';
+import * as p1Guards from './p1Guards';
 import * as friction from './friction';
 import { countsForStage1 } from './stage1Run';
 import { formatOf, tagText, untaggedLinks, addressesInCaption, linkOptsFor, TAG_IN_TEXT, type Format } from './mediaLinks';
@@ -878,6 +879,7 @@ export async function decide(postId: string, input: DecideInput) {
     if (decision === 'approve') {
       // SOP aa3a0f96 (V8DL): a Pilot 1 line (how many of the four checks cleared, Stage 1 not passed) is read against the live board at the click.
       const c = p1.check([p!.text, ...(p!.thread ?? [])], await p1.readSnapshot());
+      if (!before!.test) await p1Guards.hit('p1_vision_claim', 'media_post', c.findings.some((f) => f.rule === 'p1_vision_sensor_only') ? 'blocked' : 'allowed', `${postId}:${platform}:approve`);
       if (!c.ok) {
         await frictionQuietly({ kind: 'p1_gate', agent: 'media_twin', what_failed: `Approve of ${postId} ${platform} refused: ${c.findings.map((f) => f.claim).join(' | ')}`, rule_applied: 'SOP aa3a0f96 claim check at approve (LOOP-1797781990673-V8DL)', suggested_correction: p1.blockMessage(c), subject_id: postId, source_ref: before!.slack_ts, loop_id: 'LOOP-1797781990673-V8DL' });
         refuse('claim_p1_board', `The ${platform} draft states a Pilot 1 fact the engine does not allow, so it cannot be approved. ${p1.blockMessage(c)}`);
@@ -982,6 +984,7 @@ async function runAutoPost(post: MediaPost, platform: Platform, mode: 'post' | '
   if (mode === 'post') {
     const draft = post.platforms[platform];
     const c = p1.check(draft ? [draft.text, ...(draft.thread ?? [])] : [], await p1.readSnapshot());
+    if (!post.test) await p1Guards.hit('p1_vision_claim', 'media_post', c.findings.some((f) => f.rule === 'p1_vision_sensor_only') ? 'blocked' : 'allowed', `${id}:${platform}:send`);
     if (!c.ok) {
       blocked = true;
       failure = `blocked before sending: ${p1.blockMessage(c)}`;
