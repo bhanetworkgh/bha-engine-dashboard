@@ -141,6 +141,7 @@ import * as codexGap from './codexGap';
 import * as changeAnnounce from './changeAnnounce';
 import * as blockerAlerts from './blockerAlerts';
 import * as drainNudge from './drainNudge';
+import * as cab02Guard from './cab02Guard';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
 import * as proofWatch from './proofWatch';
@@ -4648,6 +4649,7 @@ async function boot(): Promise<void> {
     changeAnnounce.startSweeping();
     blockerAlerts.startSweeping();
     drainNudge.startSweeping();
+    cab02Guard.startSweeping();
     eodReport.startSweeping();
   heldPayWatch.startSweeping();
     intentHeal.startSweeping();

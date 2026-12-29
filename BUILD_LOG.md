@@ -19166,3 +19166,22 @@ Decision:  Destiny's lane as engine steward. The four conditions must be named o
            not what it shows.
 
 Tests:     test:build-record-gates (29), typecheck.
+
+## 2026-12-29 — CAB-02 fuse doctrine guard
+
+Intent:    Jason asked for an automatic flag when CAB-02 reports on the rack before F2/F3 are fitted, with its offline
+           alerts planned (C0ASMPYQLG3 1798565794.286989, C0BN30RU3UK 1798567630.636719, DW-1798567678491-L9LT,
+           SOP ce26b795). Until now the rule was checked by hand.
+
+Files:     server/src/cab02Guard.ts (new), server/src/index.ts, server/src/timers.ts, server/test/cab02-guard.test.cjs,
+           package.json, .github/workflows/ci.yml. No migration.
+
+Decision:  It lives here, not in the vFarm workers: the loops, the fit state, Slack and vFarm's readings and hardware
+           events are all held here. A report is flagged on QA64, MX6S and 940Q and posted in the QA64 thread. Lifted
+           only by cab02_f2_f3_fitted (link or EV id) or cab02_dry_bench (Slack post link "until <time>") on MX6S.
+           Not covered: it sees what vFarm sends, so a feed that is down shows nothing (the twin's feed-silent incident
+           is what says so); vFarm's own device-silent alerts still fire. It checks a reference is there, not what
+           it shows.
+
+Tests:     test:cab02-guard (pure and database), typecheck.
+
