@@ -6904,6 +6904,17 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `UPDATE engine_intent_checks SET not_written = 'edvu_fields_missing (engine event 590176)' WHERE check_id = 'IC-1798455703284-FE42' AND not_written IS NULL`,
     ],
   },
+  {
+    id: 270,
+    name: 'a window can say its devices must stay off (29 Dec 2026, CAB-02 fuse doctrine)',
+    statements: [
+      'ALTER TABLE engine_monitoring_windows ADD COLUMN IF NOT EXISTS must_stay_off boolean NOT NULL DEFAULT false',
+      'ALTER TABLE engine_monitoring_windows ADD COLUMN IF NOT EXISTS flagged_at timestamptz',
+      'ALTER TABLE engine_monitoring_windows ADD COLUMN IF NOT EXISTS power_seen_at timestamptz',
+      // CAB-02 until F2 and F3 are logged fitted: the window set on 29 Dec, held past the 17 Jan fit day so a late fuse does not lift the guard by itself.
+      `UPDATE engine_monitoring_windows SET must_stay_off = true, ends_at = '2027-01-27T18:30:00Z' WHERE window_id = 'MW-1798567943035-Q7GW' AND ended_at IS NULL`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

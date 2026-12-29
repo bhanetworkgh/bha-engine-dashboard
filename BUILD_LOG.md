@@ -19166,3 +19166,19 @@ Decision:  Destiny's lane as engine steward. The four conditions must be named o
            not what it shows.
 
 Tests:     test:build-record-gates (29), typecheck.
+
+## 2026-12-29 — A window can say its devices must stay off (CAB-02 fuse doctrine)
+
+Intent:    Jason, C0BN30RU3UK 1798567630.636719: while F2 and F3 are not fitted, CAB-02 on the rack is unpowered; any
+           reporting device is a safety violation on QA64, and offline alerts are planned.
+
+Files:     server/src/powerHold.ts (new), migrations.ts (270), monitoringWindows.ts, monitoringTwin.ts,
+           mcp/un9dTools.ts, server/test/monitoring-windows.test.cjs.
+
+Decision:  Built here rather than in bhavfarm: the dashboard already holds the readings, the loop and the thread.
+           Offline alerts use the existing planned window (MW-1798567943035-Q7GW). Rack or dry bench is not known to
+           vFarm, so the flag asks. The window ends when the fuses are logged fitted.
+
+Tests:     test:monitoring-windows, typecheck.
+Status:    SUPERSEDED, do not merge. Stopped before review: the guard is being built as cab02Guard.ts elsewhere. Committed only so
+           the work is not lost. Not run against a database, not deployed.

@@ -59,6 +59,7 @@ import * as rangeDoubt from './rangeDoubt';
 import * as mirror from './mirror';
 import * as monitoringCst from './monitoringCst';
 import * as monitoringNotify from './monitoringNotify';
+import * as powerHold from './powerHold';
 import * as timers from './timers';
 import { evidenceBlock } from './evidenceRules';
 import * as windows from './monitoringWindows';
@@ -1173,6 +1174,9 @@ export function startWatching() {
       .then(() => rangeDoubt.sweep())
       .then(() => monitoringNotify.pass())
       .catch((e) => console.error(`[monitoring-twin] minute check failed: ${(e as Error).message}`))
+      // Its own catch: a failure above must not hide a board that is powered when it must not be.
+      .then(() => powerHold.sweep())
+      .catch((e) => console.error(`[power-hold] sweep failed: ${(e as Error).message}`))
       .finally(() => {
         running = false;
       });

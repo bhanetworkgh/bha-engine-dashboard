@@ -28,6 +28,8 @@ export type MonitoringWindow = {
   reason: string;
   set_by: string;
   ended_at?: string | null;
+  /** Covered devices reporting inside the window are flagged (powerHold.ts). */
+  must_stay_off?: boolean;
 };
 
 /** The kinds a window covers. */
@@ -62,7 +64,7 @@ export function windowFor(
 }
 
 const ISO = (c: string) => `to_char(${c} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
-const COLS = `window_id, farm_id, devices, covers_feed, ${ISO('starts_at')} AS starts_at, ${ISO('ends_at')} AS ends_at, loop_id, reason, set_by, ${ISO('ended_at')} AS ended_at`;
+const COLS = `window_id, farm_id, devices, covers_feed, ${ISO('starts_at')} AS starts_at, ${ISO('ends_at')} AS ends_at, loop_id, reason, set_by, ${ISO('ended_at')} AS ended_at, must_stay_off`;
 
 /** Windows that are running now or start later. */
 export async function current(db: Queryable = { query }): Promise<MonitoringWindow[]> {

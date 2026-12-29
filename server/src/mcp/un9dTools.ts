@@ -242,7 +242,7 @@ export const recordFirstFlowerTool: ToolDefinition = {
 export const setMonitoringWindowTool: ToolDefinition = {
   name: 'set_monitoring_window',
   description:
-    "Set, move or end a planned maintenance window on one vFarm farm. Inside a window the devices it names (an entry ending in * is a prefix, so relay* is every relay) can go offline without it being an outage: their offline incidents are still opened and kept, but never posted to the monitoring channel, go to the ledger tagged planned_maintenance (Logstream and the self-healing scorecard count them apart), and are left out of the farm's uptime. covers_feed: true also covers the farm's feed going silent (use it when the gateway is in the window). Out-of-range readings are never covered. action set makes a new window (or, with window_id, moves an existing window's end); action end ends one now. A window should rest on a loop (loop_id). Setting one marks the covered incidents that already opened inside it. Destiny or Jason only, refused on any agent token, a reason of 3 to 1,000 characters. dry_run shows the window and the incidents it would mark, and writes nothing.",
+    "Set, move or end a planned maintenance window on one vFarm farm. Inside a window the devices it names (an entry ending in * is a prefix, so relay* is every relay) can go offline without it being an outage: their offline incidents are still opened and kept, but never posted to the monitoring channel, go to the ledger tagged planned_maintenance (Logstream and the self-healing scorecard count them apart), and are left out of the farm's uptime. covers_feed: true also covers the farm's feed going silent (use it when the gateway is in the window). Out-of-range readings are never covered. must_stay_off: true on a new window also flags any reading from a covered device inside it as a safety violation, in the loop's thread and on its decision_log; end the window when the devices may be powered again. action set makes a new window (or, with window_id, moves an existing window's end); action end ends one now. A window should rest on a loop (loop_id). Setting one marks the covered incidents that already opened inside it. Destiny or Jason only, refused on any agent token, a reason of 3 to 1,000 characters. dry_run shows the window and the incidents it would mark, and writes nothing.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -251,6 +251,7 @@ export const setMonitoringWindowTool: ToolDefinition = {
       farm_id: { type: 'string', description: 'The farm id as vFarm sends it (the real rack is 21dde23e-f7f6-46bc-9b54-e97fabaaafd7).' },
       devices: { type: 'array', items: { type: 'string' }, description: 'Device ids; an entry ending in * is a prefix.' },
       covers_feed: { type: 'boolean', description: 'Also cover the farm feed going silent.' },
+      must_stay_off: { type: 'boolean', description: 'New window only: the named devices must be unpowered; a reading from one is flagged as a safety violation. Needs loop_id.' },
       starts_at: { type: 'string', description: 'ISO 8601. Default now.' },
       ends_at: { type: 'string', description: 'ISO 8601, after starts_at, at most 30 days ahead.' },
       loop_id: { type: 'string', description: 'The LOOP- the window rests on.' },
@@ -316,14 +317,16 @@ export const setMonitoringWindowTool: ToolDefinition = {
     const starts = s(args.starts_at) ? Date.parse(s(args.starts_at)) : Date.now();
     if (Number.isNaN(starts) || ends <= starts) return refuse('bad_request', 'starts_at must be an ISO 8601 time before ends_at.');
     const loopId = s(args.loop_id) || null;
-    const w: mw.MonitoringWindow = { window_id: mw.newWindowId(), farm_id: farmId, devices, covers_feed: coversFeed, starts_at: new Date(starts).toISOString(), ends_at: new Date(ends).toISOString(), loop_id: loopId, reason, set_by: requester, ended_at: null };
+    const mustStayOff = args.must_stay_off === true;
+    if (mustStayOff && (!loopId || !devices.length)) return refuse('bad_request', 'must_stay_off needs loop_id and at least one device.');
+    const w: mw.MonitoringWindow = { must_stay_off: mustStayOff, window_id: mw.newWindowId(), farm_id: farmId, devices, covers_feed: coversFeed, starts_at: new Date(starts).toISOString(), ends_at: new Date(ends).toISOString(), loop_id: loopId, reason, set_by: requester, ended_at: null };
     if (dry) {
       await auditClose(audit, { outcome: 'dry_run', detail: `would set a window on ${farmId} ${w.starts_at} to ${w.ends_at}`, natural_id: w.window_id, after: w });
       return { ok: true, dry_run: true, would_set: w, audit_id: audit };
     }
     await query(
-      `INSERT INTO engine_monitoring_windows (window_id, farm_id, devices, covers_feed, starts_at, ends_at, loop_id, reason, set_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [w.window_id, w.farm_id, w.devices, w.covers_feed, w.starts_at, w.ends_at, w.loop_id, w.reason, w.set_by],
+      `INSERT INTO engine_monitoring_windows (window_id, farm_id, devices, covers_feed, starts_at, ends_at, loop_id, reason, set_by, must_stay_off) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [w.window_id, w.farm_id, w.devices, w.covers_feed, w.starts_at, w.ends_at, w.loop_id, w.reason, w.set_by, mustStayOff],
     );
     const marked = await mw.backfill(w);
     await auditClose(audit, { outcome: 'applied', detail: `${w.window_id} on ${farmId} ${w.starts_at} to ${w.ends_at}; ${marked.length} incident(s) marked. ${reason}`, natural_id: w.window_id, after: { ...w, marked } });
