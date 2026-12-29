@@ -20,6 +20,7 @@ import * as bharag from '../bharag';
 import * as mirror from '../mirror';
 import * as sops from '../sops';
 import * as evidenceMode from '../p1EvidenceMode';
+import * as p1Guards from '../p1Guards';
 import { ADMIN_IDS } from '../writeGuards';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
@@ -121,7 +122,9 @@ export const logSopTool: ToolDefinition = {
     if (badTag) return refuse('bad_tag', `A tag is upper case letters, digits and underscores, 2 to 40 characters: "${badTag}" is not.`);
     if (!content.trim()) return refuse('empty', 'content is empty.');
     // P1-EVID-1: a P1-tagged SOP or spec may not present plant vision as live evidence.
-    const vision = tags.some((t) => /^(?:P1|VFARM_P1)(?:_|$)/.test(t)) ? evidenceMode.visionAsLive([title, content]) : [];
+    const p1Tagged = tags.some((t) => /^(?:P1|VFARM_P1)(?:_|$)/.test(t));
+    const vision = p1Tagged ? evidenceMode.visionAsLive([title, content]) : [];
+    if (p1Tagged && !dry) await p1Guards.hit('p1_vision_claim', 'sop_spec', vision.length ? 'blocked' : 'allowed', `log_sop:audit ${audit}`);
     if (vision.length) return refuse('p1_vision_sensor_only', `${evidenceMode.WHY} Lines: ${vision.slice(0, 3).join(' | ')}`, { lines: vision });
     if (!slackSourceLink(linkRaw)) return refuse('bad_source', SOURCE_LINK_RULE, { sent: linkRaw.slice(0, 200) });
     if (contractKey && !CONTRACT_KEY.test(contractKey)) return refuse('bad_contract_key', 'contract_key is 2 to 128 lower case letters, digits, "/", "_" or "-", starting with a letter or digit.');
@@ -334,6 +337,7 @@ export const editSopTool: ToolDefinition = {
     if (tagsAfter.some((t) => /^(?:P1|VFARM_P1)(?:_|$)/.test(t))) {
       const had = new Set(evidenceMode.visionAsLive([d.sop.title, oldText]));
       const added = evidenceMode.visionAsLive([newTitle ?? d.sop.title, text]).filter((l) => !had.has(l));
+      if (args.dry_run !== true) await p1Guards.hit('p1_vision_claim', 'sop_spec', added.length ? 'blocked' : 'allowed', `edit_sop:audit ${audit}`);
       if (added.length) return refuse('p1_vision_sensor_only', `${evidenceMode.WHY} Lines: ${added.slice(0, 3).join(' | ')}`);
     }
     const changes: { title?: string; content?: string; metadata?: Record<string, unknown> } = {};
