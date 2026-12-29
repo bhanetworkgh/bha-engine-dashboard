@@ -19123,3 +19123,19 @@ Decision:  A size, rating or model that only names a part is not something to be
            pull request on hardware loops (Jason's criteria of 12 Dec).
 
 Tests:     test:media-check (the prompt carries the rule; how the two models answer it is not tested here).
+
+## 2026-12-29 — A loop list sent as text is read, not judged as "0 loops"
+
+Intent:    INC-BAYS.AGENT-391: Genie's two update_records calls for Jason's CAB-02 safety rule named QA64, MX6S
+           and 940Q, but sent natural_ids as JSON text. The intent check read only a real list, was shown "the
+           same change on 0 loops" and refused both; update_records itself would have refused the text as well.
+
+Files:     server/src/loopList.ts (new), server/src/intentCheck.ts, server/src/mcp/multiLoopTools.ts,
+           server/src/writeReplay.ts, server/test/multi-loop-write.test.cjs, server/test/mcp-write.test.cjs. No migration.
+
+Decision:  One reader for the list, used by the check, the writer and the write replay. A list the check cannot
+           read is left to the writer to refuse, so it no longer spends the ask's one correction. The rule was
+           logged by hand on 29 Dec and is not written again.
+
+Tests:     test:multi-loop-write, test:mcp-write (local Postgres), test:intent-check, test:intent-miss,
+           test:intent-provider-outage (database half), typecheck, build.

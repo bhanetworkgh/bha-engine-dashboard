@@ -13,6 +13,7 @@
  * INTENT_OUTAGE_PASS=1 is the one rollback switch: it restores the old pass-through. It stays until two clean
  * scheduled days have been seen, then comes out.
  */
+import { loopList } from './loopList';
 import { createHash, randomUUID } from 'node:crypto';
 import { query } from './db';
 import * as bharag from './bharag';
@@ -59,7 +60,7 @@ export function pinAsk(args: Args, askKey: string): Args {
 export function targetsAtRisk(tool: string, args: Args): string[] {
   const overwrites = tool === 'archive_record' || tool === 'move_loop' || args.fields !== undefined || args.replace !== undefined;
   if (!overwrites) return [];
-  const ids = [args.natural_id, args.loop_id, ...(Array.isArray(args.natural_ids) ? args.natural_ids : [])];
+  const ids = [args.natural_id, args.loop_id, ...loopList(args.natural_ids)];
   return [...new Set(ids.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()))];
 }
 

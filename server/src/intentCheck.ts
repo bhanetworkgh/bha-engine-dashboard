@@ -26,6 +26,7 @@
  * row in `engine_intent_checks` (migration 135).
  */
 import * as p1Rank from './p1NudgeRank';
+import { loopList } from './loopList';
 import { createHash, randomUUID } from 'node:crypto';
 import { query } from './db';
 import * as slack from './slack';
@@ -266,7 +267,10 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       return `${verb} ${loopLine(l, str(args.natural_id) || str(args.id))}. ${updateView(args, set)}`;
     }
     case 'update_records': {
-      const list = Array.isArray(args.natural_ids) ? (args.natural_ids as unknown[]).map(String) : [];
+      const list = loopList(args.natural_ids);
+      // Text that is not a list of loops is not a change to judge: the writer reads it the same way and refuses it
+      // by name, and the ask keeps its one correction.
+      if (list.some((id) => !id.startsWith('LOOP-'))) return null;
       const lines = await Promise.all(list.slice(0, 25).map(async (id) => loopLine(await loopRow({ natural_id: id }), id)));
       const f = objectArg(args.fields) ?? {};
       const set = Object.keys(f).length ? `Fields set on each: ${clip(JSON.stringify(f), 2400)}.` : '';
