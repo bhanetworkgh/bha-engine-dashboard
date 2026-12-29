@@ -19167,6 +19167,15 @@ Decision:  Destiny's lane as engine steward. The four conditions must be named o
 
 Tests:     test:build-record-gates (29), typecheck.
 
+## 2026-12-29 18:30 — US mains guard on DGQ6
+Intent:    Jason asked for a governance check: a US farm's mains parts are bought and received in the US, with a
+           parts representation, the rule and CI tests (C0ASMPYQLG3 1798567319.505449).
+Files:     server/src/usMainsGuard.ts (new), server/src/buildRecordGates.ts, server/src/infraGate.ts,
+           server/test/us-mains-guard.test.cjs (new), package.json, .github/workflows/ci.yml, CLAUDE.md. No migration.
+Decision:  Destiny's lane as engine steward. Parts live on the loop in `us_mains_parts`. DGQ6 also cannot be Closed
+           without all five parts, or the rule could be skipped by never writing them. A spec change counts only when
+           already on record from both Jason and Destiny. CI also runs test:build-record-gates, which it did not.
+
 ## 2026-12-29 19:00 — A P1 guard now rolls itself out
 Intent:     Jason's ask on PR 209 (C0ASMPYQLG3 1798568136.990049): after a P1 guard is merged and deployed, the
             engine drafts the deploy evidence, asks once, writes it, opens the "exercised once per surface" watch and

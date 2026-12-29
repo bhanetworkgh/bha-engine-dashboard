@@ -155,6 +155,7 @@
     "test:closure-bar": "npm run build:server --silent && node server/test/closure-bar.test.cjs",
     "test:hardware-pay-sop": "npm run build:server --silent && node server/test/hardware-pay-sop.test.cjs",
     "test:dropped-by-ruling": "npm run build:server --silent && node server/test/dropped-by-ruling.test.cjs",
+    "test:us-mains-guard": "npm run build:server --silent && node server/test/us-mains-guard.test.cjs",
     "test:cooler-sweep": "npm run build:server --silent && node server/test/cooler-sweep.test.cjs",
     "test:build-record-gates": "npm run build:server --silent && node server/test/build-record-gates.test.cjs",
     "test:decision-watch-proof": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-proof.test.cjs",
