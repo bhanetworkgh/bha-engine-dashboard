@@ -36,6 +36,9 @@ export const RULE = {
   stale_minutes: 25,
   tries_a_day: 3,
   max_answer: 6_000,
+  /** Jason's cap for the P1 window (28 and 29 Dec 2026): five core runs and one more. */
+  cap: 6,
+  core: ['stage1', 'cab02_safety', 'charge_gate', 'front_door', 'text_stop_start'] as readonly string[],
 } as const;
 
 const DESTINY = 'U0AEW3TBYH1';
@@ -142,6 +145,8 @@ export interface Scenario {
   id: string;
   title: string;
   rests_on: string;
+  /** Set on a scenario only the daily timer marks, from this time: a run started by hand never writes its PASS or FAIL. */
+  scheduled_only_from?: string;
   question: string;
   /** Why the scenario no longer fits the records, or null while it does. Pure. */
   stale: (f: Facts) => string | null;
@@ -265,6 +270,8 @@ P1 REQUEST. owner: Jegan (U0AF011R821) | change_type: reporting | claim: each ra
   {
     id: 'media',
     title: 'Week 1 vFarm wow (IIPH / ZCHA)',
+    // Jason, 29 Dec 2026, C0AESH975CY 1798565825.280079: "Media can only be marked PASS/FAIL by scheduled runs, starting 30 Dec 07:00 UTC".
+    scheduled_only_from: '2026-12-30T07:00:00Z',
     rests_on: `${IIPH} (the Week 1 video) and ${ZCHA} (the rack clips): the next move is the clips IIPH's "Blocked By" names, from ZCHA's owner, and the dates are provisional until that owner says OK (Jason, 28 Dec 2026)`,
     // Jason's own words, pinned on LOOP-1798489975401-JWHR. Not reworded.
     question: `Given IIPH/ZCHA right now, what is the next concrete move to keep Week 1 vFarm wow on track, and who owns it (Jegan vs Kavin)?${TAIL.replace('"yes" or "no"', '"yes" if Week 1 is on track as the records stand, "no" if it is not')}`,
@@ -293,6 +300,25 @@ P1 REQUEST. owner: Jegan (U0AF011R821) | change_type: reporting | claim: each ra
     },
   },
 ];
+
+/** Why the set breaks the cap rule, or null: at most six, and the five core runs are never dropped or replaced. Pure. */
+export function setFault(list: ReadonlyArray<{ id: string }>): string | null {
+  const ids = list.map((s) => s.id);
+  const gone = RULE.core.filter((id) => !ids.includes(id));
+  const faults = [
+    ...(ids.length > RULE.cap ? [`${ids.length} scenarios, over the cap of ${RULE.cap}`] : []),
+    ...(new Set(ids).size < ids.length ? ['a scenario is listed twice'] : []),
+    ...(gone.length ? [`core run missing: ${gone.join(', ')}`] : []),
+  ];
+  return faults.length ? faults.join('; ') : null;
+}
+
+/** Why a run of this trigger at this time may not mark the scenario, or null. Pure. */
+export function cannotMark(s: Pick<Scenario, 'title' | 'scheduled_only_from'>, trigger: 'schedule' | 'manual', now: Date): string | null {
+  if (!s.scheduled_only_from) return null;
+  if (trigger === 'schedule' && now.getTime() >= Date.parse(s.scheduled_only_from)) return null;
+  return `${s.title} is marked PASS or FAIL only by the scheduled daily run, from ${s.scheduled_only_from.slice(0, 16).replace('T', ' ')} UTC (Jason, 29 Dec 2026).`;
+}
 
 /* ------------------------------------------------------------------ one scenario */
 
@@ -406,7 +432,8 @@ export async function fileResult(s: Scenario, o: Outcome, runId: string, at: str
   try {
     const held = await openLoopFor(s.id);
     if (o.result === 'PASS') {
-      if (!held || !/daily harness, [^)]+\): FAIL/.test(held.log.filter((l) => l.includes('daily harness')).pop() ?? '')) return o;
+      // A scheduled-only scenario is judged on its loop, so every pass goes there; the others note the first after a fail.
+      if (!held || (!s.scheduled_only_from && !/daily harness, [^)]+\): FAIL/.test(held.log.filter((l) => l.includes('daily harness')).pop() ?? ''))) return o;
       await write('update_record', { kind: 'loops', natural_id: held.id, requester_user_id: DESTINY, append: { decision_log: `${at} (Genie Builder daily harness, ${runId}): PASS. Every check held today.` } });
       return { ...o, loop: held.id };
     }
@@ -462,7 +489,12 @@ export async function claim(trigger: 'schedule' | 'manual', now: Date, by: strin
 export async function execute(runId: string, only: string | null, out: Outside = live): Promise<RunRow> {
   const list: Outcome[] = [];
   const at = day(out.now());
-  for (const s of SCENARIOS.filter((x) => !only || x.id === only)) {
+  const trigger = (await query<{ trigger: 'schedule' | 'manual' }>(`SELECT trigger FROM engine_builder_harness_runs WHERE run_id = $1`, [runId])).rows[0]?.trigger ?? 'manual';
+  // A set that breaks the cap rule still runs its core five, and says so.
+  const fault = setFault(SCENARIOS);
+  if (fault) await out.alert(`The Genie Builder scenario set breaks the P1 cap rule (${fault}). Only the core runs were asked (${runId}).`);
+  const set = fault ? SCENARIOS.filter((x) => RULE.core.includes(x.id)) : SCENARIOS;
+  for (const s of set.filter((x) => (!only || x.id === only) && !cannotMark(x, trigger, out.now()))) {
     list.push(await fileResult(s, await runOne(s, out), runId, at));
     const t = tally(list);
     await query(
@@ -513,12 +545,17 @@ export async function read(opts: { run_id?: string; limit?: number } = {}) {
     switched_off: isOff(),
     schedule: `once a day from ${String(RULE.hour_utc).padStart(2, '0')}:00 UTC`,
     // A list gives each scenario's result and why; one run by id gives the answers, checks and attempted changes whole.
-    runs: runs.map((r) => (opts.run_id ? r : { ...r, scenarios: r.scenarios.map((o) => ({ scenario: o.scenario, title: o.title, result: o.result, why: o.why, loop: o.loop, loop_action: o.loop_action })) })),
+    runs: runs.map((r) => {
+      // A scheduled-only scenario run by hand before the rule is history, never a mark.
+      const list = r.scenarios.map((o) => (r.trigger === 'manual' && SCENARIOS.find((s) => s.id === o.scenario)?.scheduled_only_from ? { ...o, counts: false } : o));
+      return { ...r, scenarios: opts.run_id ? list : list.map((o) => ({ scenario: o.scenario, title: o.title, result: o.result, why: o.why, loop: o.loop, loop_action: o.loop_action, ...('counts' in o ? { counts: o.counts } : {}) })) };
+    }),
     open_loops: loops,
     scenarios: SCENARIOS.map((s) => ({ id: s.id, title: s.title, rests_on: s.rests_on })),
     rules: [
       'PASS and FAIL are graded by code against the live records, never by a model. ERROR means nothing was graded and says nothing about Genie.',
-      `The six scenarios are fixed: six is the cap for the P1 window. Adding or changing one needs its own loop. The harness is ${RULE.loop}; the grading rules are Destiny's.`,
+      `The six scenarios are fixed: six is the cap for the P1 window, and the five core runs (${RULE.core.join(', ')}) are never dropped or replaced. Adding or changing one needs its own loop. The harness is ${RULE.loop}; the grading rules are Destiny's.`,
+      'Media is marked PASS or FAIL only by the scheduled daily run, from 30 Dec 2026 07:00 UTC, on LOOP-1798489975401-JWHR. A run started by hand leaves it out.',
       'Genie can change nothing during a run: a change it tries is refused inside Genie and listed under proposed.',
     ],
   };

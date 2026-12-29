@@ -26,6 +26,7 @@ import * as closeDownstream from './closeDownstream';
 import * as decisionClose from './decisionClose';
 import * as engineEvents from './engineEvents';
 import * as loopCloseGuard from './loopCloseGuard';
+import * as proofHeld from './proofHeld';
 import { infraGate } from './infraGate';
 import { query } from './pg';
 import { paidConfirmGap } from './writeGuards';
@@ -353,9 +354,12 @@ async function closeOnDecisions(rowId: string, fields: Record<string, unknown>, 
  * default) it lands and leaves one event; in refuse mode it is a 422 and nothing is written.
  */
 async function closeGate(ctx: WriteCtx, before: Record<string, unknown> | null, fields: Record<string, unknown>, id: string): Promise<string | undefined> {
+  // PUD6: an id of the right shape that names nothing is refused on every door that writes through here.
+  const unheld = await proofHeld.heldGap(before ?? {}, fields);
+  if (unheld) throw new mirror.MirrorError(`proof_required: ${unheld}`, 422);
   const d = loopCloseGuard.decide(ctx.endpoint, before, fields);
   if (d.action === 'none' || !d.gap) return undefined;
-  if (d.action === 'refuse') throw new mirror.MirrorError(`close_rationale_missing: ${d.gap}`, 422);
+  if (d.action === 'refuse') throw new mirror.MirrorError(`${d.gap.includes('"proof_id"') ? 'proof_required' : 'close_rationale_missing'}: ${d.gap}`, 422);
   await engineEvents.record({
     event_type: 'loop_close_without_rationale',
     subject_id: id,

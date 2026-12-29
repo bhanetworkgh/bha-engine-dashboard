@@ -26,6 +26,7 @@ import * as intake2 from './intake2';
 import * as mediaPosts from './mediaPosts';
 import * as p1Claims from './mediaP1Claims';
 import * as p1EmailGate from './p1EmailGate';
+import * as p1Guards from './p1Guards';
 import * as consentRequest from './pilotConsentRequest';
 import * as mirror from './mirror';
 import * as slack from './slack';
@@ -441,6 +442,7 @@ export async function sendApproved(buyer: string): Promise<{ ok: boolean; reason
   if (!d || d.state !== 'approved' || !d.approved_by) return { ok: false, reason: 'not_approved', message: 'There is no approved draft to send.' };
   const gaps = await missing(s);
   const check = await claimCheck(d.anchor, d.link, s.test);
+  if (!s.test) await p1Guards.hit('p1_vision_claim', 'pilot_email', check.findings.some((f) => f.rule === 'p1_vision_sensor_only') ? 'blocked' : 'allowed', d.touch_id);
   const mail = compose({ name: s.full_name ?? '', anchor: d.anchor, link: d.link, stop_link: linkFor(tokenFor(buyer)), address: address() ?? 'postal address not set (test)', test: s.test });
   if (sha(mail.text) !== d.sha) gaps.push('the email no longer matches the text that was approved');
   const why = [...gaps, ...check.findings.map((f) => f.why)].join('; ');

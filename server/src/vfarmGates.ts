@@ -41,6 +41,7 @@
  *
  * Nothing here fills in a gate, a threshold or a price. Those are Jason's.
  */
+import * as stage1Owner from './stage1Owner';
 import { query, withTransaction, type Queryable } from './pg';
 import * as engineEvents from './engineEvents';
 import * as events from './events';
@@ -535,6 +536,13 @@ async function plan(db: Queryable, input: WriteInput, now: string): Promise<Plan
     if (bySensor.length) {
       throw new GateRefused('person_decides', `This record is tied to one rack (${cabinet}), so a check is decided by a person: ${bySensor.join(', ')} cannot be a sensor's verdict. Record it as source "manual", or set it back to pending with source "manual".`);
     }
+  }
+
+  // Stage 1's start owner (stage1Owner.ts): the record on PKU3 names nobody else without a spec-change entry.
+  if (kind === 'stage1' && !fixture) {
+    const run = await db.query<{ fields: Record<string, unknown> }>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC, id DESC LIMIT 1`, [stage1Owner.RUN_LOOP]);
+    const why = stage1Owner.gateRefusal(before?.fields ?? null, fields, run.rows[0]?.fields ?? null);
+    if (why) throw new GateRefused('stage1_start_owner', why);
   }
 
   const statusChange = !before || before.status !== status ? { from: before ? before.status : null, to: status } : null;

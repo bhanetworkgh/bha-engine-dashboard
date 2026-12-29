@@ -31,6 +31,21 @@ const LINKEDIN = "That's the direction, not where we are today. We're still in S
     assert.equal(r.applies, false);
     assert.equal(r.ok, true);
   });
+  await ok('P1-EVID-1: plant vision presented as live evidence is blocked, whatever the board says', () => {
+    for (const line of ['Our plant cameras monitor the Pilot 1 rack around the clock.', 'The vFarm camera spots leaf disease early.', 'Vision checks confirm the plants on our rack are healthy.']) {
+      const r = p1.check([line], board([4]));
+      assert.equal(r.ok, false, line);
+      assert.equal(r.findings[0].rule, 'p1_vision_sensor_only');
+      assert.match(p1.blockMessage(r), /experimental, not P1 claim/);
+      assert.doesNotMatch(p1.blockMessage(r), /match the board/);
+    }
+    assert.deepEqual(p1.check(['Our camera watches the rack.'], null).findings.map((f) => f.rule), ['p1_vision_sensor_only']);
+  });
+  await ok('P1-EVID-1: a labelled, negated, planned or non-vision line passes', () => {
+    for (const line of ['Our camera watches the rack (experimental, not P1 claim).', 'No plant camera is reporting yet, so the rack runs on sensors only.', 'We are building a camera check for the plants.', 'Sensors monitor the rack water and air.', 'Watch Jegan explain the rack on camera.', 'The office camera shows the front door.']) {
+      assert.equal(p1.check([line], null).ok, true, line);
+    }
+  });
   await ok('board still zero of four: the drafts pass', () => {
     const r = p1.check([LINKEDIN], board([0, 0, 0]));
     assert.equal(r.applies, true);

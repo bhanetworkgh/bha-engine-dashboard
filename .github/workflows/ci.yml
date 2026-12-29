@@ -77,6 +77,8 @@ jobs:
       # 20 Dec 2026 (7YOS): Self-Improvement Twin v1, T1 to T5, no network and no live n8n.
       - run: npm run test:self-improvement-v1
       - run: npm run test:p1-nudge-rank
+      # 29 Dec 2026: every P1 guard has its rollout entry and every surface counts its real runs. Pure here.
+      - run: npm run test:p1-guards
       - run: npm run test:codex-self-heal
       - run: npm run test:codex-run-fields
       - run: npm run test:codex-alerting
@@ -139,6 +141,7 @@ jobs:
       - run: npm run test:loop-close-guard
       # 12 Dec 2026 (APA3): a loop closes itself once every decision it lists is on record by Jason or Destiny. Pure.
       - run: npm run test:decision-close
+      - run: npm run test:proof-id-required
       - run: npm run test:close-downstream
       - run: npm run test:nudge-sweep
       # 12 Dec 2026 (RXRS): the Milestone model's rules and store. Pure.
@@ -188,6 +191,7 @@ jobs:
       - run: npm run test:proof-watch
       # EDVU and WRY3 on create_record / update_record (5 Dec 2026, Destiny, 7UTG).
       - run: npm run test:build-record-gates
+      - run: npm run test:cooler-sweep
       - run: npm run test:sop-rules
       - run: npm run test:dropped-by-ruling
       - run: npm run test:incident-verify
@@ -289,6 +293,12 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1p2-doctrine-db failed."; exit 1; }
           if grep -q 'part 2 skipped' p1p2-doctrine-db.log; then echo "::error::test:p1p2-doctrine-db skipped its database half."; exit 1; fi
           grep -q 'is withdrawn by the engine' p1p2-doctrine-db.log || { echo "::error::test:p1p2-doctrine-db did not reach its last checks."; exit 1; }
+      # 29 Dec 2026: the P1 guard rollout asks once, writes on Approve and closes its watch only on real hits.
+      - name: test:p1-guards (database half must run)
+        run: |
+          npm run test:p1-guards 2>&1 | tee p1-guards.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1-guards failed."; exit 1; }
+          grep -q 'checks passed (with database)' p1-guards.log || { echo "::error::test:p1-guards skipped its database half."; exit 1; }
       # One card decided on Destiny's word in chat (25 Dec 2026, decide_card).
       - name: test:decide-card-db (database must run)
         run: |
@@ -471,6 +481,12 @@ jobs:
           npm run test:builder-harness 2>&1 | tee builder-harness.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:builder-harness failed."; exit 1; }
           grep -q 'builder-harness: all' builder-harness.log || { echo "::error::test:builder-harness skipped its database half."; exit 1; }
+      # Stage 1's start owner is held by the engine (29 Dec 2026, JWHR and MFDB): both loop write doors refuse a change.
+      - name: test:stage1-owner (database half must run)
+        run: |
+          npm run test:stage1-owner 2>&1 | tee stage1-owner.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:stage1-owner failed."; exit 1; }
+          grep -q 'stage1-owner: all' stage1-owner.log || { echo "::error::test:stage1-owner skipped its database half."; exit 1; }
       # GB-1 to GB-4 and the P1 Governance Read Contract (26 Dec 2026, M8XZ): graded by code, one carrier loop, one run a day.
       - name: test:gb-checks (database half must run)
         run: |

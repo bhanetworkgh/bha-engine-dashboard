@@ -32,6 +32,8 @@
  *     write; Airtable is a second system being told, and a write there that
  *     fails is recorded on the loop, never rolled back.
  */
+import { isProofId, proofIdGap } from './proofRule';
+import { heldGap } from './proofHeld';
 import { getMeta, nowIso, setMetaIfAbsent, today } from './db';
 import * as airtable from './airtable';
 import * as codex_ from './codex';
@@ -1240,6 +1242,15 @@ export async function editLoop(id: string, patch: loops_.LoopPatch, actor = 'das
   // assumptions, the same rule the MCP write path holds. Held here so the panel and the row action meet it alike.
   const closeFields = loops_.closeRationaleFields(mr.fields ?? {}, fields, close);
   if (closeFields && 'refusal' in closeFields) throw new StoreError(closeFields.refusal, 422);
+  // PUD6 (29 Dec 2026): the panel has no proof_id box, so an id typed into the close evidence is taken as it.
+  if (closeFields) {
+    const before = (mr.fields ?? {}) as Record<string, unknown>;
+    const typed = String(closeFields.fields['Close Evidence'] ?? '').split(/[\s,;]+/).find((r) => isProofId(r));
+    if (typed && !isProofId(before.proof_id)) closeFields.fields.proof_id = typed;
+    const after = { ...fields, ...closeFields.fields };
+    const idGap = proofIdGap(before, after) ?? await heldGap(before, after);
+    if (idGap) throw new StoreError(idGap, 422);
+  }
   const fromBuilder = mr.builder_id;
   const fromTable = tableOf('loops', mr);
   const moveTo = patch.builder && patch.builder !== fromBuilder ? patch.builder : null;

@@ -166,6 +166,8 @@ export function draft(fields: Obj, v: Verdict, at: string): Draft {
   ].join('; ');
   const extra: Obj = { Status: 'Closed' };
   if (str(fields['Closure Bar']).trim() && !str(fields['Closure Bar Outcome']).trim()) extra['Closure Bar Outcome'] = 'met';
+  // proof_id (29 Dec 2026): the evidence record the close rests on, when the loop names none itself.
+  if (!str(fields.proof_id).trim() && v.evs.length) extra.proof_id = v.evs[0]!.id;
   return {
     why: `Asked: ${clip(str(fields.What), 240)} Accepted by ${v.sign_off?.by ?? 'nobody'}: ${clip(v.sign_off?.text ?? '', 300)}`,
     evidence,

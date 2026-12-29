@@ -19124,6 +19124,102 @@ Decision:  A size, rating or model that only names a part is not something to be
 
 Tests:     test:media-check (the prompt carries the rule; how the two models answer it is not tested here).
 
+## 2026-12-29 — A proof type closes a loop only with a proof_id
+
+Intent:    Jason, C0AFEAEHWR2 1798557864.138769: PUD6 was closed live_natural on a Slack statement with no proof id.
+
+Files:     server/src/proofRule.ts (proofIdGap), writeGuards.ts, loopCloseGuard.ts, engineWrite.ts, decisionClose.ts,
+           loopClosure.ts, store.ts, intentCheck.ts, server/test/proof-id-required.test.cjs, ci.yml. No migration.
+
+Decision:  Any loop carrying test_forced or live_natural closes only with `proof_id` (a new field name): an EV-, CODEX-
+           or FA- id, or a media link. A Slack message link and a placeholder are refused. Applies to every closer,
+           people included, on the MCP, n8n and page doors. The page takes an id typed into the close evidence, and
+           the finished-work close fills it from the evidence record it rests on.
+
+## 2026-12-29 — P1-EVID-1: a P1 line may not present plant vision as live evidence
+
+Intent:    Jason's ruling (C0ASMPYQLG3 1798559540.137539, spec BHARAG d299d2da): P1 evidence mode is SENSOR_ONLY, and
+           a claim guard blocks P1 text that presents plant vision as live evidence unless it says "experimental, not
+           P1 claim". The rule was recorded and nothing enforced it.
+
+Files:     server/src/p1EvidenceMode.ts (new), mediaP1Claims.ts, mediaPosts.ts, mcp/sopTools.ts, the media-p1-claims
+           test, CLAUDE.md. No migration.
+
+Decision:  The guard sits where P1 text is published: Media Twin posts (at Approve and at send), pilot emails (same
+           check), and P1-tagged SOPs and specs (log_sop, edit_sop). It blocks and names the label; it never rewrites.
+           Loop notes and Slack messages are internal records and are not guarded. The mode is a constant in code, so no
+           record edit can switch it, and SENSOR_PLUS_VISION has no behaviour. It is a word check: a claim worded with
+           none of its camera or vision words is not caught.
+
+Tests:     test:media-p1-claims, typecheck.
+
+## 2026-12-29 — Cooler run gate on new and reworded loops
+
+Intent:    Jason asked that any "approve cooler run" loop not meeting the safety rule be blocked (C0ASMPYQLG3
+           1798553482.497169). The rule was on record (SOP 25a30fe7, LOOP-1798553594889-8QO8) and nothing enforced it.
+
+Files:     server/src/buildRecordGates.ts, server/test/build-record-gates.test.cjs, CLAUDE.md. No migration.
+
+Decision:  Destiny's lane as engine steward. The four conditions must be named on the loop; direct mains is refused
+           whatever is named; no exemption field. Not covered: loops made from session logs, decision_log lines, and a
+           run worded without "cooler" and "24-hour" or "direct mains". The gate checks that a reference is there,
+           not what it shows.
+
+Tests:     test:build-record-gates (29), typecheck.
+
+## 2026-12-29 19:00 — A P1 guard now rolls itself out
+Intent:     Jason's ask on PR 209 (C0ASMPYQLG3 1798568136.990049): after a P1 guard is merged and deployed, the
+            engine drafts the deploy evidence, asks once, writes it, opens the "exercised once per surface" watch and
+            keeps it open until real runs hit the guard. Genie had done it by hand and said nothing fired it.
+Files:      server/src/p1Guards.ts (new), server/test/p1-guards.test.cjs (new), server/src/index.ts, engineEvents.ts,
+            mediaPosts.ts, pilotStream.ts, mcp/sopTools.ts, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    Nothing in the engine fired the sequence; no record counted a real run through a guard.
+Fix:        A registry and a 5-minute pass. Guarded surfaces call p1Guards.hit; the watch closes on a hit from each.
+Decision:   The evidence write waits on an approval card, as Jason asked ("ask once"). The existing watch for PR 209
+            (DW-1798568140037-25R6) is tracked, not reopened, and its evidence is already on OH6X. Hits before this
+            deploy are not counted. Proof so far is tests: 9 checks against a local Postgres and a Slack stand-in.
+
+## 2026-12-29 18:20 — A proof_id must name a held record (PUD6, second half)
+Intent:     Jason asked for an "openable" proof_id. PR 210 checked the shape only, so a made-up EV- id passed.
+Files:      server/src/proofHeld.ts (new), proofRule.ts, engineWrite.ts, store.ts, server/test/proof-id-required.test.cjs
+Problem:    Found on re-reading PR 210 against Jason's wording: no lookup of the id named.
+Fix:        heldGap: an EV- (not a test), FA- or CODEX- id on a close must be held, on the engine write path (MCP,
+            n8n, auto-closes) and the page. A link is still checked for shape only.
+Decision:   Links are not fetched: a media link may sit behind a sign-in, and PRs are used as software proof.
+
+---
+
+## 29 Dec 2026 — the P1 cap, Media's marking rule and Stage 1's owner are held by code (JWHR, MFDB)
+
+Intent:    Jason, C0AESH975CY 1798565825.280079: enforce at most six P1 harness slots, Media never replacing the five
+           core runs, Media marked only by scheduled runs from 30 Dec 07:00 UTC, and Stage 1 start owner Kavin, with any
+           conflicting assignment refused without a spec-change entry. "The enforcement must live in the engine."
+
+Files:     server/src/stage1Owner.ts (new), mirror.ts, vfarmGates.ts, builderHarness.ts, mcp/builderHarnessTools.ts,
+           server/test/stage1-owner.test.cjs (new), builder-harness.test.cjs, ci.yml, package.json, CLAUDE.md. No migration.
+
+Decision:  Destiny's lane as engine steward. A spec-change entry is a `DECISION Stage 1 start owner: <Slack id>` line on
+           PKU3 by Jason or Destiny; none existed to cite. Only a change is refused, so L4WA keeps Jegan as lane-owner
+           assignee. As with decision closes, the line's author is read from its header, not proven. A run by hand leaves
+           Media out; the 29 Dec hand PASS reads `counts: false`.
+
+Tests:     test:stage1-owner (4), test:builder-harness (15), gb-checks, income-board-v2, intent-check, milestone-dates,
+           p1-nudge-flow, vfarm-gate-auto, vfarm-gates, typecheck.
+
+## 2026-12-29 — Cooler run sweep for approvals the gate cannot see
+
+Intent:    Jason asked for a watch that marks a violation by itself when a 24-hour or mains cooler run is approved
+           without the four conditions (C0ASMPYQLG3 1798567957.184609). The watch could only remind.
+
+Files:     server/src/coolerSweep.ts, server/src/index.ts, server/src/engineEvents.ts,
+           server/test/cooler-sweep.test.cjs, package.json, ci.yml, CLAUDE.md. No migration.
+
+Decision:  A 15-minute read of loops and decision_log lines from the gate's deploy on. It marks and tells, and refuses
+           nothing. Sentences that state the rule or refuse a run are not read as approvals. Run over 66 real decision
+           lines about the cooler: none flagged.
+
+Tests:     test:cooler-sweep, typecheck.
+
 ## 2026-12-29 — The close check asks no pull request of an invoice-only hardware loop
 
 Intent:    Jason, C0ASMPYQLG3 1798556663.990999 and 1798556744.389689 (SOP e1bebf8f): a hardware-only purchase loop with
