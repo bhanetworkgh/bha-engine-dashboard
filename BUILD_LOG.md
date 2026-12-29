@@ -19266,3 +19266,10 @@ Decision:  The smaller of the two: the report section, not the sweep. N = 3 days
            proposal, taken as steward). It opens no watch and marks nothing; BKZY and EESN stay open for the sweep.
 
 Tests:     test:eod-report, test:p1-coverage, typecheck.
+
+## 2026-12-29 21:45 — Expenses owed back on Pay Tracker
+Intent:     Destiny paid $170.91 of OpenRouter top-ups from their own wallet and asked for it on Pay Tracker beside the pay they are owed.
+Files:      server/src/payExpenses.ts, server/src/mcp/payExpenseTools.ts, server/src/migrations.ts, server/src/pay.ts, server/src/mcp/tools.ts, src/screens/PayTracker/Expenses.tsx, src/screens/PayTracker/index.tsx, src/data/types.ts, server/test/pay-expenses.test.cjs, CI, CLAUDE.md
+Problem:    Nothing on the dashboard could hold money owed to a builder; the page counts work only.
+Fix:        A small table and a card on the Owed tab, seeded with the two receipts (EV-1798579917678-XT7H, loop GG96).
+Decision:   Kept apart from work owed. The wallet address and transaction ids are not in this public repo; they are in the evidence record.

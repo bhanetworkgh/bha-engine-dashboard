@@ -5805,6 +5805,13 @@ and no card will ever be sent. Colour is otherwise reserved for what is genuinel
 bad: unpaid past sixty days, a disputed statement, a statement sent and unanswered
 past fourteen days.
 
+### Pay Tracker — expenses owed back (2026-12-29, Destiny)
+Money a builder paid for BHA from their own pocket, on the Owed tab beside owed pay and never added to it
+(`server/src/payExpenses.ts`, migration 270, `engine_pay_expenses`). **The one place this page shows an
+amount**, copied from a receipt, never worked out. One claim per vendor receipt; marking paid back needs what
+shows it, and the row stays. Written only by `write_pay_expense` (write connection, Destiny or Jason, refused
+on any agent token). `npm run test:pay-expenses`.
+
 ### Pay Tracker — Pay notes and Held (2026-11-09, Destiny)
 **Jason, 9 Nov (DM D0AF0DG8ZPY 1794237173.152349): every approved log carries a pay note in shares of a day, never
 money.** `server/src/payNote.ts`, migration 124. full 1.0, half 0.5, none 0, or custom_fraction; what is credited now,

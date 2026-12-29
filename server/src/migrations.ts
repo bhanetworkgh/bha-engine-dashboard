@@ -6904,6 +6904,36 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `UPDATE engine_intent_checks SET not_written = 'edvu_fields_missing (engine event 590176)' WHERE check_id = 'IC-1798455703284-FE42' AND not_written IS NULL`,
     ],
   },
+  {
+    // 29 Dec 2026, Destiny: money a builder paid for BHA, owed back, shown on Pay Tracker beside owed pay.
+    // Seeded with Destiny's two OpenRouter top-ups of 29 Dec (EV-1798579917678-XT7H, loop GG96).
+    id: 270,
+    name: 'expenses owed back on Pay Tracker',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_pay_expenses (
+         id                     text PRIMARY KEY,
+         paid_by_name           text NOT NULL,
+         vendor                 text NOT NULL,
+         what                   text NOT NULL,
+         receipt_ref            text NOT NULL,
+         paid_on                date NOT NULL,
+         amount_usd             numeric(10,2) NOT NULL CHECK (amount_usd > 0),
+         evidence_id            text,
+         loop_id                text,
+         recorded_by            text NOT NULL,
+         created_at             timestamptz NOT NULL DEFAULT now(),
+         reimbursed_on          date,
+         reimbursed_ref         text,
+         reimbursed_recorded_by text,
+         CHECK (reimbursed_on IS NULL OR reimbursed_ref IS NOT NULL)
+       )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_pay_expenses_receipt ON engine_pay_expenses (lower(vendor), lower(receipt_ref))`,
+      `INSERT INTO engine_pay_expenses (id, paid_by_name, vendor, what, receipt_ref, paid_on, amount_usd, evidence_id, loop_id, recorded_by) VALUES
+         ('EXP-1798579917678-OR01', 'Destiny', 'OpenRouter', '$100 credit top-up', '1826-5304', '2026-12-29', 113.94, 'EV-1798579917678-XT7H', 'LOOP-1796468670117-GG96', 'U0AEW3TBYH1'),
+         ('EXP-1798579917678-OR02', 'Destiny', 'OpenRouter', '$50 credit top-up', '1946-3323', '2026-12-29', 56.97, 'EV-1798579917678-XT7H', 'LOOP-1796468670117-GG96', 'U0AEW3TBYH1')
+       ON CONFLICT DO NOTHING`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

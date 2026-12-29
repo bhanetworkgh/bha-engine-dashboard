@@ -11,8 +11,10 @@
  * Four rules run through every figure below, and they are what the page is
  * actually for:
  *
- *   - **No amount, ever.** There are no rates in this system. The page counts
- *     work, and a figure with a currency sign on it would be invented.
+ *   - **No amount for work, ever.** There are no rates in this system. The page
+ *     counts work, and a figure worked out for it would be invented. The one
+ *     amount shown is an expense owed back, copied from its receipt
+ *     (payExpenses.ts), and it is never added to the work.
  *   - **Monthly and daily are never summed into one rate.** They are different
  *     agreements — a monthly builder is *expected* to wait until the 1st — so a
  *     blended figure is meaningless and the split is carried everywhere.
@@ -34,6 +36,7 @@ import { query, withTransaction } from './pg';
 import * as events from './events';
 import * as airtable from './airtable';
 import * as mirror from './mirror';
+import * as payExpenses from './payExpenses';
 import {
   PAID_BY,
   PAY_BUILDERS,
@@ -255,6 +258,7 @@ export async function data(): Promise<PayData> {
   const at = [resyncAt, engineAt].filter((v): v is string => Boolean(v)).sort().reverse()[0] ?? null;
   const { sessions: held, duplicates } = await sessionsHeld();
   return {
+    expenses: await payExpenses.list(),
     builders: await builders(),
     sessions: held,
     duplicates,

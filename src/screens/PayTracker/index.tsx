@@ -9,6 +9,7 @@ import Sessions from './Sessions';
 import Statistics from './Statistics';
 import CodeChecks from './CodeChecks';
 import Held from './Held';
+import Expenses from './Expenses';
 
 /**
  * Pay Tracker — built 2026-09-17, against a ledger created the same day.
@@ -21,7 +22,8 @@ import Held from './Held';
  * Four things hold across every tab, and they are what the page is for:
  *
  * **It counts work, not money.** There are no rates in this system and none
- * appear here. If a rate is ever added it belongs in the Builders table first;
+ * appear here. The one amount is an expense owed back, copied from its receipt
+ * (29 Dec 2026, Expenses.tsx). If a rate is ever added it belongs in the Builders table first;
  * until then, any figure with a currency sign on it would be invented.
  *
  * **It is read-only.** Paid status is set by the Slack card or by a monthly
@@ -162,6 +164,8 @@ export default function PayTracker() {
           {month ? ` · ${data.sessions.length} of ${all.sessions.length} sessions held` : ` · ${all.sessions.length} sessions held`}
         </div>
       </div>
+
+      {tab === 'Owed' && <Expenses expenses={all.expenses} />}
 
       {tab === HELD ? (
         notes.status === 'loading' && !notes.data ? (
