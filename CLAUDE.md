@@ -3711,6 +3711,9 @@ saying that with both out the agents cannot answer at all. Anthropic has no bala
 on the first refusal, not before. **It counts fallbacks too** (30 Nov 2026, Destiny): Anthropic is the primary now, so when its credit runs out
 the OpenRouter backup answers and nothing fails; an `ai_provider_fallback` event whose `primary_error` is Anthropic's credit
 text counts as a hit (31 that day, and the alert read nought). `npm run test:credit-out`, run in CI. `npm run test:credit-out` pins the first two watches.
+**It is switched off** (29 Dec 2026, Destiny: unfunded by decision until it is loaded): the timer skips it unless
+`ANTHROPIC_OUT_ALERT=on` is set on the service, so no alert and no `anthropic_credit_out` event is written. Turn it
+on when the account is loaded. The OpenRouter watches are unchanged.
 
 **The BHARAG2 database alarm** (30 Nov 2026, Destiny — LOOP-1795444282603-V957). `server/src/bharagDbWatch.ts`, a
 look every minute (timer `bharag2 db watch`; `BHARAG_DB_WATCH=off` stops it). It reads BHARAG2's own public

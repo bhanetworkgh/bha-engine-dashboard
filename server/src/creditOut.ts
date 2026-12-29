@@ -308,6 +308,16 @@ export async function checkAnthropic(now = new Date()): Promise<{ outcome: Outco
   return look(ANTHROPIC_WATCH, now);
 }
 
+/**
+ * The Anthropic watch is off (29 Dec 2026, Destiny: "turn off the anthropic credits is out alerts,
+ * permanently till we load it"). The account is unfunded by decision and the OpenRouter backup answers,
+ * so the alert only repeated a known state. Off means no alert and no `anthropic_credit_out` event.
+ * When the account is loaded, set ANTHROPIC_OUT_ALERT=on on the service to turn it back on.
+ */
+export function anthropicWatchOn(): boolean {
+  return (process.env.ANTHROPIC_OUT_ALERT ?? '').trim().toLowerCase() === 'on';
+}
+
 let timer: NodeJS.Timeout | null = null;
 let busy = false;
 export function startWatching(): void {
@@ -316,12 +326,12 @@ export function startWatching(): void {
     timers.beat('credit-out watch');
     if (busy) return;
     busy = true;
-    // Three watches, one after the other: a failure in one never stops the others.
+    // Up to three watches, one after the other: a failure in one never stops the others.
     check()
       .catch((e) => console.error(`[credit-out] check failed: ${e instanceof Error ? e.message : String(e)}`))
       .then(() => checkProvider())
       .catch((e) => console.error(`[provider-down] check failed: ${e instanceof Error ? e.message : String(e)}`))
-      .then(() => checkAnthropic())
+      .then(() => (anthropicWatchOn() ? checkAnthropic() : null))
       .catch((e) => console.error(`[anthropic-out] check failed: ${e instanceof Error ? e.message : String(e)}`))
       .finally(() => (busy = false));
   }, RULE.tick_seconds * 1000);

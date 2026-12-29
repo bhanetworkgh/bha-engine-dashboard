@@ -204,6 +204,13 @@ const CREDIT = 'Agent execution failed: This request would exceed your available
   assert.equal(posts.length, 1);
   ok('a fallback on Anthropic credit posts one "Anthropic credit is out" alert, counts only that text in the window, and never trips the OpenRouter watch');
 
+  delete process.env.ANTHROPIC_OUT_ALERT;
+  assert.equal(creditOut.anthropicWatchOn(), false, 'the Anthropic alert is off unless it is switched on');
+  process.env.ANTHROPIC_OUT_ALERT = 'on';
+  assert.equal(creditOut.anthropicWatchOn(), true);
+  delete process.env.ANTHROPIC_OUT_ALERT;
+  ok('the Anthropic watch runs only when ANTHROPIC_OUT_ALERT=on');
+
   await clean();
   console.log(`\n${passed} checks passed.`);
   slack.close();

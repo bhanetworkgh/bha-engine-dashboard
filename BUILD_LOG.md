@@ -19083,3 +19083,15 @@ Decision:  A newer nudge a person sent replaces an older one per loop when its n
            with evidence names the watch or its record.
 
 Tests:     test:p1-nudge-flow (14, database half on a local Postgres), test:watch-supervisor (18), typecheck.
+
+## 2026-12-29 — The Anthropic out-of-credit alert is switched off
+
+Intent:    Destiny, 29 Dec: turn the "Anthropic credit is out" alerts off until the account is loaded.
+
+Files:     server/src/creditOut.ts, server/test/credit-out.test.cjs, CLAUDE.md. No migration.
+
+Decision:  The timer skips the Anthropic watch unless ANTHROPIC_OUT_ALERT=on is set on the service. No
+           `anthropic_credit_out` event is written either, so engine strain no longer counts it. The OpenRouter
+           credit and not-responding watches, and every both-providers-failed alert, are unchanged.
+
+Tests:     test:credit-out, typecheck.
