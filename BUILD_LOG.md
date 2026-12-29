@@ -19123,3 +19123,16 @@ Decision:  A size, rating or model that only names a part is not something to be
            pull request on hardware loops (Jason's criteria of 12 Dec).
 
 Tests:     test:media-check (the prompt carries the rule; how the two models answer it is not tested here).
+
+## 2026-12-29 — The close check asks no pull request of an invoice-only hardware loop
+
+Intent:    Jason, C0ASMPYQLG3 1798556663.990999 and 1798556744.389689 (SOP e1bebf8f): a hardware-only purchase loop with
+           invoice-backed rows is not held for a merged pull request. W7JF still read "no merged pull request".
+
+Files:     server/src/loopClosure.ts, server/src/mcp/loopClosureTools.ts, server/test/loop-closure.test.cjs. No migration.
+
+Decision:  Waived only when all hold: lane VFARM_HARDWARE or HARDWARE_PAY, scope not software, no pull request named on
+           the loop, the newest invoice (DC-) check is a pass, and a log that mentions cash carries "cash-exception".
+           Every other close rule is unchanged. This replaces the "Not changed" line in the media check entry above.
+
+Tests:     test:loop-closure (rules half; the database half needs a local _test database and was not run), typecheck.
