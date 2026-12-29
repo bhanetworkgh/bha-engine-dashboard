@@ -60,6 +60,19 @@ assert.ok(m.idle('on', T('2027-01-07T03:00:00Z')));
 assert.equal(m.idle('on', T('2027-01-07T12:00:00Z')), null);
 ok('it posts on weekdays from 06:00 to 17:00 UTC only, and P1_NUDGE_FLOW=off stops it');
 
+const ask = (id, loops, due, sent, o = {}) => ({ nudge_id: id, recipient_slack_id: JEGAN, loop_ids: loops, due_date: due, sent_at: sent, sent_by: DESTINY, ...o });
+const old = ask('OLD', ['L1', 'L2'], '2026-12-28T12:00:00Z', '2026-12-26T10:00:00Z');
+const newer = ask('NEW', ['L1'], '2026-12-30T06:30:00Z', '2026-12-29T08:00:00Z');
+assert.equal(m.replacedBy(old, 'L1', [old, newer]), 'NEW');
+assert.equal(m.replacedBy(old, 'L2', [old, newer]), null);
+assert.equal(m.replacedBy(newer, 'L1', [old, newer]), null);
+for (const o of [{ sent_by: 'p1-nudge-flow' }, { recipient_slack_id: KAVIN }]) assert.equal(m.replacedBy(old, 'L1', [old, { ...newer, ...o }]), null);
+const fact = (id, owner) => ({ loop_id: id, status: 'Open', what: 'w', why: null, missing: [], owner });
+const chase = m.huddleText(JEGAN, [{ checklist: 'second', due_date: '2026-12-30T06:30:00Z', loops: [fact('LOOP-1-PKU3', KAVIN)] }, { checklist: 'first', due_date: '2026-12-29T15:00:00Z', loops: [fact('LOOP-1-KMG9', JEGAN)] }], T('2026-12-31T07:00:00Z'));
+assert.ok(chase.indexOf('Tue 29 Dec, 15:00 UTC') < chase.indexOf('KMG9') && chase.indexOf('KMG9') < chase.indexOf('Wed 30 Dec, 06:30 UTC') && chase.indexOf('Wed 30 Dec, 06:30 UTC') < chase.indexOf('PKU3'));
+assert.ok(/PKU3>? \(Kavin's loop\)/.test(chase) && !/KMG9>? \(/.test(chase));
+ok('a person\'s newer ask with a later date replaces the older one loop by loop; each ask stands under its own need-by; another\'s loop is named as theirs');
+
 if (!hasDb) { console.log(`p1-nudge-flow: ${n} checks passed; database half skipped`); process.exit(0); }
 
 (async () => {
@@ -155,6 +168,24 @@ if (!hasDb) { console.log(`p1-nudge-flow: ${n} checks passed; database half skip
   assert.equal(posts.filter((p) => p.channel === KAVIN).length, 1);
   assert.equal((await query('SELECT count(*)::int n FROM engine_nudges')).rows[0].n, 3);
   ok('each owner gets one DM with the missing items, a need-by and the why; a missing sign-off goes to Destiny; H9KF is never opened by the engine; nobody is asked twice');
+
+  // A later date on the record, and a newer ask, both replace an old need-by.
+  await query('DELETE FROM engine_nudges'); posts.length = 0; said = [];
+  await loop('MOVE', 'jegan', { p1: true, 'Due Date': '2027-01-15' }); await loop('NEWR', 'jegan', { p1: true });
+  await query('DELETE FROM engine_record_history');
+  await nud('NUD-MOVE', JEGAN, [L('MOVE')], '2027-01-14T12:00:00Z', '2027-01-13T10:00:00Z');
+  await nud('NUD-WAS', JEGAN, [L('NEWR')], '2027-01-14T12:00:00Z', '2027-01-13T10:00:00Z');
+  await nud('NUD-NOW', JEGAN, [L('NEWR')], '2027-01-22T12:00:00Z', '2027-01-13T11:00:00Z');
+  await query(`UPDATE engine_loops SET fields = fields || '{"Due Date":"2027-01-20"}' WHERE natural_id = $1`, [L('MOVE')]);
+  await query(`UPDATE engine_record_history SET changed_at = '2027-01-13T12:00:00Z' WHERE natural_id = $1`, [L('MOVE')]);
+  now = T('2027-01-15T10:05:00Z'); r = await run(true);
+  assert.equal(r.offered.length, 0);
+  assert.ok(r.held.some((h) => h.nudge_id === 'NUD-MOVE' && h.why.includes('moved to 2027-01-20')));
+  assert.ok(r.held.some((h) => h.nudge_id === 'NUD-WAS' && h.why.includes('NUD-NOW')));
+  now = T('2027-01-21T10:05:00Z'); r = await run(true);
+  assert.deepEqual(r.offered.map((x) => x.nudge_ids), [['NUD-MOVE']]);
+  assert.ok(r.offered[0].text.includes('Wed 20 Jan, 23:59 UTC') && !r.offered[0].text.includes('Thu 14 Jan'));
+  ok('a loop whose date was moved, or that a newer ask carries, is not chased on the old need-by');
 
   assert.equal((await query(`SELECT count(*)::int n FROM engine_events WHERE event_type = 'p1_nudge_flow_pass'`)).rows[0].n > 0, true);
   assert.throws(() => m.passDetail({ ...r, held: undefined }, 'on'), /contract broken/);

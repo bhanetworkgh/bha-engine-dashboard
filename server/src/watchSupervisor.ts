@@ -15,8 +15,10 @@
  *
  * How a watch finds its Codex record, in this order: the watch's thread is that log's review card (Review Card
  * Channel and TS: Jason's card thread, where watches like ISHV are opened); the watch names a CODEX- id or a
- * Submission ID; else the owner's newest Codex log written after the watch opened that names the watch id or its
- * linked record. None found is itself what is missing.
+ * Submission ID; else the owner's newest Codex log written after the watch opened with a WORK PART, with its
+ * evidence stated, that names the watch or its linked record. A log that only mentions it is not its record (29 Dec
+ * 2026, DW-1798123025827-0DWP: a log saying all three items were still silent was taken as the proof). None found
+ * is itself what is missing.
  *
  * The proof type is set the way complete_parked_log sets it (`Proof Type Answer`, new 20 Nov), naming test_forced
  * or live_natural (SOP "Proof Type: Test Forced vs Live Natural"). After approval a builder had no way to set it,
@@ -246,6 +248,24 @@ export function artefactsIn(text: string): string[] {
 
 interface Row { id: string; fields: Obj }
 
+/**
+ * Whether one of the log's work parts, with evidence stated, names the watch or its record: by full id or by the
+ * last four characters people write ("LPS9"). The transcript is not read: saying a thing is still owed names it too.
+ * Pure.
+ */
+export function reportsWorkOn(f: Obj, refs: string[]): boolean {
+  let parts: Obj[] = [];
+  try { parts = Array.isArray(f['Work Parts']) ? (f['Work Parts'] as Obj[]) : JSON.parse(str(f['Work Parts']) || '[]'); } catch { return false; }
+  const words = refs.flatMap((r) => [r, r.split('-').pop() ?? r]).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!words.length) return false;
+  // The four-character form is matched as written, capitals and all, so it cannot be an ordinary word.
+  const named = new RegExp(`(?<![A-Za-z0-9])(?:${words.join('|')})(?![A-Za-z0-9])`);
+  return parts.some((p) => {
+    const ev = str(p.evidence).trim();
+    return Boolean(ev) && !NONE.test(ev) && named.test(`${str(p.what)}\n${ev}`);
+  });
+}
+
 async function codexFor(w: WatchLike): Promise<{ row: Row | null; how: string | null }> {
   if (w.channel_id && w.thread_ts) {
     const r = await query<Row>(`SELECT id::text, fields FROM engine_codex_submissions WHERE fields->>'Review Card Channel' = $1 AND fields->>'Review Card TS' = $2 ORDER BY id DESC LIMIT 1`, [w.channel_id, w.thread_ts]);
@@ -266,10 +286,11 @@ async function codexFor(w: WatchLike): Promise<{ row: Row | null; how: string | 
         AND (CASE WHEN coalesce(created_time, fields->>'Timestamp') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' THEN coalesce(created_time, fields->>'Timestamp')::timestamptz END) >= $2::timestamptz
         AND coalesce(fields->>'Jason Status','') <> 'Rejected'
         AND EXISTS (SELECT 1 FROM unnest($3::text[]) ref WHERE fields::text LIKE '%' || ref || '%')
-      ORDER BY id DESC LIMIT 1`,
-    [w.owner_user_id, new Date(w.created_at).toISOString(), refs],
+      ORDER BY id DESC LIMIT 20`,
+    [w.owner_user_id, new Date(w.created_at).toISOString(), [...refs, ...refs.map((x) => x.split('-').pop() ?? x)]],
   );
-  return r.rows[0] ? { row: r.rows[0], how: `${w.owner_user_id}'s newest log naming ${refs.join(' or ')}` } : { row: null, how: null };
+  const hit = r.rows.find((x) => reportsWorkOn(x.fields, refs));
+  return hit ? { row: hit, how: `${w.owner_user_id}'s newest log with a work part on ${refs.join(' or ')}` } : { row: null, how: null };
 }
 
 const permalink = (ch: string, ts: string) => `https://bayshorizonnetwork.slack.com/archives/${ch}/p${ts.replace('.', '')}`;

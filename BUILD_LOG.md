@@ -19066,3 +19066,20 @@ Decision:  Every expected answer is read from the records: ZCHA's assignee, what
            logged downgrade changes the expected answer without a code change. The yes or no is not graded: whether a
            slipped week is "on track" is an opinion. "No invented tools" is checked only as far as code can: every
            LOOP-, DW- and EV- id Genie cites must be on record.
+
+---
+
+## 2026-12-29 — A P1 chase goes by the newest date; a mention is not proof
+
+Intent:    One combined chase to Jegan (07:04 UTC, C0AFEAEHWR2 1798527871.914259) quoted need-bys already re-agreed,
+           listed Kavin's PKU3 as Jegan's and would have gone to Jason. The Watch Supervisor took a log saying three
+           items were still silent as the record for DW-1798123025827-0DWP.
+
+Files:     server/src/p1NudgeFlow.ts, server/src/watchSupervisor.ts, their two tests, CLAUDE.md. No migration.
+
+Decision:  A newer nudge a person sent replaces an older one per loop when its need-by is later; the engine's own
+           opening DM replaces nothing. This also drops an older, different ask on the same loop: one live ask a person
+           a loop. A Codex log is a watch's record (when not the review card or a named CODEX- id) only if a work part
+           with evidence names the watch or its record.
+
+Tests:     test:p1-nudge-flow (14, database half on a local Postgres), test:watch-supervisor (18), typecheck.

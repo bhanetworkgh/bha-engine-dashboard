@@ -128,4 +128,15 @@ ok('artefacts are read from the work parts\' evidence, GitHub links included');
   ok('SOP ids, UUIDs and commit URLs are not read as bare commit shas (G89F, 5 Dec 2026)');
 }
 
+{
+  // DW-1798123025827-0DWP: the log names LPS9 only to say it is still silent; no work part is about it.
+  const refs = ['DW-1798123025827-0DWP', 'LOOP-1797699463548-LPS9'];
+  const silent = { Transcript: 'LPS9, 5FB9, KG5Z are still silent.', 'Work Parts': JSON.stringify([{ what: 'U.S. mains gate fixes (DGQ6)', evidence: 'DGQ6 post with sheet' }]) };
+  assert.equal(s.reportsWorkOn(silent, refs), false);
+  assert.equal(s.reportsWorkOn({ 'Work Parts': [{ what: 'LPS9 wet loop', evidence: 'none stated' }] }, refs), false);
+  assert.equal(s.reportsWorkOn({ 'Work Parts': [{ what: 'Wet loop switched on (LPS9)', evidence: 'watering run in the pump log' }] }, refs), true);
+  assert.equal(s.reportsWorkOn({ 'Work Parts': [{ what: 'Wet loop', evidence: 'posted on LOOP-1797699463548-LPS9' }] }, refs), true);
+  ok('a log is a watch\'s record only when a work part with evidence is about it, not when it only mentions it');
+}
+
 console.log(`watch-supervisor: ${n} passed`);
