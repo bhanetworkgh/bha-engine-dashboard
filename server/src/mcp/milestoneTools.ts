@@ -7,6 +7,7 @@
  * The rules are in ../milestones.ts and are pure.
  */
 import * as ms from '../milestones';
+import * as p1Coverage from '../p1Coverage';
 import * as dates from '../milestoneDates';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
@@ -104,17 +105,22 @@ export const linkMilestone: ToolDefinition = {
 
 export const listMilestones: ToolDefinition = {
   name: 'list_milestones',
-  description: 'The milestones on record: pilot gates first, then external commitments and runway deliverables by date, each with its target, owner, linked loops, stored status and the position DERIVED now (on_pace, at_risk, overdue, done or ended, with the stalled linked loops named). proposed_ns true means the date is a proposal, not a calendar fact. The gap list says which Income Board gate has no milestone and which pilot gate or external commitment has no owner or no linked loop. By default met, missed and dropped are left out (include_ended: true, or ask by status or id; with_history for one id returns its date and status history). Read only.',
+  description: 'The milestones on record: pilot gates first, then external commitments and runway deliverables by date, each with its target, owner, linked loops, stored status and the position DERIVED now (on_pace, at_risk, overdue, done or ended, with the stalled linked loops named). proposed_ns true means the date is a proposal, not a calendar fact. The gap list says which Income Board gate has no milestone which pilot gate or external commitment has no owner or no linked loop, and which open loop marked P1 (Priority or p1) has neither a live milestone nor a milestone_exemption (p1_loop_without_milestone). p1_coverage counts those, and apart from them the open loops that only mention P1 or Pilot 1 in their words. By default met, missed and dropped are left out (include_ended: true, or ask by status or id; with_history for one id returns its date and status history). Read only.',
   inputSchema: { type: 'object', properties: { milestone_id: { type: 'string' }, status: { type: 'string', enum: [...ms.STATUSES] }, type: { type: 'string', enum: [...ms.TYPES] }, include_ended: { type: 'boolean' }, with_history: { type: 'boolean' } }, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'List milestones' },
-  handler: async (args) =>
-    ms.list({
-      id: typeof args.milestone_id === 'string' ? args.milestone_id.trim() : null,
-      status: typeof args.status === 'string' ? args.status : null,
-      type: typeof args.type === 'string' ? args.type : null,
-      include_ended: args.include_ended === true,
-      with_history: args.with_history === true,
-    }),
+  handler: async (args) => {
+    const [listed, p1_coverage] = await Promise.all([
+      ms.list({
+        id: typeof args.milestone_id === 'string' ? args.milestone_id.trim() : null,
+        status: typeof args.status === 'string' ? args.status : null,
+        type: typeof args.type === 'string' ? args.type : null,
+        include_ended: args.include_ended === true,
+        with_history: args.with_history === true,
+      }),
+      p1Coverage.read(),
+    ]);
+    return { ...listed, gaps: [...listed.gaps, ...p1Coverage.gapsFor(p1_coverage)], p1_coverage };
+  },
 };
 
 export const proposeMilestoneDates: ToolDefinition = {

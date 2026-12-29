@@ -61,9 +61,15 @@ export function readsAsBuild(text: string): boolean {
 }
 
 const P1_WORDS = /(?:\bP1(?:\.0)?\b|\bPilot[ -]?1\b|\bVFARM_P1\b)/i;
+/** Pure: has somebody set this loop P1 (Priority or p1), whatever its words say? */
+export function isMarkedP1(fields: Record<string, unknown>): boolean {
+  if (fields.p1 === true || str(fields.p1).toLowerCase() === 'true') return true;
+  return str(fields.Priority).toUpperCase() === 'P1';
+}
+
 /** Pure: is this a VFARM_P1 loop? */
 export function isP1(fields: Record<string, unknown>): boolean {
-  if (fields.p1 === true || str(fields.p1).toLowerCase() === 'true') return true;
+  if (isMarkedP1(fields)) return true;
   return P1_WORDS.test(`${str(fields.What)} ${str(fields.lane_tag)}`);
 }
 
@@ -211,7 +217,7 @@ async function openP1For(assignee: string): Promise<number | null> {
     const r = await query<{ n: string }>(
       `SELECT count(*) n FROM (SELECT DISTINCT ON (natural_id) fields FROM engine_loops WHERE natural_id IS NOT NULL ORDER BY natural_id, updated_at DESC) l
         WHERE l.fields->>'Status' IN ('Open','In Progress') AND (l.fields->>'Assignee Slack User ID' = $1 OR l.fields->>'working_builder' = $1)
-          AND (l.fields->>'What' ~* '(\\mP1(\\.0)?\\M|pilot[ -]?1)' OR l.fields->>'p1' = 'true')`,
+          AND (l.fields->>'What' ~* '(\\mP1(\\.0)?\\M|pilot[ -]?1)' OR l.fields->>'p1' = 'true' OR upper(l.fields->>'Priority') = 'P1')`,
       [assignee],
     );
     return Number(r.rows[0]?.n ?? 0);
