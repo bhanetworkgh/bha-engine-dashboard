@@ -13,10 +13,14 @@
  *     retry that fails too escalates to a person with a friction row. The retry never sends a platform twice: if the
  *     post was recorded as posted in between, it is counted as sent.
  *
+ * A third rule, P1-EVID-1 (29 Dec 2026): a P1 line that presents plant vision as live evidence is blocked while the mode
+ * is SENSOR_ONLY, whatever the board says (p1EvidenceMode.ts).
+ *
  * Everything here is pure except `readSnapshot`, so both rules are tested without a database or a network.
  */
 import { query } from './pg';
 import { countsForStage1 } from './stage1Run';
+import * as evidenceMode from './p1EvidenceMode';
 
 const CHECKS = ['canopy_climate_check', 'root_zone_moisture_check', 'airflow_velocity_check', 'early_disease_detection_check'] as const;
 const WORDS: Record<string, number> = { zero: 0, no: 0, none: 0, one: 1, two: 2, three: 3, four: 4 };
@@ -75,7 +79,7 @@ export async function readSnapshot(): Promise<BoardSnapshot | null> {
 
 /* ----------------------------------------------------------------- the claims in the words */
 
-export type P1Claim = { kind: 'checks_cleared'; count: number; text: string } | { kind: 'stage1_not_passed'; text: string };
+export type P1Claim = { kind: 'checks_cleared'; count: number; text: string } | { kind: 'stage1_not_passed'; text: string } | { kind: 'vision_live'; text: string };
 
 const COUNT_OF_FOUR = new RegExp(`\\b(${NUMBER_WORDS.join('|')}|[0-4])\\s+of\\s+(?:the\\s+|our\\s+)?(?:four|4)\\b(?:[^.!?\\n]{0,60}?\\bchecks?\\b)?`, 'gi');
 const STAGE1 = /\bstage[\s-]*(?:1|one)\b/i;
@@ -96,11 +100,12 @@ export function claimsIn(texts: string[]): P1Claim[] {
       if (STAGE1.test(sentence) && NOT_PASSED.test(sentence)) out.push({ kind: 'stage1_not_passed', text: sentence.trim().slice(0, 240) });
     }
   }
+  for (const text of evidenceMode.visionAsLive(texts)) out.push({ kind: 'vision_live', text });
   return out;
 }
 
 export interface P1Finding {
-  rule: 'p1_count_mismatch' | 'p1_stage1_now_passed' | 'p1_board_unreadable';
+  rule: 'p1_count_mismatch' | 'p1_stage1_now_passed' | 'p1_board_unreadable' | 'p1_vision_sensor_only';
   claim: string;
   why: string;
 }
@@ -117,10 +122,12 @@ export interface P1Check {
 export function check(texts: string[], board: BoardSnapshot | null): P1Check {
   const claims = claimsIn(texts);
   if (!claims.length) return { applies: false, ok: true, claims, findings: [], board };
+  const findings: P1Finding[] = claims.filter((c) => c.kind === 'vision_live').map((c) => ({ rule: 'p1_vision_sensor_only', claim: c.text, why: evidenceMode.WHY }));
+  const boardClaim = claims.find((c) => c.kind !== 'vision_live');
   if (!board) {
-    return { applies: true, ok: false, claims, board, findings: [{ rule: 'p1_board_unreadable', claim: claims[0].text, why: 'The Pilot 1 board could not be read, so the claim cannot be checked. Nothing posts until it can.' }] };
+    if (boardClaim) findings.push({ rule: 'p1_board_unreadable', claim: boardClaim.text, why: 'The Pilot 1 board could not be read, so the claim cannot be checked. Nothing posts until it can.' });
+    return { applies: true, ok: false, claims, board, findings };
   }
-  const findings: P1Finding[] = [];
   for (const c of claims) {
     if (c.kind === 'checks_cleared' && c.count !== board.best_passed) {
       findings.push({ rule: 'p1_count_mismatch', claim: c.text, why: `The post says ${c.count} of ${board.total_checks} Pilot 1 checks have cleared; the live board shows ${board.best_passed} of ${board.total_checks} (${board.records.map((r) => `${r.id} ${r.passed}/${board.total_checks}`).join(', ') || 'no real Stage 1 record'}), read ${board.read_at}.` });
@@ -134,7 +141,9 @@ export function check(texts: string[], board: BoardSnapshot | null): P1Check {
 
 /** One sentence saying what is wrong and what to do, for a refusal or a thread line. */
 export function blockMessage(c: P1Check): string {
-  return `${c.findings.map((f) => f.why).join(' ')} Correct the Pilot 1 line to match the board (edit the draft, then Approve again).`;
+  const why = [...new Set(c.findings.map((f) => f.why))].join(' ');
+  const board = c.findings.some((f) => f.rule !== 'p1_vision_sensor_only') ? ' Correct the Pilot 1 line to match the board.' : '';
+  return `${why}${board} Edit the draft, then Approve again.`;
 }
 
 /* ----------------------------------------------------------------- the one retry */
