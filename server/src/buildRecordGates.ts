@@ -35,6 +35,7 @@ import { query } from './pg';
 import * as reuse from './reuseCheck';
 import * as engineEvents from './engineEvents';
 import * as milestones from './milestones';
+import * as usMains from './usMainsGuard';
 import type { Check } from './writeGuards';
 
 export const RULE = {
@@ -51,7 +52,7 @@ const APPROVERS = ['U0AEW3TBYH1', 'U0A9V97949F'];
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 
-export interface GateRefusal { ok: false; gate: 'EDVU' | 'WRY3' | 'RXRS' | 'COOLER'; reason: string; message: string; missing?: string[] }
+export interface GateRefusal { ok: false; gate: 'EDVU' | 'WRY3' | 'RXRS' | 'COOLER' | 'US_MAINS'; reason: string; message: string; missing?: string[] }
 export type GateResult = { ok: true; fields: Record<string, unknown>; checks: Array<Check>; attach?: string | null } | GateRefusal;
 
 const BUILD_WORDS = /\b(build|builds|building|implement\w*|wire|wiring|integrat\w*|automat\w*|ship|deploy\w*|develop\w*|prototyp\w*|refactor\w*|migrat\w*|firmware|pcb|fabricat\w*|assembl\w*|3d[- ]?print\w*|new (?:tool|route|endpoint|page|tab|workflow|gate|feature|agent|service|table|migration)s?)\b/i;
@@ -285,6 +286,22 @@ async function coolerCheck(fields: Record<string, unknown>, loop: string, reques
   return { ok: true, check: j.asked ? { guard: 'cooler_run_rule', result: 'pass', note: 'the four cooler conditions are named on the loop' } : null };
 }
 
+async function mainsCheck(before: Record<string, unknown> | null, change: Record<string, unknown>, loop: string, requester: string, opts: { dry_run?: boolean }): Promise<{ ok: true; check: Check | null } | GateRefusal> {
+  if (!(usMains.FIELD in change) && !(loop === usMains.GATE_LOOP && str(change.Status) === 'Closed')) return { ok: true, check: null };
+  let gate = before;
+  if (loop !== usMains.GATE_LOOP) {
+    const r = await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [usMains.GATE_LOOP]);
+    gate = r.rows[0]?.fields ?? null;
+  }
+  const v = usMains.judge(loop, before, change, gate);
+  if (!v.ok) {
+    const refusal: GateRefusal = { ok: false, gate: 'US_MAINS', reason: v.reason, message: v.message, missing: v.problems };
+    if (!opts.dry_run) await blocked('us_mains_blocked', refusal, loop || 'new-loop', requester, {});
+    return refusal;
+  }
+  return { ok: true, check: v.asked ? { guard: 'us_mains_guard', result: 'pass', note: v.note } : null };
+}
+
 /** On create_record (loops, commercial). Returns the fields to write (reuse_check added) or a refusal. */
 export async function onCreate(kind: string, fields: Record<string, unknown>, requester: string, opts: { dry_run?: boolean } = {}): Promise<GateResult> {
   const checks: Array<Check> = [];
@@ -295,6 +312,9 @@ export async function onCreate(kind: string, fields: Record<string, unknown>, re
     const c = await coolerCheck(out, str(out.loop_id), requester, opts);
     if (!c.ok) return c;
     if (c.check) checks.push(c.check);
+    const m = await mainsCheck(null, out, str(out.loop_id), requester, opts);
+    if (!m.ok) return m;
+    if (m.check) checks.push(m.check);
   }
   const text = workText(kind, out);
   const declared = Boolean(str(out.build_choice) || str(out.commercial_job) || str(out.scope));
@@ -351,6 +371,9 @@ export async function onUpdate(kind: string, before: Record<string, unknown>, ch
   let attach: string | null = null;
   if (kind !== 'loops') return { ok: true, checks, attach };
   const after: Record<string, unknown> = { ...before, ...change };
+  const mains = await mainsCheck(before, change, selfId, requester, opts);
+  if (!mains.ok) return mains;
+  if (mains.check) checks.push(mains.check);
   const reworded = 'What' in change && str(change.What) !== str(before.What);
   const started = str(change.Status) === 'In Progress' && str(before.Status) !== 'In Progress';
   if (selfId !== COOLER_RULE_LOOP && (reworded || started)) {

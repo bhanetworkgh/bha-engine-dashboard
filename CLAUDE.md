@@ -1640,6 +1640,14 @@ as live evidence is blocked unless it says "experimental, not P1 claim" (or nega
 `edit_sop`). Loop notes are not guarded. The mode is a constant: SENSOR_PLUS_VISION needs a decision line with Jason's
 name and has no behaviour. `npm run test:media-p1-claims`.
 
+**The US mains guard** (29 Dec 2026, Destiny; Jason, C0ASMPYQLG3 1798567319.505449). `server/src/usMainsGuard.ts`.
+A loop lists its parts in `us_mains_parts` (`part_id` pump, light, psu_12v, pi_supply or fan; `purchaser_country`,
+`receiver_country`, `farm_country` as ISO alpha-2; `mains_connected`). A US farm's mains part must be bought and
+received in the US unless DGQ6 already carries `DECISION US_MAINS_SPEC_CHANGE: <successor plan>` from Jason and from
+Destiny. DGQ6 takes only US mains parts and cannot be Closed until all five are listed. Runs in create_record and
+update_record (event `us_mains_blocked`) and on every door through `infraGate`. Limits: who wrote a decision line is
+what the line says, not a checked identity; deleting DGQ6 is not covered. `npm run test:us-mains-guard`.
+
 **The evidence store: the documents decisions rest on, held once and read by name** (2026-10-28,
 Destiny — D3; Hardik's Stripe Honest Gate handoff, D0BKMFVU806 1793075715.810679: evidence lives on the
 dashboard, not in a Drive folder). `server/src/evidence.ts`, migration 103, `engine_evidence`.
