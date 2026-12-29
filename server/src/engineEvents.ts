@@ -47,6 +47,11 @@ export class EventError extends Error {}
  * (doctrineConsumer.externalUseRefusal). Adding a type here is the whole change; never post one from n8n.
  */
 export const IN_PROCESS_ONLY: Readonly<Record<string, string>> = Object.freeze({
+  p1_guard_hit: 'it says a real run went through a P1 guard, and it closes a watch (p1Guards.ts), so it is written only by the guarded code',
+  p1_guard_evidence_asked: 'it stops a second ask (p1Guards.ts), so it is written only by the dashboard',
+  p1_guard_evidence_held: 'it stops an ask (p1Guards.ts), so it is written only by the dashboard',
+  p1_guard_watch_opened: 'it names the watch p1Guards.ts tracks, so it is written only by the dashboard',
+  p1_guard_watch_closed: 'it ends the tracking of a guard (p1Guards.ts), so it is written only by the dashboard',
   VFARM_SUBSCRIBER_STATE_CHANGED: "a farm's entitlement status is read from it (vfarmEntitlement), so it is written only by the dashboard's own payment and subscriber code",
   VFARM_SUBSCRIBER_UPGRADED: 'it changes what a paying farm is on, so it is written only by the dashboard\'s own subscriber code',
   code_check_marked_reviewed: "it stops a log's code check reminders, so it is written only by the dashboard when Destiny or Jason marks the card reviewed",

@@ -19167,6 +19167,18 @@ Decision:  Destiny's lane as engine steward. The four conditions must be named o
 
 Tests:     test:build-record-gates (29), typecheck.
 
+## 2026-12-29 19:00 — A P1 guard now rolls itself out
+Intent:     Jason's ask on PR 209 (C0ASMPYQLG3 1798568136.990049): after a P1 guard is merged and deployed, the
+            engine drafts the deploy evidence, asks once, writes it, opens the "exercised once per surface" watch and
+            keeps it open until real runs hit the guard. Genie had done it by hand and said nothing fired it.
+Files:      server/src/p1Guards.ts (new), server/test/p1-guards.test.cjs (new), server/src/index.ts, engineEvents.ts,
+            mediaPosts.ts, pilotStream.ts, mcp/sopTools.ts, package.json, .github/workflows/ci.yml, CLAUDE.md
+Problem:    Nothing in the engine fired the sequence; no record counted a real run through a guard.
+Fix:        A registry and a 5-minute pass. Guarded surfaces call p1Guards.hit; the watch closes on a hit from each.
+Decision:   The evidence write waits on an approval card, as Jason asked ("ask once"). The existing watch for PR 209
+            (DW-1798568140037-25R6) is tracked, not reopened, and its evidence is already on OH6X. Hits before this
+            deploy are not counted. Proof so far is tests: 9 checks against a local Postgres and a Slack stand-in.
+
 ## 2026-12-29 18:20 — A proof_id must name a held record (PUD6, second half)
 Intent:     Jason asked for an "openable" proof_id. PR 210 checked the shape only, so a made-up EV- id passed.
 Files:      server/src/proofHeld.ts (new), proofRule.ts, engineWrite.ts, store.ts, server/test/proof-id-required.test.cjs

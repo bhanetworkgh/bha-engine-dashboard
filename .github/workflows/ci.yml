@@ -77,6 +77,8 @@ jobs:
       # 20 Dec 2026 (7YOS): Self-Improvement Twin v1, T1 to T5, no network and no live n8n.
       - run: npm run test:self-improvement-v1
       - run: npm run test:p1-nudge-rank
+      # 29 Dec 2026: every P1 guard has its rollout entry and every surface counts its real runs. Pure here.
+      - run: npm run test:p1-guards
       - run: npm run test:codex-self-heal
       - run: npm run test:codex-run-fields
       - run: npm run test:codex-alerting
@@ -291,6 +293,12 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1p2-doctrine-db failed."; exit 1; }
           if grep -q 'part 2 skipped' p1p2-doctrine-db.log; then echo "::error::test:p1p2-doctrine-db skipped its database half."; exit 1; fi
           grep -q 'is withdrawn by the engine' p1p2-doctrine-db.log || { echo "::error::test:p1p2-doctrine-db did not reach its last checks."; exit 1; }
+      # 29 Dec 2026: the P1 guard rollout asks once, writes on Approve and closes its watch only on real hits.
+      - name: test:p1-guards (database half must run)
+        run: |
+          npm run test:p1-guards 2>&1 | tee p1-guards.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1-guards failed."; exit 1; }
+          grep -q 'checks passed (with database)' p1-guards.log || { echo "::error::test:p1-guards skipped its database half."; exit 1; }
       # One card decided on Destiny's word in chat (25 Dec 2026, decide_card).
       - name: test:decide-card-db (database must run)
         run: |

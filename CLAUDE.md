@@ -1640,6 +1640,14 @@ as live evidence is blocked unless it says "experimental, not P1 claim" (or nega
 `edit_sop`). Loop notes are not guarded. The mode is a constant: SENSOR_PLUS_VISION needs a decision line with Jason's
 name and has no behaviour. `npm run test:media-p1-claims`.
 
+**A P1 guard rolls itself out** (29 Dec 2026, Destiny; Jason's standard in C0ASMPYQLG3 1798568136.990049: "default
+engine behavior, not manual patching"). `server/src/p1Guards.ts`, every 5 minutes, no migration. Each guard is one
+entry in `GUARDS`. It confirms from GitHub and Render that the pull request is merged, CI green and live; drafts the
+DEPLOY EVIDENCE line and asks once on an approval card (Approve writes it, a deny is never asked again); opens one
+watch; and closes that watch only when a real run has hit the guard on every surface (`p1Guards.hit`; a test record or
+a dry run never counts). **A new P1 guard is an entry there plus a `hit` call on each surface**: a new `p1_` refusal
+code with no entry fails `npm run test:p1-guards`. State is in `engine_events` (`p1_guard_*`, in `IN_PROCESS_ONLY`).
+
 **The P1 cap and Stage 1's owner are held by code** (29 Dec 2026, Destiny; Jason in C0AESH975CY 1798565825.280079:
 "the enforcement must live in the engine, not memory"). Harness: `builderHarness.RULE.cap` is 6, the five `core` runs are
 never dropped or replaced (`setFault`, pinned by `test:builder-harness`), and a scenario with `scheduled_only_from`
