@@ -1636,8 +1636,9 @@ payment is unchanged. Not built: the Honest Gate event verifying a live payment,
 **The CAB-02 fuse doctrine guard** (29 Dec 2026; Jason, DW-1798567678491-L9LT). `server/src/cab02Guard.ts`, every 2
 minutes: while MX6S holds no `cab02_f2_f3_fitted` (link or EV id), any reading or hardware event from a `cab02*`
 device not covered by `cab02_dry_bench` ("<Slack post link> until <ISO>") is flagged on QA64, MX6S and 940Q and in the
-QA64 thread (`fuse_doctrine_violation`), and offline cards for those devices are kept planned. `npm run
-test:cab02-guard`.
+QA64 thread (`fuse_doctrine_violation`), and offline cards for those devices are kept planned. `POST
+/api/engine/cab02-guard-drill` judges both cases (off, and a forced on-rack report held in memory only) and records
+one test_forced event, with no post and no loop write. `npm run test:cab02-guard`.
 
 **P1 evidence mode is SENSOR_ONLY** (29 Dec 2026, Destiny; Jason's P1-EVID-1 ruling, C0ASMPYQLG3 1798559540.137539,
 spec `spec/p1-evidence-mode`). `server/src/p1EvidenceMode.ts`: a sentence in P1-marked text that presents plant vision

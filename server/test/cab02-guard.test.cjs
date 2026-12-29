@@ -105,6 +105,15 @@ if (!/^postgres(ql)?:\/\/[^/]*@(127\.0\.0\.1|localhost)(:\d+)?\/\w*_test$/.test(
   assert.equal(posts.length, 1);
   ok('the same report never alerts again');
 
+  posts.length = 0;
+  const d = await g.drill();
+  assert.equal(d.on_rack_forced.violation, true);
+  assert.equal(d.on_rack_forced.proof_type, 'test_forced');
+  assert.match(d.on_rack_forced.would_write, /SAFETY VIOLATION/);
+  assert.equal(posts.length, 0);
+  for (const id of g.RULE.loops) assert.equal((await log(id)).length, 1, id);
+  ok('the drill judges a forced on-rack report without posting, writing a loop or storing a reading');
+
   const row = (await query(`SELECT id::text AS id, fields FROM engine_loops WHERE natural_id = $1`, [MX])).rows[0];
   await engineWrite.patchRecord('loops', row.id, { cab02_f2_f3_fitted: link }, { endpoint: 'test', method: 'PATCH', key_label: 'test', t0: Date.now() }, MX);
   await reading(new Date(Date.now() + 1000).toISOString());

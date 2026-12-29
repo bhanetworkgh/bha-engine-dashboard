@@ -2166,6 +2166,12 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       await mirror.logWrite({ endpoint, kind: 'p1_email_gate', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: s1(b.send_id), outcome: v.allow ? 'read' : 'rejected', detail: v.allow ? (v.applies ? 'allowed: all three conditions met' : 'allowed: not a P1 pilot buyer') : `blocked: ${v.reasons.join('; ')}`, ms: Date.now() - t0 });
       return send(res, 200, { ok: true, ...v });
     }
+    if (p === '/api/engine/cab02-guard-drill') {
+      if (method !== 'POST') throw new HttpError(405, 'POST {}.');
+      const d = await cab02Guard.drill();
+      await mirror.logWrite({ endpoint, kind: 'cab02_guard', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: 'read', detail: `drill: off violation ${d.off.violation}, forced on-rack violation ${d.on_rack_forced.violation}`, ms: Date.now() - t0 });
+      return send(res, 200, { ok: true, ...d });
+    }
     if (p === '/api/engine/slack-destination') {
       if (method !== 'POST') throw new HttpError(405, 'POST { channel, text, parts?, thread_ts?, dry_run? }.');
       const b = decodeBodyB64(await readJson(req, 512 * 1024));

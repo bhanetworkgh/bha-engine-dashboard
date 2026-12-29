@@ -19238,3 +19238,9 @@ Decision:  It lives here, not in the vFarm workers: the loops, the fit state, Sl
 
 Tests:     test:cab02-guard (pure and database), typecheck.
 
+## 2026-12-29 20:45 — CAB-02 guard drill, and main merged into PR 213
+Intent:     Jason's bar on DW-1798567678491-L9LT needs one run for CAB-02 off and one for CAB-02 on the rack before F2/F3, without powering it.
+Files:      server/src/cab02Guard.ts, server/src/index.ts, server/src/engineEvents.ts, server/test/cab02-guard.test.cjs, CLAUDE.md
+Problem:    Main had moved (PRs 214-217) and BUILD_LOG.md conflicted.
+Fix:        Merged main, kept both log entries. Added drill(): POST /api/engine/cab02-guard-drill.
+Decision:   The forced report lives in memory only, so no made-up reading enters the vFarm record. The guard's three event types cannot be posted from outside.

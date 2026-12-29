@@ -202,6 +202,27 @@ export async function run(now = new Date()): Promise<{ state: 'fitted' | 'watchi
   return { state: isFitted ? 'fitted' : 'watching', alert: v.alert, reports: v.violating.length, errors };
 }
 
+/**
+ * The drill (Jason's bar on DW-1798567678491-L9LT): both cases judged on the live records, without powering CAB-02.
+ * "off" reads the real reports since the power-off. "on rack" is one made-up report held only in memory: nothing is
+ * stored as a reading, nothing is posted and no loop is written. One event, marked test_forced.
+ */
+export async function drill(now = new Date()) {
+  const fit = await loopFields(RULE.fitLoop);
+  const isFitted = fitted(fit?.fields.cab02_f2_f3_fitted);
+  const bench = benchSpan(fit?.fields.cab02_dry_bench);
+  const real = isFitted ? [] : await arrivedSince(RULE.from);
+  const off = judge(real, bench, null);
+  const forced = judge(isFitted ? [] : [{ device_id: 'cab02_esp32', at: now.toISOString() }], bench, null);
+  const out = {
+    fitted: isFitted,
+    off: { proof_type: 'live_natural', reports_since_power_off: off.violating.length, violation: off.alert !== null },
+    on_rack_forced: { proof_type: 'test_forced', violation: forced.alert !== null, would_write: forced.alert ? words(forced).line : null },
+  };
+  await engineEvents.record({ event_type: 'cab02_guard_drill', subject_id: RULE.qa, lane: 'VFARM_HARDWARE', actor: SET_BY, dedupe_key: `cab02:drill:${now.toISOString()}`, detail: { proof_type: 'test_forced', ...out } });
+  return out;
+}
+
 let timer: NodeJS.Timeout | null = null;
 let busy = false;
 export function startSweeping(): void {
