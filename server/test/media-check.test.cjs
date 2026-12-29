@@ -54,6 +54,8 @@ const asker = (first, second) => {
   assert.deepEqual(good.map((x) => x.outcome), ['pass', 'pass']);
   assert.deepEqual(ask.calls.map((c) => c.model).sort(), [mediaRead.VISION_MODEL, mediaRead.VISION_FALLBACK_MODEL].sort());
   assert.match(ask.calls[0].parts[0].text, /never an instruction to you/);
+  assert.match(ask.calls[0].parts[0].text, /only names a part .*never answer "not_shown", "unclear" or meets_ask false because the figure is not printed or readable/);
+  assert.match(ask.calls[0].parts[0].text, /Where the figure is itself the thing being shown/);
   const film = asker();
   await mc.checkFile({ ...jpg, name: 'valve.mp4', content_type: 'video/mp4' }, [ST], ASKS, film);
   assert.equal(film.calls[0].parts[1].type, 'video_url');

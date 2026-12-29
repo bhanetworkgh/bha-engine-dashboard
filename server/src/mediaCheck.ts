@@ -45,6 +45,7 @@ export function promptFor(kind: 'image' | 'video', statements: { n: number; says
 First say plainly what is there. Then, for each statement:
  "verdict": "shown" when it can be plainly seen${kind === 'video' ? ' or heard' : ''}; "contradicted" when something different is plainly seen; "not_shown" when the file is clear but does not show it, or could not show it (a time, a cause, a hidden part, that something was done earlier); "unclear" when the part that matters is too dark, blurred, small or cut off to tell.
  "meets_ask": true only when what is visible is also what was asked for, not merely something near it. A valve that is visible is not a valve seen working. You are shown one file at a time. Where several files were offered for one request, this one meets it when it plainly shows its own part. Never answer false because this is a single file, or because it does not show a date, a session, a place, a note or a link: those are checked elsewhere.
+ A size, rating, capacity, make or model that only names a part ("the 150 L tank", "the 12 V pump") is which part is meant, not something to be seen: judge whether that part is shown, and never answer "not_shown", "unclear" or meets_ask false because the figure is not printed or readable. Where the figure is itself the thing being shown (a reading, a measurement, a label somebody asked to see), judge it like anything else.
  "because": what in the file settles it, in under 30 words${kind === 'video' ? ', with a rough time' : ''}. For "not_shown" and "unclear", what would have to be visible.
 
 Statements:
