@@ -514,6 +514,12 @@ export async function planCreate(kind: string, rawFields: Record<string, unknown
 
   switch (spec.kind) {
     case 'loops': {
+      // PUD6: a loop cannot be opened already Closed with a proof type and no proof_id.
+      const idGap = proofRule.proofIdGap({}, fields);
+      if (idGap) {
+        checks.push({ guard: 'proof_id', result: 'fail' });
+        return refuse('proof_required', idGap, checks);
+      }
       /**
        * `LOL - Prepare Loop Fields`. The lane is validated first, because the
        * lane decides the default owner.
@@ -900,6 +906,12 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
         return refuse('proof_required', proofGap, checks);
       }
       checks.push({ guard: 'proof_type', result: 'skipped', note: `not refused (a person, not an agent): ${proofGap}` });
+    }
+    // PUD6 (29 Dec 2026, Jason): a proof type with no proof_id never closes, whoever asks.
+    const idGap = proofRule.proofIdGap(row.fields, fields);
+    if (idGap) {
+      checks.push({ guard: 'proof_id', result: 'fail' });
+      return refuse('proof_required', idGap, checks);
     }
     // SOP 21eba8a7 (24 Dec 2026, ERC2): a loop checked on documents closes once the check passes. A person may overrule.
     const documentGap = str(fields.Status).toLowerCase() === 'closed' && str(row.fields.Status).toLowerCase() !== 'closed' ? await documentCheck.closeGap(str(row.fields.loop_id) || str(row.natural_id)) : null;
