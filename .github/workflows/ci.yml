@@ -336,6 +336,12 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:milestone-dates failed."; exit 1; }
           if grep -q 'part 2 skipped' milestone-dates.log; then echo "::error::test:milestone-dates skipped its database half."; exit 1; fi
           grep -q 'will not take a second date' milestone-dates.log || { echo "::error::test:milestone-dates did not reach its last checks."; exit 1; }
+      # 29 Dec 2026: expenses owed back on Pay Tracker.
+      - name: test:pay-expenses (database half must run)
+        run: |
+          npm run test:pay-expenses 2>&1 | tee pay-expenses.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:pay-expenses failed."; exit 1; }
+          grep -q 'checks passed (with database)' pay-expenses.log || { echo "::error::test:pay-expenses skipped its database half."; exit 1; }
       - name: test:charge-gate (database half must run)
         run: |
           npm run test:charge-gate 2>&1 | tee charge-gate.log

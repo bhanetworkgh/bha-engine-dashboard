@@ -19229,6 +19229,22 @@ Decision:  A 15-minute read of loops and decision_log lines from the gate's depl
 
 Tests:     test:cooler-sweep, typecheck.
 
+## 2026-12-29 — A loop list sent as text is read, not judged as "0 loops"
+
+Intent:    INC-BAYS.AGENT-391: Genie's two update_records calls for Jason's CAB-02 safety rule named QA64, MX6S
+           and 940Q, but sent natural_ids as JSON text. The intent check read only a real list, was shown "the
+           same change on 0 loops" and refused both; update_records itself would have refused the text as well.
+
+Files:     server/src/loopList.ts (new), server/src/intentCheck.ts, server/src/mcp/multiLoopTools.ts,
+           server/src/writeReplay.ts, server/test/multi-loop-write.test.cjs, server/test/mcp-write.test.cjs. No migration.
+
+Decision:  One reader for the list, used by the check, the writer and the write replay. A list the check cannot
+           read is left to the writer to refuse, so it no longer spends the ask's one correction. The rule was
+           logged by hand on 29 Dec and is not written again.
+
+Tests:     test:multi-loop-write, test:mcp-write (local Postgres), test:intent-check, test:intent-miss,
+           test:intent-provider-outage (database half), typecheck, build.
+
 ## 2026-12-29 — CAB-02 fuse doctrine guard
 
 Intent:    Jason asked for an automatic flag when CAB-02 reports on the rack before F2/F3 are fitted, with its offline
@@ -19266,6 +19282,13 @@ Decision:  The smaller of the two: the report section, not the sweep. N = 3 days
            proposal, taken as steward). It opens no watch and marks nothing; BKZY and EESN stay open for the sweep.
 
 Tests:     test:eod-report, test:p1-coverage, typecheck.
+
+## 2026-12-29 21:45 — Expenses owed back on Pay Tracker
+Intent:     Destiny paid $170.91 of OpenRouter top-ups from their own wallet and asked for it on Pay Tracker beside the pay they are owed.
+Files:      server/src/payExpenses.ts, server/src/mcp/payExpenseTools.ts, server/src/migrations.ts, server/src/pay.ts, server/src/mcp/tools.ts, src/screens/PayTracker/Expenses.tsx, src/screens/PayTracker/index.tsx, src/data/types.ts, server/test/pay-expenses.test.cjs, CI, CLAUDE.md
+Problem:    Nothing on the dashboard could hold money owed to a builder; the page counts work only.
+Fix:        A small table and a card on the Owed tab, seeded with the two receipts (EV-1798579917678-XT7H, loop GG96).
+Decision:   Kept apart from work owed. The wallet address and transaction ids are not in this public repo; they are in the evidence record.
 
 ## 2026-12-29 - A duplicate close keeps one watch open (BKZY)
 

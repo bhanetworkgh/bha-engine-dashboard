@@ -19,6 +19,7 @@ import * as engineEvents from '../engineEvents';
 import * as protectedRecords from '../protectedRecords';
 import * as sopRules from '../sopRules';
 import * as approvals from '../approvals';
+import { loopList } from '../loopList';
 import { McpError } from './source';
 import { WRITE_TOOLS, auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition, ToolDeps } from './tools';
@@ -40,8 +41,7 @@ export interface TargetResult {
 
 /** The targets as sent: trimmed, every one a LOOP- id, no repeats. Throws naming what is wrong. */
 export function targetsOf(raw: unknown): string[] {
-  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\s,]+/) : [];
-  const ids = list.map((v) => (typeof v === 'string' ? v.trim() : '')).filter(Boolean);
+  const ids = loopList(raw);
   if (!ids.length) throw new McpError('bad_argument', '"natural_ids" is required: the loops to change, as LOOP-… ids.');
   if (ids.length > MAX_TARGETS) throw new McpError('bad_argument', `At most ${MAX_TARGETS} loops a run; ${ids.length} were sent. Split the list.`);
   const bad = ids.filter((id) => !LOOP_ID.test(id));
