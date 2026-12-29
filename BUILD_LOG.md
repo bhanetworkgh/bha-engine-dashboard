@@ -19135,3 +19135,20 @@ Decision:  Any loop carrying test_forced or live_natural closes only with `proof
            or FA- id, or a media link. A Slack message link and a placeholder are refused. Applies to every closer,
            people included, on the MCP, n8n and page doors. The page takes an id typed into the close evidence, and
            the finished-work close fills it from the evidence record it rests on.
+
+## 2026-12-29 — P1-EVID-1: a P1 line may not present plant vision as live evidence
+
+Intent:    Jason's ruling (C0ASMPYQLG3 1798559540.137539, spec BHARAG d299d2da): P1 evidence mode is SENSOR_ONLY, and
+           a claim guard blocks P1 text that presents plant vision as live evidence unless it says "experimental, not
+           P1 claim". The rule was recorded and nothing enforced it.
+
+Files:     server/src/p1EvidenceMode.ts (new), mediaP1Claims.ts, mediaPosts.ts, mcp/sopTools.ts, the media-p1-claims
+           test, CLAUDE.md. No migration.
+
+Decision:  The guard sits where P1 text is published: Media Twin posts (at Approve and at send), pilot emails (same
+           check), and P1-tagged SOPs and specs (log_sop, edit_sop). It blocks and names the label; it never rewrites.
+           Loop notes and Slack messages are internal records and are not guarded. The mode is a constant in code, so no
+           record edit can switch it, and SENSOR_PLUS_VISION has no behaviour. It is a word check: a claim worded with
+           none of its camera or vision words is not caught.
+
+Tests:     test:media-p1-claims, typecheck.

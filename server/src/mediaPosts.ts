@@ -880,7 +880,7 @@ export async function decide(postId: string, input: DecideInput) {
       const c = p1.check([p!.text, ...(p!.thread ?? [])], await p1.readSnapshot());
       if (!c.ok) {
         await frictionQuietly({ kind: 'p1_gate', agent: 'media_twin', what_failed: `Approve of ${postId} ${platform} refused: ${c.findings.map((f) => f.claim).join(' | ')}`, rule_applied: 'SOP aa3a0f96 claim check at approve (LOOP-1797781990673-V8DL)', suggested_correction: p1.blockMessage(c), subject_id: postId, source_ref: before!.slack_ts, loop_id: 'LOOP-1797781990673-V8DL' });
-        refuse('claim_p1_board', `The ${platform} draft states a Pilot 1 fact that does not match the live board, so it cannot be approved. ${p1.blockMessage(c)}`);
+        refuse('claim_p1_board', `The ${platform} draft states a Pilot 1 fact the engine does not allow, so it cannot be approved. ${p1.blockMessage(c)}`);
       }
     }
     const now = new Date().toISOString();
@@ -985,7 +985,7 @@ async function runAutoPost(post: MediaPost, platform: Platform, mode: 'post' | '
     if (!c.ok) {
       blocked = true;
       failure = `blocked before sending: ${p1.blockMessage(c)}`;
-      await frictionQuietly({ kind: 'p1_gate', agent: 'media_twin', what_failed: `${id} ${platform} was approved but its Pilot 1 claim no longer matches the live board: ${c.findings.map((f) => f.claim).join(' | ')}`, rule_applied: 'SOP aa3a0f96 claim check at publish (LOOP-1797781990673-V8DL)', suggested_correction: `Edit the ${platform} draft so the Pilot 1 line matches the board, then Approve again.`, subject_id: id, source_ref: post.slack_ts, loop_id: 'LOOP-1797781990673-V8DL' });
+      await frictionQuietly({ kind: 'p1_gate', agent: 'media_twin', what_failed: `${id} ${platform} was approved but its Pilot 1 claim failed the check at send: ${c.findings.map((f) => f.claim).join(' | ')}`, rule_applied: 'SOP aa3a0f96 claim check at publish (LOOP-1797781990673-V8DL)', suggested_correction: `${p1.blockMessage(c)}`, subject_id: id, source_ref: post.slack_ts, loop_id: 'LOOP-1797781990673-V8DL' });
     }
   }
   if (!blocked) {

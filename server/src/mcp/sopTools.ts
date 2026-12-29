@@ -19,6 +19,7 @@
 import * as bharag from '../bharag';
 import * as mirror from '../mirror';
 import * as sops from '../sops';
+import * as evidenceMode from '../p1EvidenceMode';
 import { ADMIN_IDS } from '../writeGuards';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
@@ -119,6 +120,9 @@ export const logSopTool: ToolDefinition = {
     const badTag = tags.find((t) => !/^[A-Z0-9_]{2,40}$/.test(t));
     if (badTag) return refuse('bad_tag', `A tag is upper case letters, digits and underscores, 2 to 40 characters: "${badTag}" is not.`);
     if (!content.trim()) return refuse('empty', 'content is empty.');
+    // P1-EVID-1: a P1-tagged SOP or spec may not present plant vision as live evidence.
+    const vision = tags.some((t) => /^(?:P1|VFARM_P1)(?:_|$)/.test(t)) ? evidenceMode.visionAsLive([title, content]) : [];
+    if (vision.length) return refuse('p1_vision_sensor_only', `${evidenceMode.WHY} Lines: ${vision.slice(0, 3).join(' | ')}`, { lines: vision });
     if (!slackSourceLink(linkRaw)) return refuse('bad_source', SOURCE_LINK_RULE, { sent: linkRaw.slice(0, 200) });
     if (contractKey && !CONTRACT_KEY.test(contractKey)) return refuse('bad_contract_key', 'contract_key is 2 to 128 lower case letters, digits, "/", "_" or "-", starting with a letter or digit.');
     if (args.draft === true && !contractKey) return refuse('contract_key_required', 'A draft needs a contract_key, the stable name its versions share (e.g. "sop/sovereign-context-layer").');
@@ -323,6 +327,14 @@ export const editSopTool: ToolDefinition = {
       if (!all.ok || !all.complete) return refuse('cannot_check_duplicates', `The SOP list could not be read whole (${all.error ?? all.note ?? 'incomplete'}), so a title clash cannot be ruled out.`);
       const clash = all.sops.find((s) => s.id !== id && s.title.toLowerCase() === newTitle.toLowerCase() && !isRetired(s) && !(s.contract_key && s.contract_key === d.sop.contract_key));
       if (clash) return refuse('title_taken', `Another SOP already has that title (${clash.id}).`);
+    }
+    // P1-EVID-1: an edit may not add a line that presents plant vision as live evidence to a P1-tagged SOP or spec.
+    const heldTags = (d.sop.metadata as Record<string, unknown> | null)?.tags;
+    const tagsAfter = newTags ?? (Array.isArray(heldTags) ? heldTags.map((t) => str(t).toUpperCase()) : []);
+    if (tagsAfter.some((t) => /^(?:P1|VFARM_P1)(?:_|$)/.test(t))) {
+      const had = new Set(evidenceMode.visionAsLive([d.sop.title, oldText]));
+      const added = evidenceMode.visionAsLive([newTitle ?? d.sop.title, text]).filter((l) => !had.has(l));
+      if (added.length) return refuse('p1_vision_sensor_only', `${evidenceMode.WHY} Lines: ${added.slice(0, 3).join(' | ')}`);
     }
     const changes: { title?: string; content?: string; metadata?: Record<string, unknown> } = {};
     const changed: string[] = [];
