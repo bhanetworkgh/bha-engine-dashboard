@@ -16,6 +16,9 @@
  *     linked watch; and the count of loops that only mention P1. Said even when clean. A read that fails says so.
  *     It is the interim read until the daily coverage sweep (BKZY) posts and opens watches itself.
  *
+ *   - P1 debrief (30 Dec 2026, LRS9): the watched loops whose owner or date moved on the last judged UTC day with no
+ *     same-day debrief, or "none", or why the day could not be checked (p1Debrief.ts).
+ *
  * One post per New York day: the claim is an `eod_report_sent` event written before the post and given back if
  * Slack refuses, and a refusal is said in the engine alerts channel once that day, so a missing report is never silent.
  */
@@ -28,6 +31,7 @@ import { byBlocker, type Person } from './blockerAlerts';
 import { FORMER_BUILDERS } from './sources';
 import * as timers from './timers';
 import * as p1Coverage from './p1Coverage';
+import * as p1Debrief from './p1Debrief';
 import * as ms from './milestones';
 
 export const RULE = {
@@ -128,6 +132,7 @@ export function reportText(r: {
   priorities: { label: string; items: Blocker[] }[];
   ready: string;
   p1?: P1Section;
+  debrief?: string[] | null;
 }): string {
   const out: string[] = [`*End of day report, ${r.date} (17:00 New York)*`, `Ready for the first paid Pilot 1 rack: *${r.ready}*. Read from the Codex logs, loop and watch changes, and the <${BASE}/income-board|Income Board> for the last 24 hours.`];
 
@@ -168,6 +173,8 @@ export function reportText(r: {
       out.push(`• ${l.text_only}`);
     }
   }
+
+  if (r.debrief) out.push('', '*P1 debriefs*', ...r.debrief.map((l) => `• ${l}`));
 
   out.push('', "*Tomorrow's priorities*");
   if (!r.priorities.length) out.push('No open Pilot 1 item has an owner on the board.');
@@ -256,6 +263,8 @@ export function reportBlocks(r: Parameters<typeof reportText>[0]): Record<string
     }
     X.push(rich(...cov));
   }
+
+  if (r.debrief) X.push(rich(title('P1 debriefs'), rlist(r.debrief.map((l) => [tx(l)]))));
 
   // Tomorrow's priorities
   const pri: Record<string, unknown>[] = [title("Tomorrow's priorities")];
@@ -346,7 +355,7 @@ export async function build(now = new Date()) {
   const [board, b, ppl, ls, ms] = await Promise.all([readBoard(now), blockers(now), people(), logs(since), moves(since)]);
   const grouped = [...byBlocker(b.rows, ppl).values()].sort((x, y) => y.loops.filter((l) => l.late).length - x.loops.filter((l) => l.late).length || y.loops.length - x.loops.length);
   const p1 = await p1Read(now, ppl);
-  const data = { p1, date: nyClock(now).date, logs: ls, moves: ms, blocked: grouped, gates: board.gates, priorities: priorities(board.items), ready: board.ready };
+  const data = { p1, debrief: await p1Debrief.summary(now), date: nyClock(now).date, logs: ls, moves: ms, blocked: grouped, gates: board.gates, priorities: priorities(board.items), ready: board.ready };
   return { ...data, text: reportText(data), blocks: reportBlocks(data), fallback: fallbackText(data) };
 }
 

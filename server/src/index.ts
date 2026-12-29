@@ -155,6 +155,7 @@ import * as p1NudgeFlow from './p1NudgeFlow';
 import * as debrief from './debrief';
 import { openImprovementTask } from './mcp/genieBuilderTools';
 import * as p1Failure from './p1Failure';
+import * as p1Debrief from './p1Debrief';
 import * as codexAlerting from './codexAlerting';
 import * as acceptanceCheckTools from './mcp/acceptanceCheckTools';
 import * as renewalReminder from './renewalReminder';
@@ -4652,6 +4653,7 @@ async function boot(): Promise<void> {
     codexGap.startSweeping();
     proofWatch.startSweeping();
     p1Failure.startSweeping();
+    p1Debrief.startSweeping();
     codexAlerting.startSweeping();
     watchPenalty.startSweeping();
     changeAnnounce.startSweeping();
