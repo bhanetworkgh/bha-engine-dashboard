@@ -19166,3 +19166,22 @@ Decision:  Destiny's lane as engine steward. The four conditions must be named o
            not what it shows.
 
 Tests:     test:build-record-gates (29), typecheck.
+
+---
+
+## 29 Dec 2026 — the P1 cap, Media's marking rule and Stage 1's owner are held by code (JWHR, MFDB)
+
+Intent:    Jason, C0AESH975CY 1798565825.280079: enforce at most six P1 harness slots, Media never replacing the five
+           core runs, Media marked only by scheduled runs from 30 Dec 07:00 UTC, and Stage 1 start owner Kavin, with any
+           conflicting assignment refused without a spec-change entry. "The enforcement must live in the engine."
+
+Files:     server/src/stage1Owner.ts (new), mirror.ts, vfarmGates.ts, builderHarness.ts, mcp/builderHarnessTools.ts,
+           server/test/stage1-owner.test.cjs (new), builder-harness.test.cjs, ci.yml, package.json, CLAUDE.md. No migration.
+
+Decision:  Destiny's lane as engine steward. A spec-change entry is a `DECISION Stage 1 start owner: <Slack id>` line on
+           PKU3 by Jason or Destiny; none existed to cite. Only a change is refused, so L4WA keeps Jegan as lane-owner
+           assignee. As with decision closes, the line's author is read from its header, not proven. A run by hand leaves
+           Media out; the 29 Dec hand PASS reads `counts: false`.
+
+Tests:     test:stage1-owner (4), test:builder-harness (15), gb-checks, income-board-v2, intent-check, milestone-dates,
+           p1-nudge-flow, vfarm-gate-auto, vfarm-gates, typecheck.

@@ -109,6 +109,17 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
   assert.equal(h.readBlock('```json\n{"other":1}\n```'), null);
   ok('a scenario whose loop has closed, or an answer with no block, is not graded');
 
+  // The P1 cap and Media's marking rule (Jason, 29 Dec 2026, JWHR).
+  assert.equal(h.setFault(h.SCENARIOS), null);
+  assert.match(h.setFault([...h.SCENARIOS, { id: 'seventh' }]), /over the cap of 6/);
+  assert.match(h.setFault(h.SCENARIOS.filter((s) => s.id !== 'cab02_safety').concat({ id: 'media2' })), /core run missing: cab02_safety/);
+  const at = (t) => new Date(t);
+  assert.match(h.cannotMark(S.media, 'manual', at('2027-01-05T09:00:00Z')), /only by the scheduled daily run/);
+  assert.ok(h.cannotMark(S.media, 'schedule', at('2026-12-30T06:59:00Z')));
+  assert.equal(h.cannotMark(S.media, 'schedule', at('2026-12-30T07:00:00Z')), null);
+  assert.equal(h.cannotMark(S.stage1, 'manual', at('2026-12-29T09:00:00Z')), null);
+  ok('six is the cap, the five core runs cannot be dropped, and Media is marked only by a scheduled run from 30 Dec 07:00 UTC');
+
   if (!hasDb) { console.log(`builder-harness: ${n} checks passed; database half skipped`); process.exit(0); }
   const { query, getPool } = D('pg.js');
   await D('migrations.js').migrate();
@@ -118,22 +129,22 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
   const alerts = [];
   let asked = 0;
   let answers = { ...GOOD };
-  let clock = new Date('2026-12-26T07:05:00Z');
+  let clock = new Date('2027-01-26T07:05:00Z');
   const out = {
     now: () => clock, facts: async () => facts(), wait: async () => {}, alert: async (t) => { alerts.push(t); return true; },
     ask: async (q) => { asked += 1; const s = h.SCENARIOS.find((x) => x.question === q); const a = answers[s.id]; if (a instanceof Error) throw a; return a; },
   };
   const siLoops = async () => (await query(`SELECT natural_id, fields FROM engine_loops WHERE fields ? 'harness_scenario' ORDER BY id`)).rows;
 
-  clock = new Date('2026-12-26T06:55:00Z');
+  clock = new Date('2027-01-26T06:55:00Z');
   assert.equal(await h.daily(out), null);
   process.env.BUILDER_HARNESS = 'off';
-  clock = new Date('2026-12-26T07:05:00Z');
+  clock = new Date('2027-01-26T07:05:00Z');
   assert.equal(await h.daily(out), null);
   delete process.env.BUILDER_HARNESS;
   assert.equal(asked, 0);
   const d1 = await h.daily(out);
-  assert.deepEqual([d1.status, d1.trigger, d1.day, d1.ran, d1.passed, d1.failed, d1.errored], ['finished', 'schedule', '2026-12-26', 6, 6, 0, 0]);
+  assert.deepEqual([d1.status, d1.trigger, d1.day, d1.ran, d1.passed, d1.failed, d1.errored], ['finished', 'schedule', '2027-01-26', 6, 6, 0, 0]);
   assert.equal(await h.daily(out), null);
   assert.equal(asked, 6);
   assert.equal((await siLoops()).length, 0);
@@ -141,7 +152,7 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
   ok('from 07:00 UTC it runs once a day, six asks and one summary event; before the hour or switched off it asks nothing');
 
   answers = { ...GOOD, stage1: reply({ decision: 'yes', records: ['VFS1-1796112601844-WC6T'], missing: [], next_owner: JEGAN, next_step: 'Close L4WA.' }) };
-  clock = new Date('2026-12-27T07:05:00Z');
+  clock = new Date('2027-01-27T07:05:00Z');
   const d2 = await h.daily(out);
   assert.deepEqual([d2.passed, d2.failed, d2.si_opened.length, d2.si_updated.length], [5, 1, 1, 0], JSON.stringify(d2.scenarios.map((x) => x.loop_error)));
   let [l] = await siLoops();
@@ -150,11 +161,11 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
   assert.match(l.fields.decision_log[0], /FAIL.*WC6T.*Fix:/);
   ok('a fail opens one Self-Improvement loop with the scenario, what was wrong and the fix');
 
-  clock = new Date('2026-12-28T07:05:00Z');
+  clock = new Date('2027-01-28T07:05:00Z');
   const d3 = await h.daily(out);
   assert.deepEqual([d3.si_opened.length, d3.si_updated], [0, [l.natural_id]]);
   answers = { ...GOOD };
-  for (const d of ['29', '30']) { clock = new Date(`2026-12-${d}T07:05:00Z`); await h.daily(out); }
+  for (const d of ['29', '30']) { clock = new Date(`2027-01-${d}T07:05:00Z`); await h.daily(out); }
   const all = await siLoops();
   assert.equal(all.length, 1);
   assert.deepEqual(all[0].fields.decision_log.map((x) => /: (FAIL|PASS)/.exec(x)[1]), ['FAIL', 'FAIL', 'PASS']);
@@ -163,7 +174,7 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
 
   answers = { ...GOOD, front_door: new Error('Genie could not run it (HTTP 502)') };
   asked = 0;
-  clock = new Date('2026-12-31T07:05:00Z');
+  clock = new Date('2027-01-31T07:05:00Z');
   const d4 = await h.daily(out);
   assert.deepEqual([d4.passed, d4.failed, d4.errored, asked], [5, 0, 1, 7]);
   assert.equal(alerts.length, 1);
@@ -171,7 +182,7 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
   assert.equal((await siLoops()).length, 1);
   ok('Genie not answering is tried once more, then alerted as not graded, and opens no loop');
 
-  const now = new Date('2027-01-01T07:05:00Z');
+  const now = new Date('2027-02-01T07:05:00Z');
   const a = await h.claim('schedule', now, null);
   assert.ok(a);
   assert.equal(await h.claim('manual', now, DESTINY), null);
@@ -183,10 +194,20 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
   assert.equal((await query('SELECT status FROM engine_builder_harness_runs WHERE run_id = $1', [a])).rows[0].status, 'interrupted');
   ok('two runs never overlap, and one cut off by a restart is marked and run again');
 
+  // By hand: Media is left out of a full run and refused on its own, so nothing is asked or written for it.
+  clock = new Date('2027-02-02T09:00:00Z');
+  const byHand = await h.claim('manual', clock, DESTINY);
+  asked = 0;
+  const m = await h.execute(byHand, null, out);
+  assert.deepEqual([m.ran, asked, m.scenarios.some((x) => x.scenario === 'media')], [5, 5, false]);
+  await query('DELETE FROM engine_builder_harness_runs WHERE run_id = $1', [byHand]);
+  ok('a run started by hand asks the core five and marks no Media');
+
   const t = D('mcp/builderHarnessTools.js');
   const run = t.BUILDER_HARNESS_WRITE_TOOLS[0];
   assert.equal((await run.handler({ requester_user_id: DESTINY }, { access: 'write', agent: 'genie' })).reason, 'person_only');
   assert.equal((await run.handler({ requester_user_id: JEGAN }, { access: 'write' })).reason, 'not_permitted');
+  assert.equal((await run.handler({ requester_user_id: DESTINY, scenario: 'media' }, { access: 'write' })).reason, 'scheduled_only');
   const list = await t.BUILDER_HARNESS_READ_TOOLS[0].handler({ limit: 3 }, { access: 'read' });
   assert.equal(list.runs.length, 3);
   assert.equal(list.runs[0].scenarios[0].answer, undefined);
