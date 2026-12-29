@@ -143,6 +143,7 @@ import * as codexGap from './codexGap';
 import * as changeAnnounce from './changeAnnounce';
 import * as blockerAlerts from './blockerAlerts';
 import * as drainNudge from './drainNudge';
+import * as cab02Guard from './cab02Guard';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
 import * as proofWatch from './proofWatch';
@@ -2164,6 +2165,12 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       const v = await p1EmailGate.guard({ to: s1(b.to), kind: s1(b.kind), send_id: s1(b.send_id), link: s1(b.link), update: b.update && typeof b.update === 'object' ? (b.update as p1EmailGate.Outgoing['update']) : null }, `n8n: ${s1(b.where) || 'unnamed'}`);
       await mirror.logWrite({ endpoint, kind: 'p1_email_gate', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: s1(b.send_id), outcome: v.allow ? 'read' : 'rejected', detail: v.allow ? (v.applies ? 'allowed: all three conditions met' : 'allowed: not a P1 pilot buyer') : `blocked: ${v.reasons.join('; ')}`, ms: Date.now() - t0 });
       return send(res, 200, { ok: true, ...v });
+    }
+    if (p === '/api/engine/cab02-guard-drill') {
+      if (method !== 'POST') throw new HttpError(405, 'POST {}.');
+      const d = await cab02Guard.drill();
+      await mirror.logWrite({ endpoint, kind: 'cab02_guard', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: 'read', detail: `drill: off violation ${d.off.violation}, forced on-rack violation ${d.on_rack_forced.violation}`, ms: Date.now() - t0 });
+      return send(res, 200, { ok: true, ...d });
     }
     if (p === '/api/engine/slack-destination') {
       if (method !== 'POST') throw new HttpError(405, 'POST { channel, text, parts?, thread_ts?, dry_run? }.');
@@ -4650,6 +4657,7 @@ async function boot(): Promise<void> {
     changeAnnounce.startSweeping();
     blockerAlerts.startSweeping();
     drainNudge.startSweeping();
+    cab02Guard.startSweeping();
     eodReport.startSweeping();
   heldPayWatch.startSweeping();
     intentHeal.startSweeping();

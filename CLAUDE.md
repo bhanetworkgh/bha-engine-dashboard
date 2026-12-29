@@ -1633,12 +1633,27 @@ payment is unchanged. Not built: the Honest Gate event verifying a live payment,
 
 **P1_FAILURE: a Pilot 1 gate that fails is never silent** (8 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1796585151.549819, after Shibu's Form 2 card said "has been emailed" while nothing reached him; SOP 10bf879b for what may be said). `server/src/p1Failure.ts`, migration 235, `engine_p1_failures`. A sweep every five minutes reads the gates from their own records (`detect`, pure): `send_failed` (a Pilot 1 buyer's newest Form 2 send failed), `no_current_send` (in Stage 2 with no send to the address the lead holds today), `payment_failed` (a live payment failed or expired), `missed_sla` (a gate loop past its Due Date and open, or a gate watch escalated), `state_disagrees` (a gate loop Closed while its watch is open) and `alert_not_sent` (a real-farm monitoring incident open with 5 failed notify tries). The gates are `GATES` (U902/2JA5, DGQ6/X4UM, V9JB) and the buyers `P1_LEADS` (Shibu); adding one is an edit there and a BUILD_LOG line. Each failure opens once (a partial unique index on its key), is written as a dated line on its gate's loop, and is DMed as Genie (Bays if Genie cannot post): Tier 1 Destiny at once, Tier 2 Jason after `RULE.window_min` (60, Destiny's choice) with no acknowledgement, Tier 3 Jegan after another window (`tierDue`, `dmText`, pure). Each tier is claimed on the row before the DM and given back if Slack refuses. `ack_p1_failure` (write connection, Bays' and so Genie's scope, intent-checked; only someone the failure has reached) writes the action on the loop and stops the escalation; the sweep resolves a failure once the records no longer show it. `read_p1_failures` (both connections) and `run_p1_failure_sweep` (Destiny or Jason, dry run by default). Copy that says more than a record shows is not detected here: `form2Line` no longer says "has been emailed", and the SOP governs what agents write. Events `p1_failure_opened`, `_escalated`, `_dm_failed`, `_acknowledged`, `_resolved`. `npm run test:p1-failure` (unit job).
 
+**The CAB-02 fuse doctrine guard** (29 Dec 2026; Jason, DW-1798567678491-L9LT). `server/src/cab02Guard.ts`, every 2
+minutes: while MX6S holds no `cab02_f2_f3_fitted` (link or EV id), any reading or hardware event from a `cab02*`
+device not covered by `cab02_dry_bench` ("<Slack post link> until <ISO>") is flagged on QA64, MX6S and 940Q and in the
+QA64 thread (`fuse_doctrine_violation`), and offline cards for those devices are kept planned. `POST
+/api/engine/cab02-guard-drill` judges both cases (off, and a forced on-rack report held in memory only) and records
+one test_forced event, with no post and no loop write. `npm run test:cab02-guard`.
+
 **P1 evidence mode is SENSOR_ONLY** (29 Dec 2026, Destiny; Jason's P1-EVID-1 ruling, C0ASMPYQLG3 1798559540.137539,
 spec `spec/p1-evidence-mode`). `server/src/p1EvidenceMode.ts`: a sentence in P1-marked text that presents plant vision
 as live evidence is blocked unless it says "experimental, not P1 claim" (or negates or plans it). It runs in
 `mediaP1Claims.check` (Media Twin Approve and send, pilot emails) and on P1-tagged SOPs and specs (`log_sop`,
 `edit_sop`). Loop notes are not guarded. The mode is a constant: SENSOR_PLUS_VISION needs a decision line with Jason's
 name and has no behaviour. `npm run test:media-p1-claims`.
+
+**The US mains guard** (29 Dec 2026, Destiny; Jason, C0ASMPYQLG3 1798567319.505449). `server/src/usMainsGuard.ts`.
+A loop lists its parts in `us_mains_parts` (`part_id` pump, light, psu_12v, pi_supply or fan; `purchaser_country`,
+`receiver_country`, `farm_country` as ISO alpha-2; `mains_connected`). A US farm's mains part must be bought and
+received in the US unless DGQ6 already carries `DECISION US_MAINS_SPEC_CHANGE: <successor plan>` from Jason and from
+Destiny. DGQ6 takes only US mains parts and cannot be Closed until all five are listed. Runs in create_record and
+update_record (event `us_mains_blocked`) and on every door through `infraGate`. Limits: who wrote a decision line is
+what the line says, not a checked identity; deleting DGQ6 is not covered. `npm run test:us-mains-guard`.
 
 **A P1 guard rolls itself out** (29 Dec 2026, Destiny; Jason's standard in C0ASMPYQLG3 1798568136.990049: "default
 engine behavior, not manual patching"). `server/src/p1Guards.ts`, every 5 minutes, no migration. Each guard is one

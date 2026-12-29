@@ -62,6 +62,9 @@ jobs:
       - run: npm run test:stripe-replay
       - run: npm run test:vfarm-device-name
       - run: npm run test:sit-self-001
+      # 29 Dec 2026: a US farm's mains parts are bought and received in the US; build gates run beside it.
+      - run: npm run test:us-mains-guard
+      - run: npm run test:build-record-gates
       - run: npm run test:sit-self-004
       - run: npm run test:first-buyer
       - run: npm run test:ci-status
@@ -562,3 +565,9 @@ jobs:
           npm run test:vfarm-history 2>&1 | tee vfarm-history.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:vfarm-history failed."; exit 1; }
           grep -q 'checks passed' vfarm-history.log || { echo "::error::test:vfarm-history did not finish."; exit 1; }
+      # CAB-02 fuse doctrine guard (29 Dec 2026): a report while unfused is flagged once, and a refused post is retried.
+      - name: test:cab02-guard (database)
+        run: |
+          npm run test:cab02-guard 2>&1 | tee cab02-guard.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:cab02-guard failed."; exit 1; }
+          grep -q 'cab02-guard: .* passed' cab02-guard.log || { echo "::error::test:cab02-guard did not finish."; exit 1; }

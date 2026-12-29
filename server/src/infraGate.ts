@@ -2,6 +2,8 @@ import * as engineEvents from './engineEvents';
 import * as infraEvidence from './infraEvidence';
 import * as ciGate from './ciGate';
 import { MirrorError } from './mirror';
+import * as usMains from './usMainsGuard';
+import { query } from './pg';
 
 /**
  * SOP 56c788ee on every door: an infrastructure close with no engine-readable row is refused, or in the warn week lands
@@ -24,8 +26,24 @@ async function infraOnly(via: string, before: Record<string, unknown> | null, fi
   return { fields: infraEvidence.withLine(before, fields, v.line), ...(v.ok || !v.message ? {} : { warning: v.message }) };
 }
 
-/** Both evidence rules every closing door meets: the infrastructure rows, then the CI gate (SOP 081b6e04, ciGate.ts). */
+/** The US mains gate as held, where a spec change has to be on record. */
+export async function usMainsGate(loopId: string, before: Record<string, unknown> | null): Promise<Record<string, unknown> | null> {
+  if (loopId === usMains.GATE_LOOP) return before;
+  const r = await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [usMains.GATE_LOOP]);
+  return r.rows[0]?.fields ?? null;
+}
+
+/** The US mains guard on every door that reaches here (usMainsGuard.ts). */
+async function mainsOnly(before: Record<string, unknown> | null, fields: Record<string, unknown>, id: string): Promise<void> {
+  const loopId = String(fields.loop_id ?? before?.loop_id ?? id);
+  if (!(usMains.FIELD in fields) && !(loopId === usMains.GATE_LOOP && fields.Status === 'Closed')) return;
+  const v = usMains.judge(loopId, before, fields, await usMainsGate(loopId, before));
+  if (!v.ok) throw new MirrorError(`${v.reason}: ${v.message}`, 422);
+}
+
+/** The rules every closing door meets: the US mains guard, the infrastructure rows, then the CI gate (SOP 081b6e04, ciGate.ts). */
 export async function infraGate(via: string, before: Record<string, unknown> | null, fields: Record<string, unknown>, id: string): Promise<{ fields: Record<string, unknown>; warning?: string }> {
+  await mainsOnly(before, fields, id);
   const a = await infraOnly(via, before, fields, id);
   const b = await ciGate.closeDoor(via, before, a.fields, id);
   if (b.refusal) throw new MirrorError(b.refusal, 422);
