@@ -73,12 +73,17 @@ export function isProofId(value: unknown): boolean {
   return refs.length > 0 && refs.every((r) => PROOF_ID_RE.test(r) && !SLACK_MESSAGE_LINK.test(r));
 }
 
+/** Whether this write closes a loop that carries a proof type. Pure. */
+export function closesWithProofType(before: Record<string, unknown>, fields: Record<string, unknown>): boolean {
+  if (str(fields.Status).toLowerCase() !== 'closed' || str(before.Status).toLowerCase() === 'closed') return false;
+  const after: Record<string, unknown> = { ...before, ...fields };
+  return hasProofType(str(after['Proof Type'])) || hasProofType(str(after.proof_type));
+}
+
 /** A close of a loop with a proof type and no proof_id, or null. `fields` is the write. Pure. */
 export function proofIdGap(before: Record<string, unknown>, fields: Record<string, unknown>): string | null {
-  const closing = str(fields.Status).toLowerCase() === 'closed' && str(before.Status).toLowerCase() !== 'closed';
-  if (!closing) return null;
+  if (!closesWithProofType(before, fields)) return null;
   const after: Record<string, unknown> = { ...before, ...fields };
-  if (!hasProofType(str(after['Proof Type'])) && !hasProofType(str(after.proof_type))) return null;
   if (isProofId(after[PROOF_ID_FIELD])) return null;
   const sent = str(after[PROOF_ID_FIELD]).trim();
   return `This loop carries a proof type, so it closes only with "proof_id" (Jason, 29 Dec 2026): an EV-, CODEX- or FA- id, or a link to the media itself. A Slack message is a statement, not proof. ${sent ? `"${sent.slice(0, 200)}" is not one.` : '"proof_id" is empty.'} Save the file as evidence, send its id as "proof_id" in the closing write and close again. Nothing was written.`;

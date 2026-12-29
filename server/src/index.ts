@@ -94,6 +94,7 @@ import * as proposal from './proposal';
 import * as agreement from './agreement';
 import * as intake2 from './intake2';
 import * as pilotStream from './pilotStream';
+import * as p1Guards from './p1Guards';
 import * as p1EmailGate from './p1EmailGate';
 import * as intake2Page from './intake2Page';
 import * as systemFeeds from './systemFeeds';
@@ -114,6 +115,7 @@ import * as paySuggest from './paySuggest';
 import * as logPrecheck from './logPrecheck';
 import * as intentCheck from './intentCheck';
 import * as loopConvergence from './loopConvergence';
+import * as coolerSweep from './coolerSweep';
 import * as closedEvidence from './closedEvidence';
 import * as patternTrust from './patternTrust';
 import * as reuseCheck from './reuseCheck';
@@ -4655,6 +4657,7 @@ async function boot(): Promise<void> {
     intentHeal.startSweeping();
     incidentVerify.startSweeping();
     loopConvergence.startSweeping();
+    coolerSweep.startSweeping();
     loopClosure.startSweeping();
     safetyBarShadow.startSweeping();
     builderHarness.startSweeping();
@@ -4676,6 +4679,7 @@ async function boot(): Promise<void> {
     watchSupervisor.startSweeping();
     intake2.startSweeping();
     pilotStream.startSweeping();
+    p1Guards.startSweeping();
     // The code review record posts of the last two days, redrawn in the current card (codeReview.ts, 14 Nov 2026).
     void codeReview.redrawRecent(2).catch((e) => console.error(`[code-review] boot redraw failed: ${e instanceof Error ? e.message : String(e)}`));
     void layer0Notice.sweepRecent().then((r) => { if (r.checked) console.log(`[layer0-notice] boot sweep: ${r.checked} completed log(s) checked, ${r.deleted} notice(s) deleted, ${r.failed} failed`); }).catch((e) => console.error(`[layer0-notice] boot sweep failed: ${e instanceof Error ? e.message : String(e)}`));
