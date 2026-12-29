@@ -14,6 +14,12 @@
  * MOVED means the owner wrote in the nudge's thread, changed one of its loops, or an outcome is on the nudge. A thread
  * that cannot be read holds the nudge; it is never read as silence.
  *
+ * A LATER DATE REPLACES AN OLDER ONE (29 Dec 2026, Destiny — one combined chase quoted need-bys that had already been
+ * re-agreed, listed Kavin's loop as Jegan's, and would have sent them to Jason). For each loop on a nudge: a person's
+ * newer nudge to the same recipient with a later need-by carries the chase and this one drops that loop; a loop whose
+ * Due Date was moved later after the nudge went out is chased no earlier than that date. The engine's own opening DM
+ * sets no agreed date, so it replaces nothing.
+ *
  * It takes over a nudge from the 24/72/168 hour cadence (nudgeSweep.ts) by setting `flow`, so no nudge gets both. SOP
  * e8688a56 is the newer ruling for this scope, so the older "never automatic to Jegan or Kavin" does not hold these
  * steps. What still holds: the engine never opens a nudge of its own about H9KF or L4WA. It only follows one a person
@@ -132,27 +138,51 @@ export function stepOf(n: Pick<FlowNudge, 'recipient_slack_id' | 'due_date' | 's
 export const wantsHuddle = (text: string): boolean =>
   !/\b(no need|not needed|don'?t need|no huddle|without a huddle)\b/i.test(text) && (/\b(huddle|call|meet)\b/i.test(text) || /^\W*(?:<@\w+>\W*)*(yes|yep|yeah|sure|ok|okay)\b/i.test(text) || /\b\d{1,2}([:.]\d\d)?\s?(am|pm|utc|ist|wat)\b/i.test(text));
 
+export interface AskRow { nudge_id: string; recipient_slack_id: string; loop_ids: string[]; due_date: string | Date; sent_at: string | Date; sent_by: string | null }
+
+/** The person's newer ask that now carries this loop's chase, or null. Pure. */
+export function replacedBy(n: Omit<AskRow, 'sent_by' | 'loop_ids'>, loopId: string, asks: AskRow[]): string | null {
+  const due = needByOf(n.due_date);
+  const sent = new Date(n.sent_at);
+  return asks.find((a) => a.nudge_id !== n.nudge_id && a.sent_by !== 'p1-nudge-flow' && a.recipient_slack_id === n.recipient_slack_id
+    && a.loop_ids.includes(loopId) && new Date(a.sent_at) > sent && needByOf(a.due_date) > due)?.nudge_id ?? null;
+}
+
 /* ------------------------------------------------------------------ words */
 
 export interface LoopFact { loop_id: string; status: string; what: string; why: string | null; missing: string[]; owner: string }
 
-const loopLine = (l: LoopFact): string => `• ${link(l.loop_id)}: ${l.missing.length ? l.missing.slice(0, 3).map((m) => clip(m, 170)).join('; ') : clip(l.what, 130)}`;
+/** A loop that is someone else's says so, so the person asked is not read as its owner. */
+const whose = (l: LoopFact, to: string): string => (l.owner && l.owner !== to && NAMES[l.owner] ? ` (${NAMES[l.owner]}'s loop)` : '');
+const loopLine = (l: LoopFact, to: string): string => `• ${link(l.loop_id)}${whose(l, to)}: ${l.missing.length ? l.missing.slice(0, 3).map((m) => clip(m, 170)).join('; ') : clip(l.what, 130)}`;
 
 export function openingText(to: string, items: LoopFact[], more: number, needBy: Date): string {
   return [
     `Hi <@${to}>, ${items.length === 1 ? 'one P1 item needs' : `${items.length} P1 items need`} you by *${when(needBy)}*:`,
-    ...items.map(loopLine),
+    ...items.map((l) => loopLine(l, to)),
     ...(more ? [`${more} more of yours ${more === 1 ? 'is' : 'are'} late and will come after these.`] : []),
     `Why: ${WHY_P1}`,
     'Put the proof on the loop, or a new date and what is blocking it. If that time cannot work, tell me one that can.',
   ].join('\n');
 }
 
-export function huddleText(to: string, nudges: Array<Pick<FlowNudge, 'checklist' | 'due_date'>>, loops: LoopFact[], answerBy: Date): string {
-  const asks = [...new Set(nudges.map((n) => `"${clip(n.checklist, 140)}" (need-by ${when(needByOf(n.due_date))})`))];
+export function huddleText(to: string, asks: Array<{ checklist: string; due_date: string | Date; loops: LoopFact[] }>, answerBy: Date): string {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  // Each ask stands under its own need-by: one date read over a list of loops is read as the date for all of them.
+  const inOrder = [...asks].sort((a, b) => needByOf(a.due_date).getTime() - needByOf(b.due_date).getTime());
+  for (const a of inOrder) {
+    lines.push('', `*Need-by ${when(needByOf(a.due_date))}:* "${clip(a.checklist, 140)}"`);
+    for (const l of a.loops) {
+      if (seen.has(l.loop_id)) continue;
+      seen.add(l.loop_id);
+      lines.push(loopLine(l, to));
+    }
+  }
   return [
-    `<@${to}> the need-by has passed and I see nothing new on ${loops.length === 1 ? 'this loop' : 'these loops'}. You were asked for ${asks.slice(0, 3).join(' and ')}.`,
-    ...loops.slice(0, 8).map(loopLine),
+    `<@${to}> the need-by has passed on ${asks.length === 1 ? 'this ask' : 'these asks'} and I see nothing new.`,
+    ...lines,
+    '',
     `Why: ${WHY_P1}`,
     `Would a 15 to 30 minute huddle clear it? Reply here with a time that suits you, or with what moved or what is blocking it. Nothing is booked without your yes. If I hear nothing by ${when(answerBy)}, I will tell Jason.`,
   ].join('\n');
@@ -162,7 +192,7 @@ export function escalationText(items: Array<{ nudge: FlowNudge; loops: LoopFact[
   const lines: string[] = [`${items.length === 1 ? 'One P1 ask has' : `${items.length} P1 asks have`} gone past the need-by and the huddle offer with no answer.`];
   for (const { nudge: n, loops } of items) {
     lines.push('', `*<@${n.recipient_slack_id}>*: "${clip(n.checklist, 160)}", need-by ${when(needByOf(n.due_date))}. Huddle offered ${when(new Date(n.huddle_at as string))}${n.huddle_link ? ` (<${n.huddle_link}|the offer>)` : ''}.`);
-    for (const l of loops.slice(0, 6)) lines.push(`${loopLine(l)}. On the path because ${l.why ?? 'it was asked for with a P1 loop'}.`);
+    for (const l of loops.slice(0, 6)) lines.push(`${loopLine(l, n.recipient_slack_id)}. On the path because ${l.why ?? 'it was asked for with a P1 loop'}.`);
   }
   lines.push('', 'A word from you to them, or a new date, is what is left. Nothing else has been changed.');
   return lines.join('\n');
@@ -222,6 +252,17 @@ async function lastGaps(now: Date): Promise<{ day: string; gaps: Map<string, str
 const factOf = (id: string, f: Obj | undefined, gaps: Map<string, string[]>): LoopFact => ({ loop_id: id, status: str(f?.Status), what: str(f?.What), why: f ? scopeWhy(f) : null, missing: gaps.get(id) ?? [], owner: f ? ownerOf(f) : '' });
 const isOpen = (f: Obj | undefined): boolean => ['open', 'in progress'].includes(str(f?.Status).toLowerCase());
 
+/** The loop's new Due Date, when it was moved later after a moment; else null. */
+async function movedDue(id: string, f: Obj | undefined, after: Date): Promise<Date | null> {
+  const now = str(f?.['Due Date']).trim();
+  if (!/^\d{4}-\d{2}-\d{2}/.test(now)) return null;
+  // The oldest version kept after the nudge went out is the date as it stood when it was sent.
+  const r = await query<{ was: string | null }>(`SELECT before_fields->>'Due Date' AS was FROM engine_record_history WHERE table_name = 'engine_loops' AND natural_id = $1 AND 'Due Date' = ANY(changed_keys) AND changed_at > $2 ORDER BY changed_at, id LIMIT 1`, [id, after]);
+  if (!r.rows.length) return null;
+  const was = str(r.rows[0].was);
+  return !was || now.slice(0, 10) > was.slice(0, 10) ? needByOf(now.slice(0, 10)) : null;
+}
+
 /** The owner's newest change to any of these loops since a moment. */
 async function changedAt(user: string, ids: string[], after: Date): Promise<Date | null> {
   const r = await query<{ at: Date | null }>(`SELECT max(changed_at) AS at FROM engine_record_history WHERE table_name = 'engine_loops' AND natural_id = ANY($1) AND actor = $2 AND changed_at > $3`, [ids, user, after]);
@@ -271,7 +312,10 @@ async function follow(res: PassResult, out: Outside, budget: { left: number }): 
   const rows = (await query<FlowNudge>(`SELECT ${COLS} FROM engine_nudges WHERE status <> 'closed' AND due_date IS NOT NULL AND sent_at >= $1 AND escalated_at IS NULL ORDER BY due_date`, [RULE.since])).rows;
   const loops = await loopRows([...new Set(rows.flatMap((n) => n.loop_ids))]);
   const { gaps } = await lastGaps(now);
-  const facts = (n: FlowNudge) => n.loop_ids.filter((id) => isOpen(loops.get(id))).map((id) => factOf(id, loops.get(id), gaps));
+  const asks = (await query<AskRow>(`SELECT nudge_id, recipient_slack_id, loop_ids, due_date, sent_at, sent_by FROM engine_nudges WHERE due_date IS NOT NULL AND sent_at >= $1 AND loop_ids IS NOT NULL`, [RULE.since])).rows;
+  // Which of a nudge's loops it still chases, filled as each nudge is read.
+  const live = new Map<string, string[]>();
+  const facts = (n: FlowNudge) => (live.get(n.nudge_id) ?? n.loop_ids).filter((id) => isOpen(loops.get(id))).map((id) => factOf(id, loops.get(id), gaps));
   const offers = new Map<string, FlowNudge[]>();
   const up: FlowNudge[] = [];
   for (const n of rows) {
@@ -284,6 +328,26 @@ async function follow(res: PassResult, out: Outside, budget: { left: number }): 
       res.closed.push(n.nudge_id);
       continue;
     }
+    // A later date replaces this one: per loop, a newer ask carries it, or the loop's own date was moved.
+    const open = n.loop_ids.filter((id) => isOpen(loops.get(id)));
+    const chased: string[] = [];
+    const later: string[] = [];
+    let soonest: Date | null = null;
+    for (const id of open) {
+      const newer = replacedBy(n, id, asks);
+      if (newer) { later.push(`${tail(id)} is carried by ${newer}`); continue; }
+      const due = await movedDue(id, loops.get(id), new Date(n.sent_at));
+      if (due && due > now) { later.push(`${tail(id)} moved to ${str(loops.get(id)?.['Due Date']).slice(0, 10)}`); continue; }
+      if (due && due > needByOf(n.due_date) && (!soonest || due < soonest)) soonest = due;
+      chased.push(id);
+    }
+    if (open.length && !chased.length) {
+      if (stepOf(n, null, now) !== null) res.held.push({ nudge_id: n.nudge_id, why: `a later date replaces its need-by: ${later.join('; ')}` });
+      continue;
+    }
+    live.set(n.nudge_id, chased);
+    // Every loop still chased had its date moved: the need-by is the earliest of the new ones.
+    if (soonest && chased.every((id) => str(loops.get(id)?.['Due Date']).slice(0, 10) >= soonest!.toISOString().slice(0, 10))) n.due_date = soonest;
     // Slack is read only for a nudge that could be owed something.
     if (stepOf(n, null, now) === null && !(n.huddle_at && !n.answered_at)) continue;
     const m = await movement(n, out);
@@ -314,7 +378,7 @@ async function follow(res: PassResult, out: Outside, budget: { left: number }): 
     if (budget.left <= 0) { for (const n of due) res.held.push({ nudge_id: n.nudge_id, why: 'the cap for this pass is used' }); continue; }
     const seen = new Set<string>();
     const about = due.flatMap(facts).filter((l) => !seen.has(l.loop_id) && seen.add(l.loop_id));
-    const text = huddleText(to, due, about, plusAnswerTime(now));
+    const text = huddleText(to, due.map((n) => ({ checklist: n.checklist, due_date: n.due_date, loops: facts(n) })), plusAnswerTime(now));
     const withThread = due.map((n) => parseThreadLink(str(n.thread_link))).filter((p): p is { channel: string; ts: string } => !!p && !p.channel.startsWith('D')).pop();
     if (res.dry_run) { res.offered.push({ to, nudge_ids: due.map((n) => n.nudge_id), text }); budget.left -= 1; continue; }
     // Claimed on the rows before the post, and given back if Slack refuses.

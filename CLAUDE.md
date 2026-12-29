@@ -5970,3 +5970,7 @@ via the Drive connector.
 3. Run `/mcp` and confirm Slack, Drive and n8n are attached.
 4. Read `BUILD_LOG.md` to see where the last session ended.
 5. State what you plan to do before doing it.
+
+**A P1 chase goes by the newest date** (29 Dec 2026, Destiny). In `p1NudgeFlow.ts`, per loop on a nudge: a person's
+newer nudge to the same recipient with a later need-by replaces it, and a Due Date moved later after the nudge went
+out holds it until then. A huddle offer lists each ask under its own need-by and names another owner's loop as theirs.
