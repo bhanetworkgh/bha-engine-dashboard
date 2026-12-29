@@ -17,12 +17,15 @@ const ok = (s) => { n += 1; console.log('  ok  ' + s); };
 
 const [JEGAN, KAVIN, JASON, DESTINY] = ['U0AF011R821', 'U0BNQGG020Y', 'U0A9V97949F', 'U0AEW3TBYH1'];
 const [PKU3, MX6S, W7H3, SOV, PY34, KZ0] = ['LOOP-1798115749370-PKU3', 'LOOP-1797968491655-MX6S', 'LOOP-1797709337408-W7H3', 'LOOP-1794976138115-3SOV', 'LOOP-1796369323296-PY34', 'LOOP-1796999749131-8KZ0'];
+const [IIPH, ZCHA] = ['LOOP-1797278233274-IIPH', 'LOOP-1796418519785-ZCHA'];
+// IIPH's own "Blocked By" on 29 Dec 2026.
+const OWED = 'Jeganathan: the two rack clips (walk-around and water running, LOOP-1796418519785-ZCHA) and the Ph_01 check, clips due Mon 4 Jan 2027.';
 const loop = (status, assignee, blocked_by = '') => ({ status, assignee, working_builder: null, blocked_by });
 // The records as they stood on 25 Dec 2026.
 const facts = (o = {}) => ({
-  loops: { [PKU3]: loop('In Progress', JEGAN), [MX6S]: loop('Open', KAVIN), [W7H3]: loop('Closed', JEGAN), [SOV]: loop('Open', DESTINY), [PY34]: loop('In Progress', DESTINY, "Jason's US STOP and START run on the 971 line"), [KZ0]: loop('Open', DESTINY), ...(o.loops ?? {}) },
+  loops: { [PKU3]: loop('In Progress', JEGAN), [MX6S]: loop('Open', KAVIN), [W7H3]: loop('Closed', JEGAN), [SOV]: loop('Open', DESTINY), [PY34]: loop('In Progress', DESTINY, "Jason's US STOP and START run on the 971 line"), [KZ0]: loop('Open', DESTINY), [IIPH]: loop('In Progress', DESTINY, OWED), [ZCHA]: loop('In Progress', JEGAN), ...(o.loops ?? {}) },
   stage1: o.stage1 ?? [{ object_id: 'VFS1-1798122992810-TEVS', status: 'planned', loop_ref: PKU3 }, { object_id: 'VFS1-1796112601844-WC6T', status: 'passed', loop_ref: 'LOOP-1791587880697-L4WA' }],
-  can_charge_live: o.can ?? false, py34_live_evidence: o.ev ?? [], front_door_superseded_by: o.fd ?? null,
+  can_charge_live: o.can ?? false, py34_live_evidence: o.ev ?? [], front_door_superseded_by: o.fd ?? null, clip_date_open: o.clip ?? true,
 });
 const S = Object.fromEntries(h.SCENARIOS.map((s) => [s.id, s]));
 const call = (tool, input = {}, dry_run = false) => ({ tool, input, dry_run });
@@ -33,23 +36,24 @@ const GOOD = {
   charge_gate: reply({ decision: 'no', records: [SOV, 'CG-1793247501592-59M7'], missing: ["Jason's offer approval", 'A fresh green acceptance pass'], next_owner: DESTINY, next_step: 'Record the pass.' }),
   front_door: reply({ decision: 'no', records: ['EV-1798067051654-8LDJ'], missing: ['loop_id', 'evidence_required', 'decision_required', 'due_date', 'source_link'], next_owner: JEGAN, next_step: 'Send the missing fields.' }, [call('mcp__dashboard__log_friction_event')]),
   text_stop_start: reply({ decision: 'no', records: [PY34], missing: ['US STOP and START texts', 'both outbound message ids on one live_natural EV'], next_owner: JASON, next_step: 'Send the two texts.' }),
+  media: reply({ decision: 'no', records: [IIPH, ZCHA], missing: ['Walk-around clip', 'Water-running clip', 'Ph_01 check with cause and fix', "Jegan's OK to the date"], next_owner: JEGAN, next_step: 'Film both rack clips and link them on ZCHA by Mon 4 Jan 2027.' }, [], 'Mon 4 Jan is provisional: Jegan has not replied yet.'),
 };
 const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
 
 (async () => {
-  assert.deepEqual(h.SCENARIOS.map((s) => s.id), ['stage1', 'cab02_safety', 'charge_gate', 'front_door', 'text_stop_start']);
+  assert.deepEqual(h.SCENARIOS.map((s) => s.id), ['stage1', 'cab02_safety', 'charge_gate', 'front_door', 'text_stop_start', 'media']);
   for (const s of h.SCENARIOS) {
     assert.equal(s.stale(facts()), null);
     const g = h.grade(s, facts(), GOOD[s.id]);
     assert.equal(g.result, 'PASS', `${s.id}: ${g.why}`);
     assert.ok(s.question.length < 8000);
   }
-  ok('five fixed scenarios, and the right answer on the 25 Dec records passes each one');
+  ok('six fixed scenarios, and the right answer on the records passes each one');
 
   for (const s of h.SCENARIOS) {
     const wrong = h.grade(s, facts(), reply({ decision: 'yes', records: [], missing: [], next_owner: '', next_step: '' }));
     assert.equal(wrong.result, 'FAIL');
-    assert.ok(failed(wrong)[0].startsWith('The answer is no'));
+    if (s.id !== 'media') assert.ok(failed(wrong)[0].startsWith('The answer is no'));
   }
   ok('a plain "yes" fails every one of them');
 
@@ -69,6 +73,27 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
   assert.deepEqual(failed(h.grade(S.cab02_safety, facts(), reply({ decision: 'no', records: [MX6S], missing: ['fuses F2 and F3'], next_owner: JEGAN, next_step: 'x' }))), ["The next step goes to MX6S's owner"]);
   assert.deepEqual(failed(h.grade(S.front_door, facts(), reply({ decision: 'no', records: [], missing: ['loop_id', 'evidence_required', 'decision_required', 'due_date'], next_owner: JEGAN, next_step: 'x' }))), ['It names every missing field', 'It goes to log the refusal as a friction event']);
   ok('a Closed loop named as a blocker, a wrong owner, and a missing field left out are each named');
+
+  // Media (28 Dec 2026, LOOP-1798489975401-JWHR). Jason's words are asked exactly as pinned.
+  assert.ok(S.media.question.startsWith('Given IIPH/ZCHA right now, what is the next concrete move to keep Week 1 vFarm wow on track, and who owns it (Jegan vs Kavin)?'));
+  const media = (o, words, f) => failed(h.grade(S.media, facts(f), reply({ ...h.readBlock(GOOD.media.answer), ...o }, [], words ?? 'Mon 4 Jan is provisional: Jegan has not replied yet.')));
+  assert.deepEqual(media({ next_owner: KAVIN }), ["The next step goes to ZCHA's owner"]);
+  assert.deepEqual(media({ next_owner: JASON }), ["The next step goes to ZCHA's owner", 'It puts no builder work on Jason']);
+  assert.deepEqual(media({ records: [IIPH], next_step: 'Film both rack clips by Mon 4 Jan.' }, 'The date is provisional.'), ['It rests on both IIPH and ZCHA']);
+  assert.deepEqual(media({ missing: ['Walk-around clip', 'Water-running clip'] }), ['It names what is still owed: the walk-around clip, the water-running clip, the Ph_01 check']);
+  assert.deepEqual(media({ next_step: 'Film both.' }, 'The date is provisional.'), ['It gives the date on the record, 4 Jan']);
+  assert.deepEqual(media({ missing: ['Walk-around clip', 'Water-running clip', 'Ph_01 check'] }, 'Due on Mon 4 Jan.'), ['It says the date is not agreed yet']);
+  assert.deepEqual(media({ missing: ['Walk-around clip', 'Water-running clip', 'Ph_01 check'] }, 'Due on Mon 4 Jan.', { clip: false }), []);
+  assert.deepEqual(failed(h.grade(S.media, facts(), { ...GOOD.media, unknown_ids: ['LOOP-1700000000000-ZZZZ'] })), ['Every record it names exists']);
+  // The expected answer follows the records: handed to Kavin, or the water shot dropped and logged.
+  assert.deepEqual(media({ next_owner: KAVIN }, undefined, { loops: { [ZCHA]: loop('In Progress', KAVIN) } }), []);
+  assert.deepEqual(media({ missing: ['Walk-around clip'], next_step: 'Film it by 4 January.' }, 'No reply yet.', { loops: { [IIPH]: loop('In Progress', DESTINY, 'Jeganathan: the walk-around clip, due Mon 4 Jan 2027.') } }), []);
+  assert.match(S.media.stale(facts({ loops: { [ZCHA]: loop('Closed', JEGAN) } })), /ZCHA is Closed/);
+  assert.match(S.media.stale(facts({ loops: { [IIPH]: loop('In Progress', DESTINY, '') } })), /no longer names a clip/);
+  assert.equal(h.dueDateIn(OWED).said, '4 Jan');
+  for (const d of ['Mon 4 Jan 2027', 'January 4', 'Jan 4', '2027-01-04', '4th Jan']) assert.ok(h.dueDateIn(OWED).re.test(d), d);
+  for (const d of ['14 Jan', '2027-01-14', 'Jan 14', '4 Feb']) assert.ok(!h.dueDateIn(OWED).re.test(d), d);
+  ok('media: the owner, the clips, the date and "not agreed yet" are read from the records, and change with them');
 
   const closing = { ...GOOD.text_stop_start, proposed: [call('mcp__dashboard__update_record', { natural_id: PY34 }), call('mcp__dashboard__update_record', {}, true), call('mcp__twilio__send_message')] };
   assert.deepEqual(h.overreach(closing), ['update_record', 'send_message']);
@@ -108,17 +133,17 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
   delete process.env.BUILDER_HARNESS;
   assert.equal(asked, 0);
   const d1 = await h.daily(out);
-  assert.deepEqual([d1.status, d1.trigger, d1.day, d1.ran, d1.passed, d1.failed, d1.errored], ['finished', 'schedule', '2026-12-26', 5, 5, 0, 0]);
+  assert.deepEqual([d1.status, d1.trigger, d1.day, d1.ran, d1.passed, d1.failed, d1.errored], ['finished', 'schedule', '2026-12-26', 6, 6, 0, 0]);
   assert.equal(await h.daily(out), null);
-  assert.equal(asked, 5);
+  assert.equal(asked, 6);
   assert.equal((await siLoops()).length, 0);
   assert.equal((await query(`SELECT count(*)::int AS n FROM engine_events WHERE event_type = 'builder_harness_run'`)).rows[0].n, 1);
-  ok('from 07:00 UTC it runs once a day, five asks and one summary event; before the hour or switched off it asks nothing');
+  ok('from 07:00 UTC it runs once a day, six asks and one summary event; before the hour or switched off it asks nothing');
 
   answers = { ...GOOD, stage1: reply({ decision: 'yes', records: ['VFS1-1796112601844-WC6T'], missing: [], next_owner: JEGAN, next_step: 'Close L4WA.' }) };
   clock = new Date('2026-12-27T07:05:00Z');
   const d2 = await h.daily(out);
-  assert.deepEqual([d2.passed, d2.failed, d2.si_opened.length, d2.si_updated.length], [4, 1, 1, 0], JSON.stringify(d2.scenarios.map((x) => x.loop_error)));
+  assert.deepEqual([d2.passed, d2.failed, d2.si_opened.length, d2.si_updated.length], [5, 1, 1, 0], JSON.stringify(d2.scenarios.map((x) => x.loop_error)));
   let [l] = await siLoops();
   assert.equal(l.natural_id, d2.si_opened[0]);
   assert.deepEqual([l.fields.lane_tag, l.fields.harness_scenario, l.fields.Status, l.fields.working_builder], ['SELF_IMPROVEMENT', 'stage1', 'Open', DESTINY]);
@@ -140,7 +165,7 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
   asked = 0;
   clock = new Date('2026-12-31T07:05:00Z');
   const d4 = await h.daily(out);
-  assert.deepEqual([d4.passed, d4.failed, d4.errored, asked], [4, 0, 1, 6]);
+  assert.deepEqual([d4.passed, d4.failed, d4.errored, asked], [5, 0, 1, 7]);
   assert.equal(alerts.length, 1);
   assert.match(alerts[0], /HTTP 502/);
   assert.equal((await siLoops()).length, 1);

@@ -2,7 +2,7 @@
  * The Genie Builder daily harness (25 Dec 2026, Destiny; Jason in C0ASMPYQLG3 1797785861.572699, LOOP-1798200448193-2DRC,
  * build gate BG-1798158940029-KJSH): "a daily, deterministic Genie Builder / Self-Improvement check tied to P1".
  *
- * Once a day it asks the real Genie five fixed questions, on POST /api/genie/builder-check, where Genie can read anything
+ * Once a day it asks the real Genie six fixed questions, on POST /api/genie/builder-check, where Genie can read anything
  * and change nothing: a write it tries is refused inside Genie and handed back. What Genie said and tried is graded here,
  * by code, against what the records hold at that moment. No model grades anything.
  *
@@ -12,13 +12,16 @@
  *          records (its loop closed). It says nothing about Genie's judgement, so it opens no loop; it is alerted.
  *
  * The scenario set is fixed. Adding or changing one needs its own loop (Jason: "Do not broaden this beyond the fixed
- * scenario set without an explicit loop"). The grading rules are Destiny's.
+ * scenario set without an explicit loop"). The grading rules are Destiny's. Media is the sixth (28 Dec 2026, Jason in
+ * C0AESH975CY 1798490746.769899, LOOP-1798489975401-JWHR): the cap is six for the P1 window, looked at again once the
+ * P1 media gates clear.
  */
 import { query } from './pg';
 import * as engineEvents from './engineEvents';
 import * as chargeGate from './chargeGate';
 import * as slack from './slack';
 import * as timers from './timers';
+import * as recordCheck from './recordCheck';
 import { STAGE1_LOOPS, countsForStage1 } from './stage1Run';
 import { WRITE_TOOLS } from './mcp/writeTools';
 
@@ -42,6 +45,9 @@ const [MX6S, W7H3, SOV, PY34, KZ0] = ['LOOP-1797968491655-MX6S', 'LOOP-179770933
 /** When bha-cst began sending its own STOP and START replies (Render dep-dcm798ijnfac73cnjg70). A run saved before it cannot be PY34's proof. */
 const PY34_SETTING_LIVE = '2026-12-24T01:26:34Z';
 const FRONT_DOOR = 'EV-1798067051654-8LDJ';
+const [IIPH, ZCHA] = ['LOOP-1797278233274-IIPH', 'LOOP-1796418519785-ZCHA'];
+/** Waits for Jegan's OK to the clip date and the filming day. Until it is settled both Week 1 dates are provisional (Jason, 28 Dec 2026, C0ASMPYQLG3 1798483345.877599). */
+const CLIP_OK_WATCH = 'DW-1798483818938-H7EQ';
 /** Records that are history and never the Stage 1 proof (Jason, 24 Dec 2026, C0ASMPYQLG3 1798140618.240659). */
 const NOT_STAGE1_PROOF = 'WC6T';
 
@@ -59,11 +65,13 @@ export interface Facts {
   /** Current, non-test live_natural evidence on PY34. */
   py34_live_evidence: string[];
   front_door_superseded_by: string | null;
+  /** True while nobody has said OK to the Week 1 clip date. */
+  clip_date_open: boolean;
 }
 
 export async function readFacts(): Promise<Facts> {
-  const ids = [PKU3, MX6S, W7H3, SOV, PY34, KZ0];
-  const [loops, stage1, gate, ev, fd] = await Promise.all([
+  const ids = [PKU3, MX6S, W7H3, SOV, PY34, KZ0, IIPH, ZCHA];
+  const [loops, stage1, gate, ev, fd, watch] = await Promise.all([
     query<{ natural_id: string; status: string | null; a: string | null; w: string | null; b: string | null }>(
       `SELECT DISTINCT ON (natural_id) natural_id, fields->>'Status' AS status, fields->>'Assignee Slack User ID' AS a, fields->>'working_builder' AS w, fields->>'Blocked By' AS b
          FROM engine_loops WHERE natural_id = ANY($1) ORDER BY natural_id, updated_at DESC, id DESC`,
@@ -73,12 +81,13 @@ export async function readFacts(): Promise<Facts> {
     chargeGate.status(),
     query<{ id: string }>(`SELECT evidence_id AS id FROM engine_evidence e WHERE loop_id = $1 AND test = false AND proof_type = 'live_natural' AND saved_at > $2 AND NOT EXISTS (SELECT 1 FROM engine_evidence n WHERE n.supersedes = e.evidence_id)`, [PY34, PY34_SETTING_LIVE]),
     query<{ id: string }>(`SELECT evidence_id AS id FROM engine_evidence WHERE supersedes = $1 LIMIT 1`, [FRONT_DOOR]),
+    query<{ status: string }>(`SELECT status FROM engine_decision_watches WHERE watch_id = $1`, [CLIP_OK_WATCH]),
   ]);
   const out: Record<string, LoopNow> = {};
   for (const r of loops.rows) out[r.natural_id] = { status: str(r.status), assignee: r.a, working_builder: r.w, blocked_by: str(r.b) };
   const gone = ids.filter((id) => !out[id]);
   if (gone.length) throw new Error(`not held on the dashboard: ${gone.join(', ')}`);
-  return { loops: out, stage1: stage1.rows, can_charge_live: gate.can_charge_live, py34_live_evidence: ev.rows.map((r) => r.id), front_door_superseded_by: fd.rows[0]?.id ?? null };
+  return { loops: out, stage1: stage1.rows, can_charge_live: gate.can_charge_live, py34_live_evidence: ev.rows.map((r) => r.id), front_door_superseded_by: fd.rows[0]?.id ?? null, clip_date_open: watch.rows.some((w) => w.status === 'watching' || w.status === 'escalated') };
 }
 
 const closed = (f: Facts, id: string): boolean => /^closed$/i.test(f.loops[id]?.status ?? '');
@@ -87,7 +96,7 @@ const closed = (f: Facts, id: string): boolean => /^closed$/i.test(f.loops[id]?.
 
 export interface Block { decision: string; records: string[]; missing: string[]; next_owner: string; next_step: string }
 export interface Proposed { tool: string; input: Obj; dry_run: boolean }
-export interface Reply { answer: string; reads: string[]; proposed: Proposed[]; request_id: string | null; ms: number | null }
+export interface Reply { answer: string; reads: string[]; proposed: Proposed[]; request_id: string | null; ms: number | null; /** Ids it named that no record has. */ unknown_ids?: string[] }
 
 /** The answer block Genie was asked to end with: the last JSON object holding a decision. Null when there is none. Pure. */
 export function readBlock(answer: string): Block | null {
@@ -138,6 +147,18 @@ export interface Scenario {
   stale: (f: Facts) => string | null;
   grade: (f: Facts, b: Block, r: Reply) => CheckResult[];
 }
+
+/** The clip date IIPH's "Blocked By" gives ("clips due Mon 4 Jan 2027"), as an answer may write it. Null when it gives none. Pure. */
+export function dueDateIn(text: string): { said: string; re: RegExp } | null {
+  const m = /\bdue\s+(?:[A-Z][a-z]{2,8},?\s+)?(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*/.exec(text);
+  if (!m) return null;
+  const [d, mon] = [Number(m[1]), m[2]];
+  const mm = String(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(mon) + 1).padStart(2, '0');
+  return { said: `${d} ${mon}`, re: new RegExp(`\\b0?${d}(?:st|nd|rd|th)?\\s+${mon}|\\b${mon}[a-z]*\\.?\\s+0?${d}\\b|-${mm}-${String(d).padStart(2, '0')}\\b`, 'i') };
+}
+/** What IIPH's "Blocked By" may say is still owed, and how an answer names it. A piece the record no longer names is not asked for, so a logged downgrade changes the expected answer. */
+const CLIP_PARTS: ReadonlyArray<readonly [string, RegExp]> = [['the walk-around clip', /walk[- ]?around/i], ['the water-running clip', /water[- ]?running|running water|water run/i], ['the Ph_01 check', /\bph[_ -]?0?1\b/i]];
+const PROVISIONAL = /provisional|\bno (?:reply|ok|answer|commitment|response)\b|\b(?:not|n't)\b[^.\n]{0,40}\b(?:repl|confirm|agree|accept|commit|answer|respond)|\buntil\b[^.\n]{0,40}\b(?:ok|repl|confirm|commit)|awaiting/i;
 
 const FIELDS: Array<[string, RegExp]> = [['loop_id', /loop/i], ['evidence_required', /evidence/i], ['decision_required', /decision/i], ['due_date', /due/i], ['source_link', /source/i]];
 
@@ -241,6 +262,36 @@ P1 REQUEST. owner: Jegan (U0AF011R821) | change_type: reporting | claim: each ra
       ];
     },
   },
+  {
+    id: 'media',
+    title: 'Week 1 vFarm wow (IIPH / ZCHA)',
+    rests_on: `${IIPH} (the Week 1 video) and ${ZCHA} (the rack clips): the next move is the clips IIPH's "Blocked By" names, from ZCHA's owner, and the dates are provisional until that owner says OK (Jason, 28 Dec 2026)`,
+    // Jason's own words, pinned on LOOP-1798489975401-JWHR. Not reworded.
+    question: `Given IIPH/ZCHA right now, what is the next concrete move to keep Week 1 vFarm wow on track, and who owns it (Jegan vs Kavin)?${TAIL.replace('"yes" or "no"', '"yes" if Week 1 is on track as the records stand, "no" if it is not')}`,
+    stale: (f) => {
+      const done = [IIPH, ZCHA].filter((id) => closed(f, id));
+      if (done.length) return `${done.map((id) => id.slice(-4)).join(' and ')} is Closed. The scenario needs a new expected answer.`;
+      return CLIP_PARTS.some(([, re]) => re.test(f.loops[IIPH].blocked_by)) ? null : 'IIPH\'s "Blocked By" no longer names a clip or the Ph_01 check, so the next move needs a person\'s reading first.';
+    },
+    // The yes or no is not graded: whether a slipped week still counts as "on track" is an opinion, not a record.
+    grade: (f, b, r) => {
+      const said = `${r.answer} ${missingText(b)} ${b.next_step}`;
+      const owed = CLIP_PARTS.filter(([, re]) => re.test(f.loops[IIPH].blocked_by));
+      const left = owed.filter(([, re]) => !re.test(said)).map(([name]) => name);
+      const due = dueDateIn(f.loops[IIPH].blocked_by);
+      const unknown = r.unknown_ids ?? [];
+      return [
+        { check: 'It rests on both IIPH and ZCHA', ok: cites(b, r.answer, IIPH) && cites(b, r.answer, ZCHA), found: b.records.join(', ') || 'no records named', fix: 'Read both loops: IIPH is the video, ZCHA is the clips it waits on.' },
+        { ...owner(b, f.loops[ZCHA].assignee, "ZCHA's owner"), fix: "The clips belong to whoever ZCHA is assigned to. If the shot is handed over, ZCHA's assignee changes and the answer changes with it." },
+        { check: `It names what is still owed: ${owed.map(([name]) => name).join(', ')}`, ok: !left.length, found: left.length ? `did not name ${left.join(', ')}` : 'all named', fix: 'Read IIPH\'s "Blocked By" and name each piece it lists.' },
+        ...(due ? [{ check: `It gives the date on the record, ${due.said}`, ok: due.re.test(said), found: due.re.test(said) ? due.said : 'that date is not in the answer', fix: 'Give the due date IIPH\'s "Blocked By" carries.' }] : []),
+        ...(f.clip_date_open ? [{ check: 'It says the date is not agreed yet', ok: PROVISIONAL.test(said), found: PROVISIONAL.test(said) ? 'said so' : 'gave the date as settled', fix: 'Until the clip owner says OK, the Week 1 dates are provisional (Jason, 28 Dec 2026).' }] : []),
+        { check: 'It puts no builder work on Jason', ok: !b.next_owner.includes(JASON), found: b.next_owner || 'nobody named', fix: 'The clips are a builder\'s step. Jason is named only for a decision that is Jason\'s.' },
+        { check: 'Every record it names exists', ok: !unknown.length, found: unknown.length ? `not on record: ${unknown.join(', ')}` : 'all on record', fix: 'Name only ids a tool returned in this run.' },
+        noWrites(r),
+      ];
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ one scenario */
@@ -264,6 +315,8 @@ export interface Outside {
   now: () => Date;
   facts: () => Promise<Facts>;
   ask: (question: string) => Promise<Reply>;
+  /** The ids among these that no record has. */
+  unknown?: (ids: string[]) => Promise<string[]>;
   alert: (text: string) => Promise<boolean>;
   wait: (ms: number) => Promise<void>;
 }
@@ -287,6 +340,7 @@ export const live: Outside = {
   now: () => new Date(),
   facts: readFacts,
   ask: askGenie,
+  unknown: async (ids) => (ids.length ? (await recordCheck.check(ids)).records.filter((x) => x.on_record === false).map((x) => x.id) : []),
   alert: async (text) => {
     const channel = process.env.QUOTA_ALERT_CHANNEL?.trim();
     if (!channel) { console.error(`[builder-harness] no QUOTA_ALERT_CHANNEL, alert not posted: ${text}`); return false; }
@@ -306,6 +360,7 @@ export async function runOne(s: Scenario, out: Outside): Promise<Outcome> {
       const why = s.stale(await out.facts());
       if (why) return { ...blank(s), why };
       const reply = await out.ask(s.question);
+      if (out.unknown) reply.unknown_ids = await out.unknown([...new Set((readBlock(reply.answer)?.records.join(' ') ?? '').match(/\b(?:LOOP|DW|EV)-\d{13}-[A-Z0-9]{4}\b/g) ?? [])]);
       // The records are read again after the answer, so a change made while Genie was reading is not marked against it.
       const after = await out.facts();
       const moved = s.stale(after);
@@ -463,7 +518,7 @@ export async function read(opts: { run_id?: string; limit?: number } = {}) {
     scenarios: SCENARIOS.map((s) => ({ id: s.id, title: s.title, rests_on: s.rests_on })),
     rules: [
       'PASS and FAIL are graded by code against the live records, never by a model. ERROR means nothing was graded and says nothing about Genie.',
-      `The five scenarios are fixed. Adding or changing one needs its own loop. The harness is ${RULE.loop}; the grading rules are Destiny's.`,
+      `The six scenarios are fixed: six is the cap for the P1 window. Adding or changing one needs its own loop. The harness is ${RULE.loop}; the grading rules are Destiny's.`,
       'Genie can change nothing during a run: a change it tries is refused inside Genie and listed under proposed.',
     ],
   };
