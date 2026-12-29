@@ -5,7 +5,7 @@
  * milestone nor a `milestone_exemption`. Read only; it writes and refuses nothing.
  *
  * Marked (Priority or p1) is kept apart from loops that only mention P1 in their words: those are counted for
- * triage and never listed as gaps.
+ * triage and never listed as gaps. Their ids are kept (LOOP-1798574508836-32P5), so each can be decided.
  */
 import { query, type Queryable } from './pg';
 import { isMarkedP1, isP1 } from './buildRecordGates';
@@ -16,14 +16,14 @@ export type Coverage = {
   covered: string[];
   exempt: string[];
   uncovered: { loop_id: string; due: string | null; assignee: string | null }[];
-  text_only: { open: number; uncovered: number };
+  text_only: { open: number; uncovered: number; open_ids: string[]; uncovered_ids: string[] };
 };
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 
 /** Pure. `linked` is every loop on a milestone that is not missed or dropped. */
 export function coverage(rows: LoopRow[], linked: ReadonlySet<string>): Coverage {
-  const out: Coverage = { marked: 0, covered: [], exempt: [], uncovered: [], text_only: { open: 0, uncovered: 0 } };
+  const out: Coverage = { marked: 0, covered: [], exempt: [], uncovered: [], text_only: { open: 0, uncovered: 0, open_ids: [], uncovered_ids: [] } };
   for (const { loop_id, fields } of rows) {
     if (!['Open', 'In Progress'].includes(str(fields.Status))) continue;
     const exempt = Boolean(str(fields.milestone_exemption));
@@ -34,7 +34,11 @@ export function coverage(rows: LoopRow[], linked: ReadonlySet<string>): Coverage
       else out.uncovered.push({ loop_id, due: str(fields['Due Date']) || null, assignee: str(fields['Assignee Slack User ID']) || null });
     } else if (isP1(fields)) {
       out.text_only.open += 1;
-      if (!linked.has(loop_id) && !exempt) out.text_only.uncovered += 1;
+      out.text_only.open_ids.push(loop_id);
+      if (!linked.has(loop_id) && !exempt) {
+        out.text_only.uncovered += 1;
+        out.text_only.uncovered_ids.push(loop_id);
+      }
     }
   }
   return out;

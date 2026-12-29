@@ -31,7 +31,7 @@ assert.equal(out.marked, 3);
 assert.deepEqual(out.covered, ['B']);
 assert.deepEqual(out.exempt, ['C']);
 assert.deepEqual(out.uncovered.map((u) => u.loop_id), ['A']);
-assert.deepEqual(out.text_only, { open: 2, uncovered: 1 });
+assert.deepEqual(out.text_only, { open: 2, uncovered: 1, open_ids: ['D', 'E'], uncovered_ids: ['D'] });
 ok('open marked loops are covered, exempt or uncovered; text-only mentions are counted apart; closed loops are left out');
 
 assert.deepEqual(p.gapsFor(out).map((x) => `${x.kind}:${x.ref}`), ['p1_loop_without_milestone:A']);

@@ -11,6 +11,11 @@
  *   - Tomorrow's priorities: from the Income Board, each person's open BLOCKS_PILOT_1 items, at most 2, slipped first,
  *     then soonest date, then In Progress before Open, then the one untouched longest.
  *
+ *   - P1 coverage (29 Dec 2026, BKZY; Jason's ask of 29 Dec): every open loop marked P1 with no live milestone and no
+ *     exemption, by id, as a governance failure; P1 milestones overdue or due within RULE.p1_near_days with owner and
+ *     linked watch; and the count of loops that only mention P1. Said even when clean. A read that fails says so.
+ *     It is the interim read until the daily coverage sweep (BKZY) posts and opens watches itself.
+ *
  * One post per New York day: the claim is an `eod_report_sent` event written before the post and given back if
  * Slack refuses, and a refusal is said in the engine alerts channel once that day, so a missing report is never silent.
  */
@@ -22,6 +27,8 @@ import { blockers, read as readBoard, OWNER_VIEWS, type Blocker } from './income
 import { byBlocker, type Person } from './blockerAlerts';
 import { FORMER_BUILDERS } from './sources';
 import * as timers from './timers';
+import * as p1Coverage from './p1Coverage';
+import * as ms from './milestones';
 
 export const RULE = {
   tz: 'America/New_York',
@@ -33,6 +40,8 @@ export const RULE = {
   max_logs_per_person: 5,
   max_moves: 15,
   max_blocked_per_person: 5,
+  p1_near_days: 3,
+  max_uncovered: 20,
 } as const;
 
 const CHANNEL = () => process.env.EOD_REPORT_CHANNEL || 'C0ASMPYQLG3'; // #bha-coordination
@@ -78,6 +87,37 @@ export function priorities(items: Blocker[]): { label: string; items: Blocker[] 
 const when = (i: Blocker) => (i.date_state === 'slipped' ? `${i.days_slipped} day${i.days_slipped === 1 ? '' : 's'} late (was ${i.target_date})` : i.target_date ? `due ${i.target_date}` : 'no date');
 const ref = (id: string, link: string | null) => (link ? `<${link}|${id.slice(-4)}>` : id.slice(-4));
 
+export interface P1Milestone { id: string; name: string; target: string; days: number; owner: string; watches: string[] }
+export type P1Section =
+  | { error: string }
+  | { marked: number; covered: number; exempt: number; uncovered: { loop_id: string; owner: string; due: string | null }[]; milestones: P1Milestone[]; text_only: { open: number; uncovered: number } };
+
+/** Live P1 milestones (linked to a loop marked P1) overdue or due within `near` days, most overdue first. Pure. */
+export function p1Milestones(listed: ms.Listed[], p1Loops: ReadonlySet<string>, owner: (id: string) => string, near: number = RULE.p1_near_days): P1Milestone[] {
+  return listed
+    .filter((m) => ['planned', 'at_risk'].includes(m.status) && m.linked_loops.some((l) => p1Loops.has(l)))
+    .flatMap((m) => {
+      const days = m.derived.days_to_target;
+      return days === null || days > near ? [] : [{ id: m.milestone_id, name: m.name, target: ms.targetEnd(m) ?? m.target, days, owner: owner(m.owner_slack_id), watches: m.linked_watches }];
+    })
+    .sort((a, b) => a.days - b.days);
+}
+
+const dueWords = (m: P1Milestone) => (m.days < 0 ? `${-m.days} day${m.days === -1 ? '' : 's'} overdue (was ${m.target})` : m.days === 0 ? `due today (${m.target})` : `due in ${m.days} day${m.days === 1 ? '' : 's'} (${m.target})`);
+const watchWords = (m: P1Milestone) => (m.watches.length ? `watch ${m.watches.join(', ')}` : 'no linked watch');
+
+/** The P1 coverage lines, shared by the text and the blocks. Pure. */
+function p1Lines(c: Exclude<P1Section, { error: string }>) {
+  return {
+    head: `Marked P1: ${c.marked} open, ${c.covered} on a milestone, ${c.exempt} exempt, ${c.uncovered.length} with neither.`,
+    failures: c.uncovered.slice(0, RULE.max_uncovered).map((u) => ({ loop_id: u.loop_id, text: `${u.owner}${u.due ? `, loop due ${u.due}` : ''}: no live milestone and no exemption` })),
+    none: c.uncovered.length ? null : 'No marked P1 loop is without a milestone or an exemption.',
+    milestones: c.milestones.map((m) => `${cut(m.name, 80)} (${m.owner}): ${dueWords(m)}, ${watchWords(m)}`),
+    no_milestones: c.milestones.length ? null : `No P1 milestone is overdue or due within ${RULE.p1_near_days} days.`,
+    text_only: `Loops that only mention P1 in their words: ${c.text_only.open} open, ${c.text_only.uncovered} with no milestone or exemption (not counted above, LOOP-1798574508836-32P5).`,
+  };
+}
+
 /** The report. Pure. */
 export function reportText(r: {
   date: string;
@@ -87,6 +127,7 @@ export function reportText(r: {
   gates: Blocker[];
   priorities: { label: string; items: Blocker[] }[];
   ready: string;
+  p1?: P1Section;
 }): string {
   const out: string[] = [`*End of day report, ${r.date} (17:00 New York)*`, `Ready for the first paid Pilot 1 rack: *${r.ready}*. Read from the Codex logs, loop and watch changes, and the <${BASE}/income-board|Income Board> for the last 24 hours.`];
 
@@ -111,6 +152,21 @@ export function reportText(r: {
     const late = loops.filter((l) => l.late).length;
     const shown = loops.slice(0, RULE.max_blocked_per_person).map((l) => `${ref(l.loop_id, l.link)} ${cut(l.title, 60)}${l.late ? ` (${l.days_late}d late)` : ''}`).join('; ');
     out.push(`• Waiting on ${person.name}: ${loops.length} loop${loops.length === 1 ? '' : 's'}${late ? `, ${late} late` : ''}: ${shown}${loops.length > RULE.max_blocked_per_person ? `, and ${loops.length - RULE.max_blocked_per_person} more` : ''}`);
+  }
+
+  if (r.p1) {
+    out.push('', '*P1 coverage*');
+    if ('error' in r.p1) out.push(`• Could not be read, so nothing here says it is clean: ${r.p1.error}`);
+    else {
+      const l = p1Lines(r.p1);
+      out.push(`• ${l.head}`);
+      for (const f of l.failures) out.push(`• Governance failure ${ref(f.loop_id, `${BASE}/open-loops/${f.loop_id}`)}: ${f.text}`);
+      if (r.p1.uncovered.length > l.failures.length) out.push(`• and ${r.p1.uncovered.length - l.failures.length} more`);
+      if (l.none) out.push(`• ${l.none}`);
+      for (const m of l.milestones) out.push(`• ${m}`);
+      if (l.no_milestones) out.push(`• ${l.no_milestones}`);
+      out.push(`• ${l.text_only}`);
+    }
   }
 
   out.push('', "*Tomorrow's priorities*");
@@ -183,6 +239,24 @@ export function reportBlocks(r: Parameters<typeof reportText>[0]): Record<string
   }
   X.push(rich(...blocked));
 
+  // P1 coverage
+  if (r.p1) {
+    const cov: Record<string, unknown>[] = [title('P1 coverage')];
+    if ('error' in r.p1) cov.push(rlist([[tx('Could not be read, so nothing here says it is clean: ', { bold: true }), tx(r.p1.error)]]));
+    else {
+      const l = p1Lines(r.p1);
+      const items: RT[][] = [[tx(l.head)]];
+      for (const f of l.failures) items.push([tx('Governance failure ', { bold: true }), refRt(f.loop_id, `${BASE}/open-loops/${f.loop_id}`), tx(` ${f.text}`)]);
+      if (r.p1.uncovered.length > l.failures.length) items.push(more(r.p1.uncovered.length - l.failures.length, `${BASE}/open-loops`));
+      if (l.none) items.push([tx(l.none)]);
+      for (const m of l.milestones) items.push([tx(m)]);
+      if (l.no_milestones) items.push([tx(l.no_milestones)]);
+      items.push([tx(l.text_only, { italic: true })]);
+      cov.push(rlist(items));
+    }
+    X.push(rich(...cov));
+  }
+
   // Tomorrow's priorities
   const pri: Record<string, unknown>[] = [title("Tomorrow's priorities")];
   if (!r.priorities.length) pri.push(rlist([[tx('No open Pilot 1 item has an owner on the board.')]]));
@@ -244,12 +318,35 @@ async function moves(since: Date): Promise<Move[]> {
   }));
 }
 
+/** The P1 coverage read. A failure is said in the report, never left out. */
+async function p1Read(now: Date, ppl: Person[]): Promise<P1Section> {
+  try {
+    const [c, listed] = await Promise.all([p1Coverage.read(), ms.list({}, query, now.toISOString().slice(0, 10))]);
+    const names = new Map(ppl.map((p) => [p.id, p.name.split(/\s+/)[0]]));
+    const owner = (id: string | null) => (id ? names.get(id) ?? id : 'no owner');
+    const marked = new Set([...c.covered, ...c.exempt, ...c.uncovered.map((u) => u.loop_id)]);
+    return {
+      marked: c.marked,
+      covered: c.covered.length,
+      exempt: c.exempt.length,
+      uncovered: c.uncovered.map((u) => ({ loop_id: u.loop_id, owner: owner(u.assignee), due: u.due })),
+      milestones: p1Milestones(listed.milestones, marked, owner),
+      text_only: { open: c.text_only.open, uncovered: c.text_only.uncovered },
+    };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    console.error(`[eod-report] p1 coverage not read: ${error}`);
+    return { error: cut(error, 300) };
+  }
+}
+
 /** Everything the report says, read now. */
 export async function build(now = new Date()) {
   const since = new Date(now.getTime() - RULE.window_hours * 3_600_000);
   const [board, b, ppl, ls, ms] = await Promise.all([readBoard(now), blockers(now), people(), logs(since), moves(since)]);
   const grouped = [...byBlocker(b.rows, ppl).values()].sort((x, y) => y.loops.filter((l) => l.late).length - x.loops.filter((l) => l.late).length || y.loops.length - x.loops.length);
-  const data = { date: nyClock(now).date, logs: ls, moves: ms, blocked: grouped, gates: board.gates, priorities: priorities(board.items), ready: board.ready };
+  const p1 = await p1Read(now, ppl);
+  const data = { p1, date: nyClock(now).date, logs: ls, moves: ms, blocked: grouped, gates: board.gates, priorities: priorities(board.items), ready: board.ready };
   return { ...data, text: reportText(data), blocks: reportBlocks(data), fallback: fallbackText(data) };
 }
 
@@ -278,7 +375,7 @@ export async function run(now = new Date(), opts: { force?: boolean; dry_run?: b
     return pv.ok ? { due: true, posted: true, ts: pv.ts } : { due: true, posted: false, error: pv.error };
   }
   const key = `eod_report:${day}`;
-  const claim = await record({ event_type: 'eod_report_sent', subject_id: day, lane: 'ENGINE', actor: 'eod-report', detail: { channel: CHANNEL(), logs: report.logs.length, moves: report.moves.length, blocked_people: report.blocked.length, priorities: report.priorities.map((p) => ({ person: p.label, items: p.items.map((i) => i.id) })) }, dedupe_key: key });
+  const claim = await record({ event_type: 'eod_report_sent', subject_id: day, lane: 'ENGINE', actor: 'eod-report', detail: { channel: CHANNEL(), logs: report.logs.length, moves: report.moves.length, blocked_people: report.blocked.length, priorities: report.priorities.map((p) => ({ person: p.label, items: p.items.map((i) => i.id) })), p1_coverage: 'error' in report.p1 ? { error: report.p1.error } : { uncovered: report.p1.uncovered.map((u) => u.loop_id), milestones: report.p1.milestones.map((m) => m.id), text_only: report.p1.text_only } }, dedupe_key: key });
   if (!claim.recorded) return { due: true, posted: false, already: true };
   const r = await postAsGenie(CHANNEL(), report.fallback, report.blocks, undefined, { guarded: true });
   if (!r.ok) {

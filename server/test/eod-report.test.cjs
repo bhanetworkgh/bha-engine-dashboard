@@ -82,4 +82,19 @@ const fb = e.fallbackText(data);
 assert.ok(fb.length < 400 && fb.includes('13 closed'));
 ok('one post: header, nested rich text lists, long lists cut with a link to the rest, and a short fallback');
 
+// P1 coverage: named failures, overdue and near-due P1 milestones, said when clean, and said when it cannot be read.
+const mile = (id, days, loops, extra = {}) => ({ milestone_id: id, name: `M ${id}`, status: 'planned', linked_loops: loops, linked_watches: [], owner_slack_id: 'U1', target_kind: 'date', target_date: '2026-12-30', window_end: null, target: '2026-12-30', derived: { days_to_target: days }, ...extra });
+const mm = e.p1Milestones([mile('MS-near', 2, ['A']), mile('MS-late', -4, ['A'], { linked_watches: ['DW-1'] }), mile('MS-far', 9, ['A']), mile('MS-notp1', -1, ['Z']), mile('MS-met', -1, ['A'], { status: 'met' })], new Set(['A']), () => 'Jegan');
+assert.deepEqual(mm.map((m) => m.id), ['MS-late', 'MS-near']);
+const p1 = { marked: 2, covered: 1, exempt: 0, uncovered: [{ loop_id: 'LOOP-1-ABCD', owner: 'Kavin', due: '2027-01-06' }], milestones: mm, text_only: { open: 64, uncovered: 55 } };
+const withP1 = e.reportText({ ...data, p1 });
+for (const s of ['*P1 coverage*', 'Governance failure', 'LOOP-1-ABCD', 'loop due 2027-01-06', '4 days overdue', 'watch DW-1', 'due in 2 days', 'no linked watch', '64 open, 55 with no milestone']) assert.ok(withP1.includes(s), `p1 missing: ${s}`);
+const clean = e.reportText({ ...data, p1: { ...p1, uncovered: [], milestones: [] } });
+assert.ok(clean.includes('No marked P1 loop is without a milestone') && clean.includes('No P1 milestone is overdue'));
+assert.ok(e.reportText({ ...data, p1: { error: 'boom' } }).includes('Could not be read, so nothing here says it is clean: boom'));
+const p1Blocks = e.reportBlocks({ ...data, p1 });
+assert.ok(p1Blocks.length <= 50 && JSON.stringify(p1Blocks).includes('Governance failure'));
+assert.ok(JSON.stringify(e.reportBlocks({ ...data, p1: { error: 'boom' } })).includes('boom'));
+ok('P1 coverage: failures named, overdue and near-due milestones, clean and unreadable days both said');
+
 console.log(`\neod-report: ${passed} checks passed`);
