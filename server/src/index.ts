@@ -114,6 +114,7 @@ import * as paySuggest from './paySuggest';
 import * as logPrecheck from './logPrecheck';
 import * as intentCheck from './intentCheck';
 import * as loopConvergence from './loopConvergence';
+import * as coolerSweep from './coolerSweep';
 import * as closedEvidence from './closedEvidence';
 import * as patternTrust from './patternTrust';
 import * as reuseCheck from './reuseCheck';
@@ -4653,6 +4654,7 @@ async function boot(): Promise<void> {
     intentHeal.startSweeping();
     incidentVerify.startSweeping();
     loopConvergence.startSweeping();
+    coolerSweep.startSweeping();
     loopClosure.startSweeping();
     safetyBarShadow.startSweeping();
     builderHarness.startSweeping();
