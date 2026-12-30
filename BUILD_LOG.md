@@ -19457,6 +19457,15 @@ Decision:  Fix in the caller, not Genie's card-channel list: the channel and thr
 Tests:     typecheck, test:cooler-sweep.
 
 
+## 2026-12-30 14:45 — An agent's repeated log entry is not written twice; the proposal card says who is missing
+Intent:     stop one status reaching a loop's decision_log twice, and stop "channel_not_found" reading as the asking agent being absent
+Files:      server/src/mcp/writeTools.ts, server/src/selfImprovement/proposalCard.ts, server/test/update-append.test.cjs
+Problem:    QA64 got two near-identical entries (audits 24481, 24486) from two Slack posts of one status. Audit 24538:
+            "Slack refused the card: channel_not_found", and Genie told Jason it was not in C0CMPB01EQN. The card posts as Bays.
+Fix:        an agent's append that repeats a stored entry of the same date and author (same numbers, same count of no/not,
+            4 of 5 words) is refused already_recorded. The card refusal says the Bays bot is not in the channel.
+Decision:   agents only; a person can still write it. update_records is not covered.
+
 ## 2026-12-30: a SOP 56c788ee refusal sticks, and a later close by a person is an override
 
 Intent:    Jason, on UFMM (C0BN30RU3UK 1798637267.761279): a close after Genie's DEFER needs the rows or Jason's own
