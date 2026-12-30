@@ -49,8 +49,10 @@ const [MX6S, W7H3, SOV, PY34, KZ0] = ['LOOP-1797968491655-MX6S', 'LOOP-179770933
 const PY34_SETTING_LIVE = '2026-12-24T01:26:34Z';
 const FRONT_DOOR = 'EV-1798067051654-8LDJ';
 const [IIPH, ZCHA] = ['LOOP-1797278233274-IIPH', 'LOOP-1796418519785-ZCHA'];
-/** Waits for Jegan's OK to the clip date and the filming day. Until it is settled both Week 1 dates are provisional (Jason, 28 Dec 2026, C0ASMPYQLG3 1798483345.877599). */
+/** Follows the rack clips until they are posted. While it is open and the clip owner has not said yes, both Week 1 dates are provisional (Jason, 28 Dec 2026, C0ASMPYQLG3 1798483345.877599). */
 const CLIP_OK_WATCH = 'DW-1798483818938-H7EQ';
+/** The watch stays open until the clips are in, so the owner's yes is read from IIPH's "Blocked By" ("Kavin confirmed on 30 Dec"). Pure. */
+export const clipDateOpen = (watchOpen: boolean, blockedBy: string): boolean => watchOpen && !/(?<!\b(?:not|yet|never|un)[ -]?)\bconfirmed\b/i.test(blockedBy);
 /** Records that are history and never the Stage 1 proof (Jason, 24 Dec 2026, C0ASMPYQLG3 1798140618.240659). */
 const NOT_STAGE1_PROOF = 'WC6T';
 
@@ -90,7 +92,7 @@ export async function readFacts(): Promise<Facts> {
   for (const r of loops.rows) out[r.natural_id] = { status: str(r.status), assignee: r.a, working_builder: r.w, blocked_by: str(r.b) };
   const gone = ids.filter((id) => !out[id]);
   if (gone.length) throw new Error(`not held on the dashboard: ${gone.join(', ')}`);
-  return { loops: out, stage1: stage1.rows, can_charge_live: gate.can_charge_live, py34_live_evidence: ev.rows.map((r) => r.id), front_door_superseded_by: fd.rows[0]?.id ?? null, clip_date_open: watch.rows.some((w) => w.status === 'watching' || w.status === 'escalated') };
+  return { loops: out, stage1: stage1.rows, can_charge_live: gate.can_charge_live, py34_live_evidence: ev.rows.map((r) => r.id), front_door_superseded_by: fd.rows[0]?.id ?? null, clip_date_open: clipDateOpen(watch.rows.some((w) => w.status === 'watching' || w.status === 'escalated'), out[IIPH].blocked_by) };
 }
 
 const closed = (f: Facts, id: string): boolean => /^closed$/i.test(f.loops[id]?.status ?? '');

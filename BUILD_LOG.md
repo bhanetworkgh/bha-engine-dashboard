@@ -19456,3 +19456,16 @@ Decision:  Fix in the caller, not Genie's card-channel list: the channel and thr
 
 Tests:     typecheck, test:cooler-sweep.
 
+
+## 2026-12-30 14:40 — The daily check reads the clip owner's yes from the record
+
+Intent:    Kavin confirmed the walk-around clip for Sat 2 Jan and Destiny skipped the water clip until the pump fix passes
+           (ZCHA, PKU3, IIPH). The Media question still expected "the date is not agreed yet", because it read that from
+           DW-1798483818938-H7EQ, which now stays open until the clip is posted. A right answer would have failed.
+
+Files:     server/src/builderHarness.ts (clipDateOpen), its test, CLAUDE.md.
+
+Decision:  The date is agreed once IIPH's "Blocked By" says the owner confirmed. The question is unchanged. Undone by
+           reverting this commit.
+
+Tests:     typecheck, test:builder-harness.
