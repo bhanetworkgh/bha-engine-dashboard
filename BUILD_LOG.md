@@ -19526,3 +19526,12 @@ Problem:    APR-1798652277326-EAF3 held a nudge to U0A9WETGN01, was approved, th
             channel_not_found" (audit 24780). The id is in no workspace; the request reached nobody.
 Fix:        an unknown recipient is looked up with users.info; user_not_found refuses it (no_such_slack_user) and says
             the tag reached nobody. Any other Slack answer leaves it as before.
+
+## 2026-12-30 19:15 — The Supervisor no longer says a watch is ready to close
+Intent:     stop the "still missing" reply claiming that clearing a log's gaps readies the watch
+Files:      server/src/watchSupervisor.ts, server/test/watch-supervisor.test.cjs
+Problem:    on DW-1797434626142-Z3VG (basin refill volume) the reply listed the gaps of a log about a fuse order,
+            matched because one of its parts names DGQ6, and said the watch would be ready to close on them.
+Fix:        the reply calls them gaps on the log, says they do not show the watch is done, and repeats what the watch
+            asks (mentions removed, 300 characters). Verdicts, matching and posting are unchanged.
+Verified:   npm run test:watch-supervisor, 19 passed. Not yet seen on a live post.

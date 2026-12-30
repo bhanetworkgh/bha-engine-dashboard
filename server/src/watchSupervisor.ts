@@ -135,6 +135,11 @@ export function judge(f: Obj | null, artefacts: Artefact[], noRowWhy: string | n
   return { verdict: uniq.length ? 'would_not_close' : couldNot.length ? 'cannot_tell' : 'would_close', missing: uniq, could_not_check: couldNot, proof_type: pt, artefacts };
 }
 
+const clip = (t: string, n: number): string => {
+  const s = t.replace(/<!(channel|here|everyone)>/g, '').replace(/<@[A-Z0-9|]+[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+  return s.length > n ? `${s.slice(0, n)}…` : s;
+};
+
 /** The "still missing" reply. Pure. */
 export function missingText(w: WatchLike, codexId: string | null, j: Judgement, builderId: string | null): string {
   const who = builderId || w.owner_user_id;
@@ -151,7 +156,10 @@ export function missingText(w: WatchLike, codexId: string | null, j: Judgement, 
     ...lines,
     proofHow,
     evHow,
-    `When these are on the record, the watch is ready to close on it. ${RULE.SOP}.`,
+    // The gaps are the log's, and one log often covers many things: clearing them is not what the watch asked for.
+    // (30 Dec 2026: on Z3VG, a basin-refill watch, the reply listed a fuse order and said "ready to close".)
+    `These are gaps on the log. They do not show that the watch is done. The watch still asks: ${clip(w.decision, 300)}`,
+    `${RULE.SOP}.`,
   ].filter(Boolean).join('\n');
 }
 
