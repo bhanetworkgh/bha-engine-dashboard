@@ -113,6 +113,9 @@ assert.match(text, /^<@U0BNQGG020Y> Supervisor check on DW-1 \(shadow mode/);
 assert.match(text, /reply in this thread starting "proof type:"/);
 assert.match(text, /reply in this thread starting "evidence:"/);
 ok('the still-missing reply tags the builder, says shadow mode and how to set the proof type');
+assert.doesNotMatch(text, /ready to close/);
+assert.ok(text.includes('The watch still asks: ' + w.decision.slice(0, 40)));
+ok('the reply never says the watch is ready to close, and repeats what the watch asks');
 
 const arts = s.namedArtefacts({ 'Work Parts': [{ evidence: 'https://github.com/bhanetworkgh/bhavfarm/pull/115 and EV-1796000000000-ABCD, execution 99724' }] });
 assert.ok(arts.includes('gh:bhavfarm:pull:115'));
