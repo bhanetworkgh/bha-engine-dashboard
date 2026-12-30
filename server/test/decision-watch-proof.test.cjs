@@ -53,3 +53,8 @@ for (const id of ['DW-A', 'DW-B', 'DW-C']) assert.match(one, new RegExp('`' + id
 assert.match(one, /these 3 watches/);
 assert.equal(dw.proofPointerText([kavin]), dw.proofPointerText(kavin), 'a single watch reads as before');
 console.log('ok - several watches on one thread are answered by one message');
+
+// 30 Dec 2026: six closes with the evidence record named were refused proof_required.
+for (const p of ['EV-1798605953685-Q66H', 'see EV-1798624914580-ZWYC', 'MS-1798200421314-0MPT', 'FA-1798624914580-AB12', 'LOOP-1797968491654-UFMM']) assert.equal(dw.hasProof(p), true, p);
+for (const p of ['done, I checked it', 'EVERYTHING-is fine', '']) assert.equal(dw.hasProof(p), false, p);
+console.log('ok - an evidence, milestone or file record id is proof; words alone are not');

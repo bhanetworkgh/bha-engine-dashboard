@@ -17,6 +17,7 @@ const queued = { ...base, stage: 'queued', requester_id: 'U0AD1V1D65N', intent: 
 const q = gb.parseStage(queued);
 assert.equal(q.stage, 'queued'); assert.equal(q.cols.live_touching, true); ok('a full queued message parses');
 refuses(() => gb.parseStage({ ...queued, proof_type: 'verified' }), /proof_type/, 'an unknown proof_type is refused');
+refuses(() => gb.parseStage({ stage: 'queued', requester_id: 'U0AD1V1D65N', intent: 'fix', surface: 'slack' }), /need fixing.*interaction_id is missing; rail_id is missing; proof_type is missing \(one of test_forced, live_natural\); intent "fix" is not allowed \(one of create_workflow.*live_touching is missing.*reuse_check is missing/, 'every missing or wrong field is named in one refusal');
 refuses(() => gb.parseStage({ ...queued, proof_type: undefined }), /proof_type is required/, 'a missing proof_type is refused');
 refuses(() => gb.parseStage({ ...queued, live_touching_reason: '' }), /live_touching_reason/, 'live-touching with no reason is refused');
 refuses(() => gb.parseStage({ ...queued, context_sources: undefined }), /context_sources/, 'no context sources is refused (G4)');
@@ -75,8 +76,8 @@ const prod = { ...base, stage: 'production', marked_by: 'U0AEW3TBYH1' };
 refuses(() => gb.crossCheck(gb.parseStage(prod), null), /no Genie Builder record/, 'production with no record is refused');
 refuses(() => gb.crossCheck(gb.parseStage(prod), { ...held, used_genie: true, reuse_result: 'reused', finished_at: 'x', builder_decision: null }), /not reviewed it as accepted/, 'production before an accepted review is refused');
 refuses(() => gb.crossCheck(gb.parseStage(prod), { ...held, used_genie: true, reuse_result: null, finished_at: 'x', builder_decision: 'accepted' }), /no reuse check/, 'production with no reuse check is refused');
-gb.crossCheck(gb.parseStage(prod), { ...held, used_genie: true, reuse_result: 'reused', finished_at: 'x', builder_decision: 'modified' }); ok('production after a modified review and a reuse check passes');
-gb.crossCheck(gb.parseStage(prod), { ...held, used_genie: false, reuse_result: 'built_new', not_used_reason: 'too slow' }); ok('production for a build without Genie, reason recorded, passes');
+gb.crossCheck(gb.parseStage(prod), { ...held, used_genie: true, reuse_result: 'reused', finished_at: 'x', builder_decision: 'modified', queued_at: '2026-11-22T00:00:00Z' }); ok('production after a modified review and a reuse check passes');
+gb.crossCheck(gb.parseStage(prod), { ...held, used_genie: false, reuse_result: 'built_new', not_used_reason: 'too slow', queued_at: '2026-11-22T00:00:00Z' }); ok('production for a build without Genie, reason recorded, passes');
 const nuRow = gb.derive(row({ used_genie: false, not_used_reason: 'x', reuse_result: 'extended' }), now);
 assert.equal(nuRow.stage_reached, 'not_used'); assert.equal(nuRow.counts_toward_proof, false); assert.deepEqual(nuRow.production_blockers, []); ok('a build without Genie reads not_used, counts nothing, and may be marked production');
 const s2 = gb.summarise([done, nuRow]);

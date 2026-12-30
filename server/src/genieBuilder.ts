@@ -203,9 +203,40 @@ export function parseReuse(v: unknown, w: string): { json: string; result: (type
   return { json: JSON.stringify({ result, matches, justification }), result };
 }
 
+/** Each stage's required fields, with the values where only some are taken. */
+const EVERY_STAGE: [string, (readonly string[])?][] = [['interaction_id'], ['rail_id'], ['stage', STAGES], ['proof_type', PROOF_TYPES]];
+const STAGE_FIELDS: Record<Stage, [string, (readonly string[])?][]> = {
+  queued: [['requester_id'], ['intent', INTENTS], ['live_touching'], ['live_touching_reason'], ['genie_plan_id'], ['plan_summary'], ['context_sources'], ['surface', SURFACES], ['reuse_check']],
+  not_used: [['requester_id'], ['surface', SURFACES], ['build_ref'], ['plan_summary'], ['not_used_category', NOT_USED_CATEGORIES], ['not_used_reason'], ['reuse_check']],
+  approval: [['approver_id'], ['approvals_required'], ['two_builder_check', TWO_BUILDER], ['approval_decision', APPROVAL]],
+  terminal: [['status'], ['live_effect']],
+  review: [['rater_id'], ['builder_decision', DECISIONS], ['usefulness_rating']],
+  sop_check: [['sop_checks']],
+  production: [['marked_by']],
+};
+
+/**
+ * Every missing or wrong required field in one refusal (30 Dec 2026: Genie was refused six times in a row, one
+ * field at a time). A single problem is left to the field's own check, which says more about it.
+ */
+function allProblems(m: Obj, where: string): void {
+  const stage = text(m.stage, 64) as Stage | null;
+  const fields = [...EVERY_STAGE, ...((stage && STAGE_FIELDS[stage]) || [])];
+  const problems: string[] = [];
+  for (const [field, allowed] of fields) {
+    const v = m[field];
+    const absent = v === undefined || v === null || (typeof v === 'string' && !v.trim());
+    const oneof = allowed ? ` (one of ${allowed.join(', ')})` : '';
+    if (absent) problems.push(`${field} is missing${oneof}`);
+    else if (allowed && !(allowed as readonly string[]).includes(String(v).trim())) problems.push(`${field} "${String(v).slice(0, 64)}" is not allowed${oneof}`);
+  }
+  if (problems.length > 1) throw new FeedError(422, `${where}: ${problems.length} fields need fixing, send them all right in one call: ${problems.join('; ')}.`);
+}
+
 export function parseStage(m: unknown, where = 'The message'): StageRow {
   if (!isObj(m)) throw new FeedError(422, `${where} is not an object.`);
   if (m.schema !== undefined && m.schema !== SCHEMA) throw new FeedError(422, `${where}: schema must be "${SCHEMA}" (or left out).`);
+  allProblems(m, where);
   const interaction_id = need(text(m.interaction_id, 200), where, 'interaction_id');
   const rail_id = need(text(m.rail_id, 100), where, 'rail_id');
   const stage = oneOf(m.stage, STAGES, where, 'stage', true) as Stage;

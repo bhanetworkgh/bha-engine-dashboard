@@ -218,6 +218,9 @@ const srv = http.createServer((req, res) => {
   const heldRow = (await query(`SELECT outcome, outcome_reason FROM engine_pilot_touches WHERE stream_id = (SELECT stream_id FROM engine_pilot_streams WHERE buyer_intake_id = $1) AND outcome = 'blocked'`, [real.buyer])).rows;
   assert.equal(heldRow.length, 1);
   assert.match(heldRow[0].outcome_reason, /retired/);
+  const readBlocked = (await p.read(real.buyer))[0].touches.find((t) => t.outcome === 'blocked');
+  assert.deepEqual([readBlocked.email_sent, readBlocked.stops_next_send], [false, false]);
+  assert.match(readBlocked.means, /never left\. There is nothing to clear/);
   ok('a used line or post is not used again; a line retired after approval stops the send');
 
   /* failure */

@@ -116,7 +116,7 @@ export async function judge(before: Obj | null, fields: Obj, lookup: Lookup = he
   }
   const gap = missing.join('; ');
   const owner = str(after.working_builder) || str(after['Assignee Slack User ID']) || 'no owner on the loop';
-  const how = `Name the vFarm rows in Close Evidence, or, if there is no telemetry by design, only Jason can exempt this loop with a decision_log line naming SOP ${SOP} and the reason. Owner: ${owner}.`;
+  const how = `This guard takes event rows, not sensor readings, so this refusal does not mean vFarm has no readings: read_vfarm_history shows them, and section hw_events shows the rows for the same day. Name the vFarm rows in Close Evidence, or, if there is no telemetry by design, only Jason can exempt this loop with a decision_log line naming SOP ${SOP} and the reason. Owner: ${owner}.`;
   return {
     applies: true, ok: false, mode: m, missing,
     message: m === 'refuse'

@@ -19351,3 +19351,17 @@ Decision:  The date is read from STAGE1_EARLIEST_START on PKU3; with none there 
            "needs 4 of 4", never "has passed". Gate logic, target dates and CHARGE_GATE_OPEN are unchanged.
 
 Tests:     typecheck, test:income-board-v2.
+
+## 2026-12-30 10:50 — refusals that sent Genie round in circles, and a blocked touch read as something to clear
+Intent:     Destiny: improve Genie's quality on each front. Since 30 Dec 09:22 UTC, 14 of 34 Genie writes were refused.
+Files:      server/src/{decisionWatch,genieBuilder,infraEvidence,pilotStream}.ts, server/src/mcp/{decisionWatchTools,
+            agentDescriptions,fileAssetTools,pilotStreamTools}.ts and four tests.
+Problem:    Six close_decision_watch calls naming their evidence record were refused proof_required (EV- was missing from
+            the pattern). Four more were refused proof_type_required, a rule no tool description said. record_genie_build
+            refused one field at a time, six in a row. Genie told Jason a gate check's blocked touch had to be cleared, and
+            told Kavin no readings existed after the SOP 56c788ee guard refused a close (it had only asked the ledger).
+Fix:        EV-, MS- and FA- ids are proof. The proof type rule is in both descriptions. Every missing or wrong field of a
+            build stage is named in one refusal. read_pilot_stream marks a blocked touch as never sent and stopping
+            nothing. The infrastructure refusal says it takes event rows, that readings are read with read_vfarm_history.
+Tests:      typecheck; genie-builder 55, infra-evidence 23, decision-watch 23, decision-watch-proof, pilot-stream 24,
+            agent-descriptions 54. Two genie-builder lines that depended on the clock being before 1 Dec now set queued_at.
