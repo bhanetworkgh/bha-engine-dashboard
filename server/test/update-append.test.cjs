@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
-const { appendTo, replaceIn } = require(path.join(DIST, 'server/src/mcp/writeTools'));
+const { appendTo, replaceIn, repeatsEntry } = require(path.join(DIST, 'server/src/mcp/writeTools'));
 let n = 0;
 const ok = (m) => { n += 1; console.log('  ok  ' + m); };
 const e = '2026-11-24 (Jason): Decision - P1.0 FLAGSHIP is one in-house rack, not four.';
@@ -23,4 +23,13 @@ assert.equal(replaceIn(field, [{ find: 'Austin', with: 'X' }]).value, field.repl
 const miss = replaceIn(field, [{ find: ' Austin Virtual pilot.', with: '' }, { find: 'not there', with: '' }]);
 assert.equal(miss.ok, false); assert.match(miss.message, /edit 2/); ok('a find that is not there refuses the whole call');
 assert.equal(replaceIn(['a'], [{ find: 'a', with: '' }]).ok, false); ok('a field that is not text is refused');
+// a repeat of a stored entry (30 Dec 2026, QA64 audits 24481 and 24486: the two real texts)
+const first = '2026-12-30 (Kavin G N): Confirmed CAB-02 status: 12 V disconnected at 6:27 PM IST on 30 Dec 2026; the board power socket is empty. USB is not connected and both USB ports are empty. 240 V is not connected. The air cooler is disconnected; the pump and fan are not on CH3. Only the sensor and relay cables remain plugged in, and they do not power the board. Kavin reports that the attached photo was taken at 6:40 PM IST on 30 Dec 2026, after unplugging.';
+const again = '2026-12-30 (Kavin G N): Confirmed. Everything is disconnected from CAB-02. Photo attached, taken at 6:40 PM IST on 30 Dec, after the unplug. 12 V: disconnected at 6:27 PM IST; the power socket on the board is empty. USB: not connected; both USB ports are empty. 240 V: not connected. Air cooler: disconnected; the pump and fan are not on CH3. Only the sensor and relay cables are still plugged in; they do not power the board.';
+assert.equal(repeatsEntry([first], again), first); ok('the same status said again is a repeat');
+assert.equal(repeatsEntry([first], again.replace('6:27', '6:29')), null); ok('a changed time is new');
+assert.equal(repeatsEntry([first], again.replace('USB: not connected', 'USB: connected')), null); ok('a changed yes or no is new');
+assert.equal(repeatsEntry([first], again.replace('2026-12-30', '2026-12-31')), null); ok('another day is new');
+assert.equal(repeatsEntry([first], again.replace('(Kavin G N)', '(Jason)')), null); ok('another author is new');
+assert.equal(repeatsEntry([first], '2026-12-30 (Kavin G N): CAB-02 photo taken at 6:40 PM IST shows 12 V out at 6:27 PM; 240 V and CH3 checked, F2 fitted.'), null); ok('the same numbers with other news is new');
 console.log(`update-append: ${n} passed`);
