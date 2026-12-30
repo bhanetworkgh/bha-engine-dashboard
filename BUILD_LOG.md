@@ -19352,6 +19352,24 @@ Decision:  The date is read from STAGE1_EARLIEST_START on PKU3; with none there 
 
 Tests:     typecheck, test:income-board-v2.
 
+## 2026-12-30 — The P1 front door, Phase 1.1: Genie writes the request, the builder confirms
+
+Intent:    Phase 1 was graded today (EV-1798617726023-UBA9, on 8KZ0): one of five uses had a P1 REQUEST before the work
+           and nothing noticed the other four. Destiny said to go ahead with the recommended next build.
+
+Files:     server/src/p1Request.ts, server/src/mcp/p1RequestTools.ts, mcp/tools.ts, mcp/index.ts, index.ts,
+           migrations.ts (271, engine_p1_requests), server/test/p1-request.test.cjs, ci.yml, package.json, CLAUDE.md.
+
+Problem:   The one request that was sent had all eight fields, so the form was not the fault. Builders never sent one.
+
+Fix:       Genie drafts it from the builder's message or from what landed on the loop, and one word logs it.
+
+Decision:  Not a stricter form that refuses incomplete requests. A bare "yes" does not count, because these threads carry
+           other questions. Late requests are counted apart, so they never read as one made before the work. Gate
+           BG-1798624508568-7MLO, debrief EV-1798624696797-SL96. Covered loops stay the list Jason approved.
+
+Tests:     test:p1-request (10 checks, database half included), typecheck. Not run live yet.
+
 ## 2026-12-30 — The US mains gate passes only with five checked label photos (7FN7)
 
 Intent:    Jason, C0ASMPYQLG3 1798572429.282409: all five label photos required and checked in code before DGQ6 can
