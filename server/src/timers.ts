@@ -29,6 +29,7 @@ const KNOWN: Array<{ name: string; what: string; every: string }> = [
   { name: 'typed approvals', what: 'Reads the threads of waiting Genie cards for a typed "APPROVE GAP-..." from Destiny or Jason, records it and answers. Decides nothing', every: '2 minutes' },
   { name: 'approvals why', what: 'Reads the threads of protected-record approval cards for an approver\'s "approve: <why>" or "deny" reply', every: '1 minute' },
   { name: 'vfarm gate sweep', what: 'Fills sensor-backed gate checks and sends the gate cards', every: '2 minutes' },
+  { name: 'p1 requests', what: 'Drafts a P1 request for builder work that landed on a front-door loop without one, and logs it on the builder\'s confirm', every: '10 minutes' },
   { name: 'loop closure', what: 'Reads answers to proposed loop closes, and once a weekday proposes up to 3 finished loops to their owners', every: '5 minutes' },
   { name: 'p1 safety bar', what: 'Shadow only: when a loop on the P1 safety rule list is closed or its closure reviewed, reads whether its alert fired, reached the channel and cleared, and writes the answer on the loop. Blocks nothing', every: '5 minutes' },
   { name: 'builder harness', what: 'Once a day asks the real Genie six fixed P1 questions, grades the answers against the live records, and opens or updates a Self-Improvement loop for each one it gets wrong', every: '10 minutes' },

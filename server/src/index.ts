@@ -148,6 +148,7 @@ import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
 import * as proofWatch from './proofWatch';
 import * as loopClosure from './loopClosure';
+import * as p1Request from './p1Request';
 import * as safetyBarShadow from './safetyBarShadow';
 import * as builderHarness from './builderHarness';
 import * as gbChecks from './gbChecks';
@@ -4667,6 +4668,7 @@ async function boot(): Promise<void> {
     loopConvergence.startSweeping();
     coolerSweep.startSweeping();
     loopClosure.startSweeping();
+    p1Request.startSweeping();
     safetyBarShadow.startSweeping();
     builderHarness.startSweeping();
     gbChecks.startSweeping();
