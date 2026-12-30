@@ -19478,3 +19478,23 @@ Problem:    QA64 got two near-identical entries (audits 24481, 24486) from two S
 Fix:        an agent's append that repeats a stored entry of the same date and author (same numbers, same count of no/not,
             4 of 5 words) is refused already_recorded. The card refusal says the Bays bot is not in the channel.
 Decision:   agents only; a person can still write it. update_records is not covered.
+
+## 2026-12-30: a SOP 56c788ee refusal sticks, and a later close by a person is an override
+
+Intent:    Jason, on UFMM (C0BN30RU3UK 1798637267.761279): a close after Genie's DEFER needs the rows or Jason's own
+           exemption, a forced close is logged as a human override, and no other path may pass what Genie refused.
+
+Found:     The rule already runs on all three doors (MCP, engine, page), and UFMM closed through the MCP write
+           connector with rows (audit 24296), not the page. Three holes: a reworded or "doc-only" Close Why took a
+           refused loop out of scope; anyone could write a "(Jason)" exemption line; nothing marked a close after a
+           refusal.
+
+Files:     server/src/infraEvidence.ts, infraGate.ts, writeGuards.ts; tests infra-evidence, mcp-write.
+
+Decision:  A refused real write (engine_mcp_writes) or infra_close_refused event keeps the loop in scope. A later pass
+           says it was not a clean first pass. A close with no agent token (connector or page) after a refusal gets a
+           HUMAN OVERRIDE line. An exemption line needs Jason's requester_user_id on the MCP door. Not covered: a DEFER
+           Genie only says, with no close attempted; whether a named row proves the claim (rows are only checked to
+           exist).
+
+Tests:     typecheck; infra-evidence, mcp-write and ten close suites on a local Postgres.

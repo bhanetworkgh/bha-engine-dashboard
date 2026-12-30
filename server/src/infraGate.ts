@@ -24,7 +24,12 @@ async function infraOnly(via: string, before: Record<string, unknown> | null, fi
     }).catch((e) => console.error(`[infraEvidence] event not recorded: ${e instanceof Error ? e.message : String(e)}`));
     if (v.mode === 'refuse') throw new MirrorError(`infra_evidence_missing: ${v.message}`, 422);
   }
-  return { fields: infraEvidence.withLine(before, fields, v.line), ...(v.ok || !v.message ? {} : { warning: v.message }) };
+  let out = infraEvidence.withLine(before, fields, v.line);
+  // The page's close is a person's. The MCP door labels its own (writeGuards), where the caller is known.
+  if (v.ok && v.refused_at && via.startsWith('ui:')) {
+    out = infraEvidence.withLine(before, out, infraEvidence.overrideLine('a person', 'the dashboard page', v.refused_at));
+  }
+  return { fields: out, ...(v.ok || !v.message ? {} : { warning: v.message }) };
 }
 
 /** The US mains gate as held, where a spec change has to be on record. */

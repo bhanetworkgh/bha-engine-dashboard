@@ -11,7 +11,8 @@ const NOW = new Date('2026-12-28T12:00:00Z');
 const held = async (r) => (r.id === '72' || r.id === '354' ? { ...r, farm_id: 'v-farm', at: '2026-12-15T09:53:16Z' } : null);
 const open = { Status: 'In Progress', lane_tag: 'VFARM_HARDWARE', working_builder: 'UKAVIN', decision_log: ['2026-12-18 (Genie): hw_events row 72 not readable'] };
 const close = (e, why = 'The wet loop ran by itself and the drain closed.') => ({ Status: 'Closed', 'Close Why': why, 'Close Evidence': e });
-const j = (b, f, m = 'refuse', l = held) => x.judge(b, f, l, m, NOW);
+const never = async () => null;
+const j = (b, f, m = 'refuse', l = held, r = never) => x.judge(b, f, l, m, NOW, r);
 (async () => {
   assert.equal(x.mode({}, new Date('2026-12-25T23:59:59Z')), 'warn');
   assert.equal(x.mode({}, new Date('2026-12-26T00:00:00Z')), 'refuse'); ok('warns to 25 Dec, refuses from 26 Dec UTC');
@@ -59,6 +60,18 @@ const j = (b, f, m = 'refuse', l = held) => x.judge(b, f, l, m, NOW);
   assert((await j({ ...open, decision_log: [ex] }, close('PR 1'))).ok); ok('Jason’s logged exemption passes');
   assert(!(await j({ ...open, decision_log: [ex.replace('Jason', 'Kavin')] }, close('PR 1'))).ok); ok('nobody else’s exemption does');
 
+  const was = async (id) => (id === 'LOOP-1-AAAA' ? '2026-12-28T09:00:00Z' : null);
+  const deferred = { ...open, loop_id: 'LOOP-1-AAAA' };
+  const doc = close('PR 1', 'Doc-only: a decision was taken.');
+  assert.equal((await j(deferred, doc)).applies, false);
+  v = await j(deferred, doc, 'refuse', held, was);
+  assert(v.applies && !v.ok && v.refused_at === '2026-12-28T09:00:00Z'); ok('after a refusal a reworded or doc-only close is still judged');
+  v = await j(deferred, close('hw_events row 72, live_natural'), 'refuse', held, was);
+  assert(v.ok && /Not a clean first pass: a close of this loop was refused under this SOP on 2026-12-28/.test(v.line)); ok('a later pass says it was not a clean first pass');
+  assert(/HUMAN OVERRIDE\. Closed by Destiny through the page after this rule refused a close on 2026-12-28\. Not a clean SOP pass\./.test(x.overrideLine('Destiny', 'the page', v.refused_at, NOW))); ok('a person’s close after a refusal is named a human override');
+  assert.equal(x.addedExemption(open, { decision_log: [...open.decision_log, ex] }), ex);
+  assert.equal(x.addedExemption({ ...open, decision_log: [ex] }, { decision_log: [ex, 'note'] }), null); ok('an exemption a write adds is seen, one already held is not');
+
   assert.deepEqual(x.rowRefs('hw_events 72 and log_excerpts request_id c693ee05; hw_events d272cd45-d3fe-4ab6-9193-97343cbe2cd3').map((r) => `${r.section}:${r.id}`),
     ['hw_events:72', 'log_excerpts:c693ee05', 'hw_events:d272cd45-d3fe-4ab6-9193-97343cbe2cd3']); ok('ids are read by integer, short id and uuid');
 
@@ -75,6 +88,17 @@ const j = (b, f, m = 'refuse', l = held) => x.judge(b, f, l, m, NOW);
     assert.equal(!!(await x.heldRow({ section, id })), !!want, `${section} ${id}`);
   await query(`DELETE FROM engine_vfarm_history WHERE farm_id = 'infra-test'`);
   ok('real lookup: by uuid, row_id, short id and request id; wrong section and simulated rows are not evidence');
+  await query(`CREATE TABLE IF NOT EXISTS engine_mcp_writes (at timestamptz DEFAULT now(), natural_id text, outcome text, dry_run boolean, detail text)`);
+  await query(`CREATE TABLE IF NOT EXISTS engine_events (at timestamptz DEFAULT now(), subject_id text, event_type text)`);
+  for (const t of ['engine_mcp_writes', 'engine_events']) await query(`DELETE FROM ${t} WHERE ${t === 'engine_events' ? 'subject_id' : 'natural_id'} LIKE 'LOOP-INFRA-TEST%'`);
+  const seed = (id, dry) => query(`INSERT INTO engine_mcp_writes (at, tool, arguments, digest, natural_id, outcome, dry_run, detail) VALUES ('2026-12-28T09:00:00Z', 'update_record', '{}', 'infra-test', $1, 'refused', $2, 'infra_evidence_missing: x')`, [id, dry])
+    .catch(() => query(`INSERT INTO engine_mcp_writes (at, natural_id, outcome, dry_run, detail) VALUES ('2026-12-28T09:00:00Z', $1, 'refused', $2, 'infra_evidence_missing: x')`, [id, dry]));
+  await seed('LOOP-INFRA-TEST-REAL', false);
+  await seed('LOOP-INFRA-TEST-DRY', true);
+  assert.equal(await x.refusedBefore('LOOP-INFRA-TEST-REAL'), '2026-12-28T09:00:00Z');
+  assert.equal(await x.refusedBefore('LOOP-INFRA-TEST-DRY'), null);
+  await query(`DELETE FROM engine_mcp_writes WHERE natural_id LIKE 'LOOP-INFRA-TEST%'`);
+  ok('a refused real write is remembered, a dry run is not');
   console.log(`\n${n} checks passed`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
