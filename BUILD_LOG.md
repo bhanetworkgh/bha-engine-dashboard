@@ -19352,6 +19352,25 @@ Decision:  The date is read from STAGE1_EARLIEST_START on PKU3; with none there 
 
 Tests:     typecheck, test:income-board-v2.
 
+## 2026-12-30 — The shared connector is an agent to the loop rules
+
+Intent:    Destiny, "make improvements on each front", after PUD6: the dashboard read Claude's connection as a
+           person, so the proof rules meant for agents did not stop it, and a loop with no parts list could never
+           pass its document check.
+
+Files:     server/src/writeGuards.ts, mcp/writeTools.ts, documentCheck.ts, mcp/documentCheckTools.ts,
+           server/test/agent-connector.test.cjs (new), proof-watch, sop-rules and close-rationale tests, package.json,
+           ci.yml, CLAUDE.md. No migration.
+
+Decision:  `planUpdate` names the token-less connector `claude`, so proof_type, document_check and NV64 apply to it.
+           `overrule` carries Destiny's or Jason's words and lifts the two proof rules only, recorded on the loop.
+           `no_parts_list` is accepted only where the loop speaks of no parts list or payment. Person-only tools
+           elsewhere are unchanged.
+
+Not proven: the overrule words are recorded, not checked against a message. Nothing run on production yet.
+
+Tests:     typecheck, test:agent-connector, and the ci.yml suite.
+
 ## 2026-12-30 — The P1 front door, Phase 1.1: Genie writes the request, the builder confirms
 
 Intent:    Phase 1 was graded today (EV-1798617726023-UBA9, on 8KZ0): one of five uses had a P1 REQUEST before the work

@@ -129,10 +129,12 @@ const asker = (first, second) => {
     const vid = `FA-${Date.now()}-MCX2`;
     await asset(vid, 'F0TESTM0001', 'video', 'The valve opens when the relay clicks');
     assert.match(await agentClose(), /1 photo or video file no check has looked at: F0TESTM0001\.bin.*check_media_evidence.*ask the builder for nothing/s);
-    const person = await guards.planUpdate('loops', row1, { ...close }, DESTINY, {});
-    assert.equal(person.ok, true);
-    assert.ok(person.checks.some((c) => c.guard === 'document_check' && c.result === 'skipped'));
-    ok('an agent cannot close on a proof video nothing has checked; a person may, and is told');
+    const connector = await guards.planUpdate('loops', row1, { ...close }, DESTINY, {});
+    assert.deepEqual([connector.ok, connector.reason], [false, 'proof_required']);
+    const ruled = await guards.planUpdate('loops', row1, { ...close }, DESTINY, { overrule: 'Close it, I watched the video' });
+    assert.equal(ruled.ok, true);
+    assert.ok(ruled.checks.some((c) => c.guard === 'document_check' && c.result === 'skipped'));
+    ok('neither an agent nor the shared connector closes on a proof video nothing has checked, without a recorded instruction');
 
     slack.fetchFile = async (id) => (id === 'F0TESTM0404' ? { ok: false, reason: 'not_authorised', fix_by: 'engine', message: 'Slack refused' } : { ok: true, ...jpg, permalink: 'https://x.slack.com/f', sha256: 'abc' });
     const run = (over = {}, a = asker()) => mc.run({ loop_id: L, asks: [ASKS[0]], statements: [{ ...ST, file: vid }], actor: DESTINY, ...over }, a);

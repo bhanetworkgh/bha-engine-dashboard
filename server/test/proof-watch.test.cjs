@@ -37,16 +37,18 @@ const AHAD = 'U0AC6RFNP3P';
   assert.equal(rule.watchCloseGap(AHAD, 'https://x.test/p1', 'done'), null);
   ok('a Kavin watch closes only with the proof type named');
 
-  // The guard: refused on an agent token, let through with a note for a person.
+  // The guard: refused on an agent token and on the shared connector (30 Dec 2026), lifted only by an overrule.
   const row = { id: '7', natural_id: 'LOOP-1-ABCD', fields: open, builder_id: 'kavin', table_id: null };
   const why = { 'Close Why': 'Closed on the evidence attached to the loop.', 'Close Evidence': 'audit 12850', 'Close Assumptions': 'none' };
   const agent = await guards.planUpdate('loops', row, { Status: 'Closed', ...why }, 'U0AEW3TBYH1', { agent: 'genie' });
   assert.equal(agent.ok, false);
   assert.equal(agent.reason, 'proof_required');
-  const person = await guards.planUpdate('loops', row, { Status: 'Closed', ...why }, 'U0AEW3TBYH1', {});
-  assert.equal(person.ok, true);
-  assert.ok(person.checks.some((c) => c.guard === 'proof_type' && /not refused/.test(c.note)));
-  ok('planUpdate refuses an agent and notes a person');
+  const shared = await guards.planUpdate('loops', row, { Status: 'Closed', ...why }, 'U0AEW3TBYH1', {});
+  assert.equal(shared.reason, 'proof_required');
+  const told = await guards.planUpdate('loops', row, { Status: 'Closed', ...why }, 'U0AEW3TBYH1', { overrule: 'close it without a proof type' });
+  assert.equal(told.ok, true);
+  assert.ok(told.checks.some((c) => c.guard === 'proof_type' && /overruled by/.test(c.note)));
+  ok('planUpdate refuses an agent and the shared connector, and records an overrule');
 
   // Codex proof type.
   assert.equal(rule.codexProofType({}), null);
