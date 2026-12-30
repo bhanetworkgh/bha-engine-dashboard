@@ -214,10 +214,29 @@ export const sendNudge: ToolDefinition = {
       // a builder who has left BHA is skipped and said so, the team gets theirs at once, and only
       // a person the engine does not know waits on the card.
       const former = [...valid, ...ccIds].filter((u) => isFormerBuilder(u));
-      const sendTo = valid.filter((u) => !former.includes(u));
-      const copyTo = ccIds.filter((u) => !former.includes(u));
+      let sendTo = valid.filter((u) => !former.includes(u));
+      let copyTo = ccIds.filter((u) => !former.includes(u));
       const skippedLines: NudgeLine[] = former.map((u) => ({ recipient: `<@${u}>`, user_id: u, role: valid.includes(u) ? 'recipient' : 'cc', ok: false, ts: '', channel: '', error: 'no_longer_with_bha' }));
-      const unknown = await unknownRecipients([...sendTo, ...copyTo]);
+      let unknown = await unknownRecipients([...sendTo, ...copyTo]);
+      // 30 Dec 2026 (APR-1798652277326-EAF3): an id no Slack user has was held on a card, approved, then failed at
+      // Slack. It is refused now, before anyone is asked to approve it. Only Slack's own "user_not_found" counts.
+      const ghosts: string[] = [];
+      if (slack.slackConfigured()) {
+        for (const u of unknown) {
+          const r = await slack.botCall('users.info', { user: u }, 'form');
+          if (!r.ok && r.error === 'user_not_found') ghosts.push(u);
+        }
+      }
+      if (ghosts.length) {
+        unknown = unknown.filter((u) => !ghosts.includes(u));
+        sendTo = sendTo.filter((u) => !ghosts.includes(u));
+        copyTo = copyTo.filter((u) => !ghosts.includes(u));
+        invalidLines.push(...ghosts.map((u) => ({ recipient: `<@${u}>`, user_id: u, ok: false, ts: '', channel: '', error: 'no_such_slack_user' })));
+        if (!sendTo.length && !copyTo.length) {
+          const summary = `Nothing was sent: no Slack user has the id ${ghosts.join(', ')}. The id is wrong, including where a message tagged it, so that tag reached nobody. Say so, and ask who was meant.`;
+          return { outcome: 'refused', detail: `no_such_slack_user (${ghosts.join(',')})`, target: valid.join(','), answer: { ok: false, reason: 'no_such_slack_user', sent_count: 0, failed_count: invalidLines.length, results: invalidLines, summary } };
+        }
+      }
       const held = unknown.length && approvals.needsApproval() ? unknown : [];
       const nowToAll = sendTo.filter((u) => !held.includes(u));
       // 11 Dec 2026 (SOP 38e146fc): a tracked nudge names its loops and checklist; one open nudge per recipient and

@@ -19505,3 +19505,11 @@ Decision:  A refused real write (engine_mcp_writes) or infra_close_refused event
            exist).
 
 Tests:     typecheck; infra-evidence, mcp-write and ten close suites on a local Postgres.
+
+## 2026-12-30 17:50 — A nudge to an id nobody has is refused, not put on a card
+Intent:     stop an approval card being raised for a Slack id that does not exist
+Files:      server/src/mcp/slackTools.ts, server/test/approvals.test.cjs
+Problem:    APR-1798652277326-EAF3 held a nudge to U0A9WETGN01, was approved, then failed: "Slack refused the post:
+            channel_not_found" (audit 24780). The id is in no workspace; the request reached nobody.
+Fix:        an unknown recipient is looked up with users.info; user_not_found refuses it (no_such_slack_user) and says
+            the tag reached nobody. Any other Slack answer leaves it as before.
