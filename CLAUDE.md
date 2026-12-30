@@ -2102,8 +2102,8 @@ where an agent turns an ask into a decision, a loop move or a reply. `server/src
   one-minute sweep replays it with the check run again (2, 10, 30 minutes, then hourly). A refusal on replay
   ends it; so does a replace or close on a record changed since (`stale`) and 24 hours unchecked (`expired`);
   each of those is alerted, and only a replay that lands closes the incident. A guard refusal is never held.
-  `INTENT_OUTAGE_PASS=1` on Render puts the old pass-through back; it comes out after two clean scheduled days.
-  An unchecked reply (or a pass-through write) is an `answer_check_unchecked` / `intent_check_unchecked` event,
+  The `INTENT_OUTAGE_PASS` rollback switch was removed on 30 Dec 2026, after two clean days.
+  An unchecked reply is an `answer_check_unchecked` / `intent_check_unchecked` event,
   and the third in an hour opens one Bays-lane incident (class CHECK_UNCHECKED). Dry runs, approved calls and
   every other caller are not checked. `npm run test:intent-provider-outage`.
 - **Every Bays and North Star reply** (n8n `Bays — Agent Delivery`, Slack and panel paths, and `North Star —

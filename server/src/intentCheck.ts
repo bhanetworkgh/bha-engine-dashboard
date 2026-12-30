@@ -21,7 +21,7 @@
  * A call with no ask it can read is refused `ask_required` (not counted as a miss: it is a missing
  * argument, and the answer says exactly what to send). When neither model can give a verdict nothing is
  * written (SH-1, 27 Dec 2026): the call is held, recorded `unchecked`, opened as an incident and replayed
- * with the check run again (writeReplay.ts). `INTENT_OUTAGE_PASS=1` switches back to the old pass-through.
+ * with the check run again (writeReplay.ts). There is no switch that lets an unchecked write through.
  * A dry run, an approved call and every caller that is not Bays or Genie are not checked. Every check is a
  * row in `engine_intent_checks` (migration 135).
  */
@@ -1226,14 +1226,8 @@ export async function gate(agent: string, tool: string, rawArgs: Args, opts: { r
 
   if (v.match === null) {
     // SH-1 (27 Dec 2026, LOOP-1798309080887-OQEJ): no verdict means no write. The call is held and replayed with the
-    // check run again (writeReplay). INTENT_OUTAGE_PASS=1 is the one switch back to letting it through.
-    const pass = writeReplay.passThrough();
-    const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'unchecked', reason: pass ? v.error : `not written: ${v.error}`, asked: null, provider: null, attempt: 0 });
-    if (pass) {
-      await alert(`The intent check on Bays' writes could not reach a model (${clip(v.error, 300)}). Bays' ${tool} went through unchecked (${id}) because INTENT_OUTAGE_PASS is on. The third unchecked write in an hour opens an incident.`, `intent_check_unchecked:${new Date().toISOString().slice(0, 13)}`);
-      await uncheckedSeen('intent_check', v.error || 'unknown', id);
-      return { refusal: null, args: attachedArgs };
-    }
+    // check run again (writeReplay).
+    const id = await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'unchecked', reason: `not written: ${v.error}`, asked: null, provider: null, attempt: 0 });
     const held = opts.replay ? null : await writeReplay.hold({ agent, tool, args: rawArgs, askKey: ask.key, checkId: id, action, error: v.error || 'unknown' });
     const message = held
       ? `Nothing was written yet. The checker could not be reached, so this call is held as ${held.retry_id} and will be checked and run by itself. Do not send it again. Tell the person it is waiting, not done.`

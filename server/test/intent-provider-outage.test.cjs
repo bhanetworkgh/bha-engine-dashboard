@@ -1,7 +1,7 @@
 /*
  * SH-1 (27 Dec 2026, LOOP-1798309080887-OQEJ; the unchecked writes IC-1798138062879-674A and IC-1798164490247-0276):
  * with both intent-check models forced to fail, the write is not made and is held; the replay runs the check again;
- * a refusal is never held; INTENT_OUTAGE_PASS=1 puts the old pass-through back. Both models, BHARAG and Slack are
+ * a refusal is never held; the old INTENT_OUTAGE_PASS switch no longer lets a write through. Both models, BHARAG and Slack are
  * stood in on localhost. Proof type: test_forced. The database half needs a local _test database.
  * Run with:  npm run test:intent-provider-outage
  */
@@ -45,8 +45,6 @@ const server = http.createServer((req, res) => {
     BHARAG_API_URL: `${base}/bharag`, BHARAG_BAYS_INCIDENTS: 'k', SLACK_API_URL: `${base}/slack`, SLACK_BAYS_BOT_TOKEN: 'xoxb-test', QUOTA_ALERT_CHANNEL: 'C0TEST',
   });
   const wr = D('writeReplay.js');
-  assert.equal(wr.passThrough({}), false); assert.equal(wr.passThrough({ INTENT_OUTAGE_PASS: '0' }), false); assert.equal(wr.passThrough({ INTENT_OUTAGE_PASS: '1' }), true);
-  ok('a write is held unless the rollback switch is explicitly on');
   assert.equal(wr.digestOf('bays', 't', { a: 1, b: { c: 2, d: 3 }, ask: { text: 'x' } }), wr.digestOf('bays', 't', { b: { d: 3, c: 2 }, a: 1 }));
   ok('the same call is one call, whatever its key order or ask');
   assert.deepEqual(wr.pinAsk({ ask: { channel_id: 'C1', message_ts: 'latest' } }, 'slack:C1:1798000000.000100').ask, { channel_id: 'C1', message_ts: '1798000000.000100' });
@@ -162,12 +160,12 @@ const server = http.createServer((req, res) => {
   assert.equal((await held(g9.refusal.held_as)).status, 'expired'); assert.equal((await fieldsOf(f))['Progress Note'], undefined);
   ok('after a day unchecked the write is dropped as expired, not made');
 
-  // 10. the one rollback switch
+  // 10. the old rollback switch is gone: setting it changes nothing
   process.env.INTENT_OUTAGE_PASS = '1';
   const g10 = await ic.gate('bays', 'update_record', call(f, 'rolled back'));
-  assert.equal(g10.refusal, null); assert.ok(!('ask' in g10.args));
+  assert.equal(g10.refusal.reason, 'intent_check_unavailable'); assert.equal(g10.refusal.written, false);
   delete process.env.INTENT_OUTAGE_PASS;
-  ok('INTENT_OUTAGE_PASS=1 restores the old pass-through');
+  ok('the old INTENT_OUTAGE_PASS setting no longer lets an unchecked write through');
 
   console.log(`intent-provider-outage: all ${c} checks passed`);
   server.close();

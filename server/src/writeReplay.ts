@@ -10,8 +10,7 @@
  *   - A record still unchecked after GIVE_UP_HOURS is 'expired'. A replay cut off mid-run is 'failed', never re-run.
  *   - Each held write opens one incident; a replay that lands closes it, anything else leaves it for a person.
  *
- * INTENT_OUTAGE_PASS=1 is the one rollback switch: it restores the old pass-through. It stays until two clean
- * scheduled days have been seen, then comes out.
+ * The INTENT_OUTAGE_PASS rollback switch came out on 30 Dec 2026, after two clean days. There is no pass-through.
  */
 import { loopList } from './loopList';
 import { createHash, randomUUID } from 'node:crypto';
@@ -30,11 +29,6 @@ export const REFERENCES = 'IC-1798138062879-674A, IC-1798164490247-0276';
 export const UNAVAILABLE = 'intent_check_unavailable';
 
 type Args = Record<string, unknown>;
-
-/** The rollback switch. Anything but an explicit yes means the write is held. */
-export function passThrough(env: NodeJS.ProcessEnv = process.env): boolean {
-  return /^(1|true|on|yes)$/i.test((env.INTENT_OUTAGE_PASS ?? '').trim());
-}
 
 function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
