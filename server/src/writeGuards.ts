@@ -910,6 +910,11 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
       checks.push({ guard: 'infra_exemption', result: 'fail' });
       return refuse('not_permitted', `Only Jason can record an SOP ${infraEvidence.SOP} exemption, in a write carrying Jason's own requester_user_id. Nothing was written.`, checks);
     }
+    // The measurement-only waiver is Jason's to write too (30 Dec 2026, Jason on GZ7Y).
+    if (infraEvidence.addedWaiver(row.fields, fields) && str(requester) !== JASON_ID) {
+      checks.push({ guard: 'measurement_waiver', result: 'fail' });
+      return refuse('not_permitted', `Only Jason can record a measurement_only_waiver, in a write carrying Jason's own requester_user_id. Nothing was written.`, checks);
+    }
     // SOP 56c788ee: refused here in refuse mode; the engine write itself records a warning or the rows read.
     const infra = await infraEvidence.judge(row.fields, fields);
     if (!infra.ok && infra.mode === 'refuse') {

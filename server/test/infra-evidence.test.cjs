@@ -72,6 +72,20 @@ const j = (b, f, m = 'refuse', l = held, r = never) => x.judge(b, f, l, m, NOW, 
   assert.equal(x.addedExemption(open, { decision_log: [...open.decision_log, ex] }), ex);
   assert.equal(x.addedExemption({ ...open, decision_log: [ex] }, { decision_log: [ex, 'note'] }), null); ok('an exemption a write adds is seen, one already held is not');
 
+  const W = '2026-12-28 (Genie, per Jason): measurement_only_waiver: LOOP-1-AAAA is measurement-only, no-code.';
+  const meas = { ...open, loop_id: 'LOOP-1-AAAA', proof_id: 'EV-1-AAAA', decision_log: [W] };
+  const yes = async () => true;
+  const w = (b, f, ev = yes) => x.judge(b, f, held, 'refuse', NOW, never, ev);
+  v = await w(meas, close('EV-1-AAAA'));
+  assert(v.ok && /measurement-only waiver, proof EV-1-AAAA\. No vFarm row is named/.test(v.line)); ok('Jason’s waiver plus a live EV passes with no row and no PR');
+  assert(!(await w(meas, close('EV-1-AAAA'), async () => false)).ok); ok('an EV that is not held and live does not');
+  assert(!(await w({ ...meas, proof_id: '' }, close('EV-1-AAAA'))).ok); ok('nor a loop with no proof_id');
+  assert(!(await w({ ...meas, decision_log: [W.replace('Jason', 'Kavin')] }, close('EV-1-AAAA'))).ok); ok('nobody else’s waiver counts');
+  assert(!(await w({ ...meas, decision_log: [W.replace('LOOP-1-AAAA', 'LOOP-2-BBBB')] }, close('EV-1-AAAA'))).ok); ok('nor one naming another loop');
+  assert(!(await w(meas, close('hw_events row 999'))).ok); ok('a named row that cannot be read still refuses');
+  assert.equal(x.addedWaiver({ ...meas, decision_log: [] }, { decision_log: [W] }), W);
+  assert.equal(x.addedWaiver(meas, { decision_log: [W, 'note'] }), null); ok('a waiver a write adds is seen, one already held is not');
+
   assert.deepEqual(x.rowRefs('hw_events 72 and log_excerpts request_id c693ee05; hw_events d272cd45-d3fe-4ab6-9193-97343cbe2cd3').map((r) => `${r.section}:${r.id}`),
     ['hw_events:72', 'log_excerpts:c693ee05', 'hw_events:d272cd45-d3fe-4ab6-9193-97343cbe2cd3']); ok('ids are read by integer, short id and uuid');
 

@@ -21,6 +21,7 @@
  * Off switch for the daily pass: LOOP_CLOSE_PROPOSALS=off. A protected loop is never proposed: it closes on its own card.
  */
 import * as documentCheck from './documentCheck';
+import { measurementWaiver } from './infraEvidence';
 import { createHash } from 'node:crypto';
 import { query } from './db';
 import * as mirror from './mirror';
@@ -103,6 +104,18 @@ export function invoiceOnlyHardware(fields: Obj, namedPrs: number, invoiceCheck:
 }
 const NO_PR_NOTE = 'no pull request needed: invoice-only hardware loop (SOP e1bebf8f)';
 
+const WAIVED_NOTE = "no pull request needed: Jason's measurement-only waiver (SOP 56c788ee)";
+
+/**
+ * A measurement-only, no-code loop (30 Dec 2026, Jason on GZ7Y): Jason's waiver line is on it, no pull request is named,
+ * and its proof_id is one of its own current live_natural EV records. It waives the pull request only. Pure.
+ */
+export function measurementOnly(fields: Obj, namedPrs: number, evs: EvFact[]): boolean {
+  if (namedPrs > 0 || str(fields.scope).toLowerCase() === 'software') return false;
+  const proof = str(fields.proof_id).trim();
+  return !!measurementWaiver(fields.decision_log, str(fields.loop_id)) && evs.some((e) => e.id === proof && e.held && !e.test && !e.superseded_by && e.proof_type === 'live_natural');
+}
+
 /** The exit criteria, from facts already read. Pure. */
 export function judge(fields: Obj, prs: PrFact[], evs: EvFact[], watches: WatchFact[], invoiceCheck: string | null = null): Verdict {
   const missing: string[] = [];
@@ -118,6 +131,7 @@ export function judge(fields: Obj, prs: PrFact[], evs: EvFact[], watches: WatchF
     else counted.push(p);
   }
   if (invoiceOnlyHardware(fields, prs.length, invoiceCheck)) left_out.push(NO_PR_NOTE);
+  else if (measurementOnly(fields, prs.length, evs)) left_out.push(WAIVED_NOTE);
   else if (!prs.some((p) => p.merged || p.state !== 'closed')) missing.push('no merged pull request is linked on the loop (the full GitHub link)');
 
   const usable: EvFact[] = [];

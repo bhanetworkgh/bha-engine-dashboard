@@ -19505,3 +19505,16 @@ Decision:  A refused real write (engine_mcp_writes) or infra_close_refused event
            exist).
 
 Tests:     typecheck; infra-evidence, mcp-write and ten close suites on a local Postgres.
+
+## 2026-12-30: a measurement-only, no-code loop closes on Jason's waiver
+
+Intent:    Jason on GZ7Y (C0AFEAEHWR2 1798651879.361119): wire a measurement-only infra guard into the close check.
+
+Found:     GZ7Y was Closed with proof_id and Jason's waiver, and the closure check still answered ready=false on
+           pull_requests. Nothing read a waiver.
+
+Files:     server/src/infraEvidence.ts, loopClosure.ts, writeGuards.ts; tests infra-evidence, loop-closure, mcp-write.
+
+Decision:  Jason's signed measurement_only_waiver line naming the loop, plus proof_id on a held live_natural EV, passes
+           SOP 56c788ee and drops the pull-request requirement when none is named. Only Jason's requester id may add
+           the line on the MCP door. A named vFarm row must still be readable. All other loops are unchanged.
