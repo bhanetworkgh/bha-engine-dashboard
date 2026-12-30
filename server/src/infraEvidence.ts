@@ -12,6 +12,12 @@
  * Close Evidence and decision_log lines the write adds), so an old "row 72 not readable" line never counts as proof.
  * Jason alone may exempt one loop, with a signed decision_log line that names this SOP and the reason.
  *
+ * A refusal sticks (30 Dec 2026, Jason on UFMM, C0BN30RU3UK 1798637267.761279). Once a close of a loop has been
+ * refused, every later close of it is judged under this rule however it is worded, so a reworded Close Why (or
+ * "doc-only") cannot walk past the refusal. A later pass says it was not a clean first pass, and a close by a person
+ * after a refusal is written on the loop as a human override. Refusals are read from the audit (real writes, not dry
+ * runs) and from the infra_close_refused event of the other doors.
+ *
  * Until 26 Dec 2026 00:00 UTC a gap warns; from then it refuses. INFRA_CLOSE_GUARD=warn or refuse overrides the date
  * (warn is the rollback). One rule for every door: planUpdate (MCP), engineWrite (n8n and decision closes) and
  * store.editLoop (the page).
@@ -22,7 +28,8 @@ export type Mode = 'warn' | 'refuse';
 type Obj = Record<string, unknown>;
 export interface RowRef { section: string; id: string }
 export interface HeldRow extends RowRef { farm_id: string; at: string | null }
-export interface Verdict { applies: boolean; ok: boolean; mode: Mode; message: string | null; line: string | null; missing: string[] }
+export interface Verdict { applies: boolean; ok: boolean; mode: Mode; message: string | null; line: string | null; missing: string[]; refused_at?: string }
+export type Refused = (loopId: string) => Promise<string | null>;
 export type Lookup = (ref: RowRef) => Promise<HeldRow | null>;
 
 const str = (v: unknown): string => (v == null ? '' : typeof v === 'string' ? v.trim() : JSON.stringify(v));
@@ -80,15 +87,18 @@ export function provenLive(after: Obj, text: string): boolean {
 }
 
 /** Judges one loop write. `before` is the stored row (null for a new one). */
-export async function judge(before: Obj | null, fields: Obj, lookup: Lookup = heldRow, m: Mode = mode(), now: Date = new Date()): Promise<Verdict> {
+export async function judge(before: Obj | null, fields: Obj, lookup: Lookup = heldRow, m: Mode = mode(), now: Date = new Date(), refused: Refused = refusedBefore): Promise<Verdict> {
   const none: Verdict = { applies: false, ok: true, mode: m, message: null, line: null, missing: [] };
   const b = before ?? {};
   if (str(fields.Status).toLowerCase() !== 'closed' || str(b.Status).toLowerCase() === 'closed') return none;
   const after: Obj = { ...b, ...fields };
-  if (!inScope(after)) return none;
+  const loopId = str(after.loop_id);
+  const refusedAt = loopId ? await refused(loopId) : null;
+  if (!inScope(after) && !refusedAt) return none;
+  const since: Partial<Verdict> = refusedAt ? { refused_at: refusedAt } : {};
   const day = now.toISOString().slice(0, 10);
   const exempt = exemption(after.decision_log);
-  if (exempt) return { ...none, applies: true, line: `${day} (engine, SOP ${SOP}): closed on Jason's exemption for this loop.` };
+  if (exempt) return { ...none, ...since, applies: true, line: `${day} (engine, SOP ${SOP}): closed on Jason's exemption for this loop.` };
 
   const old = new Set(lines(b.decision_log));
   const added = 'decision_log' in fields ? lines(fields.decision_log).filter((l) => !old.has(l)) : [];
@@ -112,18 +122,50 @@ export async function judge(before: Obj | null, fields: Obj, lookup: Lookup = he
   if (!missing.length) {
     const read = held.map((r) => `${r.section} ${r.id} (farm ${r.farm_id}, at ${r.at ?? 'unknown'})`);
     if (state) read.push('a live vFarm state read named in the close (not re-read by the engine)');
-    return { ...none, applies: true, line: `${day} (engine, SOP ${SOP}): evidence read by id at ${now.toISOString()}: ${read.join('; ')}.` };
+    const again = refusedAt ? ` Not a clean first pass: a close of this loop was refused under this SOP on ${refusedAt.slice(0, 10)}.` : '';
+    return { ...none, ...since, applies: true, line: `${day} (engine, SOP ${SOP}): evidence read by id at ${now.toISOString()}: ${read.join('; ')}.${again}` };
   }
   const gap = missing.join('; ');
   const owner = str(after.working_builder) || str(after['Assignee Slack User ID']) || 'no owner on the loop';
   const how = `This guard takes event rows, not sensor readings, so this refusal does not mean vFarm has no readings: read_vfarm_history shows them, and section hw_events shows the rows for the same day. Name the vFarm rows in Close Evidence, or, if there is no telemetry by design, only Jason can exempt this loop with a decision_log line naming SOP ${SOP} and the reason. Owner: ${owner}.`;
   return {
-    applies: true, ok: false, mode: m, missing,
+    ...since, applies: true, ok: false, mode: m, missing,
     message: m === 'refuse'
       ? `An infrastructure loop closes only on evidence the engine can read (SOP ${SOP}). Missing: ${gap}. ${how} Nothing was written.`
       : `Warning (SOP ${SOP}): this infrastructure close is missing: ${gap}. It was allowed because the rule only warns until ${REFUSE_FROM.slice(0, 10)}. ${how}`,
     line: m === 'refuse' ? null : `${day} (engine, SOP ${SOP} warning): closed without engine-readable evidence. Missing: ${gap}. Owner: ${owner}.`,
   };
+}
+
+/** When a close of this loop was last refused under this rule, at any door. Null when never, or when it cannot be read. */
+export async function refusedBefore(loopId: string): Promise<string | null> {
+  try {
+    const { query } = await import('./pg');
+    const r = await query<{ at: string | null }>(
+      `SELECT to_char(max(at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at FROM (
+         SELECT at FROM engine_mcp_writes WHERE natural_id = $1 AND outcome = 'refused' AND NOT dry_run AND detail LIKE 'infra_evidence_missing:%'
+         UNION ALL
+         SELECT at FROM engine_events WHERE subject_id = $1 AND event_type = 'infra_close_refused'
+       ) x`,
+      [loopId],
+    );
+    return r.rows[0]?.at ?? null;
+  } catch (e) {
+    console.error(`[infraEvidence] earlier refusals of ${loopId} could not be read: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
+/** The label a person's close carries after a refusal: an override, never a clean pass (Jason, 30 Dec 2026). */
+export function overrideLine(who: string, door: string, refusedAt: string, now: Date = new Date()): string {
+  return `${now.toISOString().slice(0, 10)} (engine, SOP ${SOP}): HUMAN OVERRIDE. Closed by ${who} through ${door} after this rule refused a close on ${refusedAt.slice(0, 10)}. Not a clean SOP pass.`;
+}
+
+/** The exemption lines this write adds to decision_log. Only Jason may write one. */
+export function addedExemption(before: Obj | null, fields: Obj): string | null {
+  if (!('decision_log' in fields)) return null;
+  const old = new Set(lines((before ?? {}).decision_log));
+  return exemption(lines(fields.decision_log).filter((l) => !old.has(l)));
 }
 
 /** The write with the engine's line added to decision_log. */

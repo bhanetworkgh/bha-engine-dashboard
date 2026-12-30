@@ -905,6 +905,11 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
       return refuse('safety_evidence_missing', safetyGap, checks);
     }
     if (safetyEvidence.check(row.fields, fields, requester).applies) checks.push({ guard: 'safety_evidence', result: 'pass' });
+    // SOP 56c788ee: its exemption is Jason's to write, under Jason's own id (30 Dec 2026, Jason on UFMM).
+    if (infraEvidence.addedExemption(row.fields, fields) && str(requester) !== JASON_ID) {
+      checks.push({ guard: 'infra_exemption', result: 'fail' });
+      return refuse('not_permitted', `Only Jason can record an SOP ${infraEvidence.SOP} exemption, in a write carrying Jason's own requester_user_id. Nothing was written.`, checks);
+    }
     // SOP 56c788ee: refused here in refuse mode; the engine write itself records a warning or the rows read.
     const infra = await infraEvidence.judge(row.fields, fields);
     if (!infra.ok && infra.mode === 'refuse') {
@@ -912,6 +917,13 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
       return refuse('infra_evidence_missing', infra.message ?? 'Infrastructure evidence is missing.', checks);
     }
     if (infra.applies) checks.push({ guard: 'infra_evidence', result: infra.ok ? 'pass' : 'skipped', ...(infra.message ? { note: infra.message } : {}) });
+    // A close after a refusal that no agent makes under its own token is a person's: it is labelled an override.
+    if (infra.ok && infra.refused_at && !opts.agent) {
+      const who = requester === JASON_ID ? 'Jason' : requester === 'U0AEW3TBYH1' ? 'Destiny, on the shared connector' : `${str(requester) || 'an unnamed person'} on the shared connector`;
+      const before = 'decision_log' in fields ? fields.decision_log : row.fields.decision_log;
+      fields.decision_log = [...(Array.isArray(before) ? before : str(before) ? [before] : []), infraEvidence.overrideLine(who, 'the engine write connector', infra.refused_at)];
+      checks.push({ guard: 'infra_evidence', result: 'applied', note: 'closed after a refusal: written on the loop as a human override' });
+    }
     // SOP 081b6e04 (24 Dec 2026): a close that rests on a pull request needs CI proof, held in one place, ciGate.ts.
     const ci = await ciGate.judgeClose(str(row.fields.loop_id) || str(row.natural_id), row.fields, fields);
     if (!ci.ok && ci.mode === 'refuse') {

@@ -296,6 +296,26 @@ async function call(token, name, args) {
     await call(WRITE, 'delete_record', { kind: 'loops', natural_id: generic.natural_id, confirm: `DELETE ${generic.natural_id}`, reason: 'test cleanup', requester_user_id: 'U0AEW3TBYH1' });
     ok('duplicate tuning', () => true);
 
+    // SOP 56c788ee (30 Dec 2026, Jason on UFMM): a refusal sticks, and a later close by a person is an override.
+    const infraLoop = await call(WRITE, 'create_record', { kind: 'loops', fields: { What: `Quartz manifold bench ${T}`, 'Raised By': 'Destiny Arupi', lane_tag: 'VFARM_HARDWARE', 'Assignee Slack User ID': 'U0AEW3TBYH1' } });
+    assert.ok(infraLoop.natural_id, JSON.stringify(infraLoop));
+    const shut = (why, extra = {}) => call(WRITE, 'update_record', { kind: 'loops', natural_id: infraLoop.natural_id, requester_user_id: 'U0AEW3TBYH1', fields: { Status: 'Closed', 'Close Why': why, 'Close Evidence': 'PR 1', 'Close Assumptions': 'none' }, ...extra });
+    const first = await shut('The sensor readings show it works.');
+    assert.equal(first.reason, 'infra_evidence_missing', JSON.stringify(first));
+    const reworded = await shut('Doc-only: a decision was taken.');
+    assert.equal(reworded.reason, 'infra_evidence_missing', 'a reworded close does not walk past a refusal');
+    const line = '2026-12-30 (Jason): exempt from SOP 56c788ee, this loop has no telemetry by design.';
+    const forged = await call(WRITE, 'update_record', { kind: 'loops', natural_id: infraLoop.natural_id, requester_user_id: 'U0AEW3TBYH1', append: { decision_log: line } });
+    assert.equal(forged.reason, 'not_permitted', 'only Jason writes the exemption');
+    const signed = await call(WRITE, 'update_record', { kind: 'loops', natural_id: infraLoop.natural_id, requester_user_id: 'U0A9V97949F', append: { decision_log: line } });
+    assert.notEqual(signed.ok, false, JSON.stringify(signed));
+    const closed = await shut('Doc-only: a decision was taken.');
+    assert.notEqual(closed.ok, false, JSON.stringify(closed));
+    const shutRow = (await query(`SELECT fields FROM engine_loops WHERE natural_id = $1`, [infraLoop.natural_id])).rows[0].fields;
+    assert.equal(shutRow.Status, 'Closed');
+    assert.ok(shutRow.decision_log.some((l) => /HUMAN OVERRIDE\. Closed by Destiny.*Not a clean SOP pass/.test(l)), JSON.stringify(shutRow.decision_log));
+    ok('a refusal sticks and a later close is an override', () => true);
+
     // delete the test rows with the exact confirm
     for (const [kind, n] of [['patterns', pat.natural_id], ['commercial', card.natural_id], ['pattern_candidates', cand.natural_id], ['loops', created.natural_id]]) {
       const d = await call(WRITE, 'delete_record', { kind, natural_id: n, confirm: `DELETE ${n}`, reason: 'MCP write test cleanup', requester_user_id: 'U0AEW3TBYH1' });
