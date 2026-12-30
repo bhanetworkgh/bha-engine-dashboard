@@ -92,4 +92,9 @@ assert.deepEqual(b.checkFields({ target_date: '' }).set, { target_date: null });
 assert.deepEqual(b.checkFields({}).set, {});
 ok('set_income_board_item checks section, impact and date; an empty date clears to date_to_set');
 
+assert.match(b.stage1Title('2027-01-19'), /needs 4 of 4 to pass; earliest day 0 19 Jan 2027, after a 24-hour air hold$/);
+assert.doesNotMatch(b.stage1Title(null), /day 0|has passed/);
+assert.doesNotMatch(b.stage1Title('pending'), /day 0/);
+ok('the Stage 1 title takes day 0 from the loop and never reads as a pass');
+
 console.log(`income board v2: ${n} checks passed`);

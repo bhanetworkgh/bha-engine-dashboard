@@ -698,6 +698,35 @@ const srv = http.createServer((req, res) => {
   assert.equal(n.decision_watch_unread, 1);
   ok('every open, reminder, close, escalation and unread thread is an engine event');
 
+  /* one watch, never zero (29 Dec 2026): YBTK was closed as a duplicate of 4Q6V, then 4Q6V as a duplicate of YBTK */
+  const pair = async (n) => {
+    const w = (await dw.open({ ...base, thread_ts: `1791744400.00000${n}` })).watch.watch_id;
+    slack.threads[`${CH}:1791744400.00000${n}`] = [];
+    return w;
+  };
+  const Y = await pair(1);
+  const Q = await pair(2);
+  const link = 'https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1798568162400199';
+  assert.equal((await dw.close(Y, JASON, 'cancelled', `Duplicate opened by mistake; ${Q} carries the same deadline.`, new Date(), link)).ok, true);
+  const second = `Destiny asked to close it as a duplicate of ${Y}`;
+  const no = await dw.close(Q, JASON, 'cancelled', second, new Date(), link);
+  assert.equal(no.reason, 'survivor_not_open');
+  assert.equal((await row(Q)).status, 'watching');
+  assert.equal((await dw.close(Q, JASON, 'cancelled', 'folded', new Date(), Y)).reason, 'survivor_not_open', 'a DW- id as proof is the survivor');
+  assert.equal((await dw.close(Q, JASON, 'cancelled', 'a duplicate', new Date(), link)).reason, 'survivor_required');
+  assert.equal((await dw.close(Q, JASON, 'cancelled', 'a duplicate', new Date(), 'DW-1000000000000-NONE')).reason, 'survivor_not_open');
+  assert.equal((await dw.duplicateGap(Q, 'cancelled', second, link)).reason, 'survivor_not_open', 'the dry run says the same');
+  assert.equal((await row(Q)).status, 'watching');
+  // both closed at once, each naming the other: exactly one lands
+  const M = await pair(3);
+  const N = await pair(4);
+  const race = await Promise.all([dw.close(M, JASON, 'cancelled', `duplicate of ${N}`, new Date(), link), dw.close(N, JASON, 'cancelled', `duplicate of ${M}`, new Date(), link)]);
+  assert.deepEqual(race.map((r) => r.ok).sort(), [false, true]);
+  assert.equal([(await row(M)).status, (await row(N)).status].filter((x) => x === 'watching').length, 1);
+  // an open survivor: the duplicate closes
+  assert.equal((await dw.close(Q, JASON, 'cancelled', 'folded', new Date(), race[0].ok ? N : M)).ok, true);
+  ok('a duplicate close keeps one watch open');
+
   // 23 Nov 2026: reminders post as Genie, guarded; where Genie cannot, Bays posts it and says so.
   assert.ok(slack.calls.some((c) => c.url === '/api/genie/post-card' && c.guarded === true), 'reminders went to Genie, marked guarded');
   assert.ok(slack.posts.some((x) => x.as === 'Genie'), 'at least one reminder was posted as Genie');

@@ -409,7 +409,7 @@ export const classifyDecisionWatches: ToolDefinition = {
 export const closeDecisionWatch: ToolDefinition = {
   name: 'close_decision_watch',
   description:
-    'Close a watch that is still open, by its watch_id (DW-…). A watch closes ONLY on proof (26 Oct 2026, Destiny): a reply, a promise ("will run it this week"), a plan or a timeline is never a reason to close; the watch stays open and keeps reminding, or is snoozed to the date the person named (snooze_decision_watch). Close it when (a) what was owed is shown done: outcome "answered", proof the link to where it was shown (the Slack message with the result, a PR, a dashboard page) or the id of the record that settles it; (b) the owner, Destiny or Jason says to close it: outcome "cancelled" (or "answered" if they say it is done), proof the link to that message; or (c) it was folded into another watch on the same ask: outcome "cancelled", proof the DW-… it was folded into. Without proof the close is refused (proof_required). When a watch has several parts, every part must be shown done. Only the person who asked for the watch, its owner, Destiny or Jason may close it, except a watch gated on proof (proof_gate set): only the person who set the gate closes it, and a close by anyone else, the owner included, is refused proof_gated (SOP 88f178e6). An escalated watch has gone to Jason and Destiny: only they close it, on the same proof, once they have ruled (anyone else is refused escalated_needs_ruling). Audited on engine_mcp_writes.',
+    'Close a watch that is still open, by its watch_id (DW-…). A watch closes ONLY on proof (26 Oct 2026, Destiny): a reply, a promise ("will run it this week"), a plan or a timeline is never a reason to close; the watch stays open and keeps reminding, or is snoozed to the date the person named (snooze_decision_watch). Close it when (a) what was owed is shown done: outcome "answered", proof the link to where it was shown (the Slack message with the result, a PR, a dashboard page) or the id of the record that settles it; (b) the owner, Destiny or Jason says to close it: outcome "cancelled" (or "answered" if they say it is done), proof the link to that message; or (c) it was folded into another watch on the same ask: outcome "cancelled", proof the DW-… it was folded into. Without proof the close is refused (proof_required). A duplicate or folded close must leave the other watch open: it is refused survivor_not_open when the named watch is not watching, and survivor_required when a duplicate names no DW- id (one watch, never zero). When a watch has several parts, every part must be shown done. Only the person who asked for the watch, its owner, Destiny or Jason may close it, except a watch gated on proof (proof_gate set): only the person who set the gate closes it, and a close by anyone else, the owner included, is refused proof_gated (SOP 88f178e6). An escalated watch has gone to Jason and Destiny: only they close it, on the same proof, once they have ruled (anyone else is refused escalated_needs_ruling). Audited on engine_mcp_writes.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -440,6 +440,10 @@ export const closeDecisionWatch: ToolDefinition = {
         const held = (await query<{ owner_user_id: string }>('SELECT owner_user_id FROM engine_decision_watches WHERE watch_id = $1', [id])).rows[0];
         const gap = held ? proofRule.watchCloseGap(held.owner_user_id, proof, reason) : null;
         if (gap) return refuse('proof_type_required', gap);
+      }
+      if (args.dry_run === true) {
+        const orphan = await dw.duplicateGap(id, outcome, reason, proof);
+        if (orphan) return refuse(orphan.reason, orphan.message);
       }
       if (args.dry_run === true) return { outcome: 'dry_run', detail: null, target: id, answer: { ok: true, dry_run: true, would_close: { watch_id: id, outcome, reason, proof } } };
       const r = await dw.close(id, requester, outcome, reason, new Date(), proof);

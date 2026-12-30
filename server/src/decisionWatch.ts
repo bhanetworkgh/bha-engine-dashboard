@@ -43,7 +43,7 @@
  */
 import * as engineEvents from './engineEvents';
 import { addedField, fieldLimit, tooLongMessage } from './watchText';
-import { query } from './pg';
+import { query, withTransaction, type Queryable } from './pg';
 import * as quota from './quota';
 import * as slack from './slack';
 import * as genieSlack from './genieSlack';
@@ -416,14 +416,23 @@ async function event(type: string, w: WatchRow, dedupe: string, detail: Record<s
 /* ----------------------------------------------------------------- close */
 
 async function settle(w: WatchRow, status: WatchStatus, reason: string, by: string | null, now: Date, from: WatchStatus = 'watching'): Promise<void> {
-  const r = await query(
+  if (await writeClose({ query }, w, status, reason, by, now, from)) await closeEvent(w, status, reason, by);
+}
+
+/** The close itself, on the pool or on a transaction's client. True when the watch was still at `from`. */
+async function writeClose(db: Queryable, w: WatchRow, status: WatchStatus, reason: string, by: string | null, now: Date, from: WatchStatus): Promise<boolean> {
+  const r = await db.query(
     `UPDATE engine_decision_watches
         SET status = $2, close_reason = $3, closed_by = $4, closed_at = $5, last_error = NULL,
             history = history || $6::jsonb
       WHERE watch_id = $1 AND status = $7`,
     [w.watch_id, status, clip(reason, 600), by, now.toISOString(), JSON.stringify([{ at: now.toISOString(), what: `${status}${from === 'escalated' ? ' after escalation' : ''}: ${clip(reason, 300)}` }]), from],
   );
-  if (r.rowCount) await event(status === 'escalated' ? 'decision_watch_escalated' : 'decision_watch_closed', w, `dw:${w.watch_id}:${status}`, { status, reason: clip(reason, 300), by });
+  return Boolean(r.rowCount);
+}
+
+async function closeEvent(w: WatchRow, status: WatchStatus, reason: string, by: string | null): Promise<void> {
+  await event(status === 'escalated' ? 'decision_watch_escalated' : 'decision_watch_closed', w, `dw:${w.watch_id}:${status}`, { status, reason: clip(reason, 300), by });
 }
 
 export type CloseResult = { ok: true; watch_id: string; status: WatchStatus } | { ok: false; reason: string; message: string };
@@ -437,6 +446,61 @@ export type CloseResult = { ok: true; watch_id: string; status: WatchStatus } | 
 export const PROOF_RE = /https?:\/\/\S+|\b(?:LOOP|TASK|DW|INC|REP|CODEX|CAND|BP)-[A-Z0-9.-]+\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 export function hasProof(proof: string | null | undefined): boolean {
   return typeof proof === 'string' && PROOF_RE.test(proof);
+}
+
+/** A close that says it is folding this watch into another, so another has to carry the ask on. */
+const DUPLICATE_RE = /\bduplicat|\bfold|\bsupersed|\bmerged\b|\bsame ask\b/i;
+const WATCH_ID_RE = /\bDW-\d{10,}-[A-Z0-9]{4}\b/gi;
+
+/**
+ * Which watches a close leaves to carry the ask on (29 Dec 2026, Jason: "one watch, never zero"). Null when the close
+ * is not a duplicate close. A DW- id in the proof is the survivor (close_decision_watch's "folded into"); otherwise the
+ * ones a duplicate or fold reason names. Empty means it says it is a duplicate and names no survivor. Pure.
+ */
+export function survivorsNamed(watchId: string, status: 'answered' | 'cancelled', reason: string, proof?: string | null): string[] | null {
+  const ids = (text: string) => [...new Set((text.match(WATCH_ID_RE) ?? []).map((id) => id.toUpperCase()))].filter((id) => id !== watchId.toUpperCase());
+  const inProof = ids(proof ?? '');
+  if (status === 'cancelled' && inProof.length) return inProof;
+  if (!DUPLICATE_RE.test(reason)) return null;
+  const named = inProof.length ? inProof : ids(reason);
+  // "fold" and "merged" also describe work, not watches: only the word duplicate is refused when no watch is named.
+  return named.length || /\bduplicat/i.test(reason) ? named : null;
+}
+
+/** Why a duplicate close may not run, or null when a named survivor is open. Pure. */
+export function survivorRefusal(watchId: string, named: string[], rows: Array<{ watch_id: string; status: string }>): { ok: false; reason: string; message: string } | null {
+  if (!named.length) return { ok: false, reason: 'survivor_required', message: `${watchId} was not closed: a duplicate is closed only into a watch that stays open. Name that watch's full id (DW-…) as proof.` };
+  if (named.some((id) => rows.some((r) => r.watch_id === id && r.status === 'watching'))) return null;
+  const found = named.map((id) => `${id} is ${rows.find((r) => r.watch_id === id)?.status ?? 'not on record'}`).join('; ');
+  return { ok: false, reason: 'survivor_not_open', message: `${watchId} was not closed: ${found}, so closing it would leave no open watch on the ask. Keep ${watchId} open, or name an open watch that carries it.` };
+}
+
+/** The same check without closing or locking, for a dry run. */
+export async function duplicateGap(watchId: string, status: 'answered' | 'cancelled', reason: string, proof?: string | null): Promise<{ ok: false; reason: string; message: string } | null> {
+  const named = survivorsNamed(watchId, status, reason, proof);
+  if (!named) return null;
+  const r = await query<{ watch_id: string; status: string }>(`SELECT watch_id, status FROM engine_decision_watches WHERE watch_id = ANY($1)`, [named]);
+  return survivorRefusal(watchId, named, r.rows);
+}
+
+/**
+ * A duplicate close: the survivor and the watch being closed are locked together, in id order, and the survivor is
+ * read under that lock. Two closes naming each other therefore run one after the other, and the second is refused
+ * (YBTK and 4Q6V, 29 Dec 2026, were each closed as a duplicate of the other).
+ */
+async function settleDuplicate(w: WatchRow, named: string[], status: WatchStatus, reason: string, by: string, now: Date): Promise<{ ok: false; reason: string; message: string } | null> {
+  const refused = await withTransaction(async (db) => {
+    const locked = await db.query<{ watch_id: string; status: string }>(
+      `SELECT watch_id, status FROM engine_decision_watches WHERE watch_id = ANY($1) ORDER BY watch_id FOR UPDATE`,
+      [[w.watch_id, ...named]],
+    );
+    const gap = survivorRefusal(w.watch_id, named, locked.rows);
+    if (gap) return gap;
+    if (await writeClose(db, w, status, reason, by, now, w.status)) return null;
+    return { ok: false as const, reason: 'changed', message: `${w.watch_id} changed just now; read it again.` };
+  });
+  if (!refused) await closeEvent(w, status, reason, by);
+  return refused;
 }
 
 /**
@@ -457,7 +521,12 @@ export async function close(watchId: string, by: string, status: 'answered' | 'c
   if (!may) return { ok: false, reason: 'not_permitted', message: `${watchId} can be closed by the person who asked for it, by its owner <@${w.owner_user_id}>, or by Destiny or Jason.` };
   const gated = gateRefusal(w, by);
   if (gated) return gated;
-  await settle(w, status, proof && !reason.includes(proof.trim()) ? `${reason} Proof: ${proof.trim()}` : reason, by, now, w.status);
+  const why = proof && !reason.includes(proof.trim()) ? `${reason} Proof: ${proof.trim()}` : reason;
+  const named = survivorsNamed(watchId, status, reason, proof);
+  if (named) {
+    const refused = await settleDuplicate(w, named, status, why, by, now);
+    if (refused) return refused;
+  } else await settle(w, status, why, by, now, w.status);
   return { ok: true, watch_id: watchId, status };
 }
 

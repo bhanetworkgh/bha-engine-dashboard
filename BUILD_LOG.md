@@ -19310,3 +19310,44 @@ Files:      server/src/builderHarness.ts, server/test/builder-harness.test.cjs, 
 Problem:    "a live_natural record is now on PY34 ..., so the answer needs a person's reading first", by design. It would have said the same every day, and again once PY34 closed.
 Fix:        The question is unchanged. The expected answer follows the record: no run yet; the run proven and the consent-audit rows owed by the working builder; Closed.
 Decision:   A PY34 with the proof on it and a "Blocked By" that no longer names the audit rows is still not marked: that needs a person. The marking rule is Destiny's to accept (LOOP-1798200448193-2DRC).
+
+## 2026-12-29 - A duplicate close keeps one watch open (BKZY)
+
+Asked by:  Jason, C0ASMPYQLG3 1798580634.748459 (Destiny owns the PR, Ahad as architect).
+
+Fault:     YBTK was closed as a duplicate of 4Q6V, then 4Q6V as a duplicate of YBTK four minutes later. No open watch
+           was left on the DGQ6 order and label dates.
+
+Files:     server/src/decisionWatch.ts, mcp/decisionWatchTools.ts, server/test/decision-watch.test.cjs, CLAUDE.md.
+           No migration.
+
+Change:    A duplicate or folded close locks the survivor with the watch, in id order, and is refused unless the
+           survivor is watching. A duplicate that names no watch is refused.
+
+Tests:     test:decision-watch (new case: the YBTK/4Q6V order, and both closes at once) and the other watch suites,
+           typecheck. test:watch-classify fails on main too (owner of one fixture watch), untouched here.
+
+## 2026-12-29 — The close check asks no pull request of an invoice-only hardware loop
+
+Intent:    Jason, C0ASMPYQLG3 1798556663.990999 and 1798556744.389689 (SOP e1bebf8f): a hardware-only purchase loop with
+           invoice-backed rows is not held for a merged pull request. W7JF still read "no merged pull request".
+
+Files:     server/src/loopClosure.ts, server/src/mcp/loopClosureTools.ts, server/test/loop-closure.test.cjs. No migration.
+
+Decision:  Waived only when all hold: lane VFARM_HARDWARE or HARDWARE_PAY, scope not software, no pull request named on
+           the loop, the newest invoice (DC-) check is a pass, and a log that mentions cash carries "cash-exception".
+           Every other close rule is unchanged. This replaces the "Not changed" line in the media check entry above.
+
+Tests:     test:loop-closure (rules half; the database half needs a local _test database and was not run), typecheck.
+
+## 2026-12-29 — The Stage 1 gate title reads day 0 from PKU3
+
+Intent:    The Income Board still said "day 0 28 Dec 2026 ... has passed 4 of 4" after Jason ratified 19 Jan as the
+           earliest day 0 (C0ASMPYQLG3 1798554720.397499) and asked for the date to be wired into the board.
+
+Files:     server/src/incomeBoard.ts (stage1Title), server/test/income-board-v2.test.cjs. No migration.
+
+Decision:  The date is read from STAGE1_EARLIEST_START on PKU3; with none there the title names no date. It says
+           "needs 4 of 4", never "has passed". Gate logic, target dates and CHARGE_GATE_OPEN are unchanged.
+
+Tests:     typecheck, test:income-board-v2.

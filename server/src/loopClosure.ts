@@ -33,6 +33,7 @@ import * as decisionClose from './decisionClose';
 import * as intentCheck from './intentCheck';
 import * as engineEvents from './engineEvents';
 import * as protectedRecords from './protectedRecords';
+import { SCOPE_TAGS } from './hardwarePaySop';
 import { postAsGenie } from './genieSlack';
 import { isFormerBuilder } from './sources';
 import { parseThreadLink, permalink } from './decisionWatch';
@@ -88,8 +89,22 @@ export function signOff(fields: Obj): { by: string; text: string } | null {
 
 export interface Verdict { ready: boolean; missing: string[]; left_out: string[]; prs: PrFact[]; evs: EvFact[]; sign_off: { by: string; text: string } | null }
 
+/**
+ * Jason's invoice-only hardware rule (29 Dec 2026, C0ASMPYQLG3 1798556744.389689; SOP e1bebf8f): a loop needs no merged
+ * pull request when it is hardware-only with no code, its paid rows are backed by invoices, and any cash row is tagged
+ * "cash-exception". Here: a hardware lane, no pull request named at all, the newest invoice check is a pass, and a log
+ * that mentions cash also carries the tag. It waives the pull request only. Pure.
+ */
+export function invoiceOnlyHardware(fields: Obj, namedPrs: number, invoiceCheck: string | null): boolean {
+  if (!(SCOPE_TAGS as readonly string[]).includes(str(fields.lane_tag))) return false;
+  if (str(fields.scope).toLowerCase() === 'software' || namedPrs > 0 || invoiceCheck !== 'pass') return false;
+  const log = logOf(fields).join(' ');
+  return !/\bcash\b/i.test(log) || /cash-exception/i.test(log);
+}
+const NO_PR_NOTE = 'no pull request needed: invoice-only hardware loop (SOP e1bebf8f)';
+
 /** The exit criteria, from facts already read. Pure. */
-export function judge(fields: Obj, prs: PrFact[], evs: EvFact[], watches: WatchFact[]): Verdict {
+export function judge(fields: Obj, prs: PrFact[], evs: EvFact[], watches: WatchFact[], invoiceCheck: string | null = null): Verdict {
   const missing: string[] = [];
   const left_out: string[] = [];
   const name = (p: PrRef) => `${p.repo} PR ${p.number}`;
@@ -102,7 +117,8 @@ export function judge(fields: Obj, prs: PrFact[], evs: EvFact[], watches: WatchF
     else if (p.ci !== 'green') missing.push(`${name(p)}: ${p.says}`);
     else counted.push(p);
   }
-  if (!prs.some((p) => p.merged || p.state !== 'closed')) missing.push('no merged pull request is linked on the loop (the full GitHub link)');
+  if (invoiceOnlyHardware(fields, prs.length, invoiceCheck)) left_out.push(NO_PR_NOTE);
+  else if (!prs.some((p) => p.merged || p.state !== 'closed')) missing.push('no merged pull request is linked on the loop (the full GitHub link)');
 
   const usable: EvFact[] = [];
   for (const e of evs) {
@@ -309,7 +325,9 @@ export async function check(loopId: string, out: Outside = live): Promise<Result
   const prs: PrFact[] = [];
   const records = refs.prs.length ? await ciGate.recordsFor(loopId, JSON.stringify(fields)) : [];
   for (const p of refs.prs) prs.push(await out.pr(p, fields, records));
-  const v = judge(fields, prs, await evFacts(loopId, refs.evs), await watchFacts(loopId, refs.watches));
+  // Invoice checks only (DC-): a photo or video pass (MC-) backs no paid row.
+  const invoiceCheck = (await documentCheck.newest(loopId)).find((c) => c.check_id.startsWith('DC-'))?.outcome ?? null;
+  const v = judge(fields, prs, await evFacts(loopId, refs.evs), await watchFacts(loopId, refs.watches), invoiceCheck);
   const missing = [...v.missing];
   const notes: string[] = v.prs.flatMap((p) => [...(p.by_commit ? [`${p.repo} PR ${p.number}: ${p.by_commit}`] : []), ...(p.notes ?? [])]);
   const close = draft(fields, v, new Date().toISOString());
