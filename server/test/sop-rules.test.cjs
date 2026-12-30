@@ -69,8 +69,8 @@ ok('notes, status moves and a write that changes nothing governed are never aske
   ok('planUpdate allows it, stores the decision as Last Decision Ref and passes the check');
 
   plan = await guards.planUpdate('loops', row, { 'Due Date': '2026-12-27' }, 'U0AEW3TBYH1', { agent: null });
-  assert.equal(plan.ok, true); assert.equal(plan.sop_rule, undefined);
-  ok('planUpdate leaves a person alone');
+  assert.equal(plan.ok, false); assert.equal(plan.reason, 'sop_rule_refused');
+  ok('planUpdate asks the shared connector like any agent');
 
   // --- 24 Dec 2026: decision_ref sent beside "fields", the way the refusal reads (ZKO4, audits 21029 and 21031) ---
   let f = { 'Due Date': '2026-12-28' };

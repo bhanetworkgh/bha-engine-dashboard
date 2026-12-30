@@ -15,7 +15,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 export const readPilotStreamTool: ToolDefinition = {
   name: 'read_pilot_stream',
   description:
-    'The Pilot Resonance Stream: which pilot or early vFarm buyers get progress updates, whether their yes is on record, when the next one is due, what stops it from going (missing_before_a_send), the true lines on record, the draft waiting, and every touch sent, failed or skipped. Without buyer_intake_id, every stream. test: true is a dry run on a team lead, never a buyer. Returns no name, email or stop link. An update never carries a price, a date or an offer.',
+    'The Pilot Resonance Stream: which pilot or early vFarm buyers get progress updates, whether their yes is on record, when the next one is due, what stops it from going (missing_before_a_send), the true lines on record, the draft waiting, and every touch sent, failed or skipped. Without buyer_intake_id, every stream. test: true is a dry run on a team lead, never a buyer. Returns no name, email or stop link. An update never carries a price, a date or an offer. A touch with outcome blocked is history: an email the gate refused, which never left. It needs no clearing and stops nothing; only missing_before_a_send and draft say what stops the next send.',
   inputSchema: { type: 'object', properties: { buyer_intake_id: { type: 'string', description: 'One buyer, e.g. VFBUYER-FORMA-1A2B3C.' } }, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Pilot update stream' },
   handler: async (args) => {

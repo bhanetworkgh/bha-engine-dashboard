@@ -76,6 +76,14 @@ export const LANE_OWNERS: Record<string, string> = {
 
 /** Bays's own Slack id. Bays can never own a loop: it has no table and no way to act on its own backlog. */
 export const BAYS_ID = 'U0BD5EA1F71';
+/** The name the loop rules give the token-less connector (Claude). */
+export const SHARED_CONNECTOR = 'claude';
+const JASON_ID = 'U0A9V97949F';
+/** Destiny and Jason, as in approvals.APPROVERS. */
+const APPROVERS = ['U0AEW3TBYH1', JASON_ID];
+const OVERRULE_MIN = 10;
+const overruleHelp = (agentToken: string | null | undefined): string =>
+  agentToken ? '' : ' Only if Destiny or Jason has told you to close it anyway: send the same call with "overrule" set to their instruction in their own words and requester_user_id set to theirs. It is written on the loop.';
 /** Where a loop with no lane owner falls. */
 export const DEFAULT_OWNER = 'U0AEW3TBYH1';
 /** Who may update any loop. Anyone else only a loop assigned to them, or an unassigned one. */
@@ -321,7 +329,7 @@ export interface Check {
 
 export interface Refusal {
   ok: false;
-  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused' | 'safety_evidence_missing' | 'infra_evidence_missing' | 'ci_gate_missing';
+  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused' | 'safety_evidence_missing' | 'infra_evidence_missing' | 'ci_gate_missing' | 'overrule_refused';
   message: string;
   detail?: Record<string, unknown>;
   checks: Check[];
@@ -811,7 +819,7 @@ export function closeRationaleCheck(before: Record<string, unknown>, fields: Rec
   return `Closing a loop needs its reason on the record. Missing: ${missing.join('; ')}. On update_record send them in "fields" or as why, evidence and assumptions; on archive_record the reason is the why and evidence and assumptions are sent beside it. Nothing was written.`;
 }
 
-export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields: Record<string, unknown>, requester: string | null | undefined, opts: { registerPath?: boolean; agent?: string | null; closeText?: string } = {}): Promise<UpdatePlan | Refusal> {
+export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields: Record<string, unknown>, requester: string | null | undefined, opts: { registerPath?: boolean; agent?: string | null; closeText?: string; overrule?: string } = {}): Promise<UpdatePlan | Refusal> {
   const spec = writable(kind);
   const checks: Check[] = [];
   if (!spec) return refuse('not_writable', `"${kind}" is not a kind the MCP write tools can write. One of: ${WRITABLE_KINDS.join(', ')}.`, checks);
@@ -835,6 +843,28 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
   if (spec.kind === 'loops') {
     const denied = loopPermission(row, requester, checks);
     if (denied) return denied;
+    /*
+     * 30 Dec 2026 (Destiny, PUD6): the shared connector carries no agent token, and it is Claude. Every caller of this
+     * function is an MCP tool or the finished-work draft, never a person at the dashboard page, so the loop rules
+     * below read it as an agent. An agent with its own token keeps its own name.
+     */
+    const agent = opts.agent || SHARED_CONNECTOR;
+    /* Destiny's or Jason's instruction, passed on by the shared connector only: it lifts the two proof rules and no other. */
+    const instruction = str(opts.overrule).trim();
+    const overruled: string[] = [];
+    if (instruction) {
+      const why = opts.agent
+        ? `An agent token (${opts.agent}) may not pass an overrule: only the shared connector, on Destiny's or Jason's instruction.`
+        : !APPROVERS.includes(str(requester))
+          ? 'An overrule needs requester_user_id to be Destiny or Jason, the person whose instruction it is.'
+          : instruction.length < OVERRULE_MIN
+            ? `An overrule carries their instruction in their own words (${OVERRULE_MIN} characters or more).`
+            : null;
+      if (why) {
+        checks.push({ guard: 'overrule', result: 'fail' });
+        return refuse('overrule_refused', `${why} Nothing was written.`, checks);
+      }
+    }
     if ('lane_tag' in fields && fields.lane_tag !== null) {
       // Sept 5: never write a lane that is not in the locked set.
       const lane = str(fields.lane_tag).toUpperCase().replace(/[\s-]+/g, '_');
@@ -849,7 +879,7 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
      * NV64, the first compiled SOP rule (14 Dec 2026): an agent changes a loop's scope, owner, lane or date only on a
      * decision Jason or Destiny made, named in `decision_ref`. See sopRules.ts.
      */
-    const sopVerdict = sopRules.checkLoopMutation(opts.agent, row.fields, fields);
+    const sopVerdict = sopRules.checkLoopMutation(agent, row.fields, fields);
     if (sopVerdict.applies && !sopVerdict.allowed) {
       checks.push({ guard: sopRules.SOP_RULE_ID, result: 'fail', note: `changed ${sopVerdict.changed.join(', ')} with no decision named` });
       return refuse('sop_rule_refused', sopVerdict.message ?? 'Refused by a compiled SOP rule.', checks, { sop_rule: sopVerdict });
@@ -901,11 +931,12 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
      */
     const proofGap = proofRule.loopCloseGap(row.fields, fields, opts.closeText ?? '');
     if (proofGap) {
-      if (opts.agent) {
+      if (!instruction) {
         checks.push({ guard: 'proof_type', result: 'fail' });
-        return refuse('proof_required', proofGap, checks);
+        return refuse('proof_required', `${proofGap}${overruleHelp(opts.agent)}`, checks);
       }
-      checks.push({ guard: 'proof_type', result: 'skipped', note: `not refused (a person, not an agent): ${proofGap}` });
+      overruled.push('proof_type');
+      checks.push({ guard: 'proof_type', result: 'skipped', note: `overruled by ${requester}: ${proofGap}` });
     }
     // PUD6 (29 Dec 2026, Jason): a proof type with no proof_id never closes, whoever asks.
     const idGap = proofRule.proofIdGap(row.fields, fields);
@@ -916,11 +947,18 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
     // SOP 21eba8a7 (24 Dec 2026, ERC2): a loop checked on documents closes once the check passes. A person may overrule.
     const documentGap = str(fields.Status).toLowerCase() === 'closed' && str(row.fields.Status).toLowerCase() !== 'closed' ? await documentCheck.closeGap(str(row.fields.loop_id) || str(row.natural_id)) : null;
     if (documentGap) {
-      if (opts.agent) {
+      if (!instruction) {
         checks.push({ guard: 'document_check', result: 'fail' });
-        return refuse('proof_required', documentGap, checks);
+        return refuse('proof_required', `${documentGap}${overruleHelp(opts.agent)}`, checks);
       }
-      checks.push({ guard: 'document_check', result: 'skipped', note: `not refused (a person, not an agent): ${documentGap}` });
+      overruled.push('document_check');
+      checks.push({ guard: 'document_check', result: 'skipped', note: `overruled by ${requester}: ${documentGap}` });
+    }
+    // The overrule is on the loop itself, beside what it lifted, so nobody has to open the audit to see it.
+    if (overruled.length) {
+      const before = 'decision_log' in fields ? fields.decision_log : row.fields.decision_log;
+      const line = `${new Date().toISOString().slice(0, 10)} (Claude, per ${requester === JASON_ID ? 'Jason' : 'Destiny'}): OVERRULE ${overruled.join(', ')}: "${instruction.slice(0, 600)}". Not passed, overruled.`;
+      fields.decision_log = [...(Array.isArray(before) ? before : str(before) ? [before] : []), line];
     }
     if (str(fields.Status).toLowerCase() === 'closed' && str(fields['Closure Bar Outcome'])) {
       fields['Closure Bar Outcome'] = str(fields['Closure Bar Outcome']).toLowerCase();

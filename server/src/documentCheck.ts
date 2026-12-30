@@ -166,7 +166,7 @@ export interface RowResult extends BomRow {
 const worst = (os: Outcome[]): Outcome => (['not_checked', 'unreadable', 'gaps'] as const).find((o) => os.includes(o)) ?? 'pass';
 
 /** The parts list against its claims, the same invoice line used twice, and the total. Pure. */
-export function settleAll(claims: ClaimResult[], bom: BomRow[], expectedTotal: number | null): { outcome: Outcome; rows: RowResult[]; problems: string[] } {
+export function settleAll(claims: ClaimResult[], bom: BomRow[], expectedTotal: number | null, noList: string | null = null): { outcome: Outcome; rows: RowResult[]; problems: string[] } {
   const problems: string[] = [];
   const used = new Map<string, { qty: number; sold: number; where: string }>();
   for (const c of claims) {
@@ -190,7 +190,7 @@ export function settleAll(claims: ClaimResult[], bom: BomRow[], expectedTotal: n
   });
   if (bom.length) {
     for (const c of claims) if (!bom.some((b) => clean(b.row) === clean(c.claim.bom_row))) problems.push(`${c.claim.part} names parts-list row "${c.claim.bom_row ?? 'none'}", which is not on the list`);
-  } else problems.push('no parts list was given, so nothing maps a claim to a parts-list row');
+  } else if (!noList) problems.push('no parts list was given, so nothing maps a claim to a parts-list row');
   const total = claims.reduce((n, c) => n + c.claim.amount, 0);
   // The whole list's total is often given: rows already named as having no invoice are not a second fault.
   const unclaimed = rows.filter((r) => r.claimed === 0).reduce((n, r) => n + r.amount, 0);
@@ -205,6 +205,20 @@ export interface CheckInput {
   claims: Claim[];
   bom_rows: BomRow[];
   expected_total: number | null;
+  /** Why this loop has no parts list to map to. Accepted only where the loop asks for none (partsListRefusal). */
+  no_parts_list?: string | null;
+}
+
+/**
+ * 30 Dec 2026 (PUD6): a loop that is about one board's invoice and return date has no parts list, and could never pass.
+ * The caller may say so, and code refuses it where the loop's own words speak of a parts list or of paying for parts. Pure.
+ */
+export function partsListRefusal(fields: Record<string, unknown>, bomRows: number, reason: string | null): string | null {
+  if (!reason) return null;
+  if (bomRows) return 'no_parts_list and bom_rows cannot both be given.';
+  const text = ['What', 'Done Definition', 'Closure Bar'].map((k) => String(fields[k] ?? '')).join(' ');
+  const hit = /parts?[- ]list|\bBOM\b|bill of materials|reimburs|\bpay(?:ment|able)?\b/i.exec(text);
+  return hit ? `This loop speaks of "${hit[0]}", so it needs its parts list: pass every row in bom_rows.` : null;
 }
 
 /** The whole check on one file's bytes: read the pictures, settle, read again with the second model where needed. */
@@ -213,7 +227,7 @@ export async function checkBytes(i: CheckInput, ask?: Asker) {
   if (!pics.length) {
     const why = 'the file holds no picture of an invoice, only typed words, and typed words are the claim, not the proof';
     const claims = i.claims.map((claim): ClaimResult => ({ claim, outcome: 'gaps', why: [why], read: null }));
-    return { ...settleAll(claims, i.bom_rows, i.expected_total), claims, pictures: 0, pages_not_read: [] as PictureFailure[], candidates: [] as PictureRead[], second_read: false };
+    return { ...settleAll(claims, i.bom_rows, i.expected_total, i.no_parts_list ?? null), claims, pictures: 0, pages_not_read: [] as PictureFailure[], candidates: [] as PictureRead[], second_read: false };
   }
   const split = (rs: Awaited<ReturnType<typeof readPictures>>) => ({ reads: rs.flatMap((r) => (r.ok ? [r.read] : [])), failures: rs.flatMap((r) => (r.ok ? [] : [r.failure])) });
   const one = split(await readPictures(pics, [media.VISION_MODEL], ask));
@@ -227,13 +241,13 @@ export async function checkBytes(i: CheckInput, ask?: Asker) {
     failures = one.failures.filter((f) => two.failures.some((g) => g.page === f.page));
     claims = i.claims.map((c) => settleClaim(c, one.reads, two.reads, failures));
   }
-  return { ...settleAll(claims, i.bom_rows, i.expected_total), claims, pictures: pics.length, pages_not_read: failures, candidates: [...one.reads, ...(second ?? [])], second_read: second !== null };
+  return { ...settleAll(claims, i.bom_rows, i.expected_total, i.no_parts_list ?? null), claims, pictures: pics.length, pages_not_read: failures, candidates: [...one.reads, ...(second ?? [])], second_read: second !== null };
 }
 
 /** Who owes what next, one line each, so nobody has to work out whose move it is. Pure. */
 export function nextSteps(r: { outcome: Outcome; rows: RowResult[]; claims: ClaimResult[]; problems: string[] }, owner: string | null): string[] {
   const who = owner ? `<@${owner}>` : 'the builder';
-  if (r.outcome === 'pass') return ['Every claim and every parts-list row is backed. The loop can go to its close with this check id as proof.'];
+  if (r.outcome === 'pass') return [r.rows.length ? 'Every claim and every parts-list row is backed. The loop can go to its close with this check id as proof.' : 'Every claim is backed by its invoice. No parts list applies. The loop can go to its close with this check id as proof.'];
   const out: string[] = [];
   for (const row of r.rows) for (const w of row.why) out.push(`${row.outcome === 'not_checked' ? 'Engine (Destiny)' : who}: row ${row.row}, ${w}`);
   if (!r.rows.length) for (const c of r.claims) for (const w of c.why) out.push(`${c.outcome === 'not_checked' ? 'Engine (Destiny)' : who}: ${c.claim.part}, ${w}`);
@@ -254,6 +268,8 @@ export interface RunInput extends Omit<CheckInput, 'bytes' | 'content_type' | 'n
 export async function run(a: RunInput, ask?: Asker): Promise<Record<string, unknown>> {
   const loop = (await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [a.loop_id])).rows[0];
   if (!loop) return { ok: false, reason: 'loop_not_found', message: `No loop ${a.loop_id} is held here.` };
+  const listRefusal = partsListRefusal(loop.fields, a.bom_rows.length, a.no_parts_list ?? null);
+  if (listRefusal) return { ok: false, reason: 'parts_list_needed', message: listRefusal };
   const f = await slack.fetchFile(a.file_id);
   if (!f.ok) return { ...f, outcome: 'not_checked' };
   const r = await checkBytes({ ...a, bytes: f.bytes, content_type: f.content_type, name: f.name }, ask);
@@ -264,14 +280,14 @@ export async function run(a: RunInput, ask?: Asker): Promise<Record<string, unkn
     contract: RULE.contract, check_id, outcome: r.outcome, next,
     file: { file_id: a.file_id, name: f.name, sha256: f.sha256, permalink: f.permalink },
     rows: r.rows, claims: r.claims, problems: r.problems, pages_not_read: r.pages_not_read,
-    bom_source: a.bom_source, pictures: r.pictures, second_read: r.second_read,
+    bom_source: a.bom_source, ...(a.no_parts_list ? { no_parts_list: a.no_parts_list } : {}), pictures: r.pictures, second_read: r.second_read,
   };
   if (!a.dry_run) await engineEvents.record({ event_type: RULE.event, subject_id: a.loop_id, lane: String(loop.fields.lane_tag ?? 'UNASSIGNED'), actor: a.actor ?? 'engine', source_ref: f.permalink ?? a.file_id, dedupe_key: check_id, detail });
   return {
     // What a reader needs first: an agent may see only the start of a long answer.
     ok: true, loop_id: a.loop_id, recorded: !a.dry_run,
     rows_backed: `${r.rows.filter((x) => x.outcome === 'pass').length} of ${r.rows.length}`,
-    closes_loop: false, does_not_prove: DOES_NOT_PROVE,
+    closes_loop: false, does_not_prove: a.no_parts_list ? `${DOES_NOT_PROVE} No parts list was mapped: ${a.no_parts_list}` : DOES_NOT_PROVE,
     ...detail,
   };
 }
