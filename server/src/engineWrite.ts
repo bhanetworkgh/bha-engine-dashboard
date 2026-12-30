@@ -33,7 +33,28 @@ import { paidConfirmGap } from './writeGuards';
 import * as mirror from './mirror';
 import * as store from './store';
 import { guardRejected } from './codexReject';
+import * as approvalCommands from './approvalCommands';
 import { guardVoided, retireOnSubmission, retireOnApproval } from './layer0Void';
+
+function naturalOf(kind: 'loops' | 'commercial', body: mirror.MirrorInput): string | null {
+  const f = body.fields as Record<string, unknown>;
+  const v = f[kind === 'loops' ? 'loop_id' : 'card_id'];
+  return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
+/** A change to an approval field is refused (use_approval_command); a whole-record write keeps the held value. */
+async function keepApproval(kind: 'loops' | 'commercial', by: { rowId?: string; naturalId?: string | null }, incoming: Record<string, unknown>, whole: boolean): Promise<Record<string, unknown>> {
+  if (!whole && !(approvalCommands.ARCH_FIELD in incoming)) return incoming;
+  const table = kind === 'loops' ? 'engine_loops' : 'engine_commercial_cards';
+  const held = by.rowId
+    ? (await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM ${table} WHERE id = $1`, [by.rowId])).rows[0]?.fields ?? null
+    : by.naturalId
+      ? (await query<{ fields: Record<string, unknown> }>(`SELECT fields FROM ${table} WHERE natural_id = $1 ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1`, [by.naturalId])).rows[0]?.fields ?? null
+      : null;
+  const v = approvalCommands.guardFields(held, incoming, whole);
+  if (!v.ok) throw new mirror.MirrorError(`${v.reason}: ${v.message}`, 409);
+  return v.fields;
+}
 
 /** The submission a whole-record codex write names, for the rejected-log guard. */
 function submissionOf(fields: unknown): string | null {
@@ -154,6 +175,8 @@ export async function postRecord(kind: mirror.MirrorKind, body: mirror.MirrorInp
     // A rejected Codex log is closed to the engine (2026-10-15, codexReject.ts).
     if (kind === 'codex') await guardRejected({ submissionId: submissionOf(body.fields) }, (body.fields as Record<string, unknown> | null) ?? null);
     if (kind === 'codex') await guardPaid({ submissionId: submissionOf(body.fields) }, (body.fields as Record<string, unknown> | null) ?? null);
+    // Approval fields move only by a governed command (30 Dec 2026, approvalCommands.ts).
+    if ((kind === 'loops' || kind === 'commercial') && body.fields && typeof body.fields === 'object') body = { ...body, fields: await keepApproval(kind, { naturalId: naturalOf(kind, body) }, body.fields as Record<string, unknown>, true) };
     // A voided parked log is closed to the engine too (2026-10-25, layer0Void.ts).
     if (kind === 'layer0') await guardVoided({ submissionId: submissionOf(body.fields) }, (body.fields as Record<string, unknown> | null) ?? null);
     // The Builder trail (30 Nov 2026, SOP 0e0128ce, builderTrail.ts): a serious build from 1 Dec 2026 with no
@@ -264,6 +287,7 @@ export async function patchRecord(
     if (kind === 'codex') await guardRejected({ rowId }, fields);
     if (kind === 'codex') await guardPaid({ rowId }, fields);
     if (kind === 'layer0') await guardVoided({ rowId }, fields);
+    if (kind === 'loops' || kind === 'commercial') fields = await keepApproval(kind, { rowId }, fields, false);
     if (kind === 'codex' && ('Work Parts' in fields || 'Log Class' in fields)) {
       // The suggestion is worked out from the row as it will be after the merge.
       const cur = (await query<{ fields: Record<string, unknown> }>('SELECT fields FROM engine_codex_submissions WHERE id = $1', [rowId])).rows[0]?.fields ?? {};

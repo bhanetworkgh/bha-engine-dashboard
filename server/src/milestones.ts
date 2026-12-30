@@ -62,6 +62,8 @@ export type Milestone = {
   status_reason: string | null;
   proposed_ns: boolean;
   proof_condition: string | null;
+  /** Set only by an APPROVE_MILESTONE_PATH command (approvalCommands.ts); null reads as PROPOSAL. */
+  approval_status?: string | null;
   created_by: string;
   created_at: string | Date;
   updated_at: string | Date;
@@ -238,7 +240,7 @@ export function gaps(rows: Pick<Milestone, 'milestone_id' | 'name' | 'type' | 'g
 /* ------------------------------------------------------------------ store */
 
 const COLS = `milestone_id, name, type, gate_id, target_kind, to_char(target_date,'YYYY-MM-DD') AS target_date, to_char(window_start,'YYYY-MM-DD') AS window_start,
-  to_char(window_end,'YYYY-MM-DD') AS window_end, owner_slack_id, linked_loops, linked_watches, status, status_reason, proposed_ns, proof_condition, created_by, created_at, updated_at, last_checked_at`;
+  to_char(window_end,'YYYY-MM-DD') AS window_end, owner_slack_id, linked_loops, linked_watches, status, status_reason, proposed_ns, proof_condition, approval_status, created_by, created_at, updated_at, last_checked_at`;
 
 const newId = (): string => `MS-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 

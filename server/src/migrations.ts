@@ -6964,6 +6964,34 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
       `CREATE UNIQUE INDEX IF NOT EXISTS engine_p1_requests_trigger ON engine_p1_requests (trigger_ref) WHERE late`,
     ],
   },
+  {
+    id: 272,
+    name: 'Governed approval commands: gleanings, the commands applied, and a milestone approval status',
+    statements: [
+      `ALTER TABLE engine_milestones ADD COLUMN IF NOT EXISTS approval_status text CHECK (approval_status IN ('PROPOSAL', 'APPROVED_NOT_IMPLEMENTED', 'DOCTRINIZED'))`,
+      `CREATE TABLE IF NOT EXISTS engine_gleanings (
+         gleaning_id     text PRIMARY KEY,
+         holder_id       text NOT NULL,
+         doctrine_status text NOT NULL CHECK (doctrine_status IN ('PROPOSAL', 'APPROVED_NOT_IMPLEMENTED', 'DOCTRINIZED')),
+         updated_by      text NOT NULL CHECK (updated_by IN ('U0AEW3TBYH1', 'U0A9V97949F')),
+         updated_at      timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE TABLE IF NOT EXISTS engine_approval_commands (
+         command_id      text PRIMARY KEY,
+         command         text NOT NULL,
+         actor           text NOT NULL CHECK (actor IN ('U0AEW3TBYH1', 'U0A9V97949F')),
+         at              timestamptz NOT NULL DEFAULT now(),
+         channel         text NOT NULL,
+         message_ts      text NOT NULL,
+         source_link     text NOT NULL,
+         payload         jsonb NOT NULL,
+         changes         jsonb NOT NULL,
+         decision_log_on text[] NOT NULL,
+         audit_id        bigint,
+         UNIQUE (channel, message_ts)
+       )`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

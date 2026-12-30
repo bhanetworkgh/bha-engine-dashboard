@@ -1036,7 +1036,8 @@ export async function resolveNatural(kind: MirrorKind, naturalId: string): Promi
   return Number(r.rows[0].id);
 }
 
-export async function patchFields(kind: MirrorKind, id: string, patch: Record<string, unknown>, source: 'engine' | 'ui' = 'engine'): Promise<PatchResult> {
+/** `outer` puts this merge in the caller's own transaction, so several rows change together or not at all. */
+export async function patchFields(kind: MirrorKind, id: string, patch: Record<string, unknown>, source: 'engine' | 'ui' = 'engine', outer?: Queryable): Promise<PatchResult> {
   const spec = KINDS[kind];
   const cols = await columnsOf(kind);
   if (!/^\d+$/.test(id)) throw new MirrorError(`"${id}" is not a row id. The id in the path is this table's own bigint id, as GET /api/engine/${kind} returns it.`, 400);
@@ -1051,7 +1052,8 @@ export async function patchFields(kind: MirrorKind, id: string, patch: Record<st
     throw new MirrorError('"fields" was empty, so there is nothing to change. Send the keys to set, and null for a key to remove.', 422);
   }
 
-  return withTransaction(async (db) => {
+  const run = outer ? <T>(fn: (db: Queryable) => Promise<T>) => fn(outer) : withTransaction;
+  return run(async (db) => {
     const before = await db.query<{ id: string; fields: Record<string, unknown>; natural_id?: string | null }>(`SELECT id, fields${kind === 'loops' ? ', natural_id' : ''} FROM ${spec.table} WHERE id = $1::bigint FOR UPDATE`, [id]);
     if (!before.rows[0]) {
       throw new MirrorError(`No ${spec.label} row has id ${id}. GET /api/engine/${kind} to find it — the id in the path is this table's own id, not the Airtable record id.`, 404);

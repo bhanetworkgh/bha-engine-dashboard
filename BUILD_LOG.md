@@ -19478,3 +19478,10 @@ Problem:    QA64 got two near-identical entries (audits 24481, 24486) from two S
 Fix:        an agent's append that repeats a stored entry of the same date and author (same numbers, same count of no/not,
             4 of 5 words) is refused already_recorded. The card refusal says the Bays bot is not in the channel.
 Decision:   agents only; a person can still write it. update_records is not covered.
+
+## 2026-12-30 15:50 — Governed approval commands (Jason, C0CMPB01EQN 1798639736.557759)
+Intent:     an approval must move engine state or say that it did not. Jason: "We are not allowed to have Bays approvals that never touch engine state."
+Files:      server/src/approvalCommands.ts, server/src/mcp/approvalCommandTools.ts, engineWrite.ts, mirror.ts (patchFields takes the caller's transaction), milestones.ts, migrations.ts (272), mcp/tools.ts, mcp/index.ts, server/test/approval-commands.test.cjs, ci.yml, CLAUDE.md
+Problem:    approvals written as sentences changed nothing, milestones had no approved state, and a research gleaning was only text on a loop.
+Fix:        three commands (APPROVE_ARCHITECTURE, SET_DOCTRINE_STATUS, APPROVE_MILESTONE_PATH) applied by apply_approval_command. The server reads the Slack message and takes the approver from its author; all targets must stand at expected_status or nothing is written. read_approval_state reads it back.
+Decision:   the tool takes only a message link, so no agent can type an approval. A repeat of the same message writes nothing. DOCTRINIZED needs an EV id and an earlier approval. No other door may change "Architecture Status".

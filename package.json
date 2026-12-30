@@ -43,6 +43,7 @@
     "test:research-twin": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/research-twin-tools.test.cjs",
     "test:candidates": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/pattern-candidates.test.cjs",
     "test:airtable-sweep": "npm run build:server --silent && node server/test/airtable-sweep.test.cjs",
+    "test:approval-commands": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/approval-commands.test.cjs",
     "test:approvals": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/approvals.test.cjs",
     "test:monitoring-recurrence": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/monitoring-recurrence.test.cjs",
     "test:audio": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/audio-tools.test.cjs",
