@@ -56,6 +56,16 @@ lacks(/decisions still owed: Fix 2/, { ...tlw9(), 'Decisions Needed': ['Fix 2'] 
 lacks(/U850 is still open/, tlw9([DECISION, EVIDENCE]), [pr(80)], EVS, WS);
 ok('take away the merge, the CI, the evidence, the sign-off or the decision and it is not ready, each named');
 
+// Jason, 29 Dec: an invoice-only hardware loop needs no pull request; anything outside the pattern still does.
+const BUY = '2026-12-29 (Genie, per Destiny): DECISION Destiny: rows 1-4 accepted; rows 5-7 cash-exception, not paid by default.';
+const hw = (o = {}) => ({ ...tlw9([BUY]), scope: 'hardware', ...o });
+assert.equal(m.judge(hw(), [], [ev(HL7K)], [], 'pass').ready, true);
+for (const [f, prs, check] of [[hw(), [], null], [hw(), [], 'gaps'], [hw({ scope: 'software' }), [], 'pass'], [hw({ lane_tag: 'GENIE' }), [], 'pass'],
+  [hw({ decision_log: ['2026-12-29 (Destiny): DECISION Destiny: paid in cash, accepted.'] }), [], 'pass']]) lacks(/no merged pull request/, f, prs, [ev(HL7K)]);
+assert.match(m.judge(hw(), [pr(80, { merged: false, state: 'open' })], [ev(HL7K)], [], 'pass').missing.join('; '), /PR 80 is not merged/);
+for (const c of [null, 'gaps']) assert.equal(m.judge(hw(), [], [ev(HL7K)], [], c).ready, false);
+ok('an invoice-only hardware loop needs no pull request; software, other lanes, untagged cash or no passing invoice check still do');
+
 for (const by of ['Jason', 'Jason Bays', 'Destiny Arupi', 'U0A9V97949F', '<@U0AEW3TBYH1>']) assert.ok(m.signOff({ signoff_by: by, signoff_ref: 'https://x' }), by);
 for (const by of ['Claude, for this sandbox test only (not a sign-off by Destiny or Jason)', 'Genie, per Jason', 'Kavin', '']) assert.equal(m.signOff({ signoff_by: by, signoff_ref: 'https://x' }), null, by);
 assert.ok(m.MODEL_TOKENS >= 1500, 'the model needs room to think and still answer (23 Dec 2026)');
