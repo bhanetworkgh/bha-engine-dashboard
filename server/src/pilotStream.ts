@@ -664,6 +664,15 @@ async function step(s: Stream, now: Date, out: SweepResult): Promise<void> {
   }
 }
 
+/**
+ * A blocked touch read as what it is (30 Dec 2026: Genie told people a gate check's blocked row had to be cleared
+ * before the stream could go on). The row is left as written; the reader is told nothing left and nothing is owed.
+ */
+export function readTouch(t: Record<string, unknown>): Record<string, unknown> {
+  if (t.outcome !== 'blocked') return t;
+  return { ...t, email_sent: false, stops_next_send: false, means: 'History only: the send gate refused this email and it never left. There is nothing to clear; what stops the next send is in missing_before_a_send and draft.' };
+}
+
 /** One stream, or all of them, for a reader. No name, email, address or stop link. */
 export async function read(buyer: string | null): Promise<Record<string, unknown>[]> {
   const r = await query<Stream>(`${STREAM} ${buyer ? 'WHERE s.buyer_intake_id = $1' : ''} ORDER BY s.enrolled_at`, buyer ? [buyer] : []);
@@ -672,7 +681,7 @@ export async function read(buyer: string | null): Promise<Record<string, unknown
     const touches = await query(`SELECT touch_id, touch_kind, approval_id, touch_number, stage, due_at, sent_at, anchor, media_twin_post_id, link, claim_check_result, claim_check_at, approved_by, channel, provider_message_id, outcome, outcome_reason, reply_at, next_due, pattern_ref, test FROM engine_pilot_touches WHERE stream_id = $1 ORDER BY created_at DESC LIMIT 50`, [s.stream_id]);
     const anchors = await query(`SELECT anchor_id, change_line, why_line, next_line, loop_id, proof_id, media_post_id, cleared_by, source, cleared_at, retired_at, retired_reason FROM engine_pilot_anchors WHERE buyer_intake_id = $1 ORDER BY cleared_at`, [s.buyer_intake_id]);
     const c = await consentOf(s.lead_id, s.email);
-    out.push({ stream_id: s.stream_id, buyer_intake_id: s.buyer_intake_id, pilot_flag: s.pilot_flag, test: s.test, status: s.status, stopped_reason: s.stopped_reason, stage: s.stage, next_due: s.next_due, enrolled_at: s.enrolled_at, message_app: s.message_app, consent: c, missing_before_a_send: await missing(s), next_text: await nextText(s), consent_request: s.consent_request ? { touch_id: s.consent_request.touch_id, state: s.consent_request.state, note: s.consent_request.note ?? null, approval_id: s.consent_request.approval_id ?? null, approved_by: s.consent_request.approved_by ?? null, text: s.consent_request.text.split(s.consent_request.link).join('[their private page]').replace(/^Hi .*,$/m, 'Hi [name],') } : null, draft: s.draft ? { touch_id: s.draft.touch_id, touch_number: s.draft.touch_number, state: s.draft.state, note: s.draft.note ?? null, approval_id: s.draft.approval_id ?? null, approved_by: s.draft.approved_by ?? null, claim_check: s.draft.check, anchor_id: s.draft.anchor.anchor_id } : null, anchors: anchors.rows, touches: touches.rows });
+    out.push({ stream_id: s.stream_id, buyer_intake_id: s.buyer_intake_id, pilot_flag: s.pilot_flag, test: s.test, status: s.status, stopped_reason: s.stopped_reason, stage: s.stage, next_due: s.next_due, enrolled_at: s.enrolled_at, message_app: s.message_app, consent: c, missing_before_a_send: await missing(s), next_text: await nextText(s), consent_request: s.consent_request ? { touch_id: s.consent_request.touch_id, state: s.consent_request.state, note: s.consent_request.note ?? null, approval_id: s.consent_request.approval_id ?? null, approved_by: s.consent_request.approved_by ?? null, text: s.consent_request.text.split(s.consent_request.link).join('[their private page]').replace(/^Hi .*,$/m, 'Hi [name],') } : null, draft: s.draft ? { touch_id: s.draft.touch_id, touch_number: s.draft.touch_number, state: s.draft.state, note: s.draft.note ?? null, approval_id: s.draft.approval_id ?? null, approved_by: s.draft.approved_by ?? null, claim_check: s.draft.check, anchor_id: s.draft.anchor.anchor_id } : null, anchors: anchors.rows, touches: touches.rows.map(readTouch) });
   }
   return out;
 }

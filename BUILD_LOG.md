@@ -19383,3 +19383,23 @@ Decision:  "Passes" is Status Closed, us_mains_gate PASSED or an admin's DECISIO
            the loop. Volts cover 120, Hz includes 60, light mark ETL or UL.
 
 Tests:     test:us-mains-labels, test:us-mains-guard, test:build-record-gates, typecheck.
+
+## 2026-12-30 10:50 — refusals that sent Genie round in circles, and a blocked touch read as something to clear
+Intent:     Destiny: improve Genie's quality on each front. Since 30 Dec 09:22 UTC, 14 of 34 Genie writes were refused.
+Files:      server/src/{decisionWatch,genieBuilder,infraEvidence,pilotStream}.ts, server/src/mcp/{decisionWatchTools,
+            agentDescriptions,fileAssetTools,pilotStreamTools}.ts and four tests.
+Problem:    Six close_decision_watch calls naming their evidence record were refused proof_required (EV- was missing from
+            the pattern). Four more were refused proof_type_required, a rule no tool description said. record_genie_build
+            refused one field at a time, six in a row. Genie told Jason a gate check's blocked touch had to be cleared, and
+            told Kavin no readings existed after the SOP 56c788ee guard refused a close (it had only asked the ledger).
+Fix:        EV-, MS- and FA- ids are proof. The proof type rule is in both descriptions. Every missing or wrong field of a
+            build stage is named in one refusal. read_pilot_stream marks a blocked touch as never sent and stopping
+            nothing. The infrastructure refusal says it takes event rows, that readings are read with read_vfarm_history.
+Tests:      typecheck; genie-builder 55, infra-evidence 23, decision-watch 23, decision-watch-proof, pilot-stream 24,
+            agent-descriptions 54. Two genie-builder lines that depended on the clock being before 1 Dec now set queued_at.
+
+## 2026-12-30 11:00 — how long a device was silent is worked out, not left to the reader
+Intent:     Genie told Jegan a silence of "about 2 hours" was longer than the records showed; it was already 2 h 39 min.
+Files:      server/src/vfarmHistory.ts, server/src/mcp/agentDescriptions.ts, server/test/vfarm-history.test.cjs.
+Fix:        read_vfarm_history's silent-device alerts carry back_at, silent_for_at_least and still_silent.
+Tests:      vfarm-history 11, agent-descriptions 54, typecheck.

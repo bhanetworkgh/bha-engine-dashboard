@@ -214,6 +214,17 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   assert.match(out.note, /alert_events/);
   ok('alert_events: silent-device alerts counted whole past the limit, one naming no farm included, a simulated farm only when named; "alerts" reads them and an empty alert section points there');
 
+  // 30 Dec 2026: the length of a silence is worked out here, never by the reader.
+  await fire('his-ev-7', 'device_online', 'HIS-A', 'device_silent', '2026-12-22T12:39:00Z');
+  out = await tool.handler({ section: 'alert_events', farm_id: 'his-a', contains: 'his-mark' }, { access: 'read' });
+  const offline = out.rows.find((r) => r.event_id === 'his-ev-1');
+  assert.deepEqual([offline.silent_for_at_least, offline.still_silent, offline.back_at], ['2 h 39 min', false, '2026-12-22T12:39:00.000Z']);
+  assert.ok(!('silent_for_at_least' in out.rows.find((r) => r.event_id === 'his-ev-7')));
+  const history = req('vfarmHistory');
+  assert.deepEqual(history.silentFor('2026-12-30T07:09:00.000Z', null, new Date('2026-12-30T09:48:00.000Z')), { back_at: null, silent_for_at_least: '2 h 39 min', still_silent: true });
+  assert.equal(history.silentFor('2026-12-30T07:09:00.000Z', null, new Date('2026-12-30T07:40:00.000Z')).silent_for_at_least, '31 min');
+  ok('a silent alert carries how long the device was silent, to when it came back or to now');
+
   // A section name that is not one is refused before anything is written.
   await assert.rejects(() => sf.storeVfarmSnapshot({ ...body(iso()), history: { sections: { 'Bad Name': { rows: [] } } } }), /not a section name/);
   ok('a bad section name refuses the whole snapshot, so nothing half-lands');

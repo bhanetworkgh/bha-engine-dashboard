@@ -19,7 +19,7 @@ const j = (b, f, m = 'refuse', l = held) => x.judge(b, f, l, m, NOW);
   assert.equal(x.mode({ INFRA_CLOSE_GUARD: 'refuse' }, new Date('2026-12-20')), 'refuse'); ok('the env overrides the date (rollback)');
 
   let v = await j(open, close('EV-1797417204785-ZL7B, PR #90 live_natural'));
-  assert(v.applies && !v.ok && /no engine-readable row/.test(v.message) && /UKAVIN/.test(v.message) && /Nothing was written/.test(v.message)); ok('an EV and a PR alone are refused, owner named');
+  assert(v.applies && !v.ok && /does not mean vFarm has no readings: read_vfarm_history/.test(v.message) && /no engine-readable row/.test(v.message) && /UKAVIN/.test(v.message) && /Nothing was written/.test(v.message)); ok('an EV and a PR alone are refused, owner named');
   v = await j(open, close('hw_events row 72, proof type live_natural'));
   assert(v.ok && /hw_events 72 \(farm v-farm, at 2026-12-15T09:53:16Z\)/.test(v.line)); ok('a readable row passes and is logged with farm and time');
   v = await j(open, close('hw_events rows 72, 999 live_natural'));

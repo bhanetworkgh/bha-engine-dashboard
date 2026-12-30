@@ -441,9 +441,10 @@ export type CloseResult = { ok: true; watch_id: string; status: WatchStatus } | 
  * What counts as proof for a close (26 Oct 2026, Destiny: "it has to be closed on proof"): a link to
  * where it was shown done or where the owner said to close it (a Slack message, a PR, a dashboard
  * page), or the id of the record that settles it (a loop, a task, another watch it was folded into, an
- * incident, an SOP). A sentence alone is not proof.
+ * incident, an evidence record, a file record, a milestone, an SOP). A sentence alone is not proof. EV- was
+ * missing until 30 Dec 2026, and six closes of a watch with its evidence record named were refused that day.
  */
-export const PROOF_RE = /https?:\/\/\S+|\b(?:LOOP|TASK|DW|INC|REP|CODEX|CAND|BP)-[A-Z0-9.-]+\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
+export const PROOF_RE = /https?:\/\/\S+|\b(?:LOOP|TASK|DW|INC|REP|CODEX|CAND|BP|EV|MS|FA)-[A-Z0-9.-]+\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 export function hasProof(proof: string | null | undefined): boolean {
   return typeof proof === 'string' && PROOF_RE.test(proof);
 }
