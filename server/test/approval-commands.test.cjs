@@ -63,7 +63,7 @@ async function main() {
   await query(`DELETE FROM engine_approval_commands; DELETE FROM engine_gleanings`);
   await query(`DELETE FROM engine_events WHERE event_type = 'approval_command_applied'`);
   await query(`DELETE FROM engine_loops WHERE natural_id = $1`, [LOOP]);
-  await query(`DELETE FROM engine_milestones WHERE milestone_id = $1`, [MS]);
+  // A milestone is never deleted, so this half runs once per database (CI's is fresh).
   await mirror.upsert('loops', { fields: { loop_id: LOOP, What: 'closed loop', Status: 'Closed', decision_log: [`2026-12-30 (Destiny): gleaning ${RG}.`] }, builder_id: 'destiny' }, 'engine');
   await query(`INSERT INTO engine_milestones (milestone_id, name, type, target_kind, target_date, owner_slack_id, linked_loops, status, created_by, proof_condition)
                VALUES ($1, 'approval test', 'runway_deliverable', 'date', '2027-01-14', 'U0AEW3TBYH1', $2, 'planned', 'U0AEW3TBYH1', 'three tests on record and logged')`, [MS, [LOOP]]);

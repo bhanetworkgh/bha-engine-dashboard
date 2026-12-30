@@ -19485,3 +19485,23 @@ Files:      server/src/approvalCommands.ts, server/src/mcp/approvalCommandTools.
 Problem:    approvals written as sentences changed nothing, milestones had no approved state, and a research gleaning was only text on a loop.
 Fix:        three commands (APPROVE_ARCHITECTURE, SET_DOCTRINE_STATUS, APPROVE_MILESTONE_PATH) applied by apply_approval_command. The server reads the Slack message and takes the approver from its author; all targets must stand at expected_status or nothing is written. read_approval_state reads it back.
 Decision:   the tool takes only a message link, so no agent can type an approval. A repeat of the same message writes nothing. DOCTRINIZED needs an EV id and an earlier approval. No other door may change "Architecture Status".
+
+## 2026-12-30: a SOP 56c788ee refusal sticks, and a later close by a person is an override
+
+Intent:    Jason, on UFMM (C0BN30RU3UK 1798637267.761279): a close after Genie's DEFER needs the rows or Jason's own
+           exemption, a forced close is logged as a human override, and no other path may pass what Genie refused.
+
+Found:     The rule already runs on all three doors (MCP, engine, page), and UFMM closed through the MCP write
+           connector with rows (audit 24296), not the page. Three holes: a reworded or "doc-only" Close Why took a
+           refused loop out of scope; anyone could write a "(Jason)" exemption line; nothing marked a close after a
+           refusal.
+
+Files:     server/src/infraEvidence.ts, infraGate.ts, writeGuards.ts; tests infra-evidence, mcp-write.
+
+Decision:  A refused real write (engine_mcp_writes) or infra_close_refused event keeps the loop in scope. A later pass
+           says it was not a clean first pass. A close with no agent token (connector or page) after a refusal gets a
+           HUMAN OVERRIDE line. An exemption line needs Jason's requester_user_id on the MCP door. Not covered: a DEFER
+           Genie only says, with no close attempted; whether a named row proves the claim (rows are only checked to
+           exist).
+
+Tests:     typecheck; infra-evidence, mcp-write and ten close suites on a local Postgres.
