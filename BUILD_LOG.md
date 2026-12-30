@@ -19433,3 +19433,11 @@ Fix:        a watch whose decision names other LOOP- or TASK- ids does not close
             any of them is open. An empty read_vfarm_history answer now says which other sections hold rows for
             the same farm and window, how old this section's newest row is, and that times are UTC.
 Decision:   read from the decision only, full ids only, so a next step naming a loop changes nothing.
+
+## 2026-12-30 12:35 — Two refused writes a description would have avoided
+Intent:     cut Genie's repeat refusals since 11:00 UTC (6 of 27 writes).
+Files:      server/src/mcp/writeTools.ts, server/src/mcp/incomeBoardTools.ts
+Problem:    a WH6L close was refused proof_required (ids sent in evidence, no proof_id), and a charge-gate date was
+            refused use_update_milestone. Neither tool description said so.
+Fix:        both descriptions now say it.
+Decision:   the other four are fixed in Genie (the duplicate post, a worked-out length of time, "you" read as the author).
