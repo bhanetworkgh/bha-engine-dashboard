@@ -102,6 +102,7 @@ const slack = http.createServer(async (req, res) => {
     return json(res, 200, { ok: true });
   }
   if (u.pathname === '/conversations.info') return String(b.channel).startsWith('D0APPROVER') ? json(res, 200, { ok: true, channel: { id: b.channel, user: DESTINY } }) : json(res, 200, { ok: false, error: 'channel_not_found' });
+  if (u.pathname === '/users.info' && b.user === 'UGHOST0001') return json(res, 200, { ok: false, error: 'user_not_found' });
   return json(res, 200, { ok: false, error: 'unknown_method' });
 });
 
@@ -444,6 +445,9 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
     assert.equal(direct.ok, true, JSON.stringify(direct));
     assert.deepEqual(seen.posts.slice(p).map((x) => x.channel), [known, JASON], 'known people are sent to at once, with no card');
     p = seen.posts.length;
+    // 30 Dec 2026: an id no Slack user has is refused, never held on a card.
+    const ghost = await asAgent('send_nudge', { recipients: ['UGHOST0001'], text: 'Guard test: nobody has this id.' });
+    assert.equal(ghost.reason, 'no_such_slack_user', JSON.stringify(ghost));
     const dry = await asAgent('send_nudge', { recipients: [stranger], text: 'Guard test.', dry_run: true });
     assert.deepEqual(dry.not_in_builder_profiles, [stranger]);
     assert.equal(dry.would_wait_for_approval, true);

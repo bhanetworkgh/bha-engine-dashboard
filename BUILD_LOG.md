@@ -19518,3 +19518,11 @@ Files:     server/src/infraEvidence.ts, loopClosure.ts, writeGuards.ts; tests in
 Decision:  Jason's signed measurement_only_waiver line naming the loop, plus proof_id on a held live_natural EV, passes
            SOP 56c788ee and drops the pull-request requirement when none is named. Only Jason's requester id may add
            the line on the MCP door. A named vFarm row must still be readable. All other loops are unchanged.
+
+## 2026-12-30 17:50 — A nudge to an id nobody has is refused, not put on a card
+Intent:     stop an approval card being raised for a Slack id that does not exist
+Files:      server/src/mcp/slackTools.ts, server/test/approvals.test.cjs
+Problem:    APR-1798652277326-EAF3 held a nudge to U0A9WETGN01, was approved, then failed: "Slack refused the post:
+            channel_not_found" (audit 24780). The id is in no workspace; the request reached nobody.
+Fix:        an unknown recipient is looked up with users.info; user_not_found refuses it (no_such_slack_user) and says
+            the tag reached nobody. Any other Slack answer leaves it as before.
