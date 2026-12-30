@@ -1132,6 +1132,10 @@ const readVfarmHistory: ToolDefinition = {
     const res = events ?? (section === 'readings'
       ? await vfarmHistory.readReadings({ ...opts, metric: typeof args.metric === 'string' ? args.metric : null })
       : await vfarmHistory.readRows({ ...opts, section, include_gone: args.include_gone === true, row_id: rowId, contains }));
+    const other = res.matched === 0 && !events && !rowId && !contains
+      ? await vfarmHistory.elsewhere({ farm_ids: farmIds, section, since: opts.since, until: opts.until, device_ids: opts.device_ids })
+      : null;
+    const found = other ? Object.entries(other.other_sections_same_window).map(([s, n]) => `${s} (${n})`) : [];
     return {
       ok: true,
       section,
@@ -1142,11 +1146,12 @@ const readVfarmHistory: ToolDefinition = {
       returned: res.rows.length,
       capped: res.matched > res.rows.length,
       ...(events ? { counts: events.counts } : {}),
+      ...(other ? { elsewhere: other } : {}),
       rows: res.rows,
       note: res.matched === 0
         ? events
           ? 'No alert vFarm fired matches this. Check the rule, the dates and the farm before saying none fired.'
-          : `No rows held for this section and farm. vFarm sends history from 24 Oct 2026; a section it has not sent yet is empty, which is not the same as nothing having happened.${/^alert_/.test(section) ? ' The alerts vFarm fired, "device silent" ones included, are in section alert_events.' : ''}`
+          : `No rows held for this section and farm. vFarm sends history from 24 Oct 2026; a section it has not sent yet is empty, which is not the same as nothing having happened.${found.length ? ` Do NOT say vFarm has no rows for this: the same window has rows in ${found.join(', ')}; read those first (relay and drain events are in hw_events).` : ''}${opts.since || opts.until ? ' Times here are UTC; India time is UTC+05:30.' : ''}${/^alert_/.test(section) ? ' The alerts vFarm fired, "device silent" ones included, are in section alert_events.' : ''}`
         : res.matched > res.rows.length
           ? `${res.matched} rows matched; the newest ${res.rows.length} are here. Narrow with since/until or device_id.`
           : null,

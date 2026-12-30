@@ -280,6 +280,23 @@ const srv = http.createServer((req, res) => {
   r = await only(C, at(C2 + dw.RULE.thread_step_hours[2] * 60 + 21));
   assert.deepEqual(r.closed, [C]);
   assert.equal((await row(C)).status, 'moved');
+
+  /* 30 Dec 2026: a condition that names a second item is not met when only the linked one closes */
+  const LINKED = `TASK-1798572878569-TST1`;
+  const SECOND = `TASK-1798081617878-TST2`;
+  await backlog(LINKED, { lane: 'GENIE', task: 'Linked', status: true }, at(-10));
+  await backlog(SECOND, { lane: 'GENIE', task: 'Second', status: true }, at(-10));
+  const two = await dw.open({ ...base, decision: `${LINKED} and ${SECOND} are both closed`, channel_id: null, thread_ts: null, record_kind: 'lane_backlog', record_id: LINKED });
+  const TWO = two.watch.watch_id;
+  await query(`UPDATE engine_decision_watches SET created_at = $2, quiet_since = $2 WHERE watch_id = $1`, [TWO, at(0).toISOString()]);
+  await backlog(LINKED, { lane: 'GENIE', task: 'Linked', status: false }, at(10));
+  r = await only(TWO, at(11));
+  assert.deepEqual(r.closed, []);
+  assert.equal((await row(TWO)).status, 'watching', `${SECOND} is still open`);
+  await backlog(SECOND, { lane: 'GENIE', task: 'Second', status: false }, at(20));
+  r = await only(TWO, at(21));
+  assert.deepEqual(r.closed, [TWO]);
+  assert.equal((await row(TWO)).status, 'moved');
   // two passes at the same moment post one reminder, not two
   await backlog(`${TASK}3`, { lane: 'GENIE', task: 'Third task', status: true }, at(-10));
   const g = await dw.open({ ...base, channel_id: null, thread_ts: null, record_kind: 'lane_backlog', record_id: `${TASK}3` });

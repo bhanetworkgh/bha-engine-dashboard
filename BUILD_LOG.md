@@ -19423,6 +19423,25 @@ Files:      server/src/vfarmHistory.ts, server/src/mcp/agentDescriptions.ts, ser
 Fix:        read_vfarm_history's silent-device alerts carry back_at, silent_for_at_least and still_silent.
 Tests:      vfarm-history 11, agent-descriptions 54, typecheck.
 
+## 2026-12-30 12:20 — A watch with two conditions, and an empty vFarm section
+Intent:     fix two faults seen on WH6L.
+Files:      server/src/decisionWatch.ts, server/src/vfarmHistory.ts, server/src/mcp/tools.ts, their tests
+Problem:    DW-1798572878569-GRLG closed as "moved" at 12:04 UTC when WH6L closed; its decision needed WRDW
+            closed too and WRDW was Open. Genie wrote on WH6L that vFarm held no rows for the 30 Dec drain
+            test; hw_events rows 1248 and 1260 were there.
+Fix:        a watch whose decision names other LOOP- or TASK- ids does not close with its linked record while
+            any of them is open. An empty read_vfarm_history answer now says which other sections hold rows for
+            the same farm and window, how old this section's newest row is, and that times are UTC.
+Decision:   read from the decision only, full ids only, so a next step naming a loop changes nothing.
+
+## 2026-12-30 12:35 — Two refused writes a description would have avoided
+Intent:     cut Genie's repeat refusals since 11:00 UTC (6 of 27 writes).
+Files:      server/src/mcp/writeTools.ts, server/src/mcp/incomeBoardTools.ts
+Problem:    a WH6L close was refused proof_required (ids sent in evidence, no proof_id), and a charge-gate date was
+            refused use_update_milestone. Neither tool description said so.
+Fix:        both descriptions now say it.
+Decision:   the other four are fixed in Genie (the duplicate post, a worked-out length of time, "you" read as the author).
+
 ## 2026-12-30: cooler sweep alert post refused by Genie
 
 Intent:    The labelled TEST for DW-1798568004780-5FQV (decision line on LOOP-1798577020898-1N0Y) was marked on FKFO,

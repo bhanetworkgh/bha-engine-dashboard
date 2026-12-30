@@ -183,6 +183,15 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   out = await tool.handler({ section: 'log_excerpts', farm_id: 'his-a', contains: 'too large body' }, { access: 'read' });
   assert.equal(out.matched, 1);
   ok('hw_events found by relay event id and log_excerpts found by request id or status');
+  // 30 Dec 2026: an empty section says where the rows for the same farm are, so it is never read as "vFarm has none".
+  out = await tool.handler({ section: 'device_commands', farm_id: 'his-a' }, { access: 'read' });
+  assert.equal(out.matched, 0);
+  assert.ok(out.elsewhere.other_sections_same_window.hw_events > 0);
+  assert.match(out.note, /Do NOT say vFarm has no rows/);
+  out = await tool.handler({ section: 'hw_events', farm_id: 'his-a', since: '2020-01-01T00:00:00Z', until: '2020-01-02T00:00:00Z' }, { access: 'read' });
+  assert.equal(out.matched, 0);
+  assert.ok(out.elsewhere.this_section_any_time.rows > 0);
+  assert.match(out.note, /UTC\+05:30/);
   ok('read_vfarm_history: readings by farm code with a cap that says so, gone setup on request, an unknown farm named');
 
   // 23 Dec 2026: "device silent" alerts are read from the alert events, where Genie had been told 0.

@@ -372,6 +372,39 @@ export async function readRows(opts: { farm_ids: string[]; section: string; sinc
 }
 
 /**
+ * An empty answer says where the rows are (30 Dec 2026: Genie wrote on WH6L that vFarm held no rows for a drain
+ * test while hw_events held rows 1248 and 1260 for it). Same farms, devices and window, every other section; and
+ * this section with no window, for a time given in the wrong zone.
+ */
+export async function elsewhere(opts: { farm_ids: string[]; section: string; since?: string | null; until?: string | null; device_ids?: string[] | null }, db: Queryable = { query }) {
+  const params: unknown[] = [opts.farm_ids];
+  const where = (col: string) => {
+    const w = ['farm_id = ANY($1::text[])'];
+    if (opts.since) { params.push(opts.since); w.push(`${col} >= $${params.length}::timestamptz`); }
+    if (opts.until) { params.push(opts.until); w.push(`${col} <= $${params.length}::timestamptz`); }
+    if (opts.device_ids?.length) { params.push(opts.device_ids); w.push(`device_id = ANY($${params.length}::text[])`); }
+    return w.join(' AND ');
+  };
+  const history = where('at');
+  const readings = where('read_at');
+  const same = await db.query<{ section: string; n: number }>(
+    `SELECT section, count(*)::int AS n FROM engine_vfarm_history WHERE ${history} AND gone_at IS NULL GROUP BY section
+     UNION ALL SELECT 'readings', count(*)::int FROM engine_vfarm_readings WHERE ${readings} HAVING count(*) > 0`,
+    params,
+  );
+  const anyTime = await db.query<{ n: number; newest_at: string | null }>(
+    opts.section === 'readings'
+      ? `SELECT count(*)::int AS n, to_char(max(read_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS newest_at FROM engine_vfarm_readings WHERE farm_id = ANY($1::text[])`
+      : `SELECT count(*)::int AS n, to_char(max(at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS newest_at FROM engine_vfarm_history WHERE farm_id = ANY($1::text[]) AND section = $2`,
+    opts.section === 'readings' ? [opts.farm_ids] : [opts.farm_ids, opts.section],
+  );
+  return {
+    other_sections_same_window: Object.fromEntries(same.rows.filter((r) => r.section !== opts.section).map((r) => [r.section, r.n])),
+    this_section_any_time: { rows: anyTime.rows[0]?.n ?? 0, newest_at: anyTime.rows[0]?.newest_at ?? null },
+  };
+}
+
+/**
  * The alerts vFarm fired, as it posted each one (23 Dec 2026, Destiny): engine_vfarm_alert_events, the only place a
  * "device silent" alert is held. Genie asked for those got 0 from the history sections while 11 were here. With no farm
  * named, an alert that names no farm or one no longer listed still counts; only a simulated farm's is left out.
