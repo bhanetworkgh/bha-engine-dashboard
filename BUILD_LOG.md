@@ -19303,3 +19303,10 @@ it by hand. `npm run test:p1-debrief`.
 Limits: it reads the channels North Star's bot is in; a reply in a thread older than 30 days is seen only in the
 loop's own source thread; a day is retried only until the next day ends; CAB-02, cooler and charge_gate have no loop
 id and are not watched.
+
+## 2026-12-30 08:00 — The daily texting question is marked again now its proof has landed
+Intent:     The 30 Dec scheduled run (BHR-1798614017643-3VW3) could not mark PY34: the US STOP and START run landed on 29 Dec (EV-1798563253317-VFY3) and the marking still expected none.
+Files:      server/src/builderHarness.ts, server/test/builder-harness.test.cjs, CLAUDE.md. No migration.
+Problem:    "a live_natural record is now on PY34 ..., so the answer needs a person's reading first", by design. It would have said the same every day, and again once PY34 closed.
+Fix:        The question is unchanged. The expected answer follows the record: no run yet; the run proven and the consent-audit rows owed by the working builder; Closed.
+Decision:   A PY34 with the proof on it and a "Blocked By" that no longer names the audit rows is still not marked: that needs a person. The marking rule is Destiny's to accept (LOOP-1798200448193-2DRC).
