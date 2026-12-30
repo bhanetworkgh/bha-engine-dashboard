@@ -19365,3 +19365,9 @@ Fix:        EV-, MS- and FA- ids are proof. The proof type rule is in both descr
             nothing. The infrastructure refusal says it takes event rows, that readings are read with read_vfarm_history.
 Tests:      typecheck; genie-builder 55, infra-evidence 23, decision-watch 23, decision-watch-proof, pilot-stream 24,
             agent-descriptions 54. Two genie-builder lines that depended on the clock being before 1 Dec now set queued_at.
+
+## 2026-12-30 11:00 — how long a device was silent is worked out, not left to the reader
+Intent:     Genie told Jegan a silence of "about 2 hours" was longer than the records showed; it was already 2 h 39 min.
+Files:      server/src/vfarmHistory.ts, server/src/mcp/agentDescriptions.ts, server/test/vfarm-history.test.cjs.
+Fix:        read_vfarm_history's silent-device alerts carry back_at, silent_for_at_least and still_silent.
+Tests:      vfarm-history 11, agent-descriptions 54, typecheck.

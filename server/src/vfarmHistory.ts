@@ -381,6 +381,23 @@ export interface AlertEventCount { rule_id: string | null; rule_name: string | n
 const alertMeaning = (kind: string | null): string =>
   kind === 'device_offline' ? 'went silent' : kind === 'device_online' ? 'came back online' : kind === 'clear' ? 'cleared' : 'fired';
 
+const span = (ms: number): string => {
+  const min = Math.max(0, Math.floor(ms / 60000));
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`;
+};
+
+/**
+ * How long a silence lasted, worked out here so no reader has to (30 Dec 2026: Genie subtracted two times itself and
+ * told Jegan "about 2 hours" overstated a silence that was already 2 h 39 min). Counted from the alert, which fires
+ * after the silence starts, so it is a floor.
+ */
+export function silentFor(firedAt: string, backAt: string | null, now: Date = new Date()): { back_at: string | null; silent_for_at_least: string; still_silent: boolean } | null {
+  const from = Date.parse(firedAt);
+  const to = backAt ? Date.parse(backAt) : now.getTime();
+  if (Number.isNaN(from) || Number.isNaN(to)) return null;
+  return { back_at: backAt, silent_for_at_least: span(to - from), still_silent: !backAt };
+}
+
 export async function readAlertEvents(opts: { farm_ids: string[] | null; exclude_farm_ids?: string[]; rule_id?: string | null; since?: string | null; until?: string | null; device_ids?: string[] | null; limit: number; row_id?: string | null; contains?: string | null }, db: Queryable = { query }) {
   const params: unknown[] = [];
   const where = ['true'];
@@ -398,16 +415,18 @@ export async function readAlertEvents(opts: { farm_ids: string[] | null; exclude
       WHERE ${where.join(' AND ')} GROUP BY rule_id, kind ORDER BY n DESC, rule_id, kind`,
     params,
   );
-  const rows = await db.query(
+  const rows = await db.query<Record<string, unknown> & { kind: string | null; rule_id: string | null; fired_at: string; back_at: string | null }>(
     `SELECT event_id, rule_id, rule_name, kind, severity, metric, value, device_id, farm_id, farm, place_path,
-            to_char(fired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS fired_at
-       FROM engine_vfarm_alert_events WHERE ${where.join(' AND ')} ORDER BY fired_at DESC, event_id LIMIT $${params.length + 1}`,
+            to_char(fired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS fired_at,
+            (SELECT to_char(min(o.fired_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') FROM engine_vfarm_alert_events o
+              WHERE o.kind = 'device_online' AND o.device_id = e.device_id AND o.farm_id IS NOT DISTINCT FROM e.farm_id AND o.fired_at > e.fired_at) AS back_at
+       FROM engine_vfarm_alert_events e WHERE ${where.join(' AND ')} ORDER BY fired_at DESC, event_id LIMIT $${params.length + 1}`,
     [...params, opts.limit],
   );
   return {
     matched: counts.rows.reduce((t, r) => t + r.n, 0),
     counts: counts.rows.map((r): AlertEventCount => ({ rule_id: r.rule_id, rule_name: r.rule_name, kind: r.kind, meaning: alertMeaning(r.kind), count: r.n })),
-    rows: rows.rows,
+    rows: rows.rows.map(({ back_at, ...r }) => (r.kind === 'device_offline' || (r.rule_id === 'device_silent' && r.kind === 'single') ? { ...r, ...silentFor(r.fired_at, back_at) } : r)),
   };
 }
 
