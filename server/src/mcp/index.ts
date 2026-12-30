@@ -208,6 +208,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'record_nudge_outcome', 'read_nudge_outcomes', 'read_nudge_retries',
         // 2026-12-12 (Destiny; Jason on RXRS, C0ASMPYQLG3 1797033067.209039): the Milestone model.
         'create_milestone', 'update_milestone', 'link_milestone', 'list_milestones', 'propose_milestone_dates',
+        // 2026-12-30 (Jason, C0CMPB01EQN): governed approvals. The server reads the approver's own Slack message.
+        'apply_approval_command', 'read_approval_state',
         'create_client_report_doc', 'get_execution_quota',
         // 2026-10-07: speech to text for a voice note or audio file (834A).
         'transcribe_slack_audio',
