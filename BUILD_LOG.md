@@ -19370,6 +19370,20 @@ Decision:  Not a stricter form that refuses incomplete requests. A bare "yes" do
 
 Tests:     test:p1-request (10 checks, database half included), typecheck. Not run live yet.
 
+## 2026-12-30 — The US mains gate passes only with five checked label photos (7FN7)
+
+Intent:    Jason, C0ASMPYQLG3 1798572429.282409: all five label photos required and checked in code before DGQ6 can
+           pass, on the PR 212 guard plane.
+
+Files:     server/src/usMainsLabels.ts (new), infraGate.ts, buildRecordGates.ts, server/test/us-mains-labels.test.cjs,
+           package.json, .github/workflows/ci.yml, CLAUDE.md. No migration.
+
+Decision:  "Passes" is Status Closed, us_mains_gate PASSED or an admin's DECISION US_MAINS_GATE: PASSED, not free
+           text. "Checked" is the newest media check of each photo passing statements that name the readings typed on
+           the loop. Volts cover 120, Hz includes 60, light mark ETL or UL.
+
+Tests:     test:us-mains-labels, test:us-mains-guard, test:build-record-gates, typecheck.
+
 ## 2026-12-30: cooler sweep alert post refused by Genie
 
 Intent:    The labelled TEST for DW-1798568004780-5FQV (decision line on LOOP-1798577020898-1N0Y) was marked on FKFO,
