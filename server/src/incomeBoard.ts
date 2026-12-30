@@ -227,6 +227,16 @@ function gateRow(id: string, title: string, open: boolean, status: string, reaso
   return { kind: 'gate', id, title, status, open, lane, owner: set?.owner ? nameOf(set.owner) : null, target_date: target, ...dateState(target, open, today), section: null, section_label: null, impact: 'BLOCKS_PILOT_1', last_change: set?.set_at ?? null, moved_this_week: false, reason, missing: open ? missing : [], link };
 }
 
+/**
+ * The Stage 1 gate's title. Day 0 is read from the run's own loop (STAGE1_EARLIEST_START), never typed here: a typed
+ * date went on showing 28 Dec after Jason ratified 19 Jan (29 Dec 2026, C0ASMPYQLG3 1798554720.397499). Pure.
+ */
+export function stage1Title(earliest: string | null): string {
+  const t = earliest && /^\d{4}-\d{2}-\d{2}$/.test(earliest) ? Date.parse(earliest) : NaN;
+  const day0 = Number.isNaN(t) ? '' : `; earliest day 0 ${new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}, after a 24-hour air hold`;
+  return `Anchored on TU4O v1: the 28-day Stage 1 run on PKU3 (VFARM-CAB-001) needs 4 of 4 to pass${day0}`;
+}
+
 async function gates(today: string): Promise<{ list: Blocker[]; errors: string[] }> {
   const errors: string[] = [];
   const list: Blocker[] = [];
@@ -246,7 +256,11 @@ async function gates(today: string): Promise<{ list: Blocker[]; errors: string[]
       `SELECT fields->>'Status' AS status, fields->>'Due Date' AS due FROM engine_loops WHERE natural_id = $1 ORDER BY id DESC LIMIT 1`,
       [STAGE1_ANCHOR],
     ).catch(() => ({ rows: [] as { status: string | null; due: string | null }[] }))).rows[0] ?? null;
-    list.push(gateRow('STAGE1_PASSED', 'Anchored on TU4O v1: the 28-day Stage 1 run on PKU3 (VFARM-CAB-001, day 0 28 Dec 2026) has passed 4 of 4', !s.passed, s.passed ? 'true' : 'false',
+    const run = (await query<{ earliest: string | null }>(
+      `SELECT fields->>'STAGE1_EARLIEST_START' AS earliest FROM engine_loops WHERE natural_id = $1 ORDER BY id DESC LIMIT 1`,
+      [STAGE1_LOOPS[0]],
+    ).catch(() => ({ rows: [] as { earliest: string | null }[] }))).rows[0] ?? null;
+    list.push(gateRow('STAGE1_PASSED', stage1Title(run?.earliest ?? null), !s.passed, s.passed ? 'true' : 'false',
       stage1Reason(a, recs, s.per_loop), 'VFARM_HARDWARE', vfarmPage, today, sets.STAGE1_PASSED, stage1Missing(s.per_loop, recs)));
   } catch (e) {
     errors.push(`STAGE1_PASSED: ${(e as Error).message}`);

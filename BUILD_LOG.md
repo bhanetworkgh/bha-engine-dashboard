@@ -19325,3 +19325,15 @@ Decision:  Waived only when all hold: lane VFARM_HARDWARE or HARDWARE_PAY, scope
            Every other close rule is unchanged. This replaces the "Not changed" line in the media check entry above.
 
 Tests:     test:loop-closure (rules half; the database half needs a local _test database and was not run), typecheck.
+
+## 2026-12-29 — The Stage 1 gate title reads day 0 from PKU3
+
+Intent:    The Income Board still said "day 0 28 Dec 2026 ... has passed 4 of 4" after Jason ratified 19 Jan as the
+           earliest day 0 (C0ASMPYQLG3 1798554720.397499) and asked for the date to be wired into the board.
+
+Files:     server/src/incomeBoard.ts (stage1Title), server/test/income-board-v2.test.cjs. No migration.
+
+Decision:  The date is read from STAGE1_EARLIEST_START on PKU3; with none there the title names no date. It says
+           "needs 4 of 4", never "has passed". Gate logic, target dates and CHARGE_GATE_OPEN are unchanged.
+
+Tests:     typecheck, test:income-board-v2.
