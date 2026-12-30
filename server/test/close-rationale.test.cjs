@@ -31,7 +31,7 @@ assert.strictEqual(g.closeRationaleCheck(open, { Status: 'closed', 'Close Why': 
   assert.strictEqual(refused.ok, false); assert.strictEqual(refused.reason, 'close_rationale_missing'); ok('planUpdate refuses a bare close, for a person too');
   const passed = await g.planUpdate('loops', row, { Status: 'Closed', ...{ 'Close Why': full['Close Why'], 'Close Evidence': full['Close Evidence'], 'Close Assumptions': full['Close Assumptions'] } }, 'U0AEW3TBYH1', {});
   assert.strictEqual(passed.ok, true); assert(passed.checks.some((c) => c.guard === 'close_rationale' && c.result === 'pass')); ok('planUpdate lets a full rationale through and records the check');
-  const note = await g.planUpdate('loops', row, { What: 'new words for the loop' }, 'U0AEW3TBYH1', {});
+  const note = await g.planUpdate('loops', row, { decision_log: ['a note'] }, 'U0AEW3TBYH1', {});
   assert.strictEqual(note.ok, true); ok('an ordinary edit is not asked for a rationale');
   console.log(`close-rationale: ${n} checks passed`);
 })();

@@ -605,6 +605,9 @@ function rationaleFields(args: Record<string, unknown>): Record<string, string> 
   return out;
 }
 
+const OVERRULE_HELP =
+  'Loops only, the shared connector only. Destiny’s or Jason’s own instruction to close despite a failed proof rule (proof type, or the document or media check), in their words, with requester_user_id set to them. Never write it yourself and never use it without that instruction. It is written on the loop as an overrule, not a pass.';
+
 const RATIONALE_ARGS = {
   why: { type: 'string', description: 'When closing a loop: what was decided and why (20 characters or more). Kept on the loop as "Close Why".' },
   evidence: { type: 'string', description: 'When closing a loop: the references someone can open (EV, INC, LOOP, DW or CODEX id, audit, execution or run number, PR, commit or link). Kept as "Close Evidence".' },
@@ -891,6 +894,7 @@ const updateRecord: ToolDefinition = {
           'Exact cuts or swaps inside a long text field, applied by the server to the field as it stands: { "research_gleanings": [{ "find": "exact text", "with": "" }] }. Every place the find appears changes; "with" left out or empty removes it. A find that is not in the field refuses the whole call. Use this, never fields, to remove or change a few passages in a long field: the rest of the field stays exactly as it is.',
       },
       decision_ref: { type: 'string', description: sopRules.DECISION_REF_HELP },
+      overrule: { type: 'string', description: OVERRULE_HELP },
       ...RATIONALE_ARGS,
       ...GUARD_ARGS,
     },
@@ -952,7 +956,7 @@ const updateRecord: ToolDefinition = {
       }
     }
     const replacedOut = Object.keys(replaced).length ? { replaced } : {};
-    const plan = await guards.planUpdate(spec.kind, row, fields, requester, { registerPath: deps.internal === 'register_path', agent: deps.agent ?? null });
+    const plan = await guards.planUpdate(spec.kind, row, fields, requester, { registerPath: deps.internal === 'register_path', agent: deps.agent ?? null, overrule: s(args, 'overrule') ?? undefined });
     if (!plan.ok) {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan });
       if (!dry) await recordSopRule('refused', plan.detail?.sop_rule as sopRules.RuleVerdict | undefined, row, requester, deps.agent ?? null, audit);
@@ -1051,6 +1055,7 @@ const archiveRecord: ToolDefinition = {
       reason: { type: 'string', description: 'Why it is being archived. Required.' },
       bar_outcome: { type: 'string', enum: ['met', 'changed'], description: 'A loop that records a Closure Bar: met (bar met as written) or changed (send bar_change).' },
       bar_change: { type: 'string', description: 'With bar_outcome changed: the new bar and why.' },
+      overrule: { type: 'string', description: OVERRULE_HELP },
       ...RATIONALE_ARGS,
       ...GUARD_ARGS,
     },
@@ -1085,7 +1090,7 @@ const archiveRecord: ToolDefinition = {
       archiveFields['Close Why'] = s(args, 'why') || reason;
       Object.assign(archiveFields, rationaleFields({ evidence: args.evidence, assumptions: args.assumptions }));
     }
-    const plan = await guards.planUpdate(spec.kind, row, archiveFields, requester, { agent: deps.agent ?? null, closeText: reason });
+    const plan = await guards.planUpdate(spec.kind, row, archiveFields, requester, { agent: deps.agent ?? null, closeText: reason, overrule: s(args, 'overrule') ?? undefined });
     if (!plan.ok) {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan });
       return refused(plan, { id: row.id, natural_id: row.natural_id, audit_id: audit });
