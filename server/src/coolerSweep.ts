@@ -104,7 +104,7 @@ export async function sweep(): Promise<Row> {
     if (!claim.recorded) continue;
     const failed = await mark(v);
     const text = `${RULE.tag.map((u) => `<@${u}>`).join(' ')} cooler safety violation on ${v.loop}: "${v.text}". ${v.why}. Do not run it (SOP 25a30fe7, ${RULE.rule_loop}). Marked on FKFO and 8QO8.`;
-    const post = await postAsGenie(RULE.channel, text, [{ type: 'section', text: { type: 'mrkdwn', text } }], undefined, { thread_ts: RULE.thread });
+    const post = await postAsGenie(RULE.channel, text, [{ type: 'section', text: { type: 'mrkdwn', text } }], undefined, { thread_ts: RULE.thread, guarded: true });
     if (!post.ok) failed.push(post.error);
     const watch = await decisionWatch.update(RULE.watch, 'U0AEW3TBYH1', { next_step: `VIOLATION on ${v.loop}: ${v.why}.` }, { append: true });
     // A closed watch is no fault: the loops and the thread hold the violation.

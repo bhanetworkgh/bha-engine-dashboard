@@ -19441,3 +19441,18 @@ Problem:    a WH6L close was refused proof_required (ids sent in evidence, no pr
             refused use_update_milestone. Neither tool description said so.
 Fix:        both descriptions now say it.
 Decision:   the other four are fixed in Genie (the duplicate post, a worked-out length of time, "you" read as the author).
+
+## 2026-12-30: cooler sweep alert post refused by Genie
+
+Intent:    The labelled TEST for DW-1798568004780-5FQV (decision line on LOOP-1798577020898-1N0Y) was marked on FKFO,
+           8QO8 and the watch at 10:07 UTC, but the post in the cooler thread was refused: "Genie did not post it
+           (HTTP 422): channel C0ASMPYQLG3 is not one Genie posts cards to". Jason and Destiny were never tagged.
+
+Files:     server/src/coolerSweep.ts (the post sends guarded: true, as cab02Guard and the watch reminders do for the
+           same channel).
+
+Decision:  Fix in the caller, not Genie's card-channel list: the channel and thread are fixed in RULE. The failed pass
+           gives its claim back, so the next pass after deploy posts the same case once.
+
+Tests:     typecheck, test:cooler-sweep.
+
