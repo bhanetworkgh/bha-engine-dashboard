@@ -19535,3 +19535,14 @@ Problem:    on DW-1797434626142-Z3VG (basin refill volume) the reply listed the 
 Fix:        the reply calls them gaps on the log, says they do not show the watch is done, and repeats what the watch
             asks (mentions removed, 300 characters). Verdicts, matching and posting are unchanged.
 Verified:   npm run test:watch-supervisor, 19 passed. Not yet seen on a live post.
+
+---
+
+## 2026-12-30 — SH-1's rollback switch is removed (LOOP-1798309080887-OQEJ)
+
+Intent:    The switch was to stay until two clean scheduled days. No write has been held since 28 Dec 17:42 UTC;
+           29 Dec (492 checks) and 30 Dec (240 by 21:00 UTC) had none unchecked.
+
+Files:     server/src/writeReplay.ts, server/src/intentCheck.ts, server/test/intent-provider-outage.test.cjs, CLAUDE.md.
+
+Decision:  INTENT_OUTAGE_PASS no longer does anything. To go back, revert this change.
