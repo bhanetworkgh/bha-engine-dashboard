@@ -19422,3 +19422,18 @@ Intent:     Genie told Jegan a silence of "about 2 hours" was longer than the re
 Files:      server/src/vfarmHistory.ts, server/src/mcp/agentDescriptions.ts, server/test/vfarm-history.test.cjs.
 Fix:        read_vfarm_history's silent-device alerts carry back_at, silent_for_at_least and still_silent.
 Tests:      vfarm-history 11, agent-descriptions 54, typecheck.
+
+## 2026-12-30: cooler sweep alert post refused by Genie
+
+Intent:    The labelled TEST for DW-1798568004780-5FQV (decision line on LOOP-1798577020898-1N0Y) was marked on FKFO,
+           8QO8 and the watch at 10:07 UTC, but the post in the cooler thread was refused: "Genie did not post it
+           (HTTP 422): channel C0ASMPYQLG3 is not one Genie posts cards to". Jason and Destiny were never tagged.
+
+Files:     server/src/coolerSweep.ts (the post sends guarded: true, as cab02Guard and the watch reminders do for the
+           same channel).
+
+Decision:  Fix in the caller, not Genie's card-channel list: the channel and thread are fixed in RULE. The failed pass
+           gives its claim back, so the next pass after deploy posts the same case once.
+
+Tests:     typecheck, test:cooler-sweep.
+
