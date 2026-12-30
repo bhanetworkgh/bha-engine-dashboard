@@ -19290,6 +19290,20 @@ Problem:    Nothing on the dashboard could hold money owed to a builder; the pag
 Fix:        A small table and a card on the Owed tab, seeded with the two receipts (EV-1798579917678-XT7H, loop GG96).
 Decision:   Kept apart from work owed. The wallet address and transaction ids are not in this public repo; they are in the evidence record.
 
+## 2026-12-29 — The missed P1 debrief detector (LRS9)
+
+Jason's SOP 0b2bb4c3 sections 6 and 7: a P1 owner or date moved with no same-day debrief is a miss. Spec
+EV-1798532796200-2YVX. New `server/src/p1Debrief.ts`: after 00:30 UTC it judges the day before for eight watched
+loops (owner, working_builder, Due Date, and the owner or target of a linked milestone), looks for a person's message
+in a shared channel that day with all five labels and the loop, and writes "P1 debrief missing" on the decision_log
+of any moved loop without one. A partial Slack read writes nothing and says "could not check". The end of day report
+gained a "P1 debriefs" section. `run_p1_debrief_check` (write connection, Destiny or Jason, dry run by default) runs
+it by hand. `npm run test:p1-debrief`.
+
+Limits: it reads the channels North Star's bot is in; a reply in a thread older than 30 days is seen only in the
+loop's own source thread; a day is retried only until the next day ends; CAB-02, cooler and charge_gate have no loop
+id and are not watched.
+
 ## 2026-12-30 08:00 — The daily texting question is marked again now its proof has landed
 Intent:     The 30 Dec scheduled run (BHR-1798614017643-3VW3) could not mark PY34: the US STOP and START run landed on 29 Dec (EV-1798563253317-VFY3) and the marking still expected none.
 Files:      server/src/builderHarness.ts, server/test/builder-harness.test.cjs, CLAUDE.md. No migration.

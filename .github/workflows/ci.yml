@@ -76,6 +76,7 @@ jobs:
       # 25 Dec 2026 (MPMD): a status change is written with who made it.
       - run: npm run test:change-record
       - run: npm run test:p1-failure
+      - run: npm run test:p1-debrief
       - run: npm run test:genie-builder-v15
       # 20 Dec 2026 (7YOS): Self-Improvement Twin v1, T1 to T5, no network and no live n8n.
       - run: npm run test:self-improvement-v1
@@ -571,6 +572,12 @@ jobs:
           npm run test:vfarm-history 2>&1 | tee vfarm-history.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:vfarm-history failed."; exit 1; }
           grep -q 'checks passed' vfarm-history.log || { echo "::error::test:vfarm-history did not finish."; exit 1; }
+      # The missed P1 debrief detector (30 Dec 2026, LRS9): a move with no debrief is one miss, a failed read writes none.
+      - name: test:p1-debrief (database)
+        run: |
+          npm run test:p1-debrief 2>&1 | tee p1-debrief.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1-debrief failed."; exit 1; }
+          grep -q 'p1-debrief: all' p1-debrief.log || { echo "::error::test:p1-debrief skipped its database half."; exit 1; }
       # CAB-02 fuse doctrine guard (29 Dec 2026): a report while unfused is flagged once, and a refused post is retried.
       - name: test:cab02-guard (database)
         run: |
