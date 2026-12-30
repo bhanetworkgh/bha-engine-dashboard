@@ -280,6 +280,26 @@ async function recordState(kind: string, id: string): Promise<{ found: boolean; 
 }
 
 /**
+ * The other loops and tasks a watch's condition names, besides the one it is linked to (30 Dec 2026).
+ * DW-1798572878569-GRLG waited on WH6L and WRDW both closed, was linked to WH6L, and closed as moved when
+ * WH6L closed with WRDW still Open. Full ids only, read from the decision (the condition), never the next step.
+ */
+export function alsoNamed(w: { decision: string; record_id: string | null }): string[] {
+  const ids = (w.decision ?? '').match(/\b(?:LOOP|TASK)-\d{10,}-[A-Z0-9]{4}\b/g) ?? [];
+  return [...new Set(ids)].filter((id) => id !== w.record_id);
+}
+
+/** The named ones still open: a watch never closes with its linked record while any is. */
+async function stillOpen(ids: string[]): Promise<string[]> {
+  const open: string[] = [];
+  for (const id of ids) {
+    const st = await recordState(id.startsWith('LOOP-') ? 'loops' : 'lane_backlog', id);
+    if (st.found && !st.done) open.push(id);
+  }
+  return open;
+}
+
+/**
  * Opens a watch. A second ask for the same thread, owner and linked record while
  * the first is still open answers the first (`created: false`): Jason's messages
  * routinely reach Bays twice, once in the thread and once in a DM.
@@ -1539,7 +1559,9 @@ export async function sweep(now = new Date(), opts: { dry?: boolean; only?: stri
       if (w.record_kind && w.record_id) {
         const st = await recordState(w.record_kind, w.record_id);
         // A proof-gated watch does not close with its record (28 Nov 2026): only its gate's setter closes it.
-        if ((!st.found || st.done) && !w.proof_gate) {
+        const waitingOn = (!st.found || st.done) && !w.proof_gate ? await stillOpen(alsoNamed(w)) : [];
+        if (waitingOn.length && opts.dry) would(w, `stays open: the ${st.label} is closed, but ${waitingOn.join(', ')} named in the decision is still open`);
+        if ((!st.found || st.done) && !w.proof_gate && !waitingOn.length) {
           const why = st.found ? `the ${st.label} was closed` : `the ${st.label} is no longer held`;
           if (opts.dry) would(w, `close as moved: ${why}`);
           else (await settle(w, 'moved', why, null, now), out.closed.push(w.watch_id));
@@ -1761,7 +1783,7 @@ export function movesText(w: WatchRow, due: Date, now = new Date()): string {
   } else {
     parts.push(`This watch has no thread: reminders go to ${owner} by DM, and only a reply in a thread on one of those reminders counts (${ownerReply}).`);
   }
-  if (w.record_id) parts.push(w.proof_gate ? `It also restarts when ${w.record_kind === 'loops' ? 'loop' : 'backlog task'} ${w.record_id} changes, but does not close with it.` : `It also restarts when ${w.record_kind === 'loops' ? 'loop' : 'backlog task'} ${w.record_id} changes, and closes when it closes.`);
+  if (w.record_id) parts.push(w.proof_gate ? `It also restarts when ${w.record_kind === 'loops' ? 'loop' : 'backlog task'} ${w.record_id} changes, but does not close with it.` : `It also restarts when ${w.record_kind === 'loops' ? 'loop' : 'backlog task'} ${w.record_id} changes, and closes when it closes${alsoNamed(w).length ? ` and ${alsoNamed(w).join(', ')} is closed too` : ''}.`);
   if (w.proof_gate) parts.push(`It is gated on proof set by <@${w.proof_gate_by}>: only they close it, on "${clip(w.proof_gate, 300)}". Nobody else's word closes or cancels it, the owner's included.`);
   if (snoozedAt(w, now)) parts.push(`Snoozed until ${dayWords(new Date(w.snoozed_until as Date))}: nothing is posted before then and the full wait starts again from that date, but a reply still counts.`);
   if (w.waits_on) {
