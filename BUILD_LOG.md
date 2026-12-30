@@ -19351,3 +19351,17 @@ Decision:  The date is read from STAGE1_EARLIEST_START on PKU3; with none there 
            "needs 4 of 4", never "has passed". Gate logic, target dates and CHARGE_GATE_OPEN are unchanged.
 
 Tests:     typecheck, test:income-board-v2.
+
+## 2026-12-30 — The US mains gate passes only with five checked label photos (7FN7)
+
+Intent:    Jason, C0ASMPYQLG3 1798572429.282409: all five label photos required and checked in code before DGQ6 can
+           pass, on the PR 212 guard plane.
+
+Files:     server/src/usMainsLabels.ts (new), infraGate.ts, buildRecordGates.ts, server/test/us-mains-labels.test.cjs,
+           package.json, .github/workflows/ci.yml, CLAUDE.md. No migration.
+
+Decision:  "Passes" is Status Closed, us_mains_gate PASSED or an admin's DECISION US_MAINS_GATE: PASSED, not free
+           text. "Checked" is the newest media check of each photo passing statements that name the readings typed on
+           the loop. Volts cover 120, Hz includes 60, light mark ETL or UL.
+
+Tests:     test:us-mains-labels, test:us-mains-guard, test:build-record-gates, typecheck.

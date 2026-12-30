@@ -1668,6 +1668,14 @@ Destiny. DGQ6 takes only US mains parts and cannot be Closed until all five are 
 update_record (event `us_mains_blocked`) and on every door through `infraGate`. Limits: who wrote a decision line is
 what the line says, not a checked identity; deleting DGQ6 is not covered. `npm run test:us-mains-guard`.
 
+**The US mains label guard** (30 Dec 2026, Destiny; Jason, C0ASMPYQLG3 1798572429.282409, LOOP-1798572488291-7FN7).
+`server/src/usMainsLabels.ts`. DGQ6 passes (Status Closed, `us_mains_gate` PASSED, or Jason's or Destiny's
+`DECISION US_MAINS_GATE: PASSED`) only when `us_mains_labels` lists all five parts `{part_id, evidence_id, volts, hz,
+mark}`: each a different photo in the evidence store, filed on DGQ6, not a test or replaced, whose newest
+`check_media_evidence` run passed statements naming those readings; volts cover 120, Hz includes 60, the light's mark
+is ETL or UL. Runs where the parts guard does. It reads no free text: a line that says the gate passed in other words
+is not caught. `npm run test:us-mains-labels`.
+
 **A P1 guard rolls itself out** (29 Dec 2026, Destiny; Jason's standard in C0ASMPYQLG3 1798568136.990049: "default
 engine behavior, not manual patching"). `server/src/p1Guards.ts`, every 5 minutes, no migration. Each guard is one
 entry in `GUARDS`. It confirms from GitHub and Render that the pull request is merged, CI green and live; drafts the
