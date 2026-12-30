@@ -1426,6 +1426,14 @@ record why), and a read that fails answers `ok: false, degraded: true, raise: tr
 error and one `vfarm_read_degraded` event, never an empty success. `npm run test:vfarm-evidence`. **A partly wired farm is never smoothed over** (29 Nov 2026, Destiny — Jason's Rule-1 checklist ask on the 28 Nov log): `monitoringTwin.uptimeOf` (pure) gives null when no listed device has ever reported, and when some never reported the figure carries `partial`, `covered`, `never_reported` and `covers` ("Covers 1 of 3 listed devices…"), shown on the page; `test:vfarm-evidence` pins it with the LIVE + never-reported case, and CI runs it (unit job) beside `test:help-pages` (database job, which must reach its failed-delete check: back to draft with a delete that fails names the copy still in the library). Uptime was already counted only from the twin's own offline and
 feed-silent incidents at 90 s and 900 s; nothing was changed there.
 
+**A measurement-only, no-code loop closes without a pull request** (30 Dec 2026, Jason on GZ7Y,
+C0AFEAEHWR2 1798651879.361119). The loop needs `proof_id` set to a held, current, non-test, live_natural EV and Jason's
+signed line `... (Jason): measurement_only_waiver: <loop id> ...` in `decision_log`, which only Jason's requester id may
+add on the MCP door (`measurement_waiver` guard). Then SOP 56c788ee passes with no vFarm row named (a named row must
+still be readable) and the loop-closure check asks no pull request, as long as none is named on the loop. Software loops
+and every other loop are unchanged. `infraEvidence.measurementWaiver`, `loopClosure.measurementOnly`;
+`test:infra-evidence`, `test:loop-closure`.
+
 **CAPITAL is a lane** (2026-10-11, Destiny — LOOP-1791470987539-CAFQ; Jason, 8
 Oct, #bha-media-twin: "I want CAPITAL wired as a first-class lane now, without
 fabricating dates or targets"). It is the eleventh value of `LANES`

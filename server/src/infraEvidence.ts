@@ -12,6 +12,10 @@
  * Close Evidence and decision_log lines the write adds), so an old "row 72 not readable" line never counts as proof.
  * Jason alone may exempt one loop, with a signed decision_log line that names this SOP and the reason.
  *
+ * A measurement-only, no-code loop (30 Dec 2026, Jason on GZ7Y, C0AFEAEHWR2 1798651879.361119) passes without a vFarm
+ * row or a pull request when its proof_id is a held, live_natural, non-test EV record and Jason's signed
+ * "measurement_only_waiver: <loop id>" line is on it. A row the close does name must still be readable.
+ *
  * A refusal sticks (30 Dec 2026, Jason on UFMM, C0BN30RU3UK 1798637267.761279). Once a close of a loop has been
  * refused, every later close of it is judged under this rule however it is worded, so a reworded Close Why (or
  * "doc-only") cannot walk past the refusal. A later pass says it was not a clean first pass, and a close by a person
@@ -57,6 +61,34 @@ export function exemption(log: unknown): string | null {
     && l.includes(SOP) && /\bexempt(?:ed|ion)?\b/i.test(l) && !/\bnot exempt/i.test(l) && l.length >= 60) ?? null;
 }
 
+/** Jason's measurement-only waiver: a line signed by him that opens "measurement_only_waiver:" and names this loop. */
+export function measurementWaiver(log: unknown, loopId: string): string | null {
+  if (!loopId) return null;
+  return lines(log).find((l) => /^\s*\d{4}-\d{2}-\d{2}\s*\((?:Genie, per )?Jason\b[^)]*\)\s*:?\s*measurement_only_waiver\s*:/i.test(l)
+    && l.includes(loopId) && !/\b(?:withdrawn|revoked|not accepted)\b/i.test(l)) ?? null;
+}
+
+/** The waiver lines this write adds to decision_log. Only Jason may write one. */
+export function addedWaiver(before: Obj | null, fields: Obj): string | null {
+  if (!('decision_log' in fields)) return null;
+  const loopId = str(fields.loop_id) || str((before ?? {}).loop_id);
+  const old = new Set(lines((before ?? {}).decision_log));
+  return measurementWaiver(lines(fields.decision_log).filter((l) => !old.has(l)), loopId);
+}
+
+export type EvLookup = (id: string) => Promise<boolean>;
+
+/** True when the id is a held, current, non-test EV record marked live_natural. */
+export async function liveEvidence(id: string): Promise<boolean> {
+  const { query } = await import('./pg');
+  const r = await query(
+    `SELECT 1 FROM engine_evidence e WHERE e.evidence_id = $1 AND NOT coalesce(e.test, false) AND e.proof_type = 'live_natural'
+       AND NOT EXISTS (SELECT 1 FROM engine_evidence n WHERE n.supersedes = e.evidence_id)`,
+    [id],
+  );
+  return r.rows.length > 0;
+}
+
 const SECTIONS = 'hw_events|log_excerpts|automation_events|device_events|device_commands|vision_frames|rover_passes|rover_runs|rover_stops|alert_changes|alert_firings';
 const ID = '(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{8}\\b|\\d{1,12}\\b)';
 const REF = new RegExp(`\\b(${SECTIONS})\\b[\\s:]*(?:rows?|ids?|request(?:_id)?|event(?:_id)?)?[\\s:#=]*(${ID}(?:\\s*(?:,|and|&)\\s*${ID})*)`, 'gi');
@@ -87,7 +119,7 @@ export function provenLive(after: Obj, text: string): boolean {
 }
 
 /** Judges one loop write. `before` is the stored row (null for a new one). */
-export async function judge(before: Obj | null, fields: Obj, lookup: Lookup = heldRow, m: Mode = mode(), now: Date = new Date(), refused: Refused = refusedBefore): Promise<Verdict> {
+export async function judge(before: Obj | null, fields: Obj, lookup: Lookup = heldRow, m: Mode = mode(), now: Date = new Date(), refused: Refused = refusedBefore, evidence: EvLookup = liveEvidence): Promise<Verdict> {
   const none: Verdict = { applies: false, ok: true, mode: m, message: null, line: null, missing: [] };
   const b = before ?? {};
   if (str(fields.Status).toLowerCase() !== 'closed' || str(b.Status).toLowerCase() === 'closed') return none;
@@ -113,6 +145,16 @@ export async function judge(before: Obj | null, fields: Obj, lookup: Lookup = he
       else missing.push(`${ref.section} ${ref.id} not readable`);
     } catch (e) {
       missing.push(`${ref.section} ${ref.id} could not be checked (${e instanceof Error ? e.message : String(e)})`);
+    }
+  }
+  const proofId = str(after.proof_id);
+  if (!missing.length && proofId.startsWith('EV-') && str(after.scope).toLowerCase() !== 'software' && measurementWaiver(after.decision_log, loopId)) {
+    let live = false;
+    try { live = await evidence(proofId); } catch (e) { console.error(`[infraEvidence] ${proofId} could not be read: ${e instanceof Error ? e.message : String(e)}`); }
+    if (live) {
+      const rows = held.length ? ` Rows read: ${held.map((r) => `${r.section} ${r.id}`).join(', ')}.` : ' No vFarm row is named.';
+      const again = refusedAt ? ` Not a clean first pass: a close of this loop was refused under this SOP on ${refusedAt.slice(0, 10)}.` : '';
+      return { ...none, ...since, applies: true, line: `${day} (engine, SOP ${SOP}): closed on Jason's measurement-only waiver, proof ${proofId}.${rows}${again}` };
     }
   }
   const state = STATE_READ.test(text);

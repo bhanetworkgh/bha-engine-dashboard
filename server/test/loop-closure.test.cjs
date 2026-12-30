@@ -63,6 +63,16 @@ assert.equal(m.judge(hw(), [], [ev(HL7K)], [], 'pass').ready, true);
 for (const [f, prs, check] of [[hw(), [], null], [hw(), [], 'gaps'], [hw({ scope: 'software' }), [], 'pass'], [hw({ lane_tag: 'GENIE' }), [], 'pass'],
   [hw({ decision_log: ['2026-12-29 (Destiny): DECISION Destiny: paid in cash, accepted.'] }), [], 'pass']]) lacks(/no merged pull request/, f, prs, [ev(HL7K)]);
 assert.match(m.judge(hw(), [pr(80, { merged: false, state: 'open' })], [ev(HL7K)], [], 'pass').missing.join('; '), /PR 80 is not merged/);
+{
+  const W = '2026-12-30 (Jason): measurement_only_waiver: LOOP-1-AAAA is measurement-only, no-code.';
+  const f = (o = {}) => ({ ...hw(), loop_id: 'LOOP-1-AAAA', proof_id: HL7K, decision_log: [...[].concat(hw().decision_log ?? []), W], ...o });
+  const LIVE = [ev(HL7K, { proof_type: 'live_natural' })];
+  assert.equal(m.judge(f(), [], LIVE, []).ready, true);
+  assert.match(m.judge(f(), [], [ev(HL7K)], []).missing.join('; '), /no merged pull request/);
+  assert.match(m.judge(f({ proof_id: '' }), [], LIVE, []).missing.join('; '), /no merged pull request/);
+  assert.match(m.judge(f({ decision_log: hw().decision_log }), [], LIVE, []).missing.join('; '), /no merged pull request/);
+  assert.match(m.judge(f(), [pr(80, { merged: false, state: 'open' })], LIVE, []).missing.join('; '), /PR 80 is not merged/);
+}
 for (const c of [null, 'gaps']) assert.equal(m.judge(hw(), [], [ev(HL7K)], [], c).ready, false);
 ok('an invoice-only hardware loop needs no pull request; software, other lanes, untagged cash or no passing invoice check still do');
 
