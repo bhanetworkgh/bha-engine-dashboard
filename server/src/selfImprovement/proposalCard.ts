@@ -94,5 +94,11 @@ export async function submitDecision(input: store.DecisionInput, gate_id: string
 export async function post(p: Proposal, slackCall: (method: string, body: Record<string, unknown>) => Promise<{ ok?: boolean; error?: string; ts?: string }>) {
   const card = buildCard(p);
   const r = await slackCall('chat.postMessage', { channel: p.channel_id, thread_ts: p.thread_ts, text: card.text, blocks: card.blocks });
-  return r.ok ? { ok: true as const, ts: r.ts ?? null } : { ok: false as const, reason: 'slack_refused', message: `Slack refused the card: ${r.error ?? 'unknown'}.` };
+  if (r.ok) return { ok: true as const, ts: r.ts ?? null };
+  const error = r.error ?? 'unknown';
+  // The card posts as the Bays bot, not as whoever asked: "channel_not_found" alone read as the asking agent being absent.
+  const why = error === 'channel_not_found' || error === 'not_in_channel'
+    ? ` The card is posted by the Bays bot, and the Bays bot is not in channel ${p.channel_id} (or that id is wrong). This says nothing about the agent that asked. Someone in the channel can add Bays with /invite, then send this again.`
+    : '';
+  return { ok: false as const, reason: 'slack_refused', message: `Slack refused the card: ${error}.${why}` };
 }

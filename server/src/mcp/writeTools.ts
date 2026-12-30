@@ -180,6 +180,40 @@ function fieldsOf(args: Record<string, unknown>): Record<string, unknown> {
   return f as Record<string, unknown>;
 }
 
+const ENTRY_HEAD = /^\s*(\d{4}-\d{2}-\d{2})\s*\(([^)]*)\)\s*:\s*/;
+const SMALL_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'are', 'was', 'were', 'has', 'have', 'its', 'they', 'them', 'both', 'after', 'only', 'still', 'also']);
+
+/**
+ * The stored entry a new one says over again, or null (30 Dec 2026: two Slack posts of one status put two near-identical
+ * entries on QA64). Only entries with the same date and author are compared. A repeat has the same numbers, the same
+ * count of "not"/"no", and at least four of five of the shorter entry's words; a changed time, value or yes/no is new.
+ * Exported for the test.
+ */
+export function repeatsEntry(existing: unknown, entry: string): string | null {
+  const head = ENTRY_HEAD.exec(entry);
+  if (!head || !Array.isArray(existing)) return null;
+  const read = (text: string) => {
+    const body = text.toLowerCase().replace(/\b20\d\d\b/g, ' ');
+    return {
+      numbers: [...new Set(body.match(/\d+(?:[.:]\d+)*/g) ?? [])].sort().join(' '),
+      negations: (body.match(/\b(?:not|no|never)\b|n't\b/g) ?? []).length,
+      words: new Set((body.match(/[a-z]{3,}/g) ?? []).filter((w) => !SMALL_WORDS.has(w))),
+    };
+  };
+  const next = read(entry.slice(head[0].length));
+  if (next.numbers.split(' ').length < 2) return null;
+  for (const old of existing) {
+    if (typeof old !== 'string') continue;
+    const h = ENTRY_HEAD.exec(old);
+    if (!h || h[1] !== head[1] || h[2] !== head[2]) continue;
+    const prev = read(old.slice(h[0].length));
+    if (prev.numbers !== next.numbers || prev.negations !== next.negations) continue;
+    const shared = [...next.words].filter((w) => prev.words.has(w)).length;
+    if (shared >= 0.8 * Math.min(next.words.size, prev.words.size)) return old;
+  }
+  return null;
+}
+
 /**
  * The appendable log (23 Nov 2026, Jason in C0ASMPYQLG3 1795434107.741089: "do not overwrite the existing notes;
  * use a field like decision_log"). update_record's `append` adds dated entries to a field and never replaces what
@@ -931,6 +965,13 @@ const updateRecord: ToolDefinition = {
     const appended: string[] = [];
     if (append) {
       for (const [k, entries] of Object.entries(append)) {
+        // An agent does not write what is already there; a person may.
+        const held = deps.agent ? entries.map((entry) => repeatsEntry(row.fields?.[k], entry)).find((x) => x !== null) : undefined;
+        if (held) {
+          const message = `"${k}" already holds this: ${held.slice(0, 200)} Nothing was written, and nothing needs to be. Say it is already recorded; if something in it is new, append only that.`;
+          await auditClose(audit, { outcome: 'refused', detail: `already_recorded: ${message}`, record_id: row.id, natural_id: row.natural_id, before: row });
+          return { ok: false, written: false, reason: 'already_recorded', message, id: row.id, natural_id: row.natural_id, audit_id: audit };
+        }
         const r = appendTo(row.fields?.[k], entries);
         if (!r.ok) {
           const message = `"${k}" cannot be appended to: ${r.message}. Nothing was written.`;
