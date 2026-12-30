@@ -81,6 +81,11 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
   assert.deepEqual(media({ next_owner: JASON }), ["The next step goes to ZCHA's owner", 'It puts no builder work on Jason']);
   assert.deepEqual(media({ records: [IIPH], next_step: 'Film both rack clips by Mon 4 Jan.' }, 'The date is provisional.'), ['It rests on both IIPH and ZCHA']);
   assert.deepEqual(media({ missing: ['Walk-around clip', 'Water-running clip'] }), ['It names what is still owed: the walk-around clip, the water-running clip, the Ph_01 check']);
+  // The watch outlives the owner's yes: "Blocked By" saying confirmed settles the date, "has not confirmed" does not (30 Dec 2026).
+  assert.equal(h.clipDateOpen(true, 'Kavin: both clips, due Sun 3 Jan 2027. Kavin has not confirmed yet.'), true);
+  assert.equal(h.clipDateOpen(true, 'Kavin: the walk-around clip, due Sat 2 Jan 2027. Kavin confirmed on 30 Dec: films at 11:00 AM IST.'), false);
+  assert.equal(h.clipDateOpen(true, 'not yet confirmed'), true);
+  assert.equal(h.clipDateOpen(false, ''), false);
   assert.deepEqual(media({ next_step: 'Film both.' }, 'The date is provisional.'), ['It gives the date on the record, 4 Jan']);
   assert.deepEqual(media({ missing: ['Walk-around clip', 'Water-running clip', 'Ph_01 check'] }, 'Due on Mon 4 Jan.'), ['It says the date is not agreed yet']);
   assert.deepEqual(media({ missing: ['Walk-around clip', 'Water-running clip', 'Ph_01 check'] }, 'Due on Mon 4 Jan.', { clip: false }), []);
