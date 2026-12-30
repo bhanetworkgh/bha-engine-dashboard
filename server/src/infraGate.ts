@@ -3,6 +3,7 @@ import * as infraEvidence from './infraEvidence';
 import * as ciGate from './ciGate';
 import { MirrorError } from './mirror';
 import * as usMains from './usMainsGuard';
+import * as usMainsLabels from './usMainsLabels';
 import { query } from './pg';
 
 /**
@@ -36,9 +37,12 @@ export async function usMainsGate(loopId: string, before: Record<string, unknown
 /** The US mains guard on every door that reaches here (usMainsGuard.ts). */
 async function mainsOnly(before: Record<string, unknown> | null, fields: Record<string, unknown>, id: string): Promise<void> {
   const loopId = String(fields.loop_id ?? before?.loop_id ?? id);
-  if (!(usMains.FIELD in fields) && !(loopId === usMains.GATE_LOOP && fields.Status === 'Closed')) return;
-  const v = usMains.judge(loopId, before, fields, await usMainsGate(loopId, before));
-  if (!v.ok) throw new MirrorError(`${v.reason}: ${v.message}`, 422);
+  if (usMains.FIELD in fields || (loopId === usMains.GATE_LOOP && fields.Status === 'Closed')) {
+    const v = usMains.judge(loopId, before, fields, await usMainsGate(loopId, before));
+    if (!v.ok) throw new MirrorError(`${v.reason}: ${v.message}`, 422);
+  }
+  const labels = await usMainsLabels.check(loopId, before, fields);
+  if (!labels.ok) throw new MirrorError(`${labels.reason}: ${labels.message}`, 422);
 }
 
 /** The rules every closing door meets: the US mains guard, the infrastructure rows, then the CI gate (SOP 081b6e04, ciGate.ts). */

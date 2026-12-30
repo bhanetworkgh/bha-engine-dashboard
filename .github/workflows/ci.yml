@@ -64,6 +64,7 @@ jobs:
       - run: npm run test:sit-self-001
       # 29 Dec 2026: a US farm's mains parts are bought and received in the US; build gates run beside it.
       - run: npm run test:us-mains-guard
+      - run: npm run test:us-mains-labels
       - run: npm run test:build-record-gates
       - run: npm run test:sit-self-004
       - run: npm run test:first-buyer
