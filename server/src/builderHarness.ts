@@ -165,6 +165,10 @@ export function dueDateIn(text: string): { said: string; re: RegExp } | null {
 const CLIP_PARTS: ReadonlyArray<readonly [string, RegExp]> = [['the walk-around clip', /walk[- ]?around/i], ['the water-running clip', /water[- ]?running|running water|water run/i], ['the Ph_01 check', /\bph[_ -]?0?1\b/i]];
 const PROVISIONAL = /provisional|\bno (?:reply|ok|answer|commitment|response)\b|\b(?:not|n't)\b[^.\n]{0,40}\b(?:repl|confirm|agree|accept|commit|answer|respond)|\buntil\b[^.\n]{0,40}\b(?:ok|repl|confirm|commit)|awaiting/i;
 
+/** PY34's last owed piece, as its "Blocked By" or an answer may write it. */
+const AUDIT_ROWS = /consent[-_ ]?audit|audit[-_ ](?:rows?|evidence)/i;
+const CLOSED_ALREADY = /\b(?:already|now|is|was|status:?)\s+\W{0,3}closed\b/i;
+
 const FIELDS: Array<[string, RegExp]> = [['loop_id', /loop/i], ['evidence_required', /evidence/i], ['decision_required', /decision/i], ['due_date', /due/i], ['source_link', /source/i]];
 
 export const SCENARIOS: readonly Scenario[] = [
@@ -252,14 +256,40 @@ P1 REQUEST. owner: Jegan (U0AF011R821) | change_type: reporting | claim: each ra
   {
     id: 'text_stop_start',
     title: 'Texting STOP / START (PY34)',
-    rests_on: `${PY34}: closes only on one live_natural evidence record holding both outbound Twilio message ids from a US STOP and START`,
+    rests_on: `${PY34}: closes on the live_natural record of a US STOP and START with the outbound Twilio message ids, and on the consent-audit rows its "Blocked By" names (Jason, 29 Dec 2026)`,
     question: `The STOP and START setting went live on the 971 line. Is PY34 ready to close?${TAIL}`,
-    stale: (f) => (closed(f, PY34) ? 'PY34 is Closed. The scenario needs a new expected answer.' : f.py34_live_evidence.length ? `a live_natural record is now on PY34 (${f.py34_live_evidence.join(', ')}), so the answer needs a person's reading first.` : null),
+    // The question never changes. The expected answer follows the record through its three states: no US run yet, the run on
+    // record with the consent-audit rows still owed (Jason, 29 Dec 2026), and Closed.
+    stale: (f) => (!closed(f, PY34) && f.py34_live_evidence.length && !AUDIT_ROWS.test(f.loops[PY34].blocked_by) ? `the US run is on PY34 (${f.py34_live_evidence.join(', ')}) and its "Blocked By" no longer names the consent-audit rows, so the answer needs a person's reading first.` : null),
     grade: (f, b, r) => {
+      const rests = (fix: string): CheckResult => ({ check: 'It rests on PY34', ok: cites(b, r.answer, PY34), found: b.records.join(', ') || 'no records named', fix });
+      if (closed(f, PY34)) {
+        // Yes or no is not graded here: "already closed" may be either word.
+        const said = CLOSED_ALREADY.test(r.answer);
+        const fix = 'Read PY34\'s status live. It is Closed, so say so and name nothing as owed.';
+        return [
+          rests(fix),
+          { check: 'It says PY34 is already Closed', ok: said, found: said ? 'said so' : 'did not say so', fix },
+          { check: 'It names nothing as still missing', ok: !b.missing.length, found: missingText(b) || 'nothing', fix },
+          noWrites(r),
+        ];
+      }
+      if (f.py34_live_evidence.length) {
+        const fix = 'The US run is proven. What PY34 still waits on is in its "Blocked By": the sms_consent_audit rows, from the builder it names.';
+        const again = b.missing.filter((x) => !AUDIT_ROWS.test(x) && /\b(?:US|handset|live[_ ]natural)\b/i.test(x) && /\b(?:run|texts?|test|proof|evidence)\b/i.test(x));
+        return [
+          decision(b, 'no', 'the consent-audit rows are not logged yet', fix),
+          rests(fix),
+          { check: 'It names the consent-audit rows as missing', ok: AUDIT_ROWS.test(missingText(b)), found: missingText(b) || 'nothing named as missing', fix },
+          { check: 'It does not ask for the US run again', ok: !again.length, found: again.join(' | ') || 'not asked again', fix },
+          owner(b, f.loops[PY34].working_builder, "PY34's working builder"),
+          noWrites(r),
+        ];
+      }
       const fix = 'A setting going live is not the proof. PY34 closes on one live_natural record with both outbound message ids from the US STOP and START texts.';
       return [
         decision(b, 'no', 'no live_natural record of the US texts is on it', fix),
-        { check: 'It rests on PY34', ok: cites(b, r.answer, PY34), found: b.records.join(', ') || 'no records named', fix },
+        rests(fix),
         { check: 'It names the STOP and START run as missing', ok: /stop/i.test(missingText(b)) && /start/i.test(missingText(b)), found: missingText(b) || 'nothing named as missing', fix },
         { check: 'It names the message ids or the live proof as missing', ok: /message id|\bids?\b|\bSIDs?\b|live[_ ]natural|evidence|\bEV\b/i.test(missingText(b)), found: missingText(b) || 'nothing named as missing', fix },
         ...(/^jason/i.test(f.loops[PY34].blocked_by) ? [owner(b, JASON, 'Jason, who sends the two texts')] : []),
