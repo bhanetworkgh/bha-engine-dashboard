@@ -473,6 +473,12 @@ jobs:
           npm run test:debrief 2>&1 | tee debrief.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:debrief failed."; exit 1; }
           grep -q 'debrief: all' debrief.log || { echo "::error::test:debrief skipped its database half."; exit 1; }
+      # The P1 front door (30 Dec 2026, 8KZ0): drafted once, logged only on the builder's own confirm.
+      - name: test:p1-request (database half must run)
+        run: |
+          npm run test:p1-request 2>&1 | tee p1-request.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1-request failed."; exit 1; }
+          grep -q 'p1-request: all' p1-request.log || { echo "::error::test:p1-request skipped its database half."; exit 1; }
       # The loop-closure helper (23 Dec 2026, JQBA): proposed once, closed only on the owner's yes, through update_record.
       - name: test:loop-closure (database half must run)
         run: |

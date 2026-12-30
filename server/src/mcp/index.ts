@@ -84,6 +84,7 @@ import * as intentCheck from '../intentCheck';
 import { withSendBlock } from '../sendOutcome';
 import * as nudgeRetry from '../nudgeRetry';
 import * as nudgeGuard from '../nudgeGuard';
+import * as p1Request from '../p1Request';
 import * as genieApprovals from '../genieApprovals';
 import { namedId } from '../recordArgs';
 
@@ -467,6 +468,8 @@ const AGENT_KEYS: ReadonlyArray<AgentKey> = (
         // 2026-11-20 (Destiny, step 13): what Bays did through n8n nodes Genie had no tool for: read and change a
         // Google Doc, and post into another channel (as Genie; unknown destinations wait on an approval card).
         'read_doc', 'edit_doc', 'post_channel_message',
+        // 2026-12-30 (8KZ0, front door Phase 1.1): Genie writes the P1 request and the builder confirms it.
+        'draft_p1_request', 'read_p1_requests',
         // 2026-11-23 (Destiny; Jason in C0ASMPYQLG3 1795434107.741089): Genie records what Jason rules, so an SOP
         // or a spec it is asked for is written, not handed back to a person. log_sop holds Destiny or Jason as the
         // only requesters, and the intent check reads the ask first.
@@ -755,6 +758,7 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
         if (!editedApproval && deps.agent && intentCheck.CHECKED_AGENTS.has(deps.agent) && intentCheck.CHECKED.includes(name)) {
           const g = await intentCheck.gate(deps.agent, name, args);
           if (g.refusal) {
+            await p1Request.noteRefusal(deps.agent, name, args, String(g.refusal.reason), String(g.refusal.message));
             try {
               const id = await auditOpen({ tool: name, args, access: deps.access, kind: typeof args.kind === 'string' ? args.kind : null, requester: typeof args.requester_user_id === 'string' ? args.requester_user_id : null, dry_run: false });
               await auditClose(id, { outcome: 'refused', detail: `${String(g.refusal.reason)}: ${String(g.refusal.message).slice(0, 900)}` });
@@ -790,6 +794,9 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
         );
         // A pass whose write the tool then refused is not this ask carried out (28 Dec 2026).
         await intentCheck.settle(passedCheck, value);
+        // 30 Dec 2026 (8KZ0): a refused write on a front-door loop leaves its own friction event.
+        const said = value as Record<string, unknown> | null;
+        if (said && typeof said === 'object' && said.ok === false) await p1Request.noteRefusal(deps.agent, name, args, String(said.reason ?? 'refused'), String(said.message ?? ''));
         // 11 Dec 2026 (VR1E): a send_nudge that failed on a transient Slack error is saved as a retry record (with the
         // ask the call came with, so the intent check can run again on the replay) and the answer carries its id.
         if (name === 'send_nudge' && deps.agent && intentCheck.CHECKED_AGENTS.has(deps.agent) && value && typeof value === 'object' && !Array.isArray(value)) {
@@ -820,6 +827,7 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
         const code = explicit ? (e as McpError).code : 'unexpected_error';
         logCall(mcpAccess(deps.access), name, args, `failed (${code})`, Date.now() - t0, null);
         if (!explicit) console.error('[mcp] unexpected error in', name, e);
+        else await p1Request.noteRefusal(deps.agent, name, args, code, message);
         return result(req.id, {
           content: [
             {

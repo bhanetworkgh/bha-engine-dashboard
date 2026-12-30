@@ -6934,6 +6934,36 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        ON CONFLICT DO NOTHING`,
     ],
   },
+  {
+    // 30 Dec 2026, Destiny (8KZ0, EV-1798617726023-UBA9): the front door's requests, drafted by Genie, confirmed by the builder.
+    id: 271,
+    name: 'P1 requests Genie drafts and the builder confirms',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_p1_requests (
+         request_id   text PRIMARY KEY,
+         loop_id      text NOT NULL,
+         builder_id   text NOT NULL,
+         late         boolean NOT NULL DEFAULT false,
+         trigger_ref  text NOT NULL,
+         draft        jsonb NOT NULL,
+         state        text NOT NULL CHECK (state IN ('posting', 'open', 'logging', 'confirmed', 'skipped', 'expired', 'not_posted')),
+         channel      text,
+         root_ts      text,
+         post_ts      text,
+         seen_ts      text,
+         unread       boolean NOT NULL DEFAULT false,
+         answered_by  text,
+         answered_at  timestamptz,
+         answer_link  text,
+         answer_note  text,
+         audit_id     bigint,
+         error        text,
+         created_at   timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_p1_requests_one_open ON engine_p1_requests (loop_id, builder_id) WHERE state IN ('posting', 'open', 'logging')`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS engine_p1_requests_trigger ON engine_p1_requests (trigger_ref) WHERE late`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
