@@ -36,6 +36,7 @@ import * as reuse from './reuseCheck';
 import * as engineEvents from './engineEvents';
 import * as milestones from './milestones';
 import * as usMains from './usMainsGuard';
+import * as usMainsLabels from './usMainsLabels';
 import type { Check } from './writeGuards';
 
 export const RULE = {
@@ -286,7 +287,7 @@ async function coolerCheck(fields: Record<string, unknown>, loop: string, reques
   return { ok: true, check: j.asked ? { guard: 'cooler_run_rule', result: 'pass', note: 'the four cooler conditions are named on the loop' } : null };
 }
 
-async function mainsCheck(before: Record<string, unknown> | null, change: Record<string, unknown>, loop: string, requester: string, opts: { dry_run?: boolean }): Promise<{ ok: true; check: Check | null } | GateRefusal> {
+async function mainsPartsCheck(before: Record<string, unknown> | null, change: Record<string, unknown>, loop: string, requester: string, opts: { dry_run?: boolean }): Promise<{ ok: true; check: Check | null } | GateRefusal> {
   if (!(usMains.FIELD in change) && !(loop === usMains.GATE_LOOP && str(change.Status) === 'Closed')) return { ok: true, check: null };
   let gate = before;
   if (loop !== usMains.GATE_LOOP) {
@@ -300,6 +301,17 @@ async function mainsCheck(before: Record<string, unknown> | null, change: Record
     return refusal;
   }
   return { ok: true, check: v.asked ? { guard: 'us_mains_guard', result: 'pass', note: v.note } : null };
+}
+
+/** Who buys and receives first (usMainsGuard.ts), then the label photos (usMainsLabels.ts). */
+async function mainsCheck(before: Record<string, unknown> | null, change: Record<string, unknown>, loop: string, requester: string, opts: { dry_run?: boolean }): Promise<{ ok: true; check: Check | null } | GateRefusal> {
+  const parts = await mainsPartsCheck(before, change, loop, requester, opts);
+  if (!parts.ok) return parts;
+  const labels = await usMainsLabels.check(loop, before, change);
+  if (labels.ok) return parts;
+  const refusal: GateRefusal = { ok: false, gate: 'US_MAINS', reason: labels.reason, message: labels.message, missing: labels.problems };
+  if (!opts.dry_run) await blocked('us_mains_blocked', refusal, loop || 'new-loop', requester, {});
+  return refusal;
 }
 
 /** On create_record (loops, commercial). Returns the fields to write (reuse_check added) or a refusal. */
