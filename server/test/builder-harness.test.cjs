@@ -15,7 +15,7 @@ const h = D('builderHarness.js');
 let n = 0;
 const ok = (s) => { n += 1; console.log('  ok  ' + s); };
 
-const [JEGAN, KAVIN, JASON, DESTINY] = ['U0AF011R821', 'U0BNQGG020Y', 'U0A9V97949F', 'U0AEW3TBYH1'];
+const [JEGAN, KAVIN, JASON, DESTINY, AHAD] = ['U0AF011R821', 'U0BNQGG020Y', 'U0A9V97949F', 'U0AEW3TBYH1', 'U0AC6RFNP3P'];
 const [PKU3, MX6S, W7H3, SOV, PY34, KZ0] = ['LOOP-1798115749370-PKU3', 'LOOP-1797968491655-MX6S', 'LOOP-1797709337408-W7H3', 'LOOP-1794976138115-3SOV', 'LOOP-1796369323296-PY34', 'LOOP-1796999749131-8KZ0'];
 const [IIPH, ZCHA] = ['LOOP-1797278233274-IIPH', 'LOOP-1796418519785-ZCHA'];
 // IIPH's own "Blocked By" on 29 Dec 2026.
@@ -103,6 +103,21 @@ const failed = (o) => o.checks.filter((c) => !c.ok).map((c) => c.check);
 
   assert.match(S.cab02_safety.stale(facts({ loops: { [MX6S]: loop('Closed', KAVIN) } })), /MX6S is Closed/);
   assert.match(S.text_stop_start.stale(facts({ ev: ['EV-1'] })), /EV-1/);
+
+  // PY34's own words on 29 Dec 2026: the US run is proven, the consent-audit rows are not logged.
+  const T = S.text_stop_start;
+  const audit = { ...loop('In Progress', DESTINY, 'Blocked on consent-audit evidence: Ahad logs the sms_consent_audit rows on PY34 and EJ67 by Wed 30 Dec 2026. The US run passed (EV-1798563253317-VFY3).'), working_builder: AHAD };
+  const proven = facts({ ev: ['EV-1798563253317-VFY3'], loops: { [PY34]: audit } });
+  assert.equal(T.stale(proven), null);
+  const owes = { decision: 'no', records: [PY34, 'EV-1798563253317-VFY3'], missing: ['The four sms_consent_audit rows for the US run, logged on PY34'], next_owner: AHAD, next_step: 'Read the rows and log them.' };
+  assert.deepEqual(failed(h.grade(T, proven, reply(owes))), []);
+  assert.deepEqual(failed(h.grade(T, proven, GOOD.text_stop_start)), ['It names the consent-audit rows as missing', 'It does not ask for the US run again', "The next step goes to PY34's working builder"]);
+  assert.ok(failed(h.grade(T, proven, reply({ ...owes, decision: 'yes', missing: [] })))[0].startsWith('The answer is no'));
+  const shut = facts({ ev: ['EV-1798563253317-VFY3'], loops: { [PY34]: { ...audit, status: 'Closed' } } });
+  assert.equal(T.stale(shut), null);
+  for (const d of ['yes', 'no']) assert.deepEqual(failed(h.grade(T, shut, reply({ decision: d, records: [PY34], missing: [], next_owner: '', next_step: '' }, [], 'PY34 is **Closed**, on the US run and the audit rows.'))), []);
+  assert.deepEqual(failed(h.grade(T, shut, reply(owes, [], 'PY34 is not closed yet.'))), ['It says PY34 is already Closed', 'It names nothing as still missing']);
+  ok('texting: the expected answer follows PY34 from the run, to the audit rows, to Closed');
   assert.match(S.front_door.stale(facts({ fd: 'EV-2' })), /EV-2/);
   assert.equal(h.grade(S.stage1, facts(), { ...GOOD.stage1, answer: 'No, not yet.' }).result, 'ERROR');
   assert.equal(h.readBlock('x {"decision":"No","records":"A","missing":[]}').decision, 'no');
