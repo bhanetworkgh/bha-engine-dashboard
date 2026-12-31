@@ -19556,3 +19556,10 @@ Problem:    BG-1798675697070-MWDJ (31 Dec 00:09 UTC): used, accepted, rated 5 of
 Fix:        record_build_outcome is now intent checked on Bays' and Genie's tokens. It needs the person's own Slack
             message, sent after the choice was logged; a rating only if they wrote it. Else not_their_answer.
 Decision:   the record already on MWDJ is left as it is; correcting it is Jason's or Destiny's call.
+
+## 2026-12-31 11:57 — One pay warning per person per thread
+Intent:     Destiny saw Genie answer one message three times (C0BN30RU3UK 1798668297.253529): two of the three were the same pay warning.
+Files:      server/src/decisionWatch.ts, server/test/decision-watch.test.cjs
+Problem:    openWarning posts one note per watch. Two watches opened four seconds apart put two identical notes in the thread.
+Fix:        A thread that already carries this owner's warning from the last 24 hours gets no second one; the watch's history says which watch it was said for. Each watch's reminders are unchanged.
+Decision:   DM watches (no thread) still get one note each.

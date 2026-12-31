@@ -132,6 +132,27 @@ const srv = http.createServer((req, res) => {
   }
   ok('one open watch per thread, owner and linked loop (INC-BAYS.AGENT-117)');
 
+  /* 1c. 31 Dec 2026: two watches opened on one message put one pay warning in the thread, not two. */
+  {
+    const wpen = req('watchPenalty.js');
+    const realWarningFor = wpen.warningFor;
+    wpen.warningFor = async () => wpen.WARNING;
+    const thread = '1798668297.253529';
+    const before = slack.posts.length;
+    const one = await dw.open({ ...base, thread_ts: thread, auto_key: `warn1:${T}` });
+    await query(`UPDATE engine_decision_watches SET status = 'cancelled' WHERE watch_id = $1`, [one.watch.watch_id]);
+    const two = await dw.open({ ...base, thread_ts: thread, auto_key: `warn2:${T}`, decision: 'A second claim in the same message.' });
+    assert.equal(one.penalty_warning.posted, true);
+    assert.equal(two.penalty_warning.posted, false, 'the second watch adds no second warning');
+    assert.equal(slack.posts.length, before + 1);
+    assert.match((await row(two.watch.watch_id)).history.at(-1).what, /not repeated/);
+    await query(`UPDATE engine_decision_watches SET status = 'cancelled', history = '[]'::jsonb WHERE watch_id = $1`, [two.watch.watch_id]);
+    await query(`UPDATE engine_decision_watches SET history = '[]'::jsonb WHERE watch_id = $1`, [one.watch.watch_id]);
+    wpen.warningFor = realWarningFor;
+    slack.posts.length = before;
+  }
+  ok('one pay warning per person per thread, however many watches open on it');
+
   /* 2. not due: nothing posted. A dry run says so and changes nothing. */
   const key = `${CH}:1791733223.226019`;
   slack.threads[key] = [];
