@@ -1656,6 +1656,13 @@ it, gets one "P1 debrief missing" line on its decision_log. A partial Slack read
 check". The end of day report quotes the result. `run_p1_debrief_check` is the hand run (dry by default).
 `npm run test:p1-debrief`.
 
+**No P1 re-scope without its record** (31 Dec 2026, Destiny; Jason in C0B8JTE51PG 1797905032.141179; watch FQ01).
+`server/src/p1Claim.ts`, held in `mirror.upsert` / `patchFields` and asked in `writeGuards.planUpdate`. A write that changes
+`What`, `Done Definition`, `Closure Bar`, `Closure Bar Change` or `scope` on an open P1 loop, or takes its P1 mark off, is
+refused `p1_claim_change` unless `decision_log` holds, dated today or yesterday, a line by Jason or Destiny:
+`YYYY-MM-DD (Name): SPEC CHANGE: <why> | claim unchanged` or `| successor: LOOP-...` (a held loop, not itself).
+`npm run test:p1-claim`.
+
 **The CAB-02 fuse doctrine guard** (29 Dec 2026; Jason, DW-1798567678491-L9LT). `server/src/cab02Guard.ts`, every 2
 minutes: while MX6S holds no `cab02_f2_f3_fitted` (link or EV id), any reading or hardware event from a `cab02*`
 device not covered by `cab02_dry_bench` ("<Slack post link> until <ISO>") is flagged on QA64, MX6S and 940Q and in the

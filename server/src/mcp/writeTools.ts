@@ -23,6 +23,8 @@
  *   written **before** the change and completed after it, so a write whose
  *   audit cannot be recorded never happens.
  */
+import * as p1Claim from '../p1Claim';
+import * as p1Guards from '../p1Guards';
 import { createHash } from 'node:crypto';
 import { query } from '../pg';
 import * as mirror from '../mirror';
@@ -890,6 +892,11 @@ const createRecord: ToolDefinition = {
  * the loop, the fields it ruled on, the audit id and the decision named. This is the record the first enforcement EV
  * is read from. Never able to undo or fail the write.
  */
+/** A refused P1 re-scope is a real run through that guard, which is what closes its watch (p1Guards.ts). */
+async function p1ClaimHit(reason: string, loopId: unknown, audit: unknown): Promise<void> {
+  if (reason === p1Claim.CODE) await p1Guards.hit('p1_claim_change', 'loop_write', 'blocked', `${String(loopId ?? '')}:audit ${String(audit)}`);
+}
+
 async function recordSopRule(outcome: 'allowed' | 'refused', v: sopRules.RuleVerdict | undefined, row: { id: unknown; natural_id?: unknown }, requester: string | null | undefined, agent: string | null, audit: unknown): Promise<void> {
   if (!v || !v.applies) return;
   await engineEvents
@@ -1000,6 +1007,7 @@ const updateRecord: ToolDefinition = {
     const plan = await guards.planUpdate(spec.kind, row, fields, requester, { registerPath: deps.internal === 'register_path', agent: deps.agent ?? null, overrule: s(args, 'overrule') ?? undefined });
     if (!plan.ok) {
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan });
+      if (!dry) await p1ClaimHit(plan.reason, row.natural_id, audit);
       if (!dry) await recordSopRule('refused', plan.detail?.sop_rule as sopRules.RuleVerdict | undefined, row, requester, deps.agent ?? null, audit);
       return refused(plan, { id: row.id, natural_id: row.natural_id, audit_id: audit });
     }
@@ -1133,6 +1141,7 @@ const archiveRecord: ToolDefinition = {
     }
     const plan = await guards.planUpdate(spec.kind, row, archiveFields, requester, { agent: deps.agent ?? null, closeText: reason, overrule: s(args, 'overrule') ?? undefined });
     if (!plan.ok) {
+      if (args.dry_run !== true) await p1ClaimHit(plan.reason, row.natural_id, audit);
       await auditClose(audit, { outcome: 'refused', detail: `${plan.reason}: ${plan.message}`, record_id: row.id, natural_id: row.natural_id, before: row, guard_result: plan });
       return refused(plan, { id: row.id, natural_id: row.natural_id, audit_id: audit });
     }

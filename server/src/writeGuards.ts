@@ -25,6 +25,7 @@
  * written, and the caller writes it through `engineWrite`, the same function
  * n8n's POST and PATCH go through.
  */
+import * as p1Claim from './p1Claim';
 import * as documentCheck from './documentCheck';
 import * as safetyEvidence from './safetyEvidence';
 import * as ciGate from './ciGate';
@@ -329,7 +330,8 @@ export interface Check {
 
 export interface Refusal {
   ok: false;
-  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused' | 'safety_evidence_missing' | 'infra_evidence_missing' | 'ci_gate_missing' | 'overrule_refused';
+  reason: 'missing_required' | 'invalid_value' | 'lane_owner_mismatch' | 'possible_duplicate' | 'not_permitted' | 'already_exists' | 'not_found' | 'not_writable' | 'bad_request' | 'use_register_path' | 'closure_bar_unanswered' | 'close_rationale_missing' | 'proof_required' | 'sop_rule_refused' | 'safety_evidence_missing' | 'infra_evidence_missing' | 'ci_gate_missing' | 'overrule_refused'
+    | 'p1_claim_change';
   message: string;
   detail?: Record<string, unknown>;
   checks: Check[];
@@ -892,6 +894,14 @@ export async function planUpdate(kind: string, row: mirror.LookupRow, rawFields:
       const ref = str(fields.decision_ref).trim();
       delete fields.decision_ref;
       if (ref) fields['Last Decision Ref'] = ref;
+    }
+    const would: Record<string, unknown> = { ...row.fields, ...fields };
+    for (const [k, v] of Object.entries(fields)) if (v === null) delete would[k];
+    const loopId = str(row.natural_id);
+    const claimGap = await p1Claim.refusal(loopId, row.fields, would, async (id) => (await mirror.lookup('loops', { filters: [{ op: 'f', name: 'natural_id', value: id }], limit: 1, order: 'created_desc' })).rows.length > 0);
+    if (claimGap) {
+      checks.push({ guard: p1Claim.CODE, result: 'fail' });
+      return refuse(p1Claim.CODE, claimGap, checks);
     }
     const rationaleGap = closeRationaleCheck(row.fields, fields);
     if (rationaleGap) {
