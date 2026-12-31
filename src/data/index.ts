@@ -370,6 +370,16 @@ export const resyncPay = () => api<Resync>('/api/pay/resync', { method: 'POST', 
 export const closeIncidents = (ids: string[]) =>
   api<IncidentCloseResult>('/api/engine-health/incidents/close', { method: 'POST', body: { ids, expected: ids.length }, timeoutMs: 180_000 });
 
+/** The engine-doctrine posting guard's audit view (31 Dec 2026). */
+export interface PostingGuardData {
+  wake: 'on' | 'off';
+  channels: Array<{ channel: string; at: string | null; ok: boolean | null; error: string | null }>;
+  counts: Array<{ author: string; name: string; violations: number; violations_7d: number; review_needed: number }>;
+  events: Array<{ id: number; at: string; channel: string; author: string; name: string; outcome: string; routing: string; span: string; permalink: string }>;
+  not_flagged: number;
+}
+export const getPostingGuard = () => api<PostingGuardData>('/api/engine-health/posting-guard');
+
 /** Every call to an MCP write tool, newest first (2026-09-24). */
 export const getMcpWrites = () => api<McpWritesData>('/api/engine-health/mcp-writes');
 
