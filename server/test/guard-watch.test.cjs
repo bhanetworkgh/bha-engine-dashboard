@@ -84,7 +84,7 @@ ok('the flag says what is owed');
   const genie = async (number, at) => {
     const sop = `sop-${number}`;
     sops.set(sop, `section: PR ${number}`);
-    const write = (tool, natural, args) => query(`INSERT INTO engine_mcp_writes (at, tool, arguments, digest, outcome, agent, natural_id, dry_run) VALUES ($1, $2, $3::jsonb, 'd', 'updated', 'genie', $4, false)`, [at, tool, JSON.stringify(args), natural]);
+    const write = (tool, natural, args) => query(`INSERT INTO engine_mcp_writes (at, tool, arguments, digest, outcome, agent, natural_id, dry_run) VALUES ($1, $2, $3::jsonb, 'guard-watch-test', 'updated', 'genie', $4, false)`, [at, tool, JSON.stringify(args), natural]);
     await write('append_sop', sop, { section: 'n characters' });
     await write('update_record', `LOOP-${number}-TEST`, { append: { decision_log: `PR ${number} recorded` } });
     await query(`INSERT INTO engine_shared_memory (id, note, written_by, created_at) VALUES ($1, $2, 'genie', $3)`, [`MEM-${number}`, `PR ${number} recorded`, at]);
@@ -128,6 +128,8 @@ ok('the flag says what is owed');
   assert.deepEqual([done.guard_id, done.loop_ids, done.ev_ids, done.proof_pack_status, done.genie_reviewed, done.merged_without_genie], [`${D}#${n + 1}`, [`LOOP-${n + 1}-TEST`], [ev], 'done', true, true]);
   ok('the watch closes once, only when SOP, memory, loop and proof name the change');
 
+  // The job's other tests share this database: fixture audit lines dated ahead of now would be read as theirs.
+  await query(`DELETE FROM engine_mcp_writes WHERE digest = 'guard-watch-test'`);
   console.log(`guard watch: ${passed} checks passed (with database)`);
   process.exit(0);
 })().catch((e) => {
