@@ -23,6 +23,7 @@ import * as engineEvents from './engineEvents';
 import * as media from './mediaRead';
 import { picturesIn } from './documentRead';
 import type { Outcome } from './documentCheck';
+import * as viewCheck from './viewCheck';
 
 export const RULE = { contract: 'bha.media_check.v1', event: 'document_claims_checked', max_files: 8, max_statements: 30, max_pictures: 8, caption_min: 20, timeout_ms: 120_000 } as const;
 export const DOES_NOT_PROVE = 'It does not prove when or where the photo or video was taken, or that it is of the real part. It says only that the file shows it. How many files were asked for, and any date, note or repost, are settled from the record: see files_offered on each row.';
@@ -46,6 +47,7 @@ First say plainly what is there. Then, for each statement:
  "verdict": "shown" when it can be plainly seen${kind === 'video' ? ' or heard' : ''}; "contradicted" when something different is plainly seen; "not_shown" when the file is clear but does not show it, or could not show it (a time, a cause, a hidden part, that something was done earlier); "unclear" when the part that matters is too dark, blurred, small or cut off to tell.
  "meets_ask": true only when what is visible is also what was asked for, not merely something near it. A valve that is visible is not a valve seen working. You are shown one file at a time. Where several files were offered for one request, this one meets it when it plainly shows its own part. Never answer false because this is a single file, or because it does not show a date, a session, a place, a note or a link: those are checked elsewhere.
  A size, rating, capacity, make or model that only names a part ("the 150 L tank", "the 12 V pump") is which part is meant, not something to be seen: judge whether that part is shown, and never answer "not_shown", "unclear" or meets_ask false because the figure is not printed or readable. Where the figure is itself the thing being shown (a reading, a measurement, a label somebody asked to see), judge it like anything else.
+ A record id (EV-, MC-, CODEX-, FA-, LOOP-), a run or deploy number, a commit, a pull request, or a claim that the file matches another record or someone's read, is checked on the records, not in the file: judge the rest of the statement without it, and never answer "not_shown", "unclear" or meets_ask false because it is not visible.
  "because": what in the file settles it, in under 30 words${kind === 'video' ? ', with a rough time' : ''}. For "not_shown" and "unclear", what would have to be visible.
 
 Statements:
@@ -208,10 +210,18 @@ export async function run(a: RunInput, ask?: Asker): Promise<Record<string, unkn
     }),
   );
   const statements = checked.flatMap((c) => c.results);
-  const { outcome, rows } = settleAll(a.asks, statements);
+  const settled = settleAll(a.asks, statements);
+  const rows: AskResult[] = [...settled.rows];
+  // The value behind an admin view is read from data, not from the picture (viewCheck.ts).
+  const spec = viewCheck.viewSpec(loop.fields['View Check']);
+  let view: viewCheck.ViewRow | null = null;
+  if (typeof spec === 'string') rows.push({ id: 'view_value', ask: 'View Check on the loop', outcome: 'not_checked', why: [spec], files_offered: 0 });
+  else if (spec) rows.push((view = await viewCheck.read(spec)));
+  const outcome = worst([settled.outcome, ...rows.map((r) => r.outcome)]);
+  const prior_overrides = viewCheck.overridesIn(loop.fields.decision_log);
   const next = nextSteps(outcome, rows, String(loop.fields.working_builder ?? loop.fields['Assignee Slack User ID'] ?? '') || null);
   const check_id = `MC-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X')}`;
-  const detail = { contract: RULE.contract, kind: 'media', check_id, outcome, next, rows, statements, files: checked.map((c) => c.file) };
+  const detail = { contract: RULE.contract, kind: 'media', check_id, outcome, next, rows, statements, files: checked.map((c) => c.file), ...(view ? { view_value: { value: view.value, received_at: view.received_at } } : {}), ...(prior_overrides.length ? { prior_overrides } : {}) };
   if (!a.dry_run) await engineEvents.record({ event_type: RULE.event, subject_id: a.loop_id, lane: String(loop.fields.lane_tag ?? 'UNASSIGNED'), actor: a.actor ?? 'engine', source_ref: checked[0]?.file.link ?? refs[0] ?? a.loop_id, dedupe_key: check_id, detail });
   return { ok: true, loop_id: a.loop_id, recorded: !a.dry_run, shown: `${rows.filter((r) => r.outcome === 'pass').length} of ${rows.length}`, closes_loop: false, does_not_prove: DOES_NOT_PROVE, ...detail };
 }
