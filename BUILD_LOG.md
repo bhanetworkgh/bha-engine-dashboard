@@ -19690,3 +19690,10 @@ Files:      server/src/loopClosure.ts, server/test/loop-closure.test.cjs, BUILD_
 Problem:    Once the records pass, the missing list is Haiku's reading of the log. At 11:23 it listed the US run (the log's 30 Dec PR 151 line says "no real text sent since the deploy"); at 18:18, on the same record, it did not. The prompt already forbade it (the same PY34 fault earlier), and the answer did not say it was a model's reading, so Genie repeated it as fact.
 Fix:        check_loop_closure now returns blocked_by and read_by_model, and `says` marks the model's items as a reading that can be wrong, quoting the loop's Blocked By. The prompt also treats what blocked_by says passed as settled.
 Decision:   No second model call and no cached "no": a cache would freeze a wrong answer.
+
+## 2026-12-31 18:20 — read_doc reads a Google Sheet
+Intent:     Genie answered doc_not_found on the US parts list (a Sheet) twice on 31 Dec, the day of the US order.
+Files:      server/src/google.ts, server/src/mcp/docTools.ts, server/test/read-sheet.test.cjs, package.json, ci.yml.
+Fix:        When the Docs read refuses, read_doc asks Drive what the file is; a Sheet is exported as .xlsx (an uploaded
+            .xlsx is downloaded) and read with the existing extractXlsxText. edit_doc is unchanged: Docs only.
+Verified:   test:read-sheet (Google stood in), test:docx, build. The real sheet read is checked after deploy.

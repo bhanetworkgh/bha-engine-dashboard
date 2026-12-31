@@ -220,6 +220,32 @@ export async function readDoc(docId: string): Promise<{ doc_id: string; title: s
 }
 
 /**
+ * A spreadsheet as an .xlsx workbook (31 Dec 2026, Destiny: the US parts list is a Sheet, and read_doc answered
+ * doc_not_found for it). A Google Sheet is exported by Drive; an uploaded .xlsx is downloaded as it is.
+ */
+export async function spreadsheetBytes(fileId: string, mimeType: string): Promise<Buffer> {
+  const id = encodeURIComponent(fileId);
+  const url = mimeType === SHEET_MIME ? `${DRIVE}/files/${id}/export?mimeType=${encodeURIComponent(XLSX_MIME)}` : `${DRIVE}/files/${id}?alt=media&supportsAllDrives=true`;
+  const step = 'read the spreadsheet (drive files.export)';
+  const token = await accessToken();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+    if (!res.ok) throw new GoogleError(`Google answered ${res.status} at ${step}: ${(await res.text()).slice(0, 300) || 'no body'}`, step, res.status);
+    return Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    if (e instanceof GoogleError) throw e;
+    throw new GoogleError(`Could not reach Google at ${step}: ${e instanceof Error ? e.message : String(e)}`, step, 0);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const SHEET_MIME = 'application/vnd.google-apps.spreadsheet';
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/**
  * Change a Google Doc's text (20 Nov 2026): each replacement is Docs' own replaceAllText (exact text,
  * case-sensitive), and `append` is inserted at the end. Returns how many places each replacement changed,
  * so a find that matched nothing is said, never read as done.

@@ -513,30 +513,48 @@ function docIdOf(v: string): string {
 export const readDoc: ToolDefinition = {
   name: 'read_doc',
   description:
-    'Read the full current text of a Google Doc by its id or link: paragraphs in order, a table row per line. Use it whenever someone asks what a doc says, and before edit_doc so you copy the exact text to replace. Returns {ok, doc_id, title, text, chars, truncated, link}; 30,000 characters at most, offset for the rest. Read only.',
+    'Read the full current text of a Google Doc, or the cells of a Google Sheet or .xlsx file in Drive, by its id or link: a Doc as paragraphs in order with a table row per line; a spreadsheet sheet by sheet, one row per line, cells joined by " | ". Use it whenever someone asks what a doc or sheet says, and before edit_doc so you copy the exact text to replace (edit_doc changes Docs only). Returns {ok, doc_id, kind (doc | spreadsheet), title, text, chars, truncated, link}; 30,000 characters at most, offset for the rest. Read only.',
   inputSchema: {
     type: 'object',
     properties: {
-      document_id: { type: 'string', description: 'The Doc id, or a Docs link.' },
-      offset: { type: 'number', description: 'Character to start from, for a long Doc. Default 0.' },
+      document_id: { type: 'string', description: 'The Doc or Sheet id, or its link.' },
+      offset: { type: 'number', description: 'Character to start from, for a long file. Default 0.' },
     },
     required: ['document_id'],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: true, openWorldHint: true, title: 'Read a Google Doc' },
+  annotations: { readOnlyHint: true, openWorldHint: true, title: 'Read a Google Doc or Sheet' },
   handler: async (args) => {
     const id = docIdOf(str(args, 'document_id'));
     if (!id) return { ok: false, reason: 'bad_argument', message: '"document_id" is required.' };
     if (!google.googleConfigured()) return { ok: false, reason: 'not_configured', message: google.notConfiguredMessage() };
-    try {
-      const d = await google.readDoc(id);
+    const page = (title: string, all: string, link: string, extra: Record<string, unknown>) => {
       const offset = Math.max(0, Math.floor(Number(args.offset) || 0));
-      const text = d.text.slice(offset, offset + TEXT_CAP);
-      const truncated = offset + TEXT_CAP < d.text.length;
-      return { ok: true, doc_id: id, title: d.title, text, chars: d.text.length, offset, truncated, ...(truncated ? { next_offset: offset + TEXT_CAP } : {}), link: google.docLink(id) };
-    } catch (e) {
+      const truncated = offset + TEXT_CAP < all.length;
+      return { ok: true, doc_id: id, ...extra, title, text: all.slice(offset, offset + TEXT_CAP), chars: all.length, offset, truncated, ...(truncated ? { next_offset: offset + TEXT_CAP } : {}), link };
+    };
+    const failed = (e: unknown) => {
       const status = e instanceof google.GoogleError ? e.status : 0;
       return { ok: false, reason: status === 404 ? 'doc_not_found' : status === 403 ? 'not_authorised' : 'unreadable', message: e instanceof Error ? e.message : String(e) };
+    };
+    try {
+      const d = await google.readDoc(id);
+      return page(d.title, d.text, google.docLink(id), { kind: 'doc' });
+    } catch (docError) {
+      // Docs refuses anything that is not a Doc (a Sheet answers 404 or 400), so ask Drive what the file is.
+      let meta: Awaited<ReturnType<typeof google.fileMeta>>;
+      try {
+        meta = await google.fileMeta(id);
+      } catch {
+        return failed(docError);
+      }
+      if (meta.mimeType !== google.SHEET_MIME && meta.mimeType !== google.XLSX_MIME) return failed(docError);
+      try {
+        const x = extractXlsxText(await google.spreadsheetBytes(id, meta.mimeType));
+        return page(meta.name, x.text, meta.webViewLink ?? `https://docs.google.com/spreadsheets/d/${id}/edit`, { kind: 'spreadsheet', sheets: x.sheets, rows: x.rows });
+      } catch (e) {
+        return failed(e);
+      }
     }
   },
 };
