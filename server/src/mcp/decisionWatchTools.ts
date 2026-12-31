@@ -492,9 +492,14 @@ export const updateDecisionWatch: ToolDefinition = {
       const proofGate = typeof args.proof_gate === 'string' ? (args.proof_gate as string) : undefined;
       const decision = typeof args.decision === 'string' ? (args.decision as string) : undefined;
       const ownerUserId = typeof args.owner_user_id === 'string' ? bare(args.owner_user_id as string) : undefined;
-      const checkpoints = Array.isArray(args.checkpoints) ? (args.checkpoints as unknown[]) : undefined;
-      const met = args.checkpoint_met as { key?: unknown; proof?: unknown } | undefined;
-      const link = args.link_record as { kind?: unknown; id?: unknown } | undefined;
+      // A client whose tool list predates these three fields sends each as a JSON string (31 Dec 2026,
+      // audits 25506 and 25507: both refused "nothing_to_change" with the checkpoints sent).
+      const given = { checkpoints: jsonArg(args.checkpoints), met: jsonArg(args.checkpoint_met), link: jsonArg(args.link_record) };
+      if (given.checkpoints !== undefined && !Array.isArray(given.checkpoints)) return refuse('bad_checkpoints', 'checkpoints is a list (or the same list as a JSON string).');
+      if ([given.met, given.link].some((v) => v !== undefined && (typeof v !== 'object' || v === null))) return refuse('bad_json', 'checkpoint_met and link_record are objects (or the same object as a JSON string).');
+      const checkpoints = given.checkpoints as unknown[] | undefined;
+      const met = given.met as { key?: unknown; proof?: unknown } | undefined;
+      const link = given.link as { kind?: unknown; id?: unknown } | undefined;
       const checkpointMet = met ? { key: String(met.key ?? ''), proof: String(met.proof ?? '') } : undefined;
       if (link && link.kind !== 'loops' && link.kind !== 'lane_backlog') return refuse('bad_record', 'link_record.kind is "loops" or "lane_backlog".');
       const linkRecord = link ? { kind: link.kind as 'loops' | 'lane_backlog', id: String(link.id ?? '').trim() } : undefined;
@@ -513,6 +518,16 @@ export const updateDecisionWatch: ToolDefinition = {
       };
     }),
 };
+
+/** An argument that may arrive as a JSON string. A string that is not JSON is returned as it is, to be refused. */
+function jsonArg(v: unknown): unknown {
+  if (typeof v !== 'string') return v ?? undefined;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return v;
+  }
+}
 
 /** A date to snooze until: an ISO time with its zone, or a bare day (YYYY-MM-DD, read as 00:00 UTC that day). */
 export function parseUntil(raw: string): Date | null {
