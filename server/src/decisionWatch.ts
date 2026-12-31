@@ -407,6 +407,20 @@ async function openWarning(w: WatchRow): Promise<{ posted: boolean; link?: strin
   try {
     const warning = await watchPenalty.warningFor(w);
     if (!warning) return null;
+    // One warning per person per thread a day: two watches opened on one message put two identical notes under it
+    // (31 Dec 2026, DW-1798717718647-LFZR and DW-1798717722527-BBPO, four seconds apart).
+    if (w.thread_ts && w.channel_id) {
+      const said = await query<{ watch_id: string }>(
+        `SELECT watch_id FROM engine_decision_watches, jsonb_array_elements(history) h
+          WHERE channel_id = $1 AND thread_ts = $2 AND owner_user_id = $3 AND watch_id <> $4
+            AND h->>'what' LIKE 'pay penalty warning posted%' AND (h->>'at')::timestamptz > now() - interval '24 hours' LIMIT 1`,
+        [w.channel_id, w.thread_ts, w.owner_user_id, w.watch_id],
+      );
+      if (said.rows[0]) {
+        await query(`UPDATE engine_decision_watches SET history = history || $2::jsonb WHERE watch_id = $1`, [w.watch_id, JSON.stringify([{ at: new Date().toISOString(), what: `pay penalty warning not repeated: already in this thread for ${said.rows[0].watch_id}` }])]);
+        return { posted: false };
+      }
+    }
     const text = watchPenalty.openWarningText(w.owner_user_id, w.watch_id, warning);
     const p = w.thread_ts && w.channel_id ? await post(w.channel_id, text, w.thread_ts, w.owner_user_id) : await post(w.owner_user_id, text, null);
     const now = new Date();

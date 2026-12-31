@@ -261,7 +261,7 @@ export const chooseBuildPath: ToolDefinition = {
 export const recordBuildOutcome: ToolDefinition = {
   name: 'record_build_outcome',
   description:
-    'The used / not used answer on a gate\'s recommendation, after the build: used true ("I used this recommendation") or false with its reason ("I did not use it, because ..."). Required for a build in Jason\'s mandatory scope before it is done or marked production. From 6 Dec 2026 an in-scope gate also needs its debrief first: route (the n8n workflow, tool or code path) and outside_sources (a list, [] when none was read), passed here or on start_build / choose_build_path; refused as debrief_required otherwise. Each answer is a trust vote on what was recommended. interaction_id links the gate to its Genie Builder record. dry_run checks and writes nothing.',
+    'The used / not used answer on a gate\'s recommendation, after the build: used true ("I used this recommendation") or false with its reason ("I did not use it, because ..."). Required for a build in Jason\'s mandatory scope before it is done or marked production. From 6 Dec 2026 an in-scope gate also needs its debrief first: route (the n8n workflow, tool or code path) and outside_sources (a list, [] when none was read), passed here or on start_build / choose_build_path; refused as debrief_required otherwise. Each answer is a trust vote on what was recommended. An agent records it only from that person\'s own message sent after the choice, with a rating only if they wrote one: never answer for them. interaction_id links the gate to its Genie Builder record. dry_run checks and writes nothing.',
   inputSchema: {
     type: 'object',
     properties: {

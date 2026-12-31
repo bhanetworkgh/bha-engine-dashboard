@@ -374,12 +374,34 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       return `Acknowledge Pilot 1 failure ${str(args.failure_id)} as ${named(`<@${str(args.requester_user_id)}>`)}, writing on its loop that they are doing: "${clip(args.action, 600)}".`;
     case 'draft_excused_session':
       return `Draft an excused session (0% pay, protects against a missed-log penalty) for ${named(`<@${str(args.builder_user_id)}>`)}: ${str(args.block_type)} from ${str(args.block_start)} to ${str(args.block_end)}${Array.isArray(args.days) ? ` for ${args.days.join(', ')}` : ''}. Evidence: ${clip(args.evidence, 600)}. Note: "${clip(args.note, 300)}".`;
+    case 'record_build_outcome':
+      return `Record that ${named(`<@${str(args.requester_user_id)}>`)} ${args.used === false ? 'did not use' : 'used'} the recommendation on build gate ${str(args.gate_id)}${args.usefulness_rating ? `, rating it ${String(args.usefulness_rating)} of 5` : ''}${args.reason ? `, because "${clip(args.reason, 600)}"` : ''}. It matches only when the message itself says that person accepts or rejects what was proposed; asking for a design or a build is not accepting one.`;
     default:
       return null;
   }
 }
 
+/**
+ * A build's used / not used answer and its rating are the person's own (31 Dec 2026, Destiny). Genie recorded Jason as
+ * having accepted a design and rated it 5 of 5 from the message that asked for it (BG-1798675697070-MWDJ). On an agent
+ * token the answer must be that person's own Slack message, sent after the choice was logged, and a rating must be a
+ * number they wrote. Pure.
+ */
+export function ownAnswerRefusal(args: Args, ask: { key: string; source: string; text: string; asker: string | null }, chosenAt: string | null): string | null {
+  const tail = 'Record nothing. Show them what was proposed and let them answer (used or not, why, a rating 1 to 5); never answer for them.';
+  if (ask.source !== 'slack') return `The answer on a build gate needs that person's own message, named by message_ts in ask. ${tail}`;
+  if (!ask.asker || ask.asker !== str(args.requester_user_id)) return `The message named is not from the person the answer is recorded for. ${tail}`;
+  const sent = Number(ask.key.split(':').pop()) * 1000;
+  if (!chosenAt || !(sent > Date.parse(chosenAt))) return `That message was sent before the recommendation existed, so it cannot accept or reject it. ${tail}`;
+  const n = String(args.usefulness_rating ?? '').trim();
+  // The speaker tag line() adds is not their words, and neither is a date, a time or an id.
+  if (n && !new RegExp(`\\b${n}\\s*(/|out of)\\s*5\\b|\\b(rat(e|ed|ing)|score)\\b[^.\\n]{0,20}\\b${n}\\b`, 'i').test(ask.text)) return `Their message gives no rating of ${n}. ${tail}`;
+  return null;
+}
+
 export const CHECKED: ReadonlyArray<string> = [
+  // 31 Dec 2026: an agent never answers a build recommendation for a person (ownAnswerRefusal).
+  'record_build_outcome',
   'update_record', 'update_records', 'create_record', 'archive_record', 'move_loop',
   'open_decision_watch', 'update_decision_watch', 'close_decision_watch', 'snooze_decision_watch', 'set_watch_upstream',
   // 20 Dec 2026 (Destiny): send_nudge is NOT here. A nudge is a plain private DM saying "go and look at this", so it is
@@ -1153,6 +1175,15 @@ export async function gate(agent: string, tool: string, rawArgs: Args, opts: { r
     return { refusal: { ok: false, reason: resolved.reason, message: resolved.message, written: false }, args };
   }
   const ask = resolved.ask;
+  if (tool === 'record_build_outcome') {
+    const g = await query<{ chosen_at: Date | string | null }>('SELECT chosen_at FROM engine_build_gates WHERE gate_id = $1', [str(args.gate_id)]);
+    const at = g.rows[0]?.chosen_at;
+    const why = ownAnswerRefusal(args, ask, at ? new Date(at).toISOString() : null);
+    if (why) {
+      await record({ agent, tool, ask_key: ask.key, ask_source: ask.source, ask_excerpt: ask.text, action, verdict: 'mismatch', reason: why, asked: null, provider: null, attempt: 1 });
+      return { refusal: { ok: false, reason: 'not_their_answer', message: `Nothing was written. ${why}`, written: false }, args };
+    }
+  }
   // P1 intent rule (Jason, 19 Dec 2026, C0ASMPYQLG3 1797007208.883139): a DM or approval about a P1 loop passes only when
   // a loop id is in the ask. A message naming Pilot 1 with no LOOP- id in the ask is refused, never guessed.
   let p1 = p1LoopIdRefusal(tool, rawArgs, ask.text, ask.context);

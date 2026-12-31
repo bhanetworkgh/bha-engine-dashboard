@@ -19547,6 +19547,23 @@ Files:     server/src/writeReplay.ts, server/src/intentCheck.ts, server/test/int
 
 Decision:  INTENT_OUTAGE_PASS no longer does anything. To go back, revert this change.
 
+## 2026-12-31 07:10 — An agent never answers a build recommendation for a person
+Intent:     stop Genie recording a person's used / not used answer and rating that they never gave
+Files:      server/src/intentCheck.ts, buildGate.ts, debrief.ts, mcp/genieBuilderTools.ts, server/test/intent-check.test.cjs
+Problem:    BG-1798675697070-MWDJ (31 Dec 00:09 UTC): used, accepted, rated 5 of 5 with a written reason, all in
+            Jason's name, from the message that asked for the design. choose_build_path's "next" told the agent to
+            record the answer straight away.
+Fix:        record_build_outcome is now intent checked on Bays' and Genie's tokens. It needs the person's own Slack
+            message, sent after the choice was logged; a rating only if they wrote it. Else not_their_answer.
+Decision:   the record already on MWDJ is left as it is; correcting it is Jason's or Destiny's call.
+
+## 2026-12-31 11:57 — One pay warning per person per thread
+Intent:     Destiny saw Genie answer one message three times (C0BN30RU3UK 1798668297.253529): two of the three were the same pay warning.
+Files:      server/src/decisionWatch.ts, server/test/decision-watch.test.cjs
+Problem:    openWarning posts one note per watch. Two watches opened four seconds apart put two identical notes in the thread.
+Fix:        A thread that already carries this owner's warning from the last 24 hours gets no second one; the watch's history says which watch it was said for. Each watch's reminders are unchanged.
+Decision:   DM watches (no thread) still get one note each.
+
 ## 2026-12-31 — A CAB-02 dry-bench post needs a photo
 
 Intent:    Jason, 30 Dec (C0BN30RU3UK 1798648069.166589): CAB-02 power is allowed only with a prior bench post with a
