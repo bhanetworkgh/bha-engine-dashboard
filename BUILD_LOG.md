@@ -19538,6 +19538,18 @@ Verified:   npm run test:watch-supervisor, 19 passed. Not yet seen on a live pos
 
 ---
 
+## 2026-12-31 11:50 — No P1 re-scope without a spec-change record (watch DW-1798577849589-FQ01, LOOP-1798496735295-OH6X)
+Intent:     make Jason's claim-change doctrine (C0B8JTE51PG, 1797905032.141179) a machine rule
+Files:      server/src/p1Claim.ts (new), mirror.ts, writeGuards.ts, mcp/writeTools.ts, p1Guards.ts, buildRecordGates.ts,
+            server/test/p1-claim.test.cjs, package.json, ci.yml
+Fix:        a write that changes What, Done Definition, Closure Bar, Closure Bar Change or scope on an open P1 loop, or
+            takes its P1 mark off, is refused (p1_claim_change) unless decision_log holds a SPEC CHANGE line by Jason or
+            Destiny dated today or yesterday, ending "| claim unchanged" or "| successor: LOOP-..." (the loop must exist).
+Decision:   held in mirror so n8n and the page meet it too. Only a real refusal counts as a hit for the watch. Limit:
+            who wrote a line is what the line says.
+
+---
+
 ## 2026-12-30 — SH-1's rollback switch is removed (LOOP-1798309080887-OQEJ)
 
 Intent:    The switch was to stay until two clean scheduled days. No write has been held since 28 Dec 17:42 UTC;
@@ -19563,6 +19575,25 @@ Decision:   equal thirds, as he accepted (the existing card's review weighting w
 Verified:   npm run test:pay-hold, 15 passed against a local database. Production read pending the deploy.
 
 ---
+
+---
+## 2026-12-31 07:10 — An agent never answers a build recommendation for a person
+Intent:     stop Genie recording a person's used / not used answer and rating that they never gave
+Files:      server/src/intentCheck.ts, buildGate.ts, debrief.ts, mcp/genieBuilderTools.ts, server/test/intent-check.test.cjs
+Problem:    BG-1798675697070-MWDJ (31 Dec 00:09 UTC): used, accepted, rated 5 of 5 with a written reason, all in
+            Jason's name, from the message that asked for the design. choose_build_path's "next" told the agent to
+            record the answer straight away.
+Fix:        record_build_outcome is now intent checked on Bays' and Genie's tokens. It needs the person's own Slack
+            message, sent after the choice was logged; a rating only if they wrote it. Else not_their_answer.
+Decision:   the record already on MWDJ is left as it is; correcting it is Jason's or Destiny's call.
+
+## 2026-12-31 11:57 — One pay warning per person per thread
+Intent:     Destiny saw Genie answer one message three times (C0BN30RU3UK 1798668297.253529): two of the three were the same pay warning.
+Files:      server/src/decisionWatch.ts, server/test/decision-watch.test.cjs
+Problem:    openWarning posts one note per watch. Two watches opened four seconds apart put two identical notes in the thread.
+Fix:        A thread that already carries this owner's warning from the last 24 hours gets no second one; the watch's history says which watch it was said for. Each watch's reminders are unchanged.
+Decision:   DM watches (no thread) still get one note each.
+
 ## 2026-12-31 — A CAB-02 dry-bench post needs a photo
 
 Intent:    Jason, 30 Dec (C0BN30RU3UK 1798648069.166589): CAB-02 power is allowed only with a prior bench post with a
@@ -19606,3 +19637,13 @@ Decision:  once per UTC day after 00:30; the day counts only if the read, the wa
            still there after its watch closed gets a new one (p1gov:<loop_id>:<day>).
 Verified:  typecheck, build, test:p1-coverage-sweep 6 passed (local Postgres), test:p1-debrief, test:p1-coverage,
            test:event-ingress. Not yet seen on production.
+
+## 2026-12-31 11:45 — A huddle offer no longer says "nothing new" to someone who answered
+Intent:     Stop the P1 nudge flow telling an owner nothing had arrived when they had replied.
+Files:      server/src/p1NudgeFlow.ts, server/test/p1-nudge-flow.test.cjs
+Problem:    31 Dec 07:42 UTC the offer to Jegan read "the need-by has passed on these asks and I see nothing new".
+            Jegan had answered all three XE9Z asks on 29 Dec in the nudge's own thread. A reply only delays the offer
+            24 hours, and the words did not change.
+Fix:        When the owner wrote or changed the loop after the ask, the offer says when, and that nothing on record
+            closes it. Timing and escalation are unchanged.
+Decision:   Wording only. Whether a full answer should stop the chase is not judged by code.

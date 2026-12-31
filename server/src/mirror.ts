@@ -31,6 +31,7 @@ import * as paySync from './paySync';
 import * as missingAtApproval from './missingAtApproval';
 import * as sameDay from './sameDay';
 import * as stage1Owner from './stage1Owner';
+import * as p1Claim from './p1Claim';
 
 export class MirrorError extends Error {
   constructor(
@@ -489,6 +490,11 @@ export async function upsert(kind: MirrorKind, input: MirrorInput, source: 'airt
       const held = await latestLoop(db, p.natural_id);
       if (held) await guardStage1(db, p.natural_id, held, p.fields as Record<string, unknown>);
     }
+    // No P1 re-scope without its record (p1Claim.ts). The Airtable import is history, not a new change.
+    if (kind === 'loops' && p.natural_id && source !== 'airtable') {
+      const held = await latestLoop(db, p.natural_id);
+      if (held) await guardP1Claim(db, p.natural_id, held, p.fields as Record<string, unknown>);
+    }
     if (kind === 'pay_sessions') p.fields = await paySync.applyLogPaid(db, p.fields);
     // An approved log with gaps keeps them for the approved-gaps sweep (18 Dec 2026, missingAtApproval.ts).
     if (kind === 'codex') p.fields = missingAtApproval.fill(p.fields);
@@ -598,6 +604,15 @@ async function guardStage1(db: Queryable, loopId: string, before: Record<string,
   const runLoop = loopId === stage1Owner.RUN_LOOP ? null : await latestLoop(db, stage1Owner.RUN_LOOP);
   const why = stage1Owner.loopRefusal(loopId, before, after, runLoop);
   if (why) throw new MirrorError(why, 409);
+}
+
+async function guardP1Claim(db: Queryable, loopId: string, before: Record<string, unknown>, after: Record<string, unknown>): Promise<void> {
+  const why = await p1Claim.refusal(loopId, before, after, async (id) => (await latestLoop(db, id)) !== null);
+  if (!why) return;
+  // A real refusal is what closes the guard's watch (p1Guards.ts); recorded outside this transaction, which rolls back.
+  const p1Guards = await import('./p1Guards');
+  await p1Guards.hit('p1_claim_change', 'loop_write', 'blocked', `${loopId}:${new Date().toISOString()}`);
+  throw new MirrorError(why, 409);
 }
 
 /**
@@ -1064,6 +1079,12 @@ export async function patchFields(kind: MirrorKind, id: string, patch: Record<st
       const would: Record<string, unknown> = { ...(before.rows[0].fields ?? {}), ...set };
       for (const k of drop) delete would[k];
       await guardStage1(db, loopId, before.rows[0].fields ?? {}, would);
+    }
+
+    if (loopId) {
+      const would: Record<string, unknown> = { ...(before.rows[0].fields ?? {}), ...set };
+      for (const k of drop) delete would[k];
+      await guardP1Claim(db, loopId, before.rows[0].fields ?? {}, would);
     }
 
     /**

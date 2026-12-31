@@ -36,6 +36,25 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
 
   for (const t of ['update_record', 'create_record', 'archive_record', 'move_loop', 'open_decision_watch', 'close_decision_watch', 'edit_sop']) assert.ok(ic.CHECKED.includes(t), t);
   ok('loop moves, watch openings and closes and SOP edits are all checked');
+  {
+    // 31 Dec 2026: BG-1798675697070-MWDJ, a rating of 5 recorded for Jason from the message that asked for the design.
+    const jason = 'U0A9V97949F';
+    const args = { gate_id: 'BG-x', used: true, usefulness_rating: 5, requester_user_id: jason };
+    const chosen = '2026-12-31T00:08:32.000Z';
+    const msg = (iso, text, over = {}) => ({ key: `slack:C1:${Date.parse(iso) / 1000}.000100`, source: 'slack', text, asker: jason, ...over });
+    const no = (a, m, c, re) => assert.match(String(ic.ownAnswerRefusal(a, m, c)), re);
+    assert.ok(ic.CHECKED.includes('record_build_outcome'));
+    no(args, msg('2026-12-31T00:04:00Z', 'this needs to become a pattern'), chosen, /before the recommendation/);
+    no(args, msg('2026-12-31T00:20:00Z', 'accepted as the design'), chosen, /gives no rating of 5/);
+    no(args, msg('2026-12-31T00:20:00Z', 'order by 5 Jan, 5 lights'), chosen, /gives no rating of 5/);
+    no(args, msg('2026-12-31T00:20:00Z', 'accepted', { asker: 'U0AEW3TBYH1' }), chosen, /not from the person/);
+    no(args, msg('2026-12-31T00:20:00Z', 'accepted', { source: 'slack_thread_newest' }), chosen, /own message/);
+    no(args, msg('2026-12-31T00:20:00Z', 'accepted'), null, /before the recommendation/);
+    assert.equal(ic.ownAnswerRefusal(args, msg('2026-12-31T00:20:00Z', 'accepted, 5 out of 5'), chosen), null);
+    assert.equal(ic.ownAnswerRefusal(args, msg('2026-12-31T00:20:00Z', 'I used it. Rating: 5'), chosen), null);
+    assert.equal(ic.ownAnswerRefusal({ ...args, usefulness_rating: undefined }, msg('2026-12-31T00:20:00Z', 'accepted'), chosen), null);
+    ok('a build answer and its rating are recorded only from the person\'s own later message');
+  }
   assert.ok(!ic.CHECKED.includes('send_nudge')); ok('a nudge is never checked (Destiny, 20 Dec 2026)');
   {
     const g = await ic.gate('bays', 'send_nudge', { recipients: ['U0AEW3TBYH1'], text: 'P1 gate: look at the stale item', ask: { text: 'nudge Destiny' } });

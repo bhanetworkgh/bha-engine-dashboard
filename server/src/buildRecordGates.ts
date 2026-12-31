@@ -31,6 +31,7 @@
  * can be read, as Jason asked. The rules are pure functions; only the reuse check and the id lookup read the
  * database.
  */
+import { isMarkedP1, isP1 } from './p1Claim';
 import { query } from './pg';
 import * as reuse from './reuseCheck';
 import * as engineEvents from './engineEvents';
@@ -62,18 +63,7 @@ export function readsAsBuild(text: string): boolean {
   return BUILD_WORDS.test(text);
 }
 
-const P1_WORDS = /(?:\bP1(?:\.0)?\b|\bPilot[ -]?1\b|\bVFARM_P1\b)/i;
-/** Pure: has somebody set this loop P1 (Priority or p1), whatever its words say? */
-export function isMarkedP1(fields: Record<string, unknown>): boolean {
-  if (fields.p1 === true || str(fields.p1).toLowerCase() === 'true') return true;
-  return str(fields.Priority).toUpperCase() === 'P1';
-}
-
-/** Pure: is this a VFARM_P1 loop? */
-export function isP1(fields: Record<string, unknown>): boolean {
-  if (isMarkedP1(fields)) return true;
-  return P1_WORDS.test(`${str(fields.What)} ${str(fields.lane_tag)}`);
-}
+export { isMarkedP1, isP1 };
 
 const ID_RE = /\b(LOOP-\d{10,}-[A-Z0-9]{4}|BP-[A-Z0-9]+(?:-[A-Z0-9]+)*|CAND-\d{10,}-[A-Z0-9]{4}|TASK-[A-Z0-9-]{4,}|CODEX-\d{8}-[a-z0-9-]+|CARD-\d{10,}-[A-Z0-9]{4}|[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?)\b/;
 
