@@ -147,6 +147,7 @@ import * as cab02Guard from './cab02Guard';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
 import * as payHold from './payHold';
+import * as postingGuard from './postingGuard';
 import * as proofWatch from './proofWatch';
 import * as loopClosure from './loopClosure';
 import * as p1Request from './p1Request';
@@ -3048,6 +3049,9 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
        * create, update, archive or delete a record over MCP, refusals and dry
        * runs included. The gate's own rows (no kind) are left out.
        */
+      /** The posting guard's audit view (31 Dec 2026). A read. */
+      case '/api/engine-health/posting-guard':
+        return send(res, 200, await postingGuard.read());
       case '/api/engine-health/mcp-writes': {
         const r = await query<Record<string, unknown>>(
           `SELECT id::int AS id, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at, access, tool, kind, record_id, natural_id, outcome, detail, dry_run, requester_user_id,
@@ -4667,6 +4671,7 @@ async function boot(): Promise<void> {
     eodReport.startSweeping();
   heldPayWatch.startSweeping();
     payHold.startSweeping();
+    postingGuard.startSweeping();
     intentHeal.startSweeping();
     incidentVerify.startSweeping();
     loopConvergence.startSweeping();

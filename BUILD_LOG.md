@@ -19647,3 +19647,11 @@ Problem:    31 Dec 07:42 UTC the offer to Jegan read "the need-by has passed on 
 Fix:        When the owner wrote or changed the loop after the ask, the offer says when, and that nothing on record
             closes it. Timing and escalation are unchanged.
 Decision:   Wording only. Whether a full answer should stop the chase is not judged by code.
+
+## 2026-12-31 — Engine-doctrine posting guard (Jason, C0C24D5PZQE 1798623819.582959)
+
+- `server/src/postingGuard.ts`, migration 274 (`engine_posting_events`, append-only), a 2 minute sweep of
+  #bha-coordination and #bha-pay-reviews, one reminder per violation, `read_posting_violations`, Engine health tab.
+- Rule-based classifier. Routing per message: wake, hold, silent. Waking Genie is built and off
+  (`POSTING_GUARD_WAKE`), because Jason asked for Genie to stay design-only until the first logs are reviewed.
+- No backfill. No penalty or pay effect. `npm run test:posting-guard`, in CI.
