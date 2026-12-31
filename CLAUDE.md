@@ -2560,7 +2560,8 @@ crash, when seven North Star runs read Slack at 08:00 at once.
 
 - **`read_slack`** (`RS -`): `users.conversations`, public and private only,
   DMs, group DMs and archived never; `since_hours` 72 by default and at most
-  168; `keywords` any-word (over two characters); `slack_channel` by name or
+  168, or `since_days` (up to 200, keywords required, 31 Dec 2026) for whether
+  something was ever built or decided; `keywords` any-word (over two characters); `slack_channel` by name or
   id. 50 messages a channel, the 25 threads replied to most recently in the
   window expanded (by latest reply, from 16 Nov 2026; a keyword search reads
   200 messages a channel, 60 threads and 200 replies a thread), 50 replies a thread, 60,000 characters out, bot posts cut to 300

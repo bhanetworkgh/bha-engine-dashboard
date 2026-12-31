@@ -208,6 +208,12 @@ async function call(name, args) {
     const kw = await call('read_slack', { keywords: 'vfarm, nothing-here', since_hours: 500 });
     assert.equal(kw.window_hours, 168, 'capped at 168');
     assert.deepEqual(kw.messages.map((m) => m.text), ['vfarm pilot update']);
+    // 31 Dec 2026: months back is a keyword search only (Genie: "not on record" about July work after a 7-day read).
+    const long = await call('read_slack', { keywords: 'vfarm', since_days: 180 });
+    assert.equal(long.window_hours, 180 * 24);
+    assert.ok(long.messages.some((m) => m.text === 'vfarm pilot update'));
+    const noWords = await call('read_slack', { since_days: 180 });
+    assert.equal(noWords.reason, 'keywords_required');
     const one = await call('read_slack', { slack_channel: '#chan-1' });
     assert.equal(one.channels_read, 1);
     assert.match(String(one.read_at), /^\d{4}-\d\d-\d\dT/, 'every answer says when Slack was read (NR36)');

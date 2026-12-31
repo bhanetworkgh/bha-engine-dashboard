@@ -19691,6 +19691,14 @@ Problem:    Once the records pass, the missing list is Haiku's reading of the lo
 Fix:        check_loop_closure now returns blocked_by and read_by_model, and `says` marks the model's items as a reading that can be wrong, quoting the loop's Blocked By. The prompt also treats what blocked_by says passed as settled.
 Decision:   No second model call and no cached "no": a cache would freeze a wrong answer.
 
+## 2026-12-31 20:15 — checkpoints sent as a JSON string were dropped
+Intent:     put the dated checkpoints on CLHV and C4Z3 after PR 248 went live.
+Files:      server/src/mcp/decisionWatchTools.ts, server/test/watch-checkpoints.test.cjs
+Problem:    both calls were refused: "Send at least one of decision, sop_refs, ns_refs, next_step, owner_user_id,
+            unlink_record or proof_gate." (audits 25506, 25507). The client's tool list was from before the deploy, so
+            it sent `checkpoints` as a JSON string and the handler only read an array.
+Fix:        checkpoints, checkpoint_met and link_record are read from a JSON string too; anything else is refused by name.
+
 ## 2026-12-31 18:20 — read_doc reads a Google Sheet
 Intent:     Genie answered doc_not_found on the US parts list (a Sheet) twice on 31 Dec, the day of the US order.
 Files:      server/src/google.ts, server/src/mcp/docTools.ts, server/test/read-sheet.test.cjs, package.json, ci.yml.
@@ -19726,3 +19734,10 @@ Decision:   Six faults are read from the records (unlogged failure, card not pos
             It never edits an SOP or a threshold. It proposes; a person decides (core SOP edits need Jason).
 Also:       POST /api/engine/past-due-miss {op: log | decide | read} runs the same three tool handlers, for when
             the connector's tool list has not picked them up.
+
+## 2026-12-31 20:55 — read_slack can search months, not only a week
+Intent:     Genie answered Jason "Not on record" about Process Twin v0 (C0BEPRV5Q9E 1783176072.134289). It was built on 7-8 July and folded into Research Twin on 23 August. Genie's searches reached 7 days.
+Files:      server/src/mcp/northStarTools.ts, server/test/north-star-tools.test.cjs, CLAUDE.md
+Problem:    since_hours is capped at 168 and on_date at 60 days, so nothing could search July.
+Fix:        since_days (8 to 200) with keywords: 5 pages of 200 a channel, threads whose first message matches read first, and a channel Slack rate limits is named in channels_capped instead of failing the read.
+Decision:   The older result_chars assertion in test:north-star fails the same way on main and is not in CI; left as it is.
