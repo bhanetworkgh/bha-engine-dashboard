@@ -19648,6 +19648,22 @@ Fix:        When the owner wrote or changed the loop after the ask, the offer sa
             closes it. Timing and escalation are unchanged.
 Decision:   Wording only. Whether a full answer should stop the chase is not judged by code.
 
+## 2026-12-31 19:00 — Dated checkpoints on a Decision Watch (BKZY closure bar)
+Intent:     build BKZY's Closure Bar (a) to (f): a due time per checkpoint on one watch, one reminder before it and a
+            typed miss after it, never a reminder after the due time, and linking an open watch to a loop without
+            opening it again. Jason, C0ASMPYQLG3 1798494549.265149: BKZY stays open until this is live.
+Files:      server/src/watchCheckpoints.ts (new), server/src/decisionWatch.ts, server/src/mcp/decisionWatchTools.ts,
+            server/src/mcp/agentDescriptions.ts, server/src/migrations.ts (275), server/test/watch-checkpoints.test.cjs,
+            package.json, .github/workflows/ci.yml.
+Problem:    a watch could only wait a fixed number of hours from its last movement, and had no way to take a loop
+            after it was opened.
+Fix:        `checkpoints` (jsonb) on the watch. Set, it replaces the wait-based reminders and the escalation. Checks:
+            order_ids, label_photos, mains_gate (judged on the linked loop) and manual (met only on proof). A miss is
+            written once on the linked loop as "GOVERNANCE MISS <code>" and posted once in the watch thread. A refused
+            post gives the claim back. update_decision_watch takes checkpoints, checkpoint_met and link_record.
+Decision:   a checkpoint watch never escalates and so never draws the pay penalty; its misses are the record. A past
+            miss already said by hand is stored as already_surfaced so it is not posted again.
+
 ## 2026-12-31 18:30 — The value behind an admin view is read from data, not judged from a screenshot
 Intent:     LPS9. Jason (C0ASMPYQLG3 1798737644.262129): encode what counts as the live value so Genie can pass it, with
             no eyeball override.

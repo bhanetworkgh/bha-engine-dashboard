@@ -7072,6 +7072,12 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     ],
   },
   {
+    // Dated checkpoints on a Decision Watch (BKZY closure bar, 31 Dec 2026). NULL keeps the wait-based reminders.
+    id: 275,
+    name: 'decision_watch_checkpoints',
+    statements: [`ALTER TABLE engine_decision_watches ADD COLUMN IF NOT EXISTS checkpoints jsonb`],
+  },
+  {
     // 31 Dec 2026: the past-due miss path (pastDueMiss.ts). One row per failed reminder, one steward card per row.
     id: 276,
     name: 'past_due_misses',
