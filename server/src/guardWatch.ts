@@ -11,7 +11,7 @@
  *   - the watch closes only here, when all three of Genie's writes exist and a non-test EV record names the
  *     pull request. Its proof gate is Destiny's, so a reply or a link never closes it.
  *
- * Read only towards GitHub. It blocks no merge and reverts nothing. Pull requests merged before SINCE are not
+ * OFF unless GUARD_WATCH=on. Read only towards GitHub. It blocks no merge and reverts nothing. Pull requests merged before SINCE are not
  * judged.
  */
 import * as dw from './decisionWatch';
@@ -258,6 +258,7 @@ export async function sweep(): Promise<void> {
 }
 
 export function startSweeping(): void {
-  if (process.env.GUARD_WATCH === 'off') return;
+  // Off until asked for (31 Dec 2026, Jason: design-only, not switched on, until its safety path and tests are on record).
+  if (process.env.GUARD_WATCH !== 'on') return;
   timers.every(() => void sweep(), 10 * 60_000).unref?.();
 }

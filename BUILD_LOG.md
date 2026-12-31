@@ -19719,6 +19719,8 @@ Decision:   Records are read from Genie's own writes, never from anyone else's. 
             misclassify. Path: a guard changed unrecorded leaves SOP and builders wrong about what a safety or P1 refusal
             does. Tests: database half (one post per change, refused post retried, closes only on all four). Each event
             carries his fields. The pre-merge CI hook he described is spec only, not built.
+            21:4x UTC, Jason: design-only and not switched on until the path and tests are on record. So it ships OFF
+            (GUARD_WATCH=on turns it on).
 
 ## 2026-12-31 19:10 — The past-due miss path: a failed reminder is logged, carded and decided
 Intent:     Jason's build ticket (C0ASMPYQLG3 1798742938.680929, gate BG-1798742417959-4PAW). On 30 Dec a
