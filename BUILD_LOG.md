@@ -19691,6 +19691,13 @@ Problem:    Once the records pass, the missing list is Haiku's reading of the lo
 Fix:        check_loop_closure now returns blocked_by and read_by_model, and `says` marks the model's items as a reading that can be wrong, quoting the loop's Blocked By. The prompt also treats what blocked_by says passed as settled.
 Decision:   No second model call and no cached "no": a cache would freeze a wrong answer.
 
+## 2026-12-31 18:20 — read_doc reads a Google Sheet
+Intent:     Genie answered doc_not_found on the US parts list (a Sheet) twice on 31 Dec, the day of the US order.
+Files:      server/src/google.ts, server/src/mcp/docTools.ts, server/test/read-sheet.test.cjs, package.json, ci.yml.
+Fix:        When the Docs read refuses, read_doc asks Drive what the file is; a Sheet is exported as .xlsx (an uploaded
+            .xlsx is downloaded) and read with the existing extractXlsxText. edit_doc is unchanged: Docs only.
+Verified:   test:read-sheet (Google stood in), test:docx, build. The real sheet read is checked after deploy.
+
 ## 2026-12-31 19:10 — The past-due miss path: a failed reminder is logged, carded and decided
 Intent:     Jason's build ticket (C0ASMPYQLG3 1798742938.680929, gate BG-1798742417959-4PAW). On 30 Dec a
             CAB-02 reminder on MX6S was refused (audit 24807, time_in_the_past) and nothing recorded the miss.
