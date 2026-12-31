@@ -80,6 +80,8 @@ for (const by of ['Jason', 'Jason Bays', 'Destiny Arupi', 'U0A9V97949F', '<@U0AE
 for (const by of ['Claude, for this sandbox test only (not a sign-off by Destiny or Jason)', 'Genie, per Jason', 'Kavin', '']) assert.equal(m.signOff({ signoff_by: by, signoff_ref: 'https://x' }), null, by);
 assert.ok(m.MODEL_TOKENS >= 1500, 'the model needs room to think and still answer (23 Dec 2026)');
 assert.match(m.SYSTEM, /paperwork of closing[^;]*;\s*the work itself always needs its own proof/, 'TLW9 asked for its own close message; a sign-off settles that and nothing else');
+assert.match(m.SYSTEM, /is not being asked for is settled: never list it/, 'PY34: a US run a later line said was not asked for again was still listed as owed');
+assert.match(m.SYSTEM, /never add a requirement of your own/);
 assert.equal(m.parseMeaning('{"delivered": true, "accepted": true, "owed": []}').ok, true);
 for (const t of ['{"delivered": true, "accepted": true, "owed": ["the pH log"]}', '{"delivered": "true", "accepted": true}', 'yes', '{"delivered": true']) assert.equal(m.parseMeaning(t).ok, false, t);
 ok('the finished-work check passes only on two plain trues with nothing owed');
