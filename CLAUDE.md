@@ -5855,6 +5855,19 @@ and no card will ever be sent. Colour is otherwise reserved for what is genuinel
 bad: unpaid past sixty days, a disputed statement, a statement sent and unanswered
 past fourteen days.
 
+### Pay Tracker — condition-sliced holds (2026-12-31, Destiny)
+Jason, #bha-pay-reviews `1798623819.582959`. A held share that waits on several things is one `pay_hold` with
+`pay_hold_conditions` (exact fractions adding to 1), each proved on its own, with every change in the append-only
+`pay_hold_transitions` (`server/src/payHold.ts`, migration 273). States: OPEN, MET, AWAITING_DECISION, WAIVED, UNKNOWN.
+A condition is MET only on a named EV- record that is real, current, on its loop and of the required proof type; a read
+that fails is UNKNOWN; a behaviour or doctrine tag, or a lump changed outside the writer, is AWAITING_DECISION and only
+Jason or Destiny move it. **Shadow is the default and moves no balance.** The writer releases one condition's tranche
+through `payNote.release`, in the same transaction as the condition row, and only while a Slack message Jason wrote with
+the line `PAY HOLD WRITER ON` stands (`set_pay_hold_writer` reads it from Slack). The pay note's own Release buttons are
+unchanged. Tools: `evaluate_pay_holds` (reads), `set_pay_hold_writer`, `slice_pay_hold`, `decide_pay_hold_condition`
+(the last two refused on agent tokens). Jegan's 30% INSUFFICIENT_PROOF hold on the 17 Dec log is sliced once at boot.
+`npm run test:pay-hold`.
+
 ### Pay Tracker — expenses owed back (2026-12-29, Destiny)
 Money a builder paid for BHA from their own pocket, on the Owed tab beside owed pay and never added to it
 (`server/src/payExpenses.ts`, migration 270, `engine_pay_expenses`). **The one place this page shows an

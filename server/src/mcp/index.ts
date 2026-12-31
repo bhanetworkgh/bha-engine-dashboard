@@ -210,6 +210,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'create_milestone', 'update_milestone', 'link_milestone', 'list_milestones', 'propose_milestone_dates',
         // 2026-12-30 (Jason, C0CMPB01EQN): governed approvals. The server reads the approver's own Slack message.
         'apply_approval_command', 'read_approval_state',
+        // 2026-12-31 (Jason, C0C24D5PZQE): pay holds judged in shadow, and Jason's own switch message applied.
+        'evaluate_pay_holds', 'set_pay_hold_writer',
         'create_client_report_doc', 'get_execution_quota',
         // 2026-10-07: speech to text for a voice note or audio file (834A).
         'transcribe_slack_audio',

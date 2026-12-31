@@ -352,6 +352,12 @@ jobs:
           npm run test:approval-commands 2>&1 | tee approval-commands.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:approval-commands failed."; exit 1; }
           grep -q 'the engine write door refuses the field' approval-commands.log || { echo "::error::test:approval-commands skipped its database half."; exit 1; }
+      # 31 Dec 2026: condition-sliced pay holds (Jason, C0C24D5PZQE).
+      - name: test:pay-hold (database half must run)
+        run: |
+          npm run test:pay-hold 2>&1 | tee pay-hold.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:pay-hold failed."; exit 1; }
+          grep -q 'the transitions cannot be rewritten' pay-hold.log || { echo "::error::test:pay-hold skipped its database half."; exit 1; }
       - name: test:charge-gate (database half must run)
         run: |
           npm run test:charge-gate 2>&1 | tee charge-gate.log

@@ -388,7 +388,7 @@ class DryRun extends Error {
  * Releases a log's held share once its condition is met. Destiny or Jason, with a proof link. The
  * whole held share moves to released_share and is paid in the month of the release.
  */
-export async function release(b: Obj, opts: { dry_run?: boolean } = {}): Promise<{ written: boolean; dry_run: boolean; note: PayNote; message: string }> {
+export async function release(b: Obj, opts: { dry_run?: boolean; db?: Queryable } = {}): Promise<{ written: boolean; dry_run: boolean; note: PayNote; message: string }> {
   const by = s(b.released_by, 40);
   if (!DECIDERS[by]) throw new PayNoteError('not_permitted', `Only Destiny or Jason release a held share (released_by is their Slack id); ${by || 'nobody'} was given.`, 403);
   const proof = s(b.proof_link, 500);
@@ -447,7 +447,8 @@ export async function release(b: Obj, opts: { dry_run?: boolean } = {}): Promise
       throw e;
     }
   }
-  const r = await withTransaction(run);
+  // `db`: the caller's own transaction, so what it records about this release commits or rolls back with it.
+  const r = opts.db ? await run(opts.db) : await withTransaction(run);
   return { written: true, dry_run: false, note: r.after, message: `Released. ${msg(r.after, r.share)}` };
 }
 

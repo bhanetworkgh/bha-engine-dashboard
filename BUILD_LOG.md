@@ -19559,6 +19559,24 @@ Files:     server/src/writeReplay.ts, server/src/intentCheck.ts, server/test/int
 
 Decision:  INTENT_OUTAGE_PASS no longer does anything. To go back, revert this change.
 
+---
+
+## 2026-12-31 — Condition-sliced pay holds, writer off (Jason, C0C24D5PZQE 1798623819.582959)
+Intent:     Jason's spec: split a composite pay hold into conditions, judge each in shadow, release only when he
+            authorises the writer.
+Files:      server/src/payHold.ts, server/src/mcp/payHoldTools.ts, server/src/payNote.ts (release takes a
+            transaction), server/src/migrations.ts (273), index.ts, mcp/tools.ts, mcp/index.ts,
+            server/test/pay-hold.test.cjs, .github/workflows/ci.yml, CLAUDE.md, package.json.
+Problem:    the hold was one 30% lump; releasing any part meant a person pressing a card.
+Fix:        three tables as he named them, an evaluator over named evidence records, an idempotent tranche writer
+            behind a switch only his Slack message turns on.
+Decision:   equal thirds, as he accepted (the existing card's review weighting would give DSR 15%, not 10%).
+            RS77 waits on R7OT. RS77's run report had no evidence record, so EV-1798716933706-255H was saved first.
+Verified:   npm run test:pay-hold, 15 passed against a local database. Production read pending the deploy.
+
+---
+
+---
 ## 2026-12-31 07:10 — An agent never answers a build recommendation for a person
 Intent:     stop Genie recording a person's used / not used answer and rating that they never gave
 Files:      server/src/intentCheck.ts, buildGate.ts, debrief.ts, mcp/genieBuilderTools.ts, server/test/intent-check.test.cjs
