@@ -19647,3 +19647,10 @@ Problem:    31 Dec 07:42 UTC the offer to Jegan read "the need-by has passed on 
 Fix:        When the owner wrote or changed the loop after the ask, the offer says when, and that nothing on record
             closes it. Timing and escalation are unchanged.
 Decision:   Wording only. Whether a full answer should stop the chase is not judged by code.
+
+## 2026-12-31 18:20 — read_doc reads a Google Sheet
+Intent:     Genie answered doc_not_found on the US parts list (a Sheet) twice on 31 Dec, the day of the US order.
+Files:      server/src/google.ts, server/src/mcp/docTools.ts, server/test/read-sheet.test.cjs, package.json, ci.yml.
+Fix:        When the Docs read refuses, read_doc asks Drive what the file is; a Sheet is exported as .xlsx (an uploaded
+            .xlsx is downloaded) and read with the existing extractXlsxText. edit_doc is unchanged: Docs only.
+Verified:   test:read-sheet (Google stood in), test:docx, build. The real sheet read is checked after deploy.
