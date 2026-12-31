@@ -219,7 +219,7 @@ export async function write(b: WriteInput, tags: (lane: unknown, ref: unknown) =
   if (b.dry_run) return { ok: true, dry_run: true, written: false, gate_id: gate.gate_id, proposal_ref: ref.proposal_ref, debrief: c.debrief };
   const stored = await put({ ...gate, proposal_ref: ref.proposal_ref }, { ...c.debrief, evidence_id: held?.evidence_id ?? null, written_by: by, written_at: new Date().toISOString(), adoption: null }, by, b.via ?? 'debrief', db);
   await engineEvents.record({ event_type: 'build_debrief_stored', subject_id: String(gate.gate_id), lane: 'SELF_IMPROVEMENT', actor: by, source_ref: c.debrief.request.thread, detail: { evidence_id: stored.evidence_id, proposal_ref: ref.proposal_ref, platform: stored.build_platform_choice.chosen, recommendation: stored.recommendation.verdict } });
-  return { ok: true, written: true, gate_id: gate.gate_id, proposal_ref: ref.proposal_ref, evidence_id: stored.evidence_id, message: `Stored on ${String(gate.gate_id)} and as ${stored.evidence_id}.`, next: 'The builder answers with record_build_outcome: used or not, why, and usefulness_rating 1 to 5.' };
+  return { ok: true, written: true, gate_id: gate.gate_id, proposal_ref: ref.proposal_ref, evidence_id: stored.evidence_id, message: `Stored on ${String(gate.gate_id)} and as ${stored.evidence_id}.`, next: 'The builder answers in their own message (record_build_outcome: used or not, why, usefulness_rating 1 to 5). Ask them; never answer for them.' };
 }
 
 /** What a P1 gate still owes before it can be answered or marked production. Pure. */

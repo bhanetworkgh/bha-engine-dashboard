@@ -19546,3 +19546,13 @@ Intent:    The switch was to stay until two clean scheduled days. No write has b
 Files:     server/src/writeReplay.ts, server/src/intentCheck.ts, server/test/intent-provider-outage.test.cjs, CLAUDE.md.
 
 Decision:  INTENT_OUTAGE_PASS no longer does anything. To go back, revert this change.
+
+## 2026-12-31 07:10 — An agent never answers a build recommendation for a person
+Intent:     stop Genie recording a person's used / not used answer and rating that they never gave
+Files:      server/src/intentCheck.ts, buildGate.ts, debrief.ts, mcp/genieBuilderTools.ts, server/test/intent-check.test.cjs
+Problem:    BG-1798675697070-MWDJ (31 Dec 00:09 UTC): used, accepted, rated 5 of 5 with a written reason, all in
+            Jason's name, from the message that asked for the design. choose_build_path's "next" told the agent to
+            record the answer straight away.
+Fix:        record_build_outcome is now intent checked on Bays' and Genie's tokens. It needs the person's own Slack
+            message, sent after the choice was logged; a rating only if they wrote it. Else not_their_answer.
+Decision:   the record already on MWDJ is left as it is; correcting it is Jason's or Destiny's call.
