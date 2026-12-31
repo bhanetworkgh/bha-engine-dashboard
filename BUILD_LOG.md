@@ -19653,7 +19653,7 @@ Intent:     build BKZY's Closure Bar (a) to (f): a due time per checkpoint on on
             typed miss after it, never a reminder after the due time, and linking an open watch to a loop without
             opening it again. Jason, C0ASMPYQLG3 1798494549.265149: BKZY stays open until this is live.
 Files:      server/src/watchCheckpoints.ts (new), server/src/decisionWatch.ts, server/src/mcp/decisionWatchTools.ts,
-            server/src/mcp/agentDescriptions.ts, server/src/migrations.ts (274), server/test/watch-checkpoints.test.cjs,
+            server/src/mcp/agentDescriptions.ts, server/src/migrations.ts (275), server/test/watch-checkpoints.test.cjs,
             package.json, .github/workflows/ci.yml.
 Problem:    a watch could only wait a fixed number of hours from its last movement, and had no way to take a loop
             after it was opened.
@@ -19675,3 +19675,11 @@ Fix:        A loop may carry `View Check` {view: drain_rules, program, expect}. 
             records, not in the file. Past person overrules on the loop come back as `prior_overrides`.
 Files:      server/src/viewCheck.ts, mediaCheck.ts, mcp/documentCheckTools.ts, test/view-check.test.cjs, ci.yml.
 Verified:   typecheck, build, test:view-check, test:media-check (12, database half run), test:drain-rules (11).
+
+## 2026-12-31 — Engine-doctrine posting guard (Jason, C0C24D5PZQE 1798623819.582959)
+
+- `server/src/postingGuard.ts`, migration 274 (`engine_posting_events`, append-only), a 2 minute sweep of
+  #bha-coordination and #bha-pay-reviews, one reminder per violation, `read_posting_violations`, Engine health tab.
+- Rule-based classifier. Routing per message: wake, hold, silent. Waking Genie is built and off
+  (`POSTING_GUARD_WAKE`), because Jason asked for Genie to stay design-only until the first logs are reviewed.
+- No backfill. No penalty or pay effect. `npm run test:posting-guard`, in CI.
