@@ -25,6 +25,12 @@ assert.equal(p.proofOnLog([`2026-12-29 (a): ${link}`], at), null);
 assert.equal(p.proofOnLog([`2026-12-31 (Kavin): answer ${link}`, '2026-12-31 (engine): PAST-DUE MISS https://x.slack.com/archives/C1/p2'], at), link);
 ok('the proposed proof is a Slack link logged on or after the miss, never the miss line itself');
 
+assert.equal(p.learnt('escalate', ['close_satisfied_late', 'close_satisfied_late']).recommended, 'escalate');
+assert.equal(p.learnt('escalate', ['close_satisfied_late', 'close_satisfied_late', 're_date', 'close_satisfied_late']).recommended, 'close_satisfied_late');
+assert.match(p.learnt('escalate', ['re_date', 're_date', 're_date']).basis, /3 of the last 3/);
+assert.equal(p.learnt('re_date', ['re_date', 're_date', 're_date']).basis, null);
+ok('a different action chosen often enough becomes the recommendation, with what it was learned from');
+
 if (!WITH_DB) {
   console.log(`SKIPPED the database half: DATABASE_URL is not a local _test database. ${n} pure checks passed.`);
   process.exit(0);
@@ -128,6 +134,23 @@ if (!WITH_DB) {
   await p.sweep();
   assert.equal((await p.read({ miss_id: second.past_due_miss })).misses[0].card.card_ts, '1799000000.000100');
   ok('a refused card is recorded and the sweep posts it');
+
+  // Self-diagnosis: a failure nobody logged, and a miss left undecided.
+  await query(`INSERT INTO engine_mcp_writes (tool, arguments, digest, outcome, detail, actor, access, dry_run, at) VALUES ('schedule_reminder', '{}'::jsonb, 'x', 'refused', 'time_in_the_past', 'test', 'write', false, now() - interval '1 hour')`);
+  const later = new Date(Date.now() + 25 * 3_600_000);
+  const kinds = (await p.diagnose(later)).map((f) => f.kind);
+  assert.ok(kinds.includes('unlogged_miss'));
+  assert.ok(kinds.includes('undecided_too_long'));
+  const said = () => posts.filter((x) => /still needs a decision/.test(x.text ?? '')).length;
+  await p.report(later);
+  await p.report(later);
+  assert.equal(said(), 1);
+  assert.equal((await query(`SELECT count(*)::int AS n FROM engine_events WHERE event_type = 'past_due_path_fault' AND detail->>'kind' = 'undecided_too_long'`)).rows[0].n, 1);
+  ok('the path finds its own misfires, raises each once and says a stale miss once in its thread');
+  const got = await p.read();
+  assert.ok(got.path_faults.length > 0);
+  assert.equal(got.learning.decided, 1);
+  ok('the read carries the faults and what the decisions say');
 
   console.log(`past-due-miss: all ${n} checks passed.`);
   await getPool().end();

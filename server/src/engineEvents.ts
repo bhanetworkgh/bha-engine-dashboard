@@ -47,6 +47,9 @@ export class EventError extends Error {}
  * (doctrineConsumer.externalUseRefusal). Adding a type here is the whole change; never post one from n8n.
  */
 export const IN_PROCESS_ONLY: Readonly<Record<string, string>> = Object.freeze({
+  past_due_miss_logged: 'it says a reminder was missed, so it is written only by the past-due miss path',
+  past_due_miss_decided: 'it says a steward decided a miss, so it is written only by the decision itself',
+  past_due_path_fault: 'its claim stops the fault being raised again (pastDueMiss.ts), so it is written only by the path itself',
   cab02_guard_step: 'a claim on it stops a safety alert being posted or written (cab02Guard.ts), so it is written only by the guard',
   cab02_guard_drill: 'it is read as proof the CAB-02 guard was exercised, so it is written only by the drill itself',
   fuse_doctrine_violation: 'it says a safety violation happened on CAB-02, so it is written only by the guard',
