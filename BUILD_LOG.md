@@ -19648,6 +19648,18 @@ Fix:        When the owner wrote or changed the loop after the ask, the offer sa
             closes it. Timing and escalation are unchanged.
 Decision:   Wording only. Whether a full answer should stop the chase is not judged by code.
 
+## 2026-12-31 18:30 — The value behind an admin view is read from data, not judged from a screenshot
+Intent:     LPS9. Jason (C0ASMPYQLG3 1798737644.262129): encode what counts as the live value so Genie can pass it, with
+            no eyeball override.
+Problem:    The same screenshot read pass, gaps and unreadable in four runs on 31 Dec. Each failed run had a statement
+            carrying something a picture cannot show (a deploy run number, an evidence id) or a wrong claim.
+Fix:        A loop may carry `View Check` {view: drain_rules, program, expect}. check_media_evidence settles that value in
+            code from the automations rows the Drain rules tab draws from (server/src/viewCheck.ts): a value not sent or
+            older than 30 minutes is never a pass. The readers are told record ids and run numbers are checked on the
+            records, not in the file. Past person overrules on the loop come back as `prior_overrides`.
+Files:      server/src/viewCheck.ts, mediaCheck.ts, mcp/documentCheckTools.ts, test/view-check.test.cjs, ci.yml.
+Verified:   typecheck, build, test:view-check, test:media-check (12, database half run), test:drain-rules (11).
+
 ## 2026-12-31 — Engine-doctrine posting guard (Jason, C0C24D5PZQE 1798623819.582959)
 
 - `server/src/postingGuard.ts`, migration 274 (`engine_posting_events`, append-only), a 2 minute sweep of
