@@ -11,6 +11,9 @@
  *   4   escalate  the offer sat a full day unanswered: one DM to Jason with the P1 or waterfall reason.
  *   5   close     loopClosure.ts, unchanged: only on "close <last four>".
  *
+ * An offer to an owner who did write or change the loop after the ask says when, never "I see nothing new" (31 Dec
+ * 2026, Destiny: Jegan had answered all three XE9Z asks two days before being told nothing had arrived).
+ *
  * MOVED means the owner wrote in the nudge's thread, changed one of its loops, or an outcome is on the nudge. A thread
  * that cannot be read holds the nudge; it is never read as silence.
  *
@@ -166,13 +169,14 @@ export function openingText(to: string, items: LoopFact[], more: number, needBy:
   ].join('\n');
 }
 
-export function huddleText(to: string, asks: Array<{ checklist: string; due_date: string | Date; loops: LoopFact[] }>, answerBy: Date): string {
+export function huddleText(to: string, asks: Array<{ checklist: string; due_date: string | Date; loops: LoopFact[]; heard?: Date | null }>, answerBy: Date): string {
   const seen = new Set<string>();
   const lines: string[] = [];
   // Each ask stands under its own need-by: one date read over a list of loops is read as the date for all of them.
   const inOrder = [...asks].sort((a, b) => needByOf(a.due_date).getTime() - needByOf(b.due_date).getTime());
   for (const a of inOrder) {
     lines.push('', `*Need-by ${when(needByOf(a.due_date))}:* "${clip(a.checklist, 140)}"`);
+    if (a.heard) lines.push(`You last wrote here or changed the loop on ${when(a.heard)}; no outcome is recorded on this ask.`);
     for (const l of a.loops) {
       if (seen.has(l.loop_id)) continue;
       seen.add(l.loop_id);
@@ -180,7 +184,7 @@ export function huddleText(to: string, asks: Array<{ checklist: string; due_date
     }
   }
   return [
-    `<@${to}> the need-by has passed on ${asks.length === 1 ? 'this ask' : 'these asks'} and I see nothing new.`,
+    `<@${to}> the need-by has passed on ${asks.length === 1 ? 'this ask' : 'these asks'} ${!asks.some((a) => a.heard) ? 'and I see nothing new' : asks.length === 1 ? 'and nothing on record closes it' : 'and nothing on record closes them'}.`,
     ...lines,
     '',
     `Why: ${WHY_P1}`,
@@ -318,6 +322,8 @@ async function follow(res: PassResult, out: Outside, budget: { left: number }): 
   const facts = (n: FlowNudge) => (live.get(n.nudge_id) ?? n.loop_ids).filter((id) => isOpen(loops.get(id))).map((id) => factOf(id, loops.get(id), gaps));
   const offers = new Map<string, FlowNudge[]>();
   const up: FlowNudge[] = [];
+  // The owner's newest sign of movement per nudge, so an offer never says "nothing new" after they answered.
+  const heard = new Map<string, Date>();
   for (const n of rows) {
     const held = n.loop_ids.map((id) => loops.get(id)).filter((f): f is Obj => !!f);
     if (!held.some((f) => scopeWhy(f))) continue;
@@ -368,6 +374,7 @@ async function follow(res: PassResult, out: Outside, budget: { left: number }): 
       continue;
     }
     if ((step === 'huddle' || step === 'escalate') && m.unread) { res.held.push({ nudge_id: n.nudge_id, why: `its thread could not be read (${m.unread}), so silence is not claimed` }); continue; }
+    if (step === 'huddle' && m.moved) heard.set(n.nudge_id, m.moved);
     if (step === 'huddle') offers.set(n.recipient_slack_id, [...(offers.get(n.recipient_slack_id) ?? []), n]);
     if (step === 'escalate') up.push(n);
   }
@@ -378,7 +385,7 @@ async function follow(res: PassResult, out: Outside, budget: { left: number }): 
     if (budget.left <= 0) { for (const n of due) res.held.push({ nudge_id: n.nudge_id, why: 'the cap for this pass is used' }); continue; }
     const seen = new Set<string>();
     const about = due.flatMap(facts).filter((l) => !seen.has(l.loop_id) && seen.add(l.loop_id));
-    const text = huddleText(to, due.map((n) => ({ checklist: n.checklist, due_date: n.due_date, loops: facts(n) })), plusAnswerTime(now));
+    const text = huddleText(to, due.map((n) => ({ checklist: n.checklist, due_date: n.due_date, loops: facts(n), heard: heard.get(n.nudge_id) })), plusAnswerTime(now));
     const withThread = due.map((n) => parseThreadLink(str(n.thread_link))).filter((p): p is { channel: string; ts: string } => !!p && !p.channel.startsWith('D')).pop();
     if (res.dry_run) { res.offered.push({ to, nudge_ids: due.map((n) => n.nudge_id), text }); budget.left -= 1; continue; }
     // Claimed on the rows before the post, and given back if Slack refuses.
