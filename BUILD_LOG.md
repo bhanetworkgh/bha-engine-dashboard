@@ -19667,3 +19667,10 @@ Verified:   typecheck, build, test:view-check, test:media-check (12, database ha
 - Rule-based classifier. Routing per message: wake, hold, silent. Waking Genie is built and off
   (`POSTING_GUARD_WAKE`), because Jason asked for Genie to stay design-only until the first logs are reviewed.
 - No backfill. No penalty or pay effect. `npm run test:posting-guard`, in CI.
+
+## 2026-12-31 18:30 — the closure check says which missing items are its own reading
+Intent:     Genie told Destiny at 11:24 UTC that PY34 still owed a live US STOP and START run. It ran on 29 Dec (EV-1798563253317-VFY3, accepted by Destiny) and the loop's Blocked By says so.
+Files:      server/src/loopClosure.ts, server/test/loop-closure.test.cjs, BUILD_LOG.md
+Problem:    Once the records pass, the missing list is Haiku's reading of the log. At 11:23 it listed the US run (the log's 30 Dec PR 151 line says "no real text sent since the deploy"); at 18:18, on the same record, it did not. The prompt already forbade it (the same PY34 fault earlier), and the answer did not say it was a model's reading, so Genie repeated it as fact.
+Fix:        check_loop_closure now returns blocked_by and read_by_model, and `says` marks the model's items as a reading that can be wrong, quoting the loop's Blocked By. The prompt also treats what blocked_by says passed as settled.
+Decision:   No second model call and no cached "no": a cache would freeze a wrong answer.
