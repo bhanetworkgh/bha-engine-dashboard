@@ -19563,3 +19563,21 @@ Files:      server/src/decisionWatch.ts, server/test/decision-watch.test.cjs
 Problem:    openWarning posts one note per watch. Two watches opened four seconds apart put two identical notes in the thread.
 Fix:        A thread that already carries this owner's warning from the last 24 hours gets no second one; the watch's history says which watch it was said for. Each watch's reminders are unchanged.
 Decision:   DM watches (no thread) still get one note each.
+
+## 2026-12-31 — The finished-work check no longer brings back settled steps (PY34)
+
+Intent:    On 31 Dec Genie told Destiny PY34 still needed a live US STOP and START run, owed by Jason. The run passed on
+           29 Dec (EV-1798563253317-VFY3) and a 30 Dec line says no further run is asked for.
+Files:     server/src/loopClosure.ts, server/test/loop-closure.test.cjs.
+Problem:   On one unchanged record, two reads of check_loop_closure an hour apart named different items owed, among them
+           "one PR per half" and "PR 151 has no review by Destiny", which nobody asked for. Genie repeats these as the
+           loop's gates. What the check returned to Genie itself is not stored, so that it listed the US run is inferred.
+Fix:       The check's instructions say the newest line on a point stands, a settled step is never listed, and it adds no
+           requirement of its own.
+
+## 2026-12-31 — A date in the P1/P2 doctrine test expired
+
+Files:     server/test/p1p2-doctrine-db.test.cjs.
+Problem:   The database job went red on every branch on 31 Dec: "actual: 'no_logs', expected: 'clean_response'". The
+           test's blocker gave "new date 2026-12-30", which had passed, so it no longer counted as a clean answer.
+Fix:       The date is now ten days after the test's escalation time. 13 checks pass; loop-closure's 15 pass with a database.
