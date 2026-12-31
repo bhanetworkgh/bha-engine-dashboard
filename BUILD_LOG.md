@@ -19660,6 +19660,14 @@ Fix:        A loop may carry `View Check` {view: drain_rules, program, expect}. 
 Files:      server/src/viewCheck.ts, mediaCheck.ts, mcp/documentCheckTools.ts, test/view-check.test.cjs, ci.yml.
 Verified:   typecheck, build, test:view-check, test:media-check (12, database half run), test:drain-rules (11).
 
+## 2026-12-31 — Engine-doctrine posting guard (Jason, C0C24D5PZQE 1798623819.582959)
+
+- `server/src/postingGuard.ts`, migration 274 (`engine_posting_events`, append-only), a 2 minute sweep of
+  #bha-coordination and #bha-pay-reviews, one reminder per violation, `read_posting_violations`, Engine health tab.
+- Rule-based classifier. Routing per message: wake, hold, silent. Waking Genie is built and off
+  (`POSTING_GUARD_WAKE`), because Jason asked for Genie to stay design-only until the first logs are reviewed.
+- No backfill. No penalty or pay effect. `npm run test:posting-guard`, in CI.
+
 ## 2026-12-31 18:20 — read_doc reads a Google Sheet
 Intent:     Genie answered doc_not_found on the US parts list (a Sheet) twice on 31 Dec, the day of the US order.
 Files:      server/src/google.ts, server/src/mcp/docTools.ts, server/test/read-sheet.test.cjs, package.json, ci.yml.
