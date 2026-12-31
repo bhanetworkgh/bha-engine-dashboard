@@ -51,6 +51,9 @@ import * as timers from './timers';
 import { isFormerBuilder } from './sources';
 import * as watchPenalty from './watchPenalty';
 import * as watchLessons from './watchLessons';
+import * as cp from './watchCheckpoints';
+import * as engineWrite from './engineWrite';
+import { appendTo } from './mcp/writeTools';
 
 export const RULE = {
   wait_hours: 24,
@@ -160,6 +163,8 @@ export interface WatchRow {
    * single-part watch it would otherwise close the watch it asked to pause (18 Oct 2026).
    */
   owner_seen_until: Date | null;
+  /** Dated checkpoints (31 Dec 2026, BKZY). Set, they replace the wait-based reminders and the escalation. */
+  checkpoints?: cp.Checkpoint[] | null;
   history: Array<{ at: string; what: string; post?: string }>;
 }
 
@@ -193,7 +198,11 @@ export function stepWaitMinutes(w: Pick<WatchRow, 'wait_minutes' | 'reminders_se
   return Math.max(w.wait_minutes, steps[Math.min(w.reminders_sent, steps.length - 1)] * 60);
 }
 
-export function dueAt(w: Pick<WatchRow, 'quiet_since' | 'wait_minutes' | 'reminders_sent' | 'max_reminders'> & { snoozed_until?: Date | null }): Date {
+/** What a watch with checkpoints shows when none is left to post: it is never due again. */
+const NEVER = new Date('9999-01-01T00:00:00Z');
+
+export function dueAt(w: Pick<WatchRow, 'quiet_since' | 'wait_minutes' | 'reminders_sent' | 'max_reminders'> & { snoozed_until?: Date | null; checkpoints?: cp.Checkpoint[] | null }): Date {
+  if (w.checkpoints) return cp.nextStep(w.checkpoints)?.at ?? NEVER;
   return new Date(waitFrom(w).getTime() + stepWaitMinutes(w) * 60_000);
 }
 
@@ -717,7 +726,7 @@ export type Updatable = (typeof UPDATABLE)[number] | 'decision';
 /** The longest decision text a rewrite may set (4 Dec 2026). */
 export const DECISION_MAX = 3000;
 export type UpdateResult =
-  | { ok: true; watch: WatchRow; changed: Array<{ field: Updatable; from: string | null; to: string | null }>; flipped?: boolean; unlinked?: string | null; gate?: string | null; owner?: string }
+  | { ok: true; watch: WatchRow; changed: Array<{ field: Updatable; from: string | null; to: string | null }>; flipped?: boolean; unlinked?: string | null; gate?: string | null; owner?: string; dated?: boolean }
   | { ok: false; reason: string; message: string };
 
 /**
@@ -736,20 +745,48 @@ export type UpdateResult =
  * closing the watch, so it then closes on proof alone. Refused on a watch with no
  * thread: the record would be the only thing it could read.
  */
-export async function update(watchId: string, by: string, changes: Partial<Record<Updatable, string | null>>, opts: { append?: boolean; replace?: boolean; closeOnReply?: boolean; unlinkRecord?: boolean; proofGate?: string | null; decision?: string; ownerUserId?: string } = {}, now = new Date()): Promise<UpdateResult> {
+export async function update(watchId: string, by: string, changes: Partial<Record<Updatable, string | null>>, opts: { append?: boolean; replace?: boolean; closeOnReply?: boolean; unlinkRecord?: boolean; proofGate?: string | null; decision?: string; ownerUserId?: string; checkpoints?: unknown; checkpointMet?: { key: string; proof: string }; linkRecord?: { kind: 'loops' | 'lane_backlog'; id: string } } = {}, now = new Date()): Promise<UpdateResult> {
   const found = await query<WatchRow>(`SELECT * FROM engine_decision_watches WHERE watch_id = $1`, [watchId]);
   const w = found.rows[0];
   if (!w) return { ok: false, reason: 'not_found', message: `No watch has the id "${watchId}". Use list_decision_watches to find it.` };
   // An escalated watch's record can be brought up to date by Destiny or Jason (5 Dec 2026, Jason in C0ASMPYQLG3
   // 1796436047.423069: 7YMB still showed the 3DBC call as open after he ruled GO). Only the decision, next step and
   // references, as a dated history line; it stays escalated and no reminder restarts.
-  const escalatedFix = w.status === 'escalated' && (APPROVERS as readonly string[]).includes(by) && !opts.unlinkRecord && opts.proofGate === undefined && opts.closeOnReply === undefined && opts.ownerUserId === undefined;
+  const dated = opts.checkpoints !== undefined || opts.checkpointMet !== undefined || opts.linkRecord !== undefined;
+  const escalatedFix = w.status === 'escalated' && (APPROVERS as readonly string[]).includes(by) && !dated && !opts.unlinkRecord && opts.proofGate === undefined && opts.closeOnReply === undefined && opts.ownerUserId === undefined;
   if (w.status !== 'watching' && !escalatedFix) return { ok: false, reason: 'already_closed', message: `${watchId} is ${w.status}, so its reminders are over and there is nothing to attach a reference to.${w.status === 'escalated' ? ' Destiny or Jason can still correct its decision, next step and references.' : ''}` };
   const may = by === w.created_by || by === w.owner_user_id || (APPROVERS as readonly string[]).includes(by);
   if (!may) return { ok: false, reason: 'not_permitted', message: `${watchId} can be changed by the person who asked for it, by its owner <@${w.owner_user_id}>, or by Destiny or Jason.` };
   if (opts.unlinkRecord && !(APPROVERS as readonly string[]).includes(by)) return { ok: false, reason: 'not_permitted', message: `Only Destiny or Jason can take the linked record off ${watchId}, because that removes a way it closes.` };
   if (opts.unlinkRecord && w.record_id && !w.thread_ts) return { ok: false, reason: 'no_thread', message: `${watchId} has no thread, so its linked ${w.record_id} is the only thing it can read. Open a watch on a thread instead.` };
   const unlinked = opts.unlinkRecord && w.record_id ? w.record_id : null;
+  // Checkpoints and linking (31 Dec 2026, BKZY closure bar): dates and the record a watch is judged on are
+  // Destiny's or Jason's to set. A checkpoint is marked met with proof by them or the owner.
+  let checkpointsTo: cp.Checkpoint[] | null | undefined;
+  let linkTo: { kind: 'loops' | 'lane_backlog'; id: string; hash: string | null } | null = null;
+  if ((opts.checkpoints !== undefined || opts.linkRecord) && !(APPROVERS as readonly string[]).includes(by)) return { ok: false, reason: 'not_permitted', message: `Only Destiny or Jason set a watch's checkpoints or link a record to it.` };
+  if (opts.checkpoints !== undefined) {
+    const parsed = cp.parse(opts.checkpoints, w.checkpoints ?? null);
+    if (!parsed.ok) return { ok: false, reason: 'bad_checkpoints', message: parsed.message };
+    checkpointsTo = parsed.checkpoints.length ? parsed.checkpoints : null;
+  }
+  if (opts.checkpointMet) {
+    const { key, proof } = opts.checkpointMet;
+    const held = checkpointsTo ?? w.checkpoints ?? [];
+    if (!held.some((c) => c.key === key)) return { ok: false, reason: 'no_such_checkpoint', message: `${watchId} has no checkpoint "${key}".` };
+    if (!hasProof(proof)) return { ok: false, reason: 'proof_required', message: 'A checkpoint is met only on proof: a link to where it was shown, or the id of the record that settles it.' };
+    checkpointsTo = held.map((c) => (c.key === key ? { ...c, judged_at: now.toISOString(), outcome: 'met' as const, note: proof } : c));
+  }
+  if (opts.linkRecord) {
+    const { kind, id } = opts.linkRecord;
+    if (w.record_id && w.record_id !== id) return { ok: false, reason: 'already_linked', message: `${watchId} is linked to ${w.record_id}. Take it off with unlink_record first.` };
+    if (!w.record_id) {
+      const st = await recordState(kind, id);
+      if (!st.found) return { ok: false, reason: 'record_not_found', message: `No ${kind === 'loops' ? 'loop' : 'backlog task'} ${id} is held.` };
+      if (st.done) return { ok: false, reason: 'record_closed', message: `${id} is closed, so linking it would close the watch at once.` };
+      linkTo = { kind, id, hash: st.hash };
+    }
+  }
   // The decision text rewritten in place (4 Dec 2026, Jason on PP66 / DW-1793423107291-J0LZ: a new branch
   // of the same decision belongs in the watch that already holds it, not in next_step or a second watch).
   // Destiny or Jason only, always a whole replacement, never cleared: the owner and the thread still cannot change.
@@ -806,7 +843,7 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
   // close_on_reply is history since 26 Oct 2026: no reply closes a watch, so there is nothing to flip.
   const flip = false;
   if (decisionTo !== null) changed.unshift({ field: 'decision' as Updatable, from: w.decision, to: decisionTo });
-  if (!changed.length && !flip && !unlinked && !gate && !ownerTo) return { ok: true, watch: w, changed, flipped: false, unlinked: null };
+  if (!changed.length && !flip && !unlinked && !gate && !ownerTo && checkpointsTo === undefined && !linkTo) return { ok: true, watch: w, changed, flipped: false, unlinked: null };
   const next = Object.fromEntries(changed.map((c) => [c.field, c.to])) as Partial<Record<Updatable, string | null>>;
   const lines = changed.map((c) =>
     c.from && c.to && c.to.startsWith(c.from)
@@ -815,6 +852,8 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
   );
   if (flip) lines.push(opts.closeOnReply ? 'a reply from the owner now closes it' : 'more than one part: a reply from the owner no longer closes it');
   if (gate) lines.push(gate.to ? `gated on proof: only ${by} closes it, on "${clip(gate.to, 300)}"` : 'proof gate lifted');
+  if (checkpointsTo !== undefined) lines.push(opts.checkpointMet ? `checkpoint ${opts.checkpointMet.key} met: ${clip(opts.checkpointMet.proof, 200)}` : checkpointsTo ? `checkpoints set: ${checkpointsTo.map((c) => `${c.key} ${c.due_at}`).join(', ')}` : 'checkpoints cleared: back to the wait-based reminders');
+  if (linkTo) lines.push(`linked to ${linkTo.kind === 'loops' ? 'loop' : 'backlog task'} ${linkTo.id}`);
   if (ownerTo) lines.push(`owner changed from <@${w.owner_user_id}> to <@${ownerTo.id}> (Owner_Correction)`);
   if (unlinked) lines.push(`no longer linked to ${w.record_kind === 'loops' ? 'loop' : 'backlog task'} ${unlinked}: it closes on proof alone`);
   const line = lines.join('; ');
@@ -833,15 +872,20 @@ export async function update(watchId: string, by: string, changes: Partial<Recor
             decision = COALESCE($16::text, decision),
             owner_user_id = COALESCE($18::text, owner_user_id),
             owner_name = CASE WHEN $18::text IS NOT NULL THEN $19 ELSE owner_name END,
+            checkpoints = CASE WHEN $20::boolean THEN $21::jsonb ELSE checkpoints END,
             history = history || $8::jsonb
       WHERE watch_id = $1 AND status = $17
       RETURNING *`,
-    [watchId, 'sop_refs' in next, next.sop_refs ?? null, 'ns_refs' in next, next.ns_refs ?? null, 'next_step' in next, next.next_step ?? null, JSON.stringify([{ at: now.toISOString(), what: `updated by ${by}${w.status === 'escalated' ? ' (record corrected after escalation; no reminder restarts)' : ''}: ${line}` }]), flip, opts.closeOnReply === true, Boolean(unlinked), Boolean(gate), gate?.to ?? null, by, now.toISOString(), decisionTo, w.status, ownerTo?.id ?? null, ownerTo?.name ?? null],
+    [watchId, 'sop_refs' in next, next.sop_refs ?? null, 'ns_refs' in next, next.ns_refs ?? null, 'next_step' in next, next.next_step ?? null, JSON.stringify([{ at: now.toISOString(), what: `updated by ${by}${w.status === 'escalated' ? ' (record corrected after escalation; no reminder restarts)' : ''}: ${line}` }]), flip, opts.closeOnReply === true, Boolean(unlinked), Boolean(gate), gate?.to ?? null, by, now.toISOString(), decisionTo, w.status, ownerTo?.id ?? null, ownerTo?.name ?? null, checkpointsTo !== undefined, checkpointsTo ? JSON.stringify(checkpointsTo) : null],
   );
   if (!r.rows[0]) return { ok: false, reason: 'already_closed', message: `${watchId} closed while it was being changed. Nothing was changed.` };
+  if (linkTo) {
+    const linked = await query<WatchRow>(`UPDATE engine_decision_watches SET record_kind = $2, record_id = $3, record_hash = $4 WHERE watch_id = $1 RETURNING *`, [watchId, linkTo.kind, linkTo.id, linkTo.hash]);
+    r.rows[0] = linked.rows[0];
+  }
   // Not deduped: every change is its own event.
-  await event('decision_watch_updated', r.rows[0], `dw:${watchId}:updated:${now.getTime()}:${Math.random().toString(36).slice(2, 8)}`, { by, changes: changed, ...(flip ? { close_on_reply: opts.closeOnReply } : {}), ...(unlinked ? { unlinked_record: unlinked } : {}), ...(gate ? { proof_gate: gate.to, proof_gate_by: gate.to ? by : null } : {}), ...(ownerTo ? { owner_from: w.owner_user_id, owner_to: ownerTo.id } : {}) });
-  return { ok: true, watch: r.rows[0], changed, flipped: flip, unlinked, gate: gate ? gate.to : undefined, owner: ownerTo?.id };
+  await event('decision_watch_updated', r.rows[0], `dw:${watchId}:updated:${now.getTime()}:${Math.random().toString(36).slice(2, 8)}`, { by, changes: changed, ...(flip ? { close_on_reply: opts.closeOnReply } : {}), ...(unlinked ? { unlinked_record: unlinked } : {}), ...(gate ? { proof_gate: gate.to, proof_gate_by: gate.to ? by : null } : {}), ...(ownerTo ? { owner_from: w.owner_user_id, owner_to: ownerTo.id } : {}), ...(checkpointsTo !== undefined ? { checkpoints: checkpointsTo } : {}), ...(linkTo ? { linked_record: linkTo.id } : {}) });
+  return { ok: true, watch: r.rows[0], changed, flipped: flip, unlinked, gate: gate ? gate.to : undefined, owner: ownerTo?.id, dated: checkpointsTo !== undefined || !!linkTo };
 }
 
 /* ---------------------------------------------------------------- snooze */
@@ -1277,7 +1321,7 @@ export async function postQueue(now: Date): Promise<{ watch_id: string; owner_us
                 WHEN reminders_sent = 1 THEN GREATEST(wait_minutes, $3::int * 60)
                 ELSE GREATEST(wait_minutes, $4::int * 60) END) AS due_at
          FROM engine_decision_watches
-        WHERE status = 'watching' AND NOT fixture AND waits_on IS NULL AND (snoozed_until IS NULL OR snoozed_until <= $1::timestamptz)),
+        WHERE status = 'watching' AND NOT fixture AND waits_on IS NULL AND checkpoints IS NULL AND (snoozed_until IS NULL OR snoozed_until <= $1::timestamptz)),
      due AS (SELECT * FROM d WHERE due_at <= $1::timestamptz),
      gap AS (SELECT DISTINCT owner_user_id FROM engine_decision_watches
               WHERE NOT fixture AND last_reminder_at > $1::timestamptz - make_interval(hours => $2::int)
@@ -1343,7 +1387,9 @@ export function digestItems(rows: WatchRow[], now: Date): DigestItem[] {
         record: w.record_id ? `${w.record_kind === 'loops' ? 'loop' : 'task'} ${w.record_id}` : null,
         owed: owedLine(w),
         waiting_minutes: Math.max(0, (now.getTime() - new Date(w.quiet_since).getTime()) / 60_000),
-        overdue: !snoozed && !w.waits_on && from.getTime() + w.wait_minutes * 60_000 <= now.getTime(),
+        overdue: w.checkpoints
+          ? w.checkpoints.some((c) => c.outcome === 'missed' || (!c.judged_at && Date.parse(c.due_at) <= now.getTime()))
+          : !snoozed && !w.waits_on && from.getTime() + w.wait_minutes * 60_000 <= now.getTime(),
         snoozed_until: snoozed ? new Date(w.snoozed_until as Date).toISOString().slice(0, 10) : null,
         waits_on: w.waits_on ?? null,
       };
@@ -1657,6 +1703,16 @@ export async function sweep(now = new Date(), opts: { dry?: boolean; only?: stri
         }
       } else if (!opts.dry && !place) await note(w, { checked: now });
 
+      // 2b. Dated checkpoints (31 Dec 2026): they replace every wait-based post below.
+      if (w.checkpoints) {
+        if (opts.dry) {
+          const next = cp.nextStep(w.checkpoints);
+          const nowOwed = cp.owed(w.checkpoints, now);
+          would(w, nowOwed.length ? nowOwed.map((o) => `checkpoint ${o.checkpoint.key}: ${o.kind === 'remind' ? 'reminder before it is due' : 'judge it, due time passed'}`).join('; ') : next ? `nothing: checkpoint ${next.checkpoint.key} next, ${next.at.toISOString()}` : 'nothing: every checkpoint is judged');
+        } else await runCheckpoints(w, now, out);
+        continue;
+      }
+
       // 3. Snoozed: the thread was still read above, so a reply still counts, but nothing is posted.
       if (snoozedAt(w, now)) {
         if (opts.dry) would(w, `nothing: snoozed until ${new Date(w.snoozed_until as Date).toISOString()}`);
@@ -1776,6 +1832,62 @@ export async function sweep(now = new Date(), opts: { dry?: boolean; only?: stri
   return out;
 }
 
+/**
+ * Posts what a watch's checkpoints owe now. Each step is claimed on the row before anything leaves, so two passes
+ * never post it twice, and given back when Slack refuses. A miss is written on the linked loop first, once.
+ * A snoozed watch, or one waiting on upstream work, gets no reminder; its due times still count.
+ */
+async function runCheckpoints(w: WatchRow, now: Date, out: SweepResult): Promise<void> {
+  let cps = w.checkpoints ?? [];
+  const loopId = w.record_kind === 'loops' ? w.record_id : null;
+  for (const step of cp.owed(cps, now)) {
+    const c = step.checkpoint;
+    if (step.kind === 'remind' && (snoozedAt(w, now) || w.waits_on)) continue;
+    const row = loopId ? await cp.loopFields(loopId) : null;
+    const state = cp.judge(c.check, row?.fields ?? null);
+    const change: Partial<cp.Checkpoint> = step.kind === 'remind' ? { reminded_at: now.toISOString() } : { judged_at: now.toISOString(), outcome: state.met ? 'met' : 'missed' };
+    const next = cps.map((x) => (x.key === c.key ? { ...x, ...change } : x));
+    const claim = await query(`UPDATE engine_decision_watches SET checkpoints = $2::jsonb WHERE watch_id = $1 AND status = 'watching' AND checkpoints = $3::jsonb`, [w.watch_id, JSON.stringify(next), JSON.stringify(cps)]);
+    if (!claim.rowCount) return;
+    const give = async (why: string) => {
+      await query(`UPDATE engine_decision_watches SET checkpoints = $2::jsonb, last_error = $3 WHERE watch_id = $1 AND checkpoints = $4::jsonb`, [w.watch_id, JSON.stringify(cps), clip(why, 500), JSON.stringify(next)]);
+      out.failed.push(w.watch_id);
+    };
+    if (state.met) {
+      await note(w, { history: `checkpoint ${c.key} ${step.kind === 'remind' ? 'is already met, so no reminder was sent' : 'was met by its due time'}` });
+      cps = next;
+      continue;
+    }
+    let logged: string | null = null;
+    if (step.kind === 'judge' && row && loopId) {
+      try {
+        const tag = `[${w.watch_id} ${c.key}]`;
+        if (!JSON.stringify(row.fields.decision_log ?? '').includes(tag)) {
+          const added = appendTo(row.fields.decision_log, [cp.missLine(now.toISOString().slice(0, 10), w.watch_id, c, state.missing)]);
+          if (!added.ok) throw new Error(added.message);
+          await engineWrite.patchRecord('loops', row.id, { decision_log: added.value }, { endpoint: 'timer:decision_watch', method: 'TIMER', key_label: 'in-process', t0: Date.now() }, loopId);
+        }
+        logged = loopId;
+      } catch (e) {
+        await give(`checkpoint ${c.key}: the miss was not written on ${loopId}: ${e instanceof Error ? e.message : String(e)}`);
+        return;
+      }
+    }
+    const text = step.kind === 'remind' ? cp.reminderText(w.watch_id, w.owner_user_id, c, state.missing) : cp.missText(w.watch_id, w.owner_user_id, c, state.missing, logged);
+    const p = w.thread_ts ? await post(w.channel_id as string, text, w.thread_ts, w.owner_user_id) : await post(w.owner_user_id, text, null);
+    if (!p.ok) {
+      await give(`checkpoint ${c.key} not posted: ${p.error}`);
+      return;
+    }
+    cps = next;
+    const what = step.kind === 'remind' ? `checkpoint ${c.key} reminder` : `checkpoint ${c.key} missed (${c.miss_code})`;
+    await query(`UPDATE engine_decision_watches SET last_error = NULL, history = history || $2::jsonb WHERE watch_id = $1`, [w.watch_id, JSON.stringify([{ at: now.toISOString(), what: `${what}, posted as ${p.as} (${permalink(p.channel, p.ts)})`, post: 'true' }])]);
+    await fallbackEvent(w, what, p, now);
+    await event(step.kind === 'remind' ? 'decision_watch_reminded' : 'decision_watch_checkpoint_missed', w, `dw:${w.watch_id}:checkpoint:${c.key}:${step.kind}:${c.due_at}`, { checkpoint: c.key, due_at: c.due_at, miss_code: c.miss_code, link: permalink(p.channel, p.ts), posted_as: p.as, logged_on: logged });
+    out.reminded.push(w.watch_id);
+  }
+}
+
 /* ------------------------------------------------------------------ read */
 
 const lagosTime = (d: Date) =>
@@ -1804,6 +1916,10 @@ export function movesText(w: WatchRow, due: Date, now = new Date()): string {
     parts.push(`It waits on ${w.waits_on}: nothing is posted while that is open, and when it closes the full wait starts again from then. A reply still counts.`);
     return parts.join(' ');
   }
+  if (w.checkpoints) {
+    parts.push(cp.words(w.checkpoints));
+    return parts.join(' ');
+  }
   const next = w.reminders_sent >= w.max_reminders ? 'escalation to Jason and Destiny' : `reminder ${w.reminders_sent + 1} of ${w.max_reminders}`;
   parts.push(due.getTime() <= now.getTime() ? `If nothing moves, ${next} goes on the next pass (within five minutes).` : `If nothing moves, ${next} goes at ${lagosTime(due)}.`);
   return parts.join(' ');
@@ -1819,10 +1935,11 @@ export function show(w: WatchRow, now = new Date()) {
   // The wait counts from the later of the last movement and a snooze's end, so a snoozed watch acts
   // a full wait after the snooze ends.
   const due = dueAt(w);
+  const dated = w.checkpoints ? cp.nextStep(w.checkpoints) : null;
   return {
     watch_id: w.watch_id,
     status: w.status,
-    state: !open ? w.status : snoozed ? `snoozed until ${dayWords(new Date(w.snoozed_until as Date))}` : w.waits_on ? `waiting on upstream ${w.waits_on}` : realProblem(w.last_error) ? 'watching, with a problem' : heldNote(w.last_error) ? 'watching, reminder waiting its turn' : w.reminders_sent >= w.max_reminders ? 'last reminder sent, escalates next' : w.reminders_sent ? `reminded ${w.reminders_sent} of ${w.max_reminders}` : 'watching',
+    state: !open ? w.status : w.checkpoints ? (w.checkpoints.some((c) => c.outcome === 'missed') ? 'watching, a checkpoint was missed' : 'watching its dated checkpoints') : snoozed ? `snoozed until ${dayWords(new Date(w.snoozed_until as Date))}` : w.waits_on ? `waiting on upstream ${w.waits_on}` : realProblem(w.last_error) ? 'watching, with a problem' : heldNote(w.last_error) ? 'watching, reminder waiting its turn' : w.reminders_sent >= w.max_reminders ? 'last reminder sent, escalates next' : w.reminders_sent ? `reminded ${w.reminders_sent} of ${w.max_reminders}` : 'watching',
     decision: w.decision,
     owner_user_id: w.owner_user_id,
     owner_name: w.owner_name,
@@ -1837,11 +1954,12 @@ export function show(w: WatchRow, now = new Date()) {
     reminders_sent: w.reminders_sent,
     max_reminders: w.max_reminders,
     quiet_since: iso(w.quiet_since),
-    next_action_at: open && !w.waits_on ? due.toISOString() : null,
-    next_action: !open ? null : w.waits_on ? `none until ${w.waits_on} closes` : w.reminders_sent >= w.max_reminders ? 'escalate to Jason and Destiny' : `reminder ${w.reminders_sent + 1} of ${w.max_reminders}`,
+    checkpoints: w.checkpoints ?? null,
+    next_action_at: !open ? null : w.checkpoints ? (dated ? dated.at.toISOString() : null) : !w.waits_on ? due.toISOString() : null,
+    next_action: !open ? null : w.checkpoints ? (dated ? `checkpoint ${dated.checkpoint.key}: ${dated.kind === 'remind' ? 'reminder' : 'judged, posted if missed'}` : 'none: every checkpoint is judged') : w.waits_on ? `none until ${w.waits_on} closes` : w.reminders_sent >= w.max_reminders ? 'escalate to Jason and Destiny' : `reminder ${w.reminders_sent + 1} of ${w.max_reminders}`,
     overdue: open && !w.waits_on && due.getTime() <= now.getTime(),
     how_it_moves: movesText(w, due, now),
-    next_action_when: !open ? null : w.waits_on ? `when ${w.waits_on} closes` : due.getTime() <= now.getTime() ? 'due now' : `in ${hoursWords((due.getTime() - now.getTime()) / 60_000)}`,
+    next_action_when: !open || (w.checkpoints && !dated) ? null : w.waits_on && !w.checkpoints ? `when ${w.waits_on} closes` : due.getTime() <= now.getTime() ? 'due now' : `in ${hoursWords((due.getTime() - now.getTime()) / 60_000)}`,
     last_reminder_at: iso(w.last_reminder_at),
     last_checked_at: iso(w.last_checked_at),
     // 26 Nov 2026: a "held:" line is the daily pacing (one reminder per person per 12 hours, 12 posts a day), not a fault.

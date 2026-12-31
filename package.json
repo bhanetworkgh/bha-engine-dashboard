@@ -293,6 +293,7 @@
     "test:excused-sessions": "npm run build:server --silent && node server/test/excused-sessions.test.cjs",
     "test:decision-watch-decision": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-decision.test.cjs",
     "test:watch-upstream": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/watch-upstream.test.cjs",
+    "test:watch-checkpoints": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/watch-checkpoints.test.cjs",
     "test:approved-gaps": "npm run build:server --silent && node server/test/approved-gaps.test.cjs",
     "test:missing-at-approval": "npm run build:server --silent && node server/test/missing-at-approval.test.cjs",
     "test:big-media": "npm run build:server --silent && node server/test/big-media.test.cjs",

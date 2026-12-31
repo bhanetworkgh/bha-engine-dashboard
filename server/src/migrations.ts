@@ -7071,6 +7071,12 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
          FOR EACH ROW EXECUTE FUNCTION engine_posting_events_frozen()`,
     ],
   },
+  {
+    // Dated checkpoints on a Decision Watch (BKZY closure bar, 31 Dec 2026). NULL keeps the wait-based reminders.
+    id: 275,
+    name: 'decision_watch_checkpoints',
+    statements: [`ALTER TABLE engine_decision_watches ADD COLUMN IF NOT EXISTS checkpoints jsonb`],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
