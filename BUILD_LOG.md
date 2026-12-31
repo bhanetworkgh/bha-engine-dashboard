@@ -19564,6 +19564,20 @@ Problem:    openWarning posts one note per watch. Two watches opened four second
 Fix:        A thread that already carries this owner's warning from the last 24 hours gets no second one; the watch's history says which watch it was said for. Each watch's reminders are unchanged.
 Decision:   DM watches (no thread) still get one note each.
 
+## 2026-12-31 — A CAB-02 dry-bench post needs a photo
+
+Intent:    Jason, 30 Dec (C0BN30RU3UK 1798648069.166589): CAB-02 power is allowed only with a prior bench post with a
+           photo showing the board off the rack. Genie logged the doctrine; the guard still took any post link.
+           On 30 Dec a text-only "dry bench" post was later withdrawn: the board had been on the rack.
+
+Files:     server/src/cab02Guard.ts, server/test/cab02-guard.test.cjs, CLAUDE.md.
+
+Decision:  benchSpan is unchanged; before it lifts a report, the guard reads the named post and requires an image
+           attached. No photo, post missing or unreadable: nothing is lifted and the alert says why. It checks that a
+           picture exists, not that it shows the board off the rack.
+
+Tests:     typecheck; test:cab02-guard (12) on a local Postgres. Not yet seen on a real bench post.
+
 ## 2026-12-31 — The finished-work check no longer brings back settled steps (PY34)
 
 Intent:    On 31 Dec Genie told Destiny PY34 still needed a live US STOP and START run, owed by Jason. The run passed on
@@ -19581,3 +19595,15 @@ Files:     server/test/p1p2-doctrine-db.test.cjs.
 Problem:   The database job went red on every branch on 31 Dec: "actual: 'no_logs', expected: 'clean_response'". The
            test's blocker gave "new date 2026-12-30", which had passed, so it no longer counted as a clean answer.
 Fix:       The date is now ten days after the test's escalation time. 13 checks pass; loop-closure's 15 pass with a database.
+
+---
+
+## 2026-12-31 — The daily P1 coverage sweep (LOOP-1798572193294-BKZY, DW-1798575878228-EESN)
+
+Intent:    Jason, 29 Dec (C0ASMPYQLG3 1798494549.265149): read P1 coverage once a day without being asked, watch every
+           uncovered P1 loop, post a daily summary. PR due 31 Dec.
+Files:     server/src/p1CoverageSweep.ts, index.ts, engineEvents.ts, test/p1-coverage-sweep.test.cjs, ci.yml.
+Decision:  once per UTC day after 00:30; the day counts only if the read, the watches and the post all worked. A gap
+           still there after its watch closed gets a new one (p1gov:<loop_id>:<day>).
+Verified:  typecheck, build, test:p1-coverage-sweep 6 passed (local Postgres), test:p1-debrief, test:p1-coverage,
+           test:event-ingress. Not yet seen on production.
