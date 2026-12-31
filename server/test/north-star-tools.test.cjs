@@ -212,6 +212,9 @@ async function call(name, args) {
     const long = await call('read_slack', { keywords: 'vfarm', since_days: 180 });
     assert.equal(long.window_hours, 180 * 24);
     assert.ok(long.messages.some((m) => m.text === 'vfarm pilot update'));
+    // Over months a two-word name is one phrase, not two words.
+    assert.equal((await call('read_slack', { keywords: 'vfarm pilot', since_days: 180 })).messages_matched, 1);
+    assert.equal((await call('read_slack', { keywords: 'pilot vfarm', since_days: 180 })).messages_matched, 0);
     const noWords = await call('read_slack', { since_days: 180 });
     assert.equal(noWords.reason, 'keywords_required');
     const one = await call('read_slack', { slack_channel: '#chan-1' });

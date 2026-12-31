@@ -19728,3 +19728,9 @@ Files:      server/src/mcp/northStarTools.ts, server/test/north-star-tools.test.
 Problem:    since_hours is capped at 168 and on_date at 60 days, so nothing could search July.
 Fix:        since_days (8 to 200) with keywords: 5 pages of 200 a channel, threads whose first message matches read first, and a channel Slack rate limits is named in channels_capped instead of failing the read.
 Decision:   The older result_chars assertion in test:north-star fails the same way on main and is not in CI; left as it is.
+
+## 2026-12-31 21:55 — a long Slack search matches names as phrases
+Intent:     First live since_days search: "Process Twin, Pathfinder" matched 3,067 messages and returned two unrelated ones from today.
+Files:      server/src/mcp/northStarTools.ts, server/test/north-star-tools.test.cjs
+Problem:    Keywords were split on spaces, so "Process Twin" became "process" or "twin", and the newest matches buried July.
+Fix:        With since_days, each comma-separated keyword is one phrase. Short windows are unchanged.

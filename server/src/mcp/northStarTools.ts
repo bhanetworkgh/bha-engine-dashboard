@@ -48,6 +48,9 @@ const MAX_THREADS = 25;
 const HISTORY_LIMIT_SEARCH = 200;
 /** Pages of 200 a keyword read narrowed to one channel or one day may follow (24 Nov 2026): one page left #bha-coordination's 19 Nov post out of reach five days later. */
 const HISTORY_PAGES_NARROW = 5;
+/** The terms a search matches. Over months, each comma-separated entry is one phrase ("Process Twin"), else every word. */
+const searchWords = (keywords: unknown, phrases: boolean): string[] =>
+  String(keywords ?? '').toLowerCase().split(phrases ? /,/ : /[\s,]+/).map((w) => w.trim()).filter((w) => w.length > 2);
 /** How far back since_days may reach (31 Dec 2026: Genie answered "not on record" about work posted in July). */
 const SINCE_DAYS_MAX = 200;
 /** How many days back on_date may reach. */
@@ -448,7 +451,7 @@ async function readSlackUncached(args: ReadSlackArgs): Promise<Record<string, un
   threads.sort((a, b) => b.latest - a.latest);
   if (long) {
     // Months hold more threads than are read: the ones whose first message matches go first.
-    const words = String(args.keywords).toLowerCase().split(/[\s,]+/).filter((w) => w.length > 2);
+    const words = searchWords(args.keywords, true);
     const hit = new Set(parents.filter((m) => words.some((w) => m.text.toLowerCase().includes(w))).map((m) => m.channel_id + m.ts));
     threads.sort((a, b) => Number(hit.has(b.channel_id + b.ts)) - Number(hit.has(a.channel_id + a.ts)) || b.latest - a.latest);
   }
@@ -483,7 +486,7 @@ async function readSlackUncached(args: ReadSlackArgs): Promise<Record<string, un
   const q = String(args.keywords || '').trim();
   let kept = all;
   if (q) {
-    const words = q.toLowerCase().split(/[\s,]+/).filter((w) => w.length > 2);
+    const words = searchWords(q, long);
     if (words.length) kept = all.filter((m) => { const t = (m.text + ' ' + (m.files ?? []).map((f) => f.name).join(' ')).toLowerCase(); return words.some((w) => t.includes(w)); });
   }
   kept.sort((a, b) => parseFloat(b.ts) - parseFloat(a.ts));
@@ -531,7 +534,7 @@ export const readSlackTool: ToolDefinition = {
     type: 'object',
     properties: {
       since_hours: { type: 'number', description: 'How far back. Default 72, at most 168.' },
-      since_days: { type: 'number', description: 'Optional, with keywords: search months of history (8 to 200 days), for whether something was ever built, decided or said. Threads whose first message matches are read first; channels_capped names what was not reached.' },
+      since_days: { type: 'number', description: 'Optional, with keywords: search months of history (8 to 200 days), for whether something was ever built, decided or said. Each comma-separated keyword is then matched as a whole phrase. Threads whose first message matches are read first; channels_capped names what was not reached.' },
       on_date: { type: 'string', description: 'Optional. One UTC day, YYYY-MM-DD, up to 60 days back: read only that day (since_hours is ignored). Use it when the question names the day something was posted.' },
       keywords: { type: 'string', description: 'Optional. Any-word match, e.g. "LOOP-" or "vfarm, pilot".' },
       slack_channel: { type: 'string', description: 'Optional. One channel, by name (with or without #) or id.' },
