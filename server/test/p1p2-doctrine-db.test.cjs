@@ -55,6 +55,8 @@ const ts = (iso) => (new Date(iso).getTime() / 1000).toFixed(6);
   await migrate();
 
   const stamp = '2026-12-20T00:00:00.000Z';
+  // A blocker's new date must not have passed when the test runs: a fixed one went stale on 31 Dec 2026.
+  const SOON = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
   const OPENED = '2026-12-10T00:00:00.000Z';
   // Escalation time: never before the moment the test moves the loop. The history trigger stamps the server's real clock, so a fixed
   // date turned this test red the day the clock passed it (21 Dec 2026).
@@ -102,7 +104,7 @@ const ts = (iso) => (new Date(iso).getTime() / 1000).toFixed(6);
     // S1: marked lane, P1 watch, owner silent, logged meanwhile -> the whole day.
     await watch('DW-TEST-P1P2-01', 'UP1', { decision: 'Who owns the P1 relay board?', lane: 'VFARM_HARDWARE', loop: 'LOOP-1797000000001-AAAA' });
     // S2: same, owner answered with a dated blocker and nothing behind it.
-    await watch('DW-TEST-P1P2-02', 'UP2', { decision: 'P1 relay board date', lane: 'VFARM_HARDWARE', messages: [{ at: '2026-12-15T09:00:00Z', text: 'blocked on the supplier, new date 2026-12-30' }] });
+    await watch('DW-TEST-P1P2-02', 'UP2', { decision: 'P1 relay board date', lane: 'VFARM_HARDWARE', messages: [{ at: '2026-12-15T09:00:00Z', text: `blocked on the supplier, new date ${SOON}` }] });
     // S3: the owner posted a link, and the linked loop never moved.
     await watch('DW-TEST-P1P2-03', 'UP3', { decision: 'P1 relay board proof', lane: 'VFARM_HARDWARE', loop: 'LOOP-1797000000001-AAAA', messages: [{ at: '2026-12-15T09:00:00Z', text: 'done https://github.com/x/y/pull/9' }] });
     // S4: a link, and the loop's state changed while the watch was open -> a real answer.
@@ -115,7 +117,7 @@ const ts = (iso) => (new Date(iso).getTime() / 1000).toFixed(6);
     // S7: a P1-worded watch in GENIE, a lane nobody marked: out of scope altogether.
     await watch('DW-TEST-P1P2-07', 'UP7', { decision: 'P1 Genie Builder V1.5 owner', lane: 'GENIE' });
     // S8: a P1 watch in a marked lane with a blocker that links a real dependency: a real answer.
-    await watch('DW-TEST-P1P2-08', 'UP8', { decision: 'P1 relay board supplier', lane: 'VFARM_HARDWARE', messages: [{ at: '2026-12-15T09:00:00Z', text: 'blocked on the supplier, tracked in https://github.com/vendor/boards/issues/4, new date 2026-12-30' }] });
+    await watch('DW-TEST-P1P2-08', 'UP8', { decision: 'P1 relay board supplier', lane: 'VFARM_HARDWARE', messages: [{ at: '2026-12-15T09:00:00Z', text: `blocked on the supplier, tracked in https://github.com/vendor/boards/issues/4, new date ${SOON}` }] });
 
     const run = (id) => wp.judge(id, ESC);
     const pen = async (id) => (await query(`SELECT * FROM engine_watch_penalties WHERE watch_id = $1`, [id])).rows[0];

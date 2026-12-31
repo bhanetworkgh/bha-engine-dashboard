@@ -19558,3 +19558,8 @@ Fix:        a write that changes What, Done Definition, Closure Bar, Closure Bar
             Destiny dated today or yesterday, ending "| claim unchanged" or "| successor: LOOP-..." (the loop must exist).
 Decision:   held in mirror so n8n and the page meet it too. Only a real refusal counts as a hit for the watch. Limit:
             who wrote a line is what the line says.
+
+## 2026-12-31 12:50 — A test with a fixed date went stale and turned CI red (PR 242)
+Problem:    p1p2-doctrine-db: "+ 'no_logs' - 'clean_response'". It fails on main too from 31 Dec: its blockers name
+            "new date 2026-12-30", which had passed.
+Fix:        the test names a date 30 days from the run. No code changed. All 50 database tests pass locally.
