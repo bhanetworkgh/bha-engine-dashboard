@@ -19546,3 +19546,13 @@ Intent:    The switch was to stay until two clean scheduled days. No write has b
 Files:     server/src/writeReplay.ts, server/src/intentCheck.ts, server/test/intent-provider-outage.test.cjs, CLAUDE.md.
 
 Decision:  INTENT_OUTAGE_PASS no longer does anything. To go back, revert this change.
+
+## 2026-12-31 11:45 — A huddle offer no longer says "nothing new" to someone who answered
+Intent:     Stop the P1 nudge flow telling an owner nothing had arrived when they had replied.
+Files:      server/src/p1NudgeFlow.ts, server/test/p1-nudge-flow.test.cjs
+Problem:    31 Dec 07:42 UTC the offer to Jegan read "the need-by has passed on these asks and I see nothing new".
+            Jegan had answered all three XE9Z asks on 29 Dec in the nudge's own thread. A reply only delays the offer
+            24 hours, and the words did not change.
+Fix:        When the owner wrote or changed the loop after the ask, the offer says when, and that nothing on record
+            closes it. Timing and escalation are unchanged.
+Decision:   Wording only. Whether a full answer should stop the chase is not judged by code.

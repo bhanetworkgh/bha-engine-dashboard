@@ -71,6 +71,9 @@ const fact = (id, owner) => ({ loop_id: id, status: 'Open', what: 'w', why: null
 const chase = m.huddleText(JEGAN, [{ checklist: 'second', due_date: '2026-12-30T06:30:00Z', loops: [fact('LOOP-1-PKU3', KAVIN)] }, { checklist: 'first', due_date: '2026-12-29T15:00:00Z', loops: [fact('LOOP-1-KMG9', JEGAN)] }], T('2026-12-31T07:00:00Z'));
 assert.ok(chase.indexOf('Tue 29 Dec, 15:00 UTC') < chase.indexOf('KMG9') && chase.indexOf('KMG9') < chase.indexOf('Wed 30 Dec, 06:30 UTC') && chase.indexOf('Wed 30 Dec, 06:30 UTC') < chase.indexOf('PKU3'));
 assert.ok(/PKU3>? \(Kavin's loop\)/.test(chase) && !/KMG9>? \(/.test(chase));
+assert.ok(chase.includes('I see nothing new.'));
+const answered = m.huddleText(JEGAN, [{ checklist: 'XE9Z points', due_date: '2026-12-30T06:30:00Z', loops: [fact('LOOP-1-XE9Z', JEGAN)], heard: T('2026-12-29T13:16:00Z') }], T('2027-01-01T07:42:00Z'));
+assert.ok(!answered.includes('nothing new') && answered.includes('nothing on record closes it.') && answered.includes('on Tue 29 Dec, 13:16 UTC'));
 ok('a person\'s newer ask with a later date replaces the older one loop by loop; each ask stands under its own need-by; another\'s loop is named as theirs');
 
 if (!hasDb) { console.log(`p1-nudge-flow: ${n} checks passed; database half skipped`); process.exit(0); }
