@@ -36,6 +36,11 @@ assert.equal(g.judge([r('2026-12-29T20:00:00Z')], null, more.episode).alert, 'ne
 assert.equal(g.judge([r('2026-12-30T01:05:00Z')], null, { ...a.episode, last: '2026-12-30T01:00:00Z' }).alert, 'reminder');
 ok('one alert per power episode, a new one after 30 minutes of silence, a reminder every 6 hours');
 
+assert.equal(g.hasPhoto({ files: [{ mimetype: 'image/jpeg' }] }), true);
+for (const m of [null, {}, { files: [] }, { files: [{ mimetype: 'application/pdf' }] }]) assert.equal(g.hasPhoto(m), false);
+assert.match(g.words(g.judge([r('2026-12-31T00:00:00Z')], null, null), 'The declared dry-bench post has no photo.').line, /has no photo/);
+ok('a dry-bench post counts only when it carries a picture, and the alert says why it did not');
+
 const url = process.env.DATABASE_URL || '';
 if (!/^postgres(ql)?:\/\/[^/]*@(127\.0\.0\.1|localhost)(:\d+)?\/\w*_test$/.test(url)) {
   console.log(`SKIPPED the database half: DATABASE_URL is not a local _test database. ${n} pure checks passed.`);
@@ -114,7 +119,29 @@ if (!/^postgres(ql)?:\/\/[^/]*@(127\.0\.0\.1|localhost)(:\d+)?\/\w*_test$/.test(
   for (const id of g.RULE.loops) assert.equal((await log(id)).length, 1, id);
   ok('the drill judges a forced on-rack report without posting, writing a loop or storing a reading');
 
-  const row = (await query(`SELECT id::text AS id, fields FROM engine_loops WHERE natural_id = $1`, [MX])).rows[0];
+  const mx = async () => (await query(`SELECT id::text AS id, fields FROM engine_loops WHERE natural_id = $1`, [MX])).rows[0];
+  const patch = async (fields) => engineWrite.patchRecord('loops', (await mx()).id, fields, { endpoint: 'test', method: 'PATCH', key_label: 'test', t0: Date.now() }, MX);
+  const postTs = `${Math.floor(Date.now() / 1000) - 60}.000000`;
+  await patch({ cab02_dry_bench: `https://bayshorizonnetwork.slack.com/archives/C0BN30RU3UK/p${postTs.replace('.', '')} until 2099-01-01T00:00:00Z` });
+  let files = [];
+  const stub = global.fetch;
+  global.fetch = async (u, o) => (String(u).includes('conversations.replies') ? new Response(JSON.stringify({ ok: true, messages: [{ ts: postTs, files }] }), { status: 200 }) : stub(u, o));
+  posts.length = 0;
+  await query(`DELETE FROM meta WHERE key = 'cab02_guard.state'`);
+  await query(`DELETE FROM engine_events WHERE dedupe_key LIKE 'cab02:%'`);
+  out = await g.run();
+  assert.equal(out.alert, 'new');
+  assert.match(posts[0].text, /has no photo/);
+  files = [{ mimetype: 'image/jpeg' }];
+  await reading(new Date(Date.now() + 500).toISOString());
+  await query(`DELETE FROM engine_vfarm_readings WHERE device_id LIKE 'cab02%' AND read_at < $1`, [new Date(Date.now() - 30_000).toISOString()]);
+  out = await g.run();
+  assert.equal(out.alert, null);
+  assert.equal(out.reports, 0);
+  global.fetch = stub;
+  ok('a bench post with no photo lifts nothing; the same post with a photo does');
+
+  const row = await mx();
   await engineWrite.patchRecord('loops', row.id, { cab02_f2_f3_fitted: link }, { endpoint: 'test', method: 'PATCH', key_label: 'test', t0: Date.now() }, MX);
   await reading(new Date(Date.now() + 1000).toISOString());
   out = await g.run();
