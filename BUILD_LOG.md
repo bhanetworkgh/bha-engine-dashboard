@@ -19691,6 +19691,14 @@ Problem:    Once the records pass, the missing list is Haiku's reading of the lo
 Fix:        check_loop_closure now returns blocked_by and read_by_model, and `says` marks the model's items as a reading that can be wrong, quoting the loop's Blocked By. The prompt also treats what blocked_by says passed as settled.
 Decision:   No second model call and no cached "no": a cache would freeze a wrong answer.
 
+## 2026-12-31 20:15 — checkpoints sent as a JSON string were dropped
+Intent:     put the dated checkpoints on CLHV and C4Z3 after PR 248 went live.
+Files:      server/src/mcp/decisionWatchTools.ts, server/test/watch-checkpoints.test.cjs
+Problem:    both calls were refused: "Send at least one of decision, sop_refs, ns_refs, next_step, owner_user_id,
+            unlink_record or proof_gate." (audits 25506, 25507). The client's tool list was from before the deploy, so
+            it sent `checkpoints` as a JSON string and the handler only read an array.
+Fix:        checkpoints, checkpoint_met and link_record are read from a JSON string too; anything else is refused by name.
+
 ## 2026-12-31 18:20 — read_doc reads a Google Sheet
 Intent:     Genie answered doc_not_found on the US parts list (a Sheet) twice on 31 Dec, the day of the US order.
 Files:      server/src/google.ts, server/src/mcp/docTools.ts, server/test/read-sheet.test.cjs, package.json, ci.yml.
