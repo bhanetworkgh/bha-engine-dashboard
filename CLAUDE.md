@@ -1656,6 +1656,13 @@ it, gets one "P1 debrief missing" line on its decision_log. A partial Slack read
 check". The end of day report quotes the result. `run_p1_debrief_check` is the hand run (dry by default).
 `npm run test:p1-debrief`.
 
+**The daily P1 coverage sweep** (31 Dec 2026, Destiny with Ahad as architect; BKZY, watch EESN).
+`server/src/p1CoverageSweep.ts`: once per UTC day after 00:30 it reads `p1_coverage`; each uncovered marked loop gets
+one governance watch (`p1gov:<loop_id>`, assignee else Destiny) and one summary goes to #bha-coordination
+(`P1_COVERAGE_CHANNEL`), clean days included. The day is recorded as `p1_coverage_sweep` only when the read, every
+watch and the post worked; a failure is said once in the engine alerts channel and retried.
+`npm run test:p1-coverage-sweep`.
+
 **The CAB-02 fuse doctrine guard** (29 Dec 2026; Jason, DW-1798567678491-L9LT). `server/src/cab02Guard.ts`, every 2
 minutes: while MX6S holds no `cab02_f2_f3_fitted` (link or EV id), any reading or hardware event from a `cab02*`
 device not covered by `cab02_dry_bench` ("<Slack post link> until <ISO>") is flagged on QA64, MX6S and 940Q and in the

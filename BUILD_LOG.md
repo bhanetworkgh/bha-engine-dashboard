@@ -19546,3 +19546,15 @@ Intent:    The switch was to stay until two clean scheduled days. No write has b
 Files:     server/src/writeReplay.ts, server/src/intentCheck.ts, server/test/intent-provider-outage.test.cjs, CLAUDE.md.
 
 Decision:  INTENT_OUTAGE_PASS no longer does anything. To go back, revert this change.
+
+---
+
+## 2026-12-31 — The daily P1 coverage sweep (LOOP-1798572193294-BKZY, DW-1798575878228-EESN)
+
+Intent:    Jason, 29 Dec (C0ASMPYQLG3 1798494549.265149): read P1 coverage once a day without being asked, watch every
+           uncovered P1 loop, post a daily summary. PR due 31 Dec.
+Files:     server/src/p1CoverageSweep.ts, index.ts, engineEvents.ts, test/p1-coverage-sweep.test.cjs, ci.yml.
+Decision:  once per UTC day after 00:30; the day counts only if the read, the watches and the post all worked. A gap
+           still there after its watch closed gets a new one (p1gov:<loop_id>:<day>).
+Verified:  typecheck, build, test:p1-coverage-sweep 6 passed (local Postgres), test:p1-debrief, test:p1-coverage,
+           test:event-ingress. Not yet seen on production.
