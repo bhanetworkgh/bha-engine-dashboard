@@ -212,6 +212,8 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         'apply_approval_command', 'read_approval_state',
         // 2026-12-31 (Jason, C0C24D5PZQE): pay holds judged in shadow, and Jason's own switch message applied.
         'evaluate_pay_holds', 'set_pay_hold_writer',
+        // 2026-12-31 (Jason, same thread): the engine-doctrine posting guard's audit read.
+        'read_posting_violations',
         'create_client_report_doc', 'get_execution_quota',
         // 2026-10-07: speech to text for a voice note or audio file (834A).
         'transcribe_slack_audio',

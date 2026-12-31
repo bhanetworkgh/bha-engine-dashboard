@@ -19660,6 +19660,14 @@ Fix:        A loop may carry `View Check` {view: drain_rules, program, expect}. 
 Files:      server/src/viewCheck.ts, mediaCheck.ts, mcp/documentCheckTools.ts, test/view-check.test.cjs, ci.yml.
 Verified:   typecheck, build, test:view-check, test:media-check (12, database half run), test:drain-rules (11).
 
+## 2026-12-31 — Engine-doctrine posting guard (Jason, C0C24D5PZQE 1798623819.582959)
+
+- `server/src/postingGuard.ts`, migration 274 (`engine_posting_events`, append-only), a 2 minute sweep of
+  #bha-coordination and #bha-pay-reviews, one reminder per violation, `read_posting_violations`, Engine health tab.
+- Rule-based classifier. Routing per message: wake, hold, silent. Waking Genie is built and off
+  (`POSTING_GUARD_WAKE`), because Jason asked for Genie to stay design-only until the first logs are reviewed.
+- No backfill. No penalty or pay effect. `npm run test:posting-guard`, in CI.
+
 ## 2026-12-31 18:30 — the closure check says which missing items are its own reading
 Intent:     Genie told Destiny at 11:24 UTC that PY34 still owed a live US STOP and START run. It ran on 29 Dec (EV-1798563253317-VFY3, accepted by Destiny) and the loop's Blocked By says so.
 Files:      server/src/loopClosure.ts, server/test/loop-closure.test.cjs, BUILD_LOG.md
