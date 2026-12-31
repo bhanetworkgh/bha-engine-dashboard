@@ -11,7 +11,9 @@
  * Two fields on MX6S lift it, both set by update_record:
  *   cab02_f2_f3_fitted  a Slack message link or EV id showing both fuses fitted. The guard stops.
  *   cab02_dry_bench     "<Slack link to the post made before plug-in> until <ISO time>". Reports between the
- *                       post's own time and that time are bench work. Anything else is "on the rack".
+ *                       post's own time and that time are bench work, only if that post carries a photo (Jason,
+ *                       30 Dec, C0BN30RU3UK 1798648069.166589). Anything else is "on the rack". The guard checks
+ *                       that a picture is attached, never what it shows. A post it cannot read lifts nothing.
  *
  * It reads what arrived since the last pass (by arrival time, so a late snapshot is not missed). One alert per
  * power episode (a gap of 30 minutes starts a new one), and one more every 6 hours while it goes on. A pass whose
@@ -66,6 +68,38 @@ export function benchSpan(v: unknown): { from: number; to: number } | null {
   return Number.isFinite(to) && to > from ? { from, to } : null;
 }
 
+type Span = { from: number; to: number };
+const covered = (span: Span, at: string) => Date.parse(at) >= span.from && Date.parse(at) <= span.to;
+
+/** Pure: does this message carry a picture? */
+export function hasPhoto(message: unknown): boolean {
+  const files = (message as { files?: Array<{ mimetype?: string }> } | null)?.files;
+  return Array.isArray(files) && files.some((f) => String(f?.mimetype ?? '').startsWith('image/'));
+}
+
+/** The declared span, only if the post it names can be read and carries a photo. Asked only when a report falls inside it. */
+async function benchWithPhoto(v: unknown, reports: Report[]): Promise<{ span: Span | null; why: string | null }> {
+  const span = benchSpan(v);
+  if (!span || !reports.some((r) => covered(span, r.at))) return { span, why: null };
+  const m = /\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})(\S*)/.exec(String(v))!;
+  const ts = `${m[2]}.${m[3]}`;
+  const thread = /[?&]thread_ts=(\d{10}\.\d{6})/.exec(m[4])?.[1] ?? ts;
+  const tokens: Array<string | undefined> = [undefined];
+  const ns = slack.northStarToken();
+  if (ns) tokens.push(ns);
+  let error = '';
+  for (const token of tokens) {
+    const r = await slack.botCall('conversations.replies', { channel: m[1], ts: thread, oldest: ts, latest: ts, inclusive: true, limit: 50 }, 'form', token);
+    if (!r.ok) {
+      error = String(r.error);
+      continue;
+    }
+    const post = ((r.messages as Array<{ ts?: string }>) ?? []).find((x) => x.ts === ts);
+    return hasPhoto(post) ? { span, why: null } : { span: null, why: post ? 'The declared dry-bench post has no photo.' : 'The declared dry-bench post is not in Slack.' };
+  }
+  return { span: null, why: `The declared dry-bench post could not be read (${error}).` };
+}
+
 /** Pure: what the newly arrived reports mean. */
 export function judge(reports: Report[], bench: { from: number; to: number } | null, held: Episode | null): Verdict {
   const violating = reports
@@ -86,13 +120,13 @@ export function judge(reports: Report[], bench: { from: number; to: number } | n
 const ist = (iso: string) => `${new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso))} IST`;
 
 /** Pure: the words posted and written. */
-export function words(v: Verdict): { post: string; line: string } {
+export function words(v: Verdict, why: string | null = null): { post: string; line: string } {
   const devices = [...new Set(v.violating.map((r) => r.device_id))].sort();
   const named = devices.length > 6 ? `${devices.slice(0, 6).join(', ')} and ${devices.length - 6} more` : devices.join(', ');
   const since = v.episode?.first ?? v.first!;
-  const what = `CAB-02 is reporting while F2/F3 are not logged fitted and no dry-bench post covers it: ${named}. ${v.alert === 'reminder' ? `Still reporting at ${ist(v.last!)}, since ${ist(since)}.` : `First report ${ist(v.first!)}, latest ${ist(v.last!)}.`}`;
+  const what = `CAB-02 is reporting while F2/F3 are not logged fitted and no dry-bench post covers it: ${named}. ${v.alert === 'reminder' ? `Still reporting at ${ist(v.last!)}, since ${ist(since)}.` : `First report ${ist(v.first!)}, latest ${ist(v.last!)}.`}${why ? ` ${why}` : ''}`;
   return {
-    post: `${RULE.tag.map((u) => `<@${u}>`).join(' ')} *CAB-02 safety violation* (${RULE.class}). ${what} Disconnect 240 V, 12 V and USB now and post the time here. If it is on the dry bench, post that before the next plug-in.`,
+    post: `${RULE.tag.map((u) => `<@${u}>`).join(' ')} *CAB-02 safety violation* (${RULE.class}). ${what} Disconnect 240 V, 12 V and USB now and post the time here. If it is on the dry bench, post that with a photo of it off the rack before the next plug-in.`,
     line: `(engine, ${RULE.class}): SAFETY VIOLATION. ${what}`,
   };
 }
@@ -184,10 +218,11 @@ export async function run(now = new Date()): Promise<{ state: 'fitted' | 'watchi
   // Taken before the read, less a minute for a snapshot still being written: a row may be judged twice, never skipped.
   const mark = new Date(now.getTime() - 60_000).toISOString();
   const reports = isFitted ? [] : await arrivedSince(held.mark);
-  const v = judge(reports, benchSpan(fit?.fields.cab02_dry_bench), held.episode);
+  const bench = await benchWithPhoto(fit?.fields.cab02_dry_bench, reports);
+  const v = judge(reports, bench.span, held.episode);
   const errors: string[] = [];
   if (v.alert) {
-    const { post: text, line } = words(v);
+    const { post: text, line } = words(v, bench.why);
     const key = `cab02:${v.alert}:${v.alert === 'new' ? v.first : v.episode!.alerted}`;
     const posted = await once(`${key}:post`, () => post(text));
     if (posted) errors.push(`not posted: ${posted}`);
@@ -210,8 +245,8 @@ export async function run(now = new Date()): Promise<{ state: 'fitted' | 'watchi
 export async function drill(now = new Date()) {
   const fit = await loopFields(RULE.fitLoop);
   const isFitted = fitted(fit?.fields.cab02_f2_f3_fitted);
-  const bench = benchSpan(fit?.fields.cab02_dry_bench);
   const real = isFitted ? [] : await arrivedSince(RULE.from);
+  const { span: bench } = await benchWithPhoto(fit?.fields.cab02_dry_bench, [...real, { device_id: 'cab02_esp32', at: now.toISOString() }]);
   const off = judge(real, bench, null);
   const forced = judge(isFitted ? [] : [{ device_id: 'cab02_esp32', at: now.toISOString() }], bench, null);
   const out = {
