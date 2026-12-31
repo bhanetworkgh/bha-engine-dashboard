@@ -146,6 +146,7 @@ import * as drainNudge from './drainNudge';
 import * as cab02Guard from './cab02Guard';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
+import * as payHold from './payHold';
 import * as proofWatch from './proofWatch';
 import * as loopClosure from './loopClosure';
 import * as p1Request from './p1Request';
@@ -4663,6 +4664,7 @@ async function boot(): Promise<void> {
     cab02Guard.startSweeping();
     eodReport.startSweeping();
   heldPayWatch.startSweeping();
+    payHold.startSweeping();
     intentHeal.startSweeping();
     incidentVerify.startSweeping();
     loopConvergence.startSweeping();

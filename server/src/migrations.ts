@@ -6992,6 +6992,59 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        )`,
     ],
   },
+  {
+    // Condition-sliced pay holds (Jason, C0C24D5PZQE 1798623819.582959). Names are his.
+    id: 273,
+    name: 'condition_sliced_pay_holds',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS pay_hold (
+         id               text PRIMARY KEY,
+         submission_id    text NOT NULL UNIQUE,
+         codex_entry_id   text,
+         builder_slack_id text,
+         held_share       numeric(4,3) NOT NULL CHECK (held_share > 0 AND held_share <= 1),
+         reason_code      text,
+         release_text     text,
+         snapshot         jsonb NOT NULL,
+         created_by       text NOT NULL,
+         created_at       timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE TABLE IF NOT EXISTS pay_hold_conditions (
+         id                  bigserial PRIMARY KEY,
+         hold_id             text NOT NULL REFERENCES pay_hold(id),
+         key                 text NOT NULL,
+         description         text NOT NULL,
+         num                 integer NOT NULL CHECK (num > 0),
+         den                 integer NOT NULL CHECK (den > 0),
+         required_proof_type text NOT NULL CHECK (required_proof_type IN ('EV','test_forced','live_natural','hw_event','doc_link','other')),
+         linkage             jsonb NOT NULL,
+         doctrine_tags       text[] NOT NULL DEFAULT '{}',
+         state               text NOT NULL DEFAULT 'OPEN' CHECK (state IN ('OPEN','MET','AWAITING_DECISION','WAIVED','UNKNOWN')),
+         state_why           text,
+         proof_ref           text,
+         released_share      numeric(4,3),
+         released_at         timestamptz,
+         UNIQUE (hold_id, key)
+       )`,
+      `CREATE TABLE IF NOT EXISTS pay_hold_transitions (
+         id             bigserial PRIMARY KEY,
+         hold_id        text REFERENCES pay_hold(id),
+         condition_id   bigint REFERENCES pay_hold_conditions(id),
+         from_state     text,
+         to_state       text NOT NULL,
+         actor          text NOT NULL,
+         reason         text NOT NULL,
+         proof_ref      text,
+         released_share numeric(4,3),
+         at             timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE OR REPLACE FUNCTION pay_hold_transitions_frozen() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN RAISE EXCEPTION 'pay_hold_transitions is append-only'; END $$`,
+      `DROP TRIGGER IF EXISTS pay_hold_transitions_frozen ON pay_hold_transitions`,
+      `CREATE TRIGGER pay_hold_transitions_frozen BEFORE UPDATE OR DELETE ON pay_hold_transitions
+         FOR EACH ROW EXECUTE FUNCTION pay_hold_transitions_frozen()`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */
