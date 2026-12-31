@@ -19546,3 +19546,14 @@ Intent:    The switch was to stay until two clean scheduled days. No write has b
 Files:     server/src/writeReplay.ts, server/src/intentCheck.ts, server/test/intent-provider-outage.test.cjs, CLAUDE.md.
 
 Decision:  INTENT_OUTAGE_PASS no longer does anything. To go back, revert this change.
+
+## 2026-12-31 — The finished-work check no longer brings back settled steps (PY34)
+
+Intent:    On 31 Dec Genie told Destiny PY34 still needed a live US STOP and START run, owed by Jason. The run passed on
+           29 Dec (EV-1798563253317-VFY3) and a 30 Dec line says no further run is asked for.
+Files:     server/src/loopClosure.ts, server/test/loop-closure.test.cjs.
+Problem:   On one unchanged record, two reads of check_loop_closure an hour apart named different items owed, among them
+           "one PR per half" and "PR 151 has no review by Destiny", which nobody asked for. Genie repeats these as the
+           loop's gates. What the check returned to Genie itself is not stored, so that it listed the US run is inferred.
+Fix:       The check's instructions say the newest line on a point stands, a settled step is never listed, and it adds no
+           requirement of its own.
