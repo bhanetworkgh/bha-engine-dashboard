@@ -19721,3 +19721,10 @@ Decision:   A service path in the dashboard, not an n8n workflow: the reminders,
             loop's Due Date.
             Only a failed schedule_reminder is a trigger. A reminder never asked for, or one Slack accepted and
             then dropped, is not seen.
+
+## 2026-12-31 20:55 — read_slack can search months, not only a week
+Intent:     Genie answered Jason "Not on record" about Process Twin v0 (C0BEPRV5Q9E 1783176072.134289). It was built on 7-8 July and folded into Research Twin on 23 August. Genie's searches reached 7 days.
+Files:      server/src/mcp/northStarTools.ts, server/test/north-star-tools.test.cjs, CLAUDE.md
+Problem:    since_hours is capped at 168 and on_date at 60 days, so nothing could search July.
+Fix:        since_days (8 to 200) with keywords: 5 pages of 200 a channel, threads whose first message matches read first, and a channel Slack rate limits is named in channels_capped instead of failing the read.
+Decision:   The older result_chars assertion in test:north-star fails the same way on main and is not in CI; left as it is.

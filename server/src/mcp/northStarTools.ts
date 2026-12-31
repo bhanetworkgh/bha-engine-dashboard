@@ -48,6 +48,8 @@ const MAX_THREADS = 25;
 const HISTORY_LIMIT_SEARCH = 200;
 /** Pages of 200 a keyword read narrowed to one channel or one day may follow (24 Nov 2026): one page left #bha-coordination's 19 Nov post out of reach five days later. */
 const HISTORY_PAGES_NARROW = 5;
+/** How far back since_days may reach (31 Dec 2026: Genie answered "not on record" about work posted in July). */
+const SINCE_DAYS_MAX = 200;
 /** How many days back on_date may reach. */
 const ON_DATE_MAX_DAYS = 60;
 const MAX_THREADS_SEARCH = 60;
@@ -208,6 +210,8 @@ export function messageFiles(m: { files?: { id?: string; name?: string; title?: 
 
 export interface ReadSlackArgs {
   since_hours?: unknown;
+  /** Days back for a keyword search over months (more than 7, at most SINCE_DAYS_MAX). */
+  since_days?: unknown;
   /** One UTC day, YYYY-MM-DD: the read covers that day only, up to 60 days back. */
   on_date?: unknown;
   keywords?: unknown;
@@ -315,7 +319,7 @@ const slackCache = new Map<string, { at: number; out: Record<string, unknown> }>
 export async function readSlack(args: ReadSlackArgs): Promise<Record<string, unknown>> {
   // NR36 (13 Dec 2026): fresh: true skips the one-minute cache (the logged operator override), and every answer
   // says when Slack was read: read_at is the time of the read itself, also on a cached answer (the original's).
-  const key = JSON.stringify([args.since_hours ?? null, args.on_date ?? null, args.keywords ?? null, args.slack_channel ?? null, args.max_messages ?? null]);
+  const key = JSON.stringify([args.since_hours ?? null, args.since_days ?? null, args.on_date ?? null, args.keywords ?? null, args.slack_channel ?? null, args.max_messages ?? null]);
   const hit = slackCache.get(key);
   if (!args.fresh && hit && Date.now() - hit.at < SLACK_CACHE_MS) return { ...structuredClone(hit.out), cached: true, cached_seconds_ago: Math.round((Date.now() - hit.at) / 1000) };
   let out: Record<string, unknown>;
@@ -351,6 +355,11 @@ async function readSlackUncached(args: ReadSlackArgs): Promise<Record<string, un
   let hours = parseInt(String(args.since_hours ?? ''), 10);
   if (!hours || hours < 1) hours = 72;
   if (hours > 168) hours = 168;
+  // A long search is for "was this ever built or decided": keywords only, fewer threads by age and more by match.
+  const days = Math.min(SINCE_DAYS_MAX, parseInt(String(args.since_days ?? ''), 10) || 0);
+  const long = days > 7;
+  if (long && !String(args.keywords || '').trim()) return { ok: false, reason: 'keywords_required', message: 'since_days searches months of history, so it needs keywords (every name people use for the thing).' };
+  if (long) hours = days * 24;
   let oldest = Math.floor(Date.now() / 1000) - hours * 3600;
   let latest: number | undefined;
   const day = String(args.on_date ?? '').trim();
@@ -378,7 +387,7 @@ async function readSlackUncached(args: ReadSlackArgs): Promise<Record<string, un
   // A keyword read narrowed to one channel or one day pages back to the window's start (at most
   // HISTORY_PAGES_NARROW pages); every other read keeps the one page tuned on 22 Sep. A channel that
   // still had more is named in channels_capped with how far back it got.
-  const pages = searching && (only || day) ? HISTORY_PAGES_NARROW : 1;
+  const pages = searching && (only || day || long) ? HISTORY_PAGES_NARROW : 1;
   const capped: { channel: string; read_back_to: string }[] = [];
 
   /* RS - Channel History */
@@ -391,7 +400,16 @@ async function readSlackUncached(args: ReadSlackArgs): Promise<Record<string, un
       const msgs: SlackMsg[] = [];
       let cursor = '';
       for (let i = 0; i < pages; i++) {
-        const r = await slackCall(tok, 'conversations.history', cursor ? { ...base, cursor } : base);
+        let r: Record<string, unknown>;
+        try {
+          r = await slackCall(tok, 'conversations.history', cursor ? { ...base, cursor } : base);
+        } catch (e) {
+          // On a long search, a channel Slack slows down on is named as not read to the end, and the rest still answers.
+          if (!(long && e instanceof slack.SlackRateLimited)) throw e;
+          const reached = msgs[msgs.length - 1];
+          capped.push({ channel: '#' + p.channel_name, read_back_to: reached ? new Date(parseFloat(reached.ts) * 1000).toISOString() : 'nothing: Slack rate limit' });
+          return { ...(first ?? { ok: true }), messages: msgs };
+        }
         if (!first) first = r;
         if (!r || r.ok === false || r.error) return i === 0 ? r : { ...first, messages: msgs };
         msgs.push(...(((r.messages as SlackMsg[]) || [])));
@@ -428,6 +446,12 @@ async function readSlackUncached(args: ReadSlackArgs): Promise<Record<string, un
   // (16 Nov 2026): a decision made today in a thread opened three days ago was
   // never read, so a search for it found nothing. A keyword search reads wider.
   threads.sort((a, b) => b.latest - a.latest);
+  if (long) {
+    // Months hold more threads than are read: the ones whose first message matches go first.
+    const words = String(args.keywords).toLowerCase().split(/[\s,]+/).filter((w) => w.length > 2);
+    const hit = new Set(parents.filter((m) => words.some((w) => m.text.toLowerCase().includes(w))).map((m) => m.channel_id + m.ts));
+    threads.sort((a, b) => Number(hit.has(b.channel_id + b.ts)) - Number(hit.has(a.channel_id + a.ts)) || b.latest - a.latest);
+  }
   const threadsTotal = threads.length;
   const titems = threads.slice(0, searching ? MAX_THREADS_SEARCH : MAX_THREADS);
 
@@ -502,11 +526,12 @@ async function readSlackUncached(args: ReadSlackArgs): Promise<Record<string, un
 export const readSlackTool: ToolDefinition = {
   name: 'read_slack',
   description:
-    'North Star’s Slack read, as its own bot: every public and private channel it is in (never DMs or group DMs, archived excluded), threads included, newest first. since_hours defaults to 72 and is capped at 168. keywords keeps messages containing any of the words (over two characters). slack_channel narrows to one channel by name or id. on_date (YYYY-MM-DD, UTC, up to 60 days back) reads that one day only, for a question about something posted on a given date. A keyword read narrowed by slack_channel or on_date pages back through up to 1,000 messages a channel; every other read takes the newest page (200 with keywords), and a channel with more than it reached is named in channels_capped with how far back it got. Caps, as tuned on the 22 Sep out-of-memory crash: 50 messages a channel, the 25 newest threads with replies in the window expanded, 50 replies a thread, 60,000 characters out; bot posts cut to 300 characters, people’s to 1,200 (pass thread to read one thread whole, people’s messages in full). Each item is {channel, author, at, kind (message | thread reply), text, link, files}: files lists each file attached to the message by id and name, and keywords also match the file name; read the contents of a file with read_slack_file (or slack_file_read) and its id. By default the newest 40 messages across channels come back, unless since_hours or slack_channel narrows the read; the answer is held to max_chars (20,000 by default) and a truncated answer says so in note — do not call again with the same arguments. A Slack 429 is waited out once (up to 30s) and retried; still limited, it is ok:false rate_limited with retry_after, never partial data. The same read within a minute is served from the last one (cached: true). Also returns window_hours, channels_read, channels_failed, threads_expanded, threads_not_expanded, messages_matched, messages_returned, truncated, no_data. A missing scope or no channel is ok:false with the reason.',
+    'North Star’s Slack read, as its own bot: every public and private channel it is in (never DMs or group DMs, archived excluded), threads included, newest first. since_hours defaults to 72 and is capped at 168. since_days (with keywords) searches up to 200 days back. keywords keeps messages containing any of the words (over two characters). slack_channel narrows to one channel by name or id. on_date (YYYY-MM-DD, UTC, up to 60 days back) reads that one day only, for a question about something posted on a given date. A keyword read narrowed by slack_channel or on_date pages back through up to 1,000 messages a channel; every other read takes the newest page (200 with keywords), and a channel with more than it reached is named in channels_capped with how far back it got. Caps, as tuned on the 22 Sep out-of-memory crash: 50 messages a channel, the 25 newest threads with replies in the window expanded, 50 replies a thread, 60,000 characters out; bot posts cut to 300 characters, people’s to 1,200 (pass thread to read one thread whole, people’s messages in full). Each item is {channel, author, at, kind (message | thread reply), text, link, files}: files lists each file attached to the message by id and name, and keywords also match the file name; read the contents of a file with read_slack_file (or slack_file_read) and its id. By default the newest 40 messages across channels come back, unless since_hours or slack_channel narrows the read; the answer is held to max_chars (20,000 by default) and a truncated answer says so in note — do not call again with the same arguments. A Slack 429 is waited out once (up to 30s) and retried; still limited, it is ok:false rate_limited with retry_after, never partial data. The same read within a minute is served from the last one (cached: true). Also returns window_hours, channels_read, channels_failed, threads_expanded, threads_not_expanded, messages_matched, messages_returned, truncated, no_data. A missing scope or no channel is ok:false with the reason.',
   inputSchema: {
     type: 'object',
     properties: {
       since_hours: { type: 'number', description: 'How far back. Default 72, at most 168.' },
+      since_days: { type: 'number', description: 'Optional, with keywords: search months of history (8 to 200 days), for whether something was ever built, decided or said. Threads whose first message matches are read first; channels_capped names what was not reached.' },
       on_date: { type: 'string', description: 'Optional. One UTC day, YYYY-MM-DD, up to 60 days back: read only that day (since_hours is ignored). Use it when the question names the day something was posted.' },
       keywords: { type: 'string', description: 'Optional. Any-word match, e.g. "LOOP-" or "vfarm, pilot".' },
       slack_channel: { type: 'string', description: 'Optional. One channel, by name (with or without #) or id.' },
@@ -526,8 +551,8 @@ export const readSlackTool: ToolDefinition = {
       return { ...th, read_at: new Date().toISOString() };
     }
     const max = maxCharsOf(args);
-    const narrowed = args.since_hours !== undefined || (typeof args.on_date === 'string' && args.on_date.trim() !== '') || (typeof args.slack_channel === 'string' && args.slack_channel.trim() !== '');
-    const read = await readSlack({ since_hours: args.since_hours, on_date: args.on_date, keywords: args.keywords, slack_channel: args.slack_channel, max_messages: narrowed ? undefined : DEFAULT_MESSAGES, fresh: args.fresh === true });
+    const narrowed = args.since_hours !== undefined || args.since_days !== undefined || (typeof args.on_date === 'string' && args.on_date.trim() !== '') || (typeof args.slack_channel === 'string' && args.slack_channel.trim() !== '');
+    const read = await readSlack({ since_hours: args.since_hours, since_days: args.since_days, on_date: args.on_date, keywords: args.keywords, slack_channel: args.slack_channel, max_messages: narrowed ? undefined : DEFAULT_MESSAGES, fresh: args.fresh === true });
     let out = read;
     if (read.ok) {
       const matched = Number(read.messages_matched);
