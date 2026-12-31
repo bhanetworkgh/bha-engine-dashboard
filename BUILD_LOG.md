@@ -19698,3 +19698,10 @@ Problem:    both calls were refused: "Send at least one of decision, sop_refs, n
             unlink_record or proof_gate." (audits 25506, 25507). The client's tool list was from before the deploy, so
             it sent `checkpoints` as a JSON string and the handler only read an array.
 Fix:        checkpoints, checkpoint_met and link_record are read from a JSON string too; anything else is refused by name.
+
+## 2026-12-31 18:20 — read_doc reads a Google Sheet
+Intent:     Genie answered doc_not_found on the US parts list (a Sheet) twice on 31 Dec, the day of the US order.
+Files:      server/src/google.ts, server/src/mcp/docTools.ts, server/test/read-sheet.test.cjs, package.json, ci.yml.
+Fix:        When the Docs read refuses, read_doc asks Drive what the file is; a Sheet is exported as .xlsx (an uploaded
+            .xlsx is downloaded) and read with the existing extractXlsxText. edit_doc is unchanged: Docs only.
+Verified:   test:read-sheet (Google stood in), test:docx, build. The real sheet read is checked after deploy.
