@@ -7077,6 +7077,49 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     name: 'decision_watch_checkpoints',
     statements: [`ALTER TABLE engine_decision_watches ADD COLUMN IF NOT EXISTS checkpoints jsonb`],
   },
+  {
+    // 31 Dec 2026: the past-due miss path (pastDueMiss.ts). One row per failed reminder, one steward card per row.
+    id: 276,
+    name: 'past_due_misses',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_past_due_misses (
+         miss_id text PRIMARY KEY,
+         source_write_id bigint NOT NULL UNIQUE,
+         loop_id text,
+         watch_id text,
+         need_by timestamptz,
+         missed_at timestamptz NOT NULL,
+         owner text,
+         scope text,
+         status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'snoozed')),
+         reason text NOT NULL,
+         reminder_text text NOT NULL,
+         channel_id text,
+         thread_ts text,
+         requested_by text,
+         created_at timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE TABLE IF NOT EXISTS engine_past_due_cards (
+         proposal_id text PRIMARY KEY,
+         miss_id text NOT NULL UNIQUE REFERENCES engine_past_due_misses (miss_id),
+         classification text NOT NULL CHECK (classification IN ('true_miss', 'misdate', 'superseded')),
+         recommended text NOT NULL,
+         proposed_proof text,
+         card_channel text,
+         card_ts text,
+         card_error text,
+         decision text CHECK (decision IN ('close_satisfied_late', 're_date', 'escalate')),
+         why text,
+         decided_by text,
+         decided_at timestamptz,
+         proof_link text,
+         new_need_by timestamptz,
+         new_owner text,
+         watch_result text,
+         CHECK (decision IS NULL OR (decided_by IN ('U0AEW3TBYH1', 'U0A9V97949F') AND char_length(why) >= 10))
+       )`,
+    ],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

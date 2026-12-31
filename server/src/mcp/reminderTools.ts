@@ -25,6 +25,7 @@
  */
 import { query } from '../pg';
 import * as slack from '../slack';
+import * as pastDueMiss from '../pastDueMiss';
 import { audited } from './slackTools';
 import type { ToolDefinition } from './tools';
 
@@ -139,8 +140,8 @@ export const scheduleReminder: ToolDefinition = {
     additionalProperties: false,
   },
   annotations: { ...WRITE_ANNOTATIONS, title: 'Schedule a reminder post as Bays' },
-  handler: (args, deps) =>
-    audited('schedule_reminder', args, deps, async () => {
+  handler: async (args, deps) => {
+    const answer = await audited('schedule_reminder', args, deps, async () => {
       const channel = bare(str(args, 'channel_id'));
       const text = typeof args.text === 'string' ? args.text.trim() : '';
       const thread = str(args, 'thread_ts') || null;
@@ -213,7 +214,17 @@ export const scheduleReminder: ToolDefinition = {
         target: id,
         answer: { ok: true, reminder_id: id, ...plan, message: `Scheduled. Slack will post it as Bays on ${plan.when}. To cancel: cancel_reminder with reminder_id ${id}.` },
       };
-    }),
+    });
+    // A reminder that did not go out is a past-due miss (31 Dec 2026). The answer to the caller is never held back by it.
+    if (answer.ok === false && typeof answer.audit_id === 'number' && args.dry_run !== true) {
+      const logged = await pastDueMiss.fromWrite(answer.audit_id).catch((e) => {
+        console.error('[past-due miss] not logged, the sweep will retry:', e instanceof Error ? e.message : e);
+        return null;
+      });
+      if (logged?.ok) return { ...answer, past_due_miss: logged.miss_id };
+    }
+    return answer;
+  },
 };
 
 export const listReminders: ToolDefinition = {

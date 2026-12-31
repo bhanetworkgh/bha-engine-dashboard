@@ -19691,6 +19691,14 @@ Problem:    Once the records pass, the missing list is Haiku's reading of the lo
 Fix:        check_loop_closure now returns blocked_by and read_by_model, and `says` marks the model's items as a reading that can be wrong, quoting the loop's Blocked By. The prompt also treats what blocked_by says passed as settled.
 Decision:   No second model call and no cached "no": a cache would freeze a wrong answer.
 
+## 2026-12-31 20:15 — checkpoints sent as a JSON string were dropped
+Intent:     put the dated checkpoints on CLHV and C4Z3 after PR 248 went live.
+Files:      server/src/mcp/decisionWatchTools.ts, server/test/watch-checkpoints.test.cjs
+Problem:    both calls were refused: "Send at least one of decision, sop_refs, ns_refs, next_step, owner_user_id,
+            unlink_record or proof_gate." (audits 25506, 25507). The client's tool list was from before the deploy, so
+            it sent `checkpoints` as a JSON string and the handler only read an array.
+Fix:        checkpoints, checkpoint_met and link_record are read from a JSON string too; anything else is refused by name.
+
 ## 2026-12-31 18:20 — read_doc reads a Google Sheet
 Intent:     Genie answered doc_not_found on the US parts list (a Sheet) twice on 31 Dec, the day of the US order.
 Files:      server/src/google.ts, server/src/mcp/docTools.ts, server/test/read-sheet.test.cjs, package.json, ci.yml.
@@ -19711,3 +19719,19 @@ Decision:   Records are read from Genie's own writes, never from anyone else's. 
             misclassify. Path: a guard changed unrecorded leaves SOP and builders wrong about what a safety or P1 refusal
             does. Tests: database half (one post per change, refused post retried, closes only on all four). Each event
             carries his fields. The pre-merge CI hook he described is spec only, not built.
+
+## 2026-12-31 19:10 — The past-due miss path: a failed reminder is logged, carded and decided
+Intent:     Jason's build ticket (C0ASMPYQLG3 1798742938.680929, gate BG-1798742417959-4PAW). On 30 Dec a
+            CAB-02 reminder on MX6S was refused (audit 24807, time_in_the_past) and nothing recorded the miss.
+Files:      server/src/pastDueMiss.ts, server/src/mcp/pastDueMissTools.ts, server/src/mcp/reminderTools.ts,
+            server/src/mcp/tools.ts, server/src/mcp/index.ts, server/src/index.ts, server/src/migrations.ts (276),
+            server/test/past-due-miss.test.cjs, package.json, .github/workflows/ci.yml
+Decision:   A service path in the dashboard, not an n8n workflow: the reminders, loops, watches and the card
+            buttons already live here, so a second system would only add a hop that can fail. The buttons reuse
+            the approval card's action id, so n8n's front door is unchanged.
+            The recommended action is worked out in code from the records, not by a model.
+            The watch closes only on satisfied-late with the proof link on the loop, through the existing close,
+            so no close rule changes. Re-date records a new need-by and snoozes the watch; it does not move the
+            loop's Due Date.
+            Only a failed schedule_reminder is a trigger. A reminder never asked for, or one Slack accepted and
+            then dropped, is not seen.

@@ -112,6 +112,12 @@ const srv = http.createServer((req, res) => {
   assert.equal(w.checkpoints[0].outcome, 'missed');
   ok('a miss is posted once, written on the loop under its code, and nothing escalates');
   assert.match(dw.show(w).how_it_moves, /dated checkpoints/);
+  const { updateDecisionWatch } = req('mcp/decisionWatchTools.js');
+  const viaString = await updateDecisionWatch.handler({ watch_id: id, requester_user_id: JASON, checkpoints: JSON.stringify([{ ...list[1], due_at: new Date(Date.now() + 86_400_000).toISOString() }]) }, {});
+  assert.equal(viaString.ok, true, viaString.message);
+  assert.equal((await row()).checkpoints[0].key, 'B');
+  assert.equal((await updateDecisionWatch.handler({ watch_id: id, requester_user_id: JASON, checkpoints: 'not json' }, {})).reason, 'bad_checkpoints');
+  ok('checkpoints sent as a JSON string are read');
   await query(`UPDATE engine_decision_watches SET status = 'cancelled' WHERE watch_id = $1`, [id]);
   console.log(`test:watch-checkpoints: ${passed} checks passed.`);
   srv.close();
