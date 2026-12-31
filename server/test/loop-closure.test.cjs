@@ -82,6 +82,7 @@ assert.ok(m.MODEL_TOKENS >= 1500, 'the model needs room to think and still answe
 assert.match(m.SYSTEM, /paperwork of closing[^;]*;\s*the work itself always needs its own proof/, 'TLW9 asked for its own close message; a sign-off settles that and nothing else');
 assert.match(m.SYSTEM, /is not being asked for is settled: never list it/, 'PY34: a US run a later line said was not asked for again was still listed as owed');
 assert.match(m.SYSTEM, /never add a requirement of your own/);
+assert.match(m.SYSTEM, /blocked_by is the loop's own statement[^.]*passed or is done is settled/);
 assert.equal(m.parseMeaning('{"delivered": true, "accepted": true, "owed": []}').ok, true);
 for (const t of ['{"delivered": true, "accepted": true, "owed": ["the pH log"]}', '{"delivered": "true", "accepted": true}', 'yes', '{"delivered": true']) assert.equal(m.parseMeaning(t).ok, false, t);
 ok('the finished-work check passes only on two plain trues with nothing owed');
@@ -146,7 +147,17 @@ if (!hasDb) {
   await engineWrite.patchRecord('loops', String(row.id), { decision_log: [EVIDENCE, DECISION] }, { endpoint: 'test', method: 'PATCH', key_label: 'test', t0: Date.now() });
   meaning = { ok: false, owed: ['the close message was not posted'] };
   assert.equal((await m.propose(LOOP, 'test', { out })).reason, 'not_ready');
+  // 31 Dec 2026: the model's list is marked as its reading, beside the loop's own Blocked By (PY34).
+  await engineWrite.patchRecord('loops', String(row.id), { 'Blocked By': 'Consent rows only. The US run passed.' }, { endpoint: 'test', method: 'PATCH', key_label: 'test', t0: Date.now() });
+  const read = await m.check(LOOP, out);
+  assert.equal(read.read_by_model, true);
+  assert.equal(read.blocked_by, 'Consent rows only. The US run passed.');
+  assert.match(read.says, /model's reading of the loop's log.*The loop's Blocked By says: "Consent rows only\. The US run passed\."/);
+  await engineWrite.patchRecord('loops', String(row.id), { 'Blocked By': null }, { endpoint: 'test', method: 'PATCH', key_label: 'test', t0: Date.now() });
   meaning = { ok: true, owed: [] };
+  const fine = await m.check(LOOP, out);
+  assert.equal(fine.read_by_model, false);
+  assert.doesNotMatch(fine.says, /model's reading/);
   slackOk = false;
   assert.equal((await m.propose(LOOP, 'test', { out })).reason, 'post_refused');
   slackOk = true;
