@@ -53,6 +53,8 @@ export const IN_PROCESS_ONLY: Readonly<Record<string, string>> = Object.freeze({
   p1_debrief_missing: 'it says a P1 debrief was missed, and its claim stops the line being written (p1Debrief.ts), so it is written only by the dashboard\'s own check',
   p1_debrief_checked: 'it says a day was judged, so the day is not judged again and the daily report quotes it (p1Debrief.ts)',
   p1_debrief_unchecked: 'the daily report quotes it as why a day was not judged, so it is written only by p1Debrief.ts',
+  p1_coverage_sweep: 'it is read as proof the daily P1 coverage sweep ran, and it stops the day being swept again (p1CoverageSweep.ts)',
+  p1_coverage_sweep_failed: 'its claim stops the failure alert being posted (p1CoverageSweep.ts)',
   p1_guard_hit: 'it says a real run went through a P1 guard, and it closes a watch (p1Guards.ts), so it is written only by the guarded code',
   p1_guard_evidence_asked: 'it stops a second ask (p1Guards.ts), so it is written only by the dashboard',
   p1_guard_evidence_held: 'it stops an ask (p1Guards.ts), so it is written only by the dashboard',

@@ -592,6 +592,12 @@ jobs:
           npm run test:p1-debrief 2>&1 | tee p1-debrief.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1-debrief failed."; exit 1; }
           grep -q 'p1-debrief: all' p1-debrief.log || { echo "::error::test:p1-debrief skipped its database half."; exit 1; }
+      # The daily P1 coverage sweep (31 Dec 2026, BKZY): an uncovered P1 loop gets one watch, a refused post is retried.
+      - name: test:p1-coverage-sweep (database)
+        run: |
+          npm run test:p1-coverage-sweep 2>&1 | tee p1-coverage-sweep.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:p1-coverage-sweep failed."; exit 1; }
+          grep -q 'p1-coverage-sweep: all' p1-coverage-sweep.log || { echo "::error::test:p1-coverage-sweep skipped its database half."; exit 1; }
       # CAB-02 fuse doctrine guard (29 Dec 2026): a report while unfused is flagged once, and a refused post is retried.
       - name: test:cab02-guard (database)
         run: |

@@ -19578,3 +19578,15 @@ Files:     server/test/p1p2-doctrine-db.test.cjs.
 Problem:   The database job went red on every branch on 31 Dec: "actual: 'no_logs', expected: 'clean_response'". The
            test's blocker gave "new date 2026-12-30", which had passed, so it no longer counted as a clean answer.
 Fix:       The date is now ten days after the test's escalation time. 13 checks pass; loop-closure's 15 pass with a database.
+
+---
+
+## 2026-12-31 — The daily P1 coverage sweep (LOOP-1798572193294-BKZY, DW-1798575878228-EESN)
+
+Intent:    Jason, 29 Dec (C0ASMPYQLG3 1798494549.265149): read P1 coverage once a day without being asked, watch every
+           uncovered P1 loop, post a daily summary. PR due 31 Dec.
+Files:     server/src/p1CoverageSweep.ts, index.ts, engineEvents.ts, test/p1-coverage-sweep.test.cjs, ci.yml.
+Decision:  once per UTC day after 00:30; the day counts only if the read, the watches and the post all worked. A gap
+           still there after its watch closed gets a new one (p1gov:<loop_id>:<day>).
+Verified:  typecheck, build, test:p1-coverage-sweep 6 passed (local Postgres), test:p1-debrief, test:p1-coverage,
+           test:event-ingress. Not yet seen on production.
