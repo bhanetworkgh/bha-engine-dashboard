@@ -452,6 +452,12 @@ jobs:
           npm run test:decision-watch-decision 2>&1 | tee dw-decision.log
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:decision-watch-decision failed."; exit 1; }
           grep -q 'test:decision-watch-decision: all checks passed' dw-decision.log || { echo "::error::test:decision-watch-decision did not finish."; exit 1; }
+      # Dated checkpoints on a watch (31 Dec 2026, BKZY closure bar).
+      - name: test:watch-checkpoints (database)
+        run: |
+          npm run test:watch-checkpoints 2>&1 | tee watch-checkpoints.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:watch-checkpoints failed."; exit 1; }
+          grep -q 'a miss is posted once, written on the loop' watch-checkpoints.log || { echo "::error::test:watch-checkpoints did not reach its sweep checks."; exit 1; }
       # Anthropic credit out while the backup answers (30 Nov 2026): the alert must count fallbacks.
       - name: test:credit-out (database)
         run: |
