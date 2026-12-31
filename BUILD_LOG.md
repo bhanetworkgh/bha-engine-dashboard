@@ -19538,17 +19538,6 @@ Verified:   npm run test:watch-supervisor, 19 passed. Not yet seen on a live pos
 
 ---
 
-## 2026-12-30 — SH-1's rollback switch is removed (LOOP-1798309080887-OQEJ)
-
-Intent:    The switch was to stay until two clean scheduled days. No write has been held since 28 Dec 17:42 UTC;
-           29 Dec (492 checks) and 30 Dec (240 by 21:00 UTC) had none unchecked.
-
-Files:     server/src/writeReplay.ts, server/src/intentCheck.ts, server/test/intent-provider-outage.test.cjs, CLAUDE.md.
-
-Decision:  INTENT_OUTAGE_PASS no longer does anything. To go back, revert this change.
-
----
-
 ## 2026-12-31 11:50 — No P1 re-scope without a spec-change record (watch DW-1798577849589-FQ01, LOOP-1798496735295-OH6X)
 Intent:     make Jason's claim-change doctrine (C0B8JTE51PG, 1797905032.141179) a machine rule
 Files:      server/src/p1Claim.ts (new), mirror.ts, writeGuards.ts, mcp/writeTools.ts, p1Guards.ts, buildRecordGates.ts,
@@ -19559,10 +19548,16 @@ Fix:        a write that changes What, Done Definition, Closure Bar, Closure Bar
 Decision:   held in mirror so n8n and the page meet it too. Only a real refusal counts as a hit for the watch. Limit:
             who wrote a line is what the line says.
 
-## 2026-12-31 12:50 — A test with a fixed date went stale and turned CI red (PR 242)
-Problem:    p1p2-doctrine-db: "+ 'no_logs' - 'clean_response'". It fails on main too from 31 Dec: its blockers name
-            "new date 2026-12-30", which had passed.
-Fix:        the test names a date 30 days from the run. No code changed. All 50 database tests pass locally.
+---
+
+## 2026-12-30 — SH-1's rollback switch is removed (LOOP-1798309080887-OQEJ)
+
+Intent:    The switch was to stay until two clean scheduled days. No write has been held since 28 Dec 17:42 UTC;
+           29 Dec (492 checks) and 30 Dec (240 by 21:00 UTC) had none unchecked.
+
+Files:     server/src/writeReplay.ts, server/src/intentCheck.ts, server/test/intent-provider-outage.test.cjs, CLAUDE.md.
+
+Decision:  INTENT_OUTAGE_PASS no longer does anything. To go back, revert this change.
 
 ## 2026-12-31 — A CAB-02 dry-bench post needs a photo
 
@@ -19595,3 +19590,15 @@ Files:     server/test/p1p2-doctrine-db.test.cjs.
 Problem:   The database job went red on every branch on 31 Dec: "actual: 'no_logs', expected: 'clean_response'". The
            test's blocker gave "new date 2026-12-30", which had passed, so it no longer counted as a clean answer.
 Fix:       The date is now ten days after the test's escalation time. 13 checks pass; loop-closure's 15 pass with a database.
+
+---
+
+## 2026-12-31 — The daily P1 coverage sweep (LOOP-1798572193294-BKZY, DW-1798575878228-EESN)
+
+Intent:    Jason, 29 Dec (C0ASMPYQLG3 1798494549.265149): read P1 coverage once a day without being asked, watch every
+           uncovered P1 loop, post a daily summary. PR due 31 Dec.
+Files:     server/src/p1CoverageSweep.ts, index.ts, engineEvents.ts, test/p1-coverage-sweep.test.cjs, ci.yml.
+Decision:  once per UTC day after 00:30; the day counts only if the read, the watches and the post all worked. A gap
+           still there after its watch closed gets a new one (p1gov:<loop_id>:<day>).
+Verified:  typecheck, build, test:p1-coverage-sweep 6 passed (local Postgres), test:p1-debrief, test:p1-coverage,
+           test:event-ingress. Not yet seen on production.
