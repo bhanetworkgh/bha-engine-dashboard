@@ -56,7 +56,7 @@ export const GUARDS: Guard[] = [
     key: 'p1_claim_change',
     name: 'P1 claim-change guard',
     repo: 'bha-engine-dashboard',
-    pr: 238,
+    pr: 242,
     loop: 'LOOP-1798496735295-OH6X',
     channel: 'C0B8JTE51PG',
     thread: '1797905032.141179',
