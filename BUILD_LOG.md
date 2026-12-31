@@ -19763,3 +19763,11 @@ Intent:     First live since_days search: "Process Twin, Pathfinder" matched 3,0
 Files:      server/src/mcp/northStarTools.ts, server/test/north-star-tools.test.cjs
 Problem:    Keywords were split on spaces, so "Process Twin" became "process" or "twin", and the newest matches buried July.
 Fix:        With since_days, each comma-separated keyword is one phrase. Short windows are unchanged.
+
+## 2026-12-31 23:30 — The first real miss card proposed the wrong proof
+Intent:     Run the 30 Dec CAB-02 case in production (MISS-24807).
+Problem:    The card's "Likely proof" was Jason's doctrine message with a trailing ";", not Kavin's answer: any
+            later log line with a Slack link counted.
+Fix:        Only a line the owner signed counts, and the link stops at thread_ts. No owner name, no proposal.
+Decision:   The real case was decided with the right link given explicitly (watch closed with it); the card
+            text keeps the wrong suggestion as history.

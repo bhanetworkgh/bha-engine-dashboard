@@ -39,7 +39,7 @@ export type Decision = (typeof DECISIONS)[number];
 export type Classification = 'true_miss' | 'misdate' | 'superseded';
 const WORDS: Record<Decision, string> = { close_satisfied_late: 'Close as satisfied-late', re_date: 'Re-date', escalate: 'Escalate' };
 const CLASS_WORDS: Record<Classification, string> = { true_miss: 'a true miss', misdate: 'a wrong date on the reminder', superseded: 'superseded by a later reminder' };
-const SLACK_LINK = /https:\/\/[a-z0-9.-]*slack\.com\/archives\/[A-Z0-9]+\/p\d+(\?[^\s)>|]*)?/i;
+const SLACK_LINK = /https:\/\/[a-z0-9.-]*slack\.com\/archives\/[A-Z0-9]+\/p\d+(\?thread_ts=[0-9.]+)?/i;
 const ANY_LINK = /https:\/\/[^\s)>|]+/i;
 
 export interface Miss {
@@ -156,12 +156,19 @@ export async function learning() {
   return { decided: r.rows.length, followed_the_recommendation: r.rows.filter((x) => x.recommended === x.decision).length, by_kind: kinds };
 }
 
-/** The newest loop log line that carries a Slack link and is dated on or after the miss: the likely answer. */
-export function proofOnLog(log: unknown, missedAt: string): string | null {
+/**
+ * The likely answer: the newest loop log line the owner signed, "(Kavin G N)", dated on or after the miss and
+ * carrying a Slack link. Someone else's line is not the owner's answer (31 Dec: the first real card proposed
+ * Jason's doctrine message), so with no owner named nothing is proposed.
+ */
+export function proofOnLog(log: unknown, missedAt: string, owner: string | null): string | null {
+  if (!owner) return null;
+  const who = owner.trim().split(/\s+/)[0].toLowerCase();
   const day = missedAt.slice(0, 10);
   const lines = Array.isArray(log) ? log.map(String) : [];
   for (let i = lines.length - 1; i >= 0; i--) {
     if (lines[i].slice(0, 10) < day || /PAST-DUE MISS/.test(lines[i])) continue;
+    if (!(/^\d{4}-\d{2}-\d{2} \(([^),]+)[),]/.exec(lines[i])?.[1] ?? '').toLowerCase().startsWith(who)) continue;
     const m = SLACK_LINK.exec(lines[i]);
     if (m) return m[0];
   }
@@ -278,7 +285,8 @@ export async function fromWrite(writeId: number): Promise<Logged> {
       `SELECT 1 FROM engine_mcp_writes WHERE tool = 'schedule_reminder' AND outcome = 'applied' AND id > $1 AND arguments->>'thread_ts' = $2 AND ($3::text IS NULL OR position(right($3, 4) in arguments->>'text') > 0) LIMIT 1`,
       [writeId, thread, miss.loop_id],
     );
-    const proof = proofOnLog(loop?.fields.decision_log, miss.missed_at);
+    const ownerName = miss.owner ? (await query<{ n: string | null }>(`SELECT coalesce((SELECT fields->>'name' FROM engine_builder_profiles WHERE natural_id = $1 LIMIT 1), (SELECT owner_name FROM engine_decision_watches WHERE owner_user_id = $1 AND owner_name IS NOT NULL LIMIT 1)) AS n`, [miss.owner])).rows[0]?.n ?? null : null;
+    const proof = proofOnLog(loop?.fields.decision_log, miss.missed_at, ownerName);
     const k = classify({ need_by: miss.need_by, missed_at: miss.missed_at, later_reminder: (later.rowCount ?? 0) > 0, proof });
     const l = learnt(k.recommended, await decisionsFor(k.classification));
     await query(`INSERT INTO engine_past_due_cards (proposal_id, miss_id, classification, recommended, proposed_proof, basis) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (miss_id) DO NOTHING`, [`PDM-${writeId}`, miss.miss_id, k.classification, l.recommended, proof, l.basis]);
