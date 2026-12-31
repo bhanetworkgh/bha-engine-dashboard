@@ -7120,6 +7120,12 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
        )`,
     ],
   },
+  {
+    // What a card's recommendation was learned from, when past decisions changed it.
+    id: 277,
+    name: 'past_due_card_basis',
+    statements: [`ALTER TABLE engine_past_due_cards ADD COLUMN IF NOT EXISTS basis text`],
+  },
 ];
 
 /** Postgres advisory-lock key. Arbitrary, constant, this application's own. */

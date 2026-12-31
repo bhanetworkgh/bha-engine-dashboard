@@ -13,7 +13,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
 export const readPastDueMisses: ToolDefinition = {
   name: 'read_past_due_misses',
-  description: 'Past-due misses: reminders that failed to go out, each with its loop, watch, need-by, owner, status (open, resolved, snoozed) and its steward card (classification, recommended action, the decision, who decided, why, proof link, what happened to the watch). Filter by status, loop_id or miss_id. An open miss has not been decided: never call it settled. Read only.',
+  description: 'Past-due misses: reminders that failed to go out, each with its loop, watch, need-by, owner, status (open, resolved, snoozed) and its steward card (classification, recommended action, the decision, who decided, why, proof link, what happened to the watch). Filter by status, loop_id or miss_id. An open miss has not been decided: never call it settled. path_faults is the path checking itself (unlogged failure, card not posted, loop not identified, misdated ask, undecided over 24 hours, repeat on one loop): say each one and propose the fix. learning says how often the recommendation was followed and any proposed new default: propose it, never apply it. Read only.',
   inputSchema: { type: 'object', properties: { status: { type: 'string', enum: ['open', 'resolved', 'snoozed'] }, loop_id: { type: 'string' }, miss_id: { type: 'string' }, limit: { type: 'number' } }, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read past-due misses' },
   handler: async (args, deps) => {

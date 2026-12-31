@@ -25,6 +25,13 @@ export const RULE = {
   /** A need-by already older than this when the reminder was attempted was a wrong date, not a moment just passed. */
   misdate_after_h: 24,
   min_why: 10,
+  /** Learning: the last N decisions on the same kind of miss; a different action chosen this often replaces the default. */
+  learn_window: 5,
+  learn_min: 3,
+  /** Self-diagnosis: a failure still unlogged or a card still unposted after this long is a fault in this path. */
+  fault_after_min: 15,
+  stale_after_h: 24,
+  repeat_days: 7,
 };
 export const DECIDERS: ReadonlyArray<string> = ['U0AEW3TBYH1', 'U0A9V97949F'];
 export const DECISIONS = ['close_satisfied_late', 're_date', 'escalate'] as const;
@@ -60,6 +67,7 @@ export interface Card {
   card_channel: string | null;
   card_ts: string | null;
   card_error: string | null;
+  basis: string | null;
   decision: Decision | null;
   why: string | null;
   decided_by: string | null;
@@ -72,7 +80,7 @@ export interface Card {
 
 const ISO = (c: string) => `to_char(${c} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS ${c}`;
 const MISS_COLS = `miss_id, source_write_id::text AS source_write_id, loop_id, watch_id, ${ISO('need_by')}, ${ISO('missed_at')}, owner, scope, status, reason, reminder_text, channel_id, thread_ts, requested_by`;
-const CARD_COLS = `proposal_id, miss_id, classification, recommended, proposed_proof, card_channel, card_ts, card_error, decision, why, decided_by, ${ISO('decided_at')}, proof_link, ${ISO('new_need_by')}, new_owner, watch_result`;
+const CARD_COLS = `proposal_id, miss_id, classification, recommended, proposed_proof, card_channel, card_ts, card_error, basis, decision, why, decided_by, ${ISO('decided_at')}, proof_link, ${ISO('new_need_by')}, new_owner, watch_result`;
 
 /** Which failures are a reminder that did not happen: the time had passed, or Slack or the record refused it. */
 export function failedReminder(w: { outcome: string; detail: string | null; dry_run: boolean }): boolean {
@@ -85,6 +93,67 @@ export function classify(a: { need_by: string | null; missed_at: string; later_r
   if (a.later_reminder) return { classification: 'superseded', recommended: a.proof ? 'close_satisfied_late' : 're_date' };
   if (a.need_by && Date.parse(a.missed_at) - Date.parse(a.need_by) > RULE.misdate_after_h * 3_600_000) return { classification: 'misdate', recommended: 're_date' };
   return { classification: 'true_miss', recommended: a.proof ? 'close_satisfied_late' : 'escalate' };
+}
+
+/**
+ * What Destiny and Jason have actually chosen on this kind of miss. When they keep choosing something other
+ * than the default, the next card recommends their choice and says what it learned it from.
+ */
+export function learnt(base: Decision, past: ReadonlyArray<Decision>): { recommended: Decision; basis: string | null } {
+  const last = past.slice(0, RULE.learn_window);
+  for (const d of DECISIONS) {
+    const n = last.filter((x) => x === d).length;
+    if (d !== base && n >= RULE.learn_min && n * 2 > last.length) return { recommended: d, basis: `${n} of the last ${last.length} decisions on this kind of miss chose ${WORDS[d].toLowerCase()}, not the usual ${WORDS[base].toLowerCase()}.` };
+  }
+  return { recommended: base, basis: null };
+}
+
+const decisionsFor = async (classification: Classification): Promise<Decision[]> =>
+  (await query<{ decision: Decision }>(`SELECT decision FROM engine_past_due_cards WHERE classification = $1 AND decision IS NOT NULL ORDER BY engine_past_due_cards.decided_at DESC LIMIT $2`, [classification, RULE.learn_window])).rows.map((r) => r.decision);
+
+export type FaultKind = 'unlogged_miss' | 'card_not_posted' | 'loop_not_identified' | 'undecided_too_long' | 'misdated_ask' | 'repeat_on_loop';
+export interface Fault { kind: FaultKind; subject: string; says: string }
+
+/** The path looking at itself: what misfired, went stale or was asked wrongly. Read from the records, never guessed. */
+export async function diagnose(now = new Date()): Promise<Fault[]> {
+  const before = new Date(now.getTime() - RULE.fault_after_min * 60_000).toISOString();
+  const faults: Fault[] = [];
+  const unlogged = await query<{ id: string; outcome: string; detail: string | null; dry_run: boolean }>(
+    `SELECT w.id::text AS id, w.outcome, w.detail, w.dry_run FROM engine_mcp_writes w
+      WHERE w.tool = 'schedule_reminder' AND w.outcome IN ('refused', 'failed') AND w.at >= $1 AND w.at < $2
+        AND NOT EXISTS (SELECT 1 FROM engine_past_due_misses m WHERE m.source_write_id = w.id) ORDER BY w.id LIMIT 20`,
+    [RULE.since, before],
+  );
+  for (const w of unlogged.rows) if (failedReminder(w)) faults.push({ kind: 'unlogged_miss', subject: `write ${w.id}`, says: `A reminder failed (audit ${w.id}) and no miss was logged.` });
+  const rows = await query<{ miss_id: string; loop_id: string | null; card_ts: string | null; card_error: string | null; classification: Classification | null; decision: Decision | null; created_at: string }>(
+    `SELECT m.miss_id, m.loop_id, c.card_ts, c.card_error, c.classification, c.decision, to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+       FROM engine_past_due_misses m LEFT JOIN engine_past_due_cards c ON c.miss_id = m.miss_id
+      WHERE m.status = 'open' ORDER BY m.created_at DESC LIMIT 100`,
+  );
+  const age = (m: { created_at: string }) => now.getTime() - Date.parse(m.created_at);
+  for (const m of rows.rows) {
+    if (!m.card_ts && !m.decision && age(m) > RULE.fault_after_min * 60_000) faults.push({ kind: 'card_not_posted', subject: m.miss_id, says: `${m.miss_id} has no steward card${m.card_error ? ` (${m.card_error})` : ''}.` });
+    if (!m.loop_id) faults.push({ kind: 'loop_not_identified', subject: m.miss_id, says: `${m.miss_id}: the reminder names no loop that could be identified, so nothing was written on one.` });
+    if (m.classification === 'misdate' && !m.decision) faults.push({ kind: 'misdated_ask', subject: m.miss_id, says: `${m.miss_id}: the reminder was asked for a date already well past.` });
+    if ((!m.decision || m.decision === 'escalate') && age(m) > RULE.stale_after_h * 3_600_000) faults.push({ kind: 'undecided_too_long', subject: m.miss_id, says: `${m.miss_id} has been open more than ${RULE.stale_after_h} hours with no settling decision.` });
+  }
+  const repeats = await query<{ loop_id: string; n: string }>(
+    `SELECT loop_id, count(*)::text AS n FROM engine_past_due_misses WHERE loop_id IS NOT NULL AND missed_at > $1 GROUP BY loop_id HAVING count(*) > 1`,
+    [new Date(now.getTime() - RULE.repeat_days * 86_400_000).toISOString()],
+  );
+  for (const r of repeats.rows) faults.push({ kind: 'repeat_on_loop', subject: r.loop_id, says: `${r.loop_id} has ${r.n} past-due misses in ${RULE.repeat_days} days.` });
+  return faults;
+}
+
+/** What the decisions so far say about the defaults. A proposal only: an SOP or a rule changes when a person says so. */
+export async function learning() {
+  const r = await query<{ classification: Classification; recommended: Decision; decision: Decision }>(`SELECT classification, recommended, decision FROM engine_past_due_cards WHERE decision IS NOT NULL ORDER BY engine_past_due_cards.decided_at DESC`);
+  const kinds = [...new Set(r.rows.map((x) => x.classification))].map((classification) => {
+    const mine = r.rows.filter((x) => x.classification === classification);
+    const k = learnt(classify({ need_by: null, missed_at: new Date(0).toISOString(), later_reminder: classification === 'superseded', proof: null }).recommended, mine.map((x) => x.decision));
+    return { classification, decided: mine.length, followed_the_recommendation: mine.filter((x) => x.recommended === x.decision).length, proposal: k.basis ? `For ${CLASS_WORDS[classification]}: ${k.basis} Propose making ${WORDS[k.recommended].toLowerCase()} the written default. Genie records it in the SOP only once Destiny or Jason say so.` : null };
+  });
+  return { decided: r.rows.length, followed_the_recommendation: r.rows.filter((x) => x.recommended === x.decision).length, by_kind: kinds };
 }
 
 /** The newest loop log line that carries a Slack link and is dated on or after the miss: the likely answer. */
@@ -142,7 +211,7 @@ export async function read(a: { status?: string | null; loop_id?: string | null;
     [a.status ?? null, a.loop_id ?? null, a.miss_id ?? null, Math.min(100, a.limit ?? 30)],
   );
   const cards = await query<Card>(`SELECT ${CARD_COLS} FROM engine_past_due_cards WHERE miss_id = ANY($1)`, [misses.rows.map((m) => m.miss_id)]);
-  return { ok: true as const, count: misses.rows.length, misses: misses.rows.map((m) => ({ ...m, card: cards.rows.find((c) => c.miss_id === m.miss_id) ?? null })) };
+  return { ok: true as const, count: misses.rows.length, path_faults: await diagnose(), learning: await learning(), misses: misses.rows.map((m) => ({ ...m, card: cards.rows.find((c) => c.miss_id === m.miss_id) ?? null })) };
 }
 
 export function cardBlocks(m: Miss, c: Card): unknown[] {
@@ -150,7 +219,7 @@ export function cardBlocks(m: Miss, c: Card): unknown[] {
   const head = [
     { type: 'header', text: { type: 'plain_text', text: 'Past-due miss: a reminder did not go out' } },
     { type: 'section', text: { type: 'mrkdwn', text: `${facts.join('\n')}\n*Reminder:* ${m.reminder_text.slice(0, 1500)}` } },
-    { type: 'section', text: { type: 'mrkdwn', text: `This reads as ${CLASS_WORDS[c.classification]}. Recommended: *${WORDS[c.recommended]}*.${c.proposed_proof ? `\nLikely proof on the loop: <${c.proposed_proof}|Slack message>` : ''}` } },
+    { type: 'section', text: { type: 'mrkdwn', text: `This reads as ${CLASS_WORDS[c.classification]}. Recommended: *${WORDS[c.recommended]}*.${c.basis ? `\n_Learned: ${c.basis}_` : ''}${c.proposed_proof ? `\nLikely proof on the loop: <${c.proposed_proof}|Slack message>` : ''}` } },
   ];
   if (c.decision) {
     return [...head, { type: 'context', elements: [{ type: 'mrkdwn', text: `${WORDS[c.decision]} by <@${c.decided_by}> at ${c.decided_at}. Why: ${c.why}${c.watch_result ? ` ${c.watch_result}` : ''}` }] }];
@@ -211,7 +280,8 @@ export async function fromWrite(writeId: number): Promise<Logged> {
     );
     const proof = proofOnLog(loop?.fields.decision_log, miss.missed_at);
     const k = classify({ need_by: miss.need_by, missed_at: miss.missed_at, later_reminder: (later.rowCount ?? 0) > 0, proof });
-    await query(`INSERT INTO engine_past_due_cards (proposal_id, miss_id, classification, recommended, proposed_proof) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (miss_id) DO NOTHING`, [`PDM-${writeId}`, miss.miss_id, k.classification, k.recommended, proof]);
+    const l = learnt(k.recommended, await decisionsFor(k.classification));
+    await query(`INSERT INTO engine_past_due_cards (proposal_id, miss_id, classification, recommended, proposed_proof, basis) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (miss_id) DO NOTHING`, [`PDM-${writeId}`, miss.miss_id, k.classification, l.recommended, proof, l.basis]);
   }
   if (created) {
     await event('past_due_miss_logged', miss.miss_id, { loop_id: miss.loop_id, watch_id: miss.watch_id, need_by: miss.need_by, owner: miss.owner, scope: miss.scope, reason: miss.reason, write_id: writeId }, `pdm:${writeId}`);
@@ -312,6 +382,17 @@ export async function sweep(): Promise<void> {
     [RULE.since],
   );
   for (const w of missing.rows) if (failedReminder(w)) await fromWrite(Number(w.id));
+  await report();
+}
+
+/** Each new fault is one engine event; a miss left too long is also said once in its card's thread. */
+export async function report(now = new Date()): Promise<void> {
+  for (const f of await diagnose(now)) {
+    const first = await event('past_due_path_fault', f.subject, { kind: f.kind, says: f.says }, `pdm_fault:${f.kind}:${f.subject}`);
+    if (!first.recorded || f.kind !== 'undecided_too_long') continue;
+    const c = (await query<{ card_channel: string; card_ts: string; thread_ts: string | null }>(`SELECT c.card_channel, c.card_ts, m.thread_ts FROM engine_past_due_cards c JOIN engine_past_due_misses m ON m.miss_id = c.miss_id WHERE m.miss_id = $1 AND c.card_ts IS NOT NULL`, [f.subject])).rows[0];
+    if (c) await slack.botCall('chat.postMessage', { channel: c.card_channel, thread_ts: c.thread_ts ?? c.card_ts, text: `${f.says} <@${DECIDERS[0]}> it still needs a decision on its card.`, unfurl_links: false });
+  }
 }
 
 export function startSweeping(): void {

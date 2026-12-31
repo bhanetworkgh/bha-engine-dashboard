@@ -19713,3 +19713,14 @@ Decision:   A service path in the dashboard, not an n8n workflow: the reminders,
             loop's Due Date.
             Only a failed schedule_reminder is a trigger. A reminder never asked for, or one Slack accepted and
             then dropped, is not seen.
+
+## 2026-12-31 22:10 — The past-due miss path checks itself and learns from the decisions
+Intent:     Jason, C0ASMPYQLG3 1798743110.490749: "do not stop at we can log misses": self-diagnosis, and a
+            feedback loop from how misses are resolved.
+Files:      server/src/pastDueMiss.ts, server/src/mcp/pastDueMissTools.ts, server/src/engineEvents.ts,
+            server/src/migrations.ts (277), server/test/past-due-miss.test.cjs
+Decision:   Six faults are read from the records (unlogged failure, card not posted, loop not identified,
+            misdated ask, undecided 24 h, repeat on one loop); each is one past_due_path_fault event.
+            Learning is counting, not a model: 3 of the last 5 decisions on a kind of miss choosing something
+            else makes that the recommendation, and the card says why.
+            It never edits an SOP or a threshold. It proposes; a person decides (core SOP edits need Jason).
