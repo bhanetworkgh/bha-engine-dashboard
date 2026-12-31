@@ -21,9 +21,12 @@ assert.equal(p.classify({ need_by: '2025-12-30T18:00:00Z', missed_at: at, later_
 assert.equal(p.classify({ need_by: null, missed_at: at, later_reminder: true, proof: null }).classification, 'superseded');
 ok('true miss, misdate and superseded are told apart');
 const link = 'https://x.slack.com/archives/C1/p1798696552753039?thread_ts=1.2';
-assert.equal(p.proofOnLog([`2026-12-29 (a): ${link}`], at), null);
-assert.equal(p.proofOnLog([`2026-12-31 (Kavin): answer ${link}`, '2026-12-31 (engine): PAST-DUE MISS https://x.slack.com/archives/C1/p2'], at), link);
-ok('the proposed proof is a Slack link logged on or after the miss, never the miss line itself');
+assert.equal(p.proofOnLog([`2026-12-29 (Kavin): ${link}`], at, 'Kavin G N'), null);
+assert.equal(p.proofOnLog([`2026-12-31 (Genie, per Jason): ${link}`], at, 'Kavin G N'), null);
+assert.equal(p.proofOnLog([`2026-12-31 (Kavin G N): ${link};`], at, 'Kavin G N'), link);
+assert.equal(p.proofOnLog([`2026-12-31 (Kavin G N): ${link}`], at, null), null);
+assert.equal(p.proofOnLog([`2026-12-31 (Kavin): answer ${link}`, '2026-12-31 (engine): PAST-DUE MISS https://x.slack.com/archives/C1/p2'], at, 'Kavin G N'), link);
+ok('the proposed proof is a Slack link from the owner\'s own line on or after the miss');
 
 assert.equal(p.learnt('escalate', ['close_satisfied_late', 'close_satisfied_late']).recommended, 'escalate');
 assert.equal(p.learnt('escalate', ['close_satisfied_late', 'close_satisfied_late', 're_date', 'close_satisfied_late']).recommended, 'close_satisfied_late');
