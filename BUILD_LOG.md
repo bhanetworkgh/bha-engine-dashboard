@@ -19724,3 +19724,5 @@ Decision:   Six faults are read from the records (unlogged failure, card not pos
             Learning is counting, not a model: 3 of the last 5 decisions on a kind of miss choosing something
             else makes that the recommendation, and the card says why.
             It never edits an SOP or a threshold. It proposes; a person decides (core SOP edits need Jason).
+Also:       POST /api/engine/past-due-miss {op: log | decide | read} runs the same three tool handlers, for when
+            the connector's tool list has not picked them up.

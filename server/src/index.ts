@@ -149,6 +149,7 @@ import * as heldPayWatch from './heldPayWatch';
 import * as payHold from './payHold';
 import * as postingGuard from './postingGuard';
 import * as pastDueMiss from './pastDueMiss';
+import * as pastDueMissTools from './mcp/pastDueMissTools';
 import * as proofWatch from './proofWatch';
 import * as loopClosure from './loopClosure';
 import * as p1Request from './p1Request';
@@ -937,6 +938,16 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       const body = decodeBodyB64(await readJson(req, 64 * 1024));
       const out = (await leadMoveTools.editVfarmLeadTool.handler(body as Record<string, unknown>, { access: 'write' } as never)) as { ok: boolean; reason?: string; message?: string };
       await mirror.logWrite({ endpoint, kind: 'vfarm_leads', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: typeof body.lead === 'string' ? body.lead : null, outcome: out.ok ? 'updated' : 'rejected', detail: `${String(body.action)}${out.ok ? '' : `: ${out.reason ?? 'failed'} ${out.message ?? ''}`}`.slice(0, 400), ms: Date.now() - t0 });
+      return send(res, 200, out);
+    }
+    // The past-due miss tools (31 Dec 2026), the same handlers, for when the connector's tool list has not picked them up.
+    if (p === '/api/engine/past-due-miss') {
+      if (method !== 'POST') throw new HttpError(405, 'POST { op: "log" | "decide" | "read", ...the tool\'s own arguments }.');
+      const { op, ...args } = decodeBodyB64(await readJson(req, 16 * 1024)) as Record<string, unknown>;
+      const tool = op === 'log' ? pastDueMissTools.logPastDueMiss : op === 'decide' ? pastDueMissTools.decidePastDueMiss : op === 'read' ? pastDueMissTools.readPastDueMisses : null;
+      if (!tool) throw new HttpError(422, 'op is log, decide or read.');
+      const out = (await tool.handler(args, { access: 'write' } as never)) as { ok: boolean; reason?: string; miss_id?: string };
+      await mirror.logWrite({ endpoint, kind: 'past_due_miss', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: out.miss_id ?? (typeof args.miss_id === 'string' ? args.miss_id : null), outcome: !out.ok ? 'rejected' : op === 'read' ? 'read' : 'updated', detail: `${String(op)}${out.ok ? '' : `: ${out.reason ?? 'failed'}`}`, ms: Date.now() - t0 });
       return send(res, 200, out);
     }
     // replay_stripe_test_event (9 Dec 2026, the BEFG repeat-200 drill), the same handler, for when the connector's tool list has not picked it up.
