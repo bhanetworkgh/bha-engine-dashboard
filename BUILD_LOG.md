@@ -19648,6 +19648,18 @@ Fix:        When the owner wrote or changed the loop after the ask, the offer sa
             closes it. Timing and escalation are unchanged.
 Decision:   Wording only. Whether a full answer should stop the chase is not judged by code.
 
+## 2026-12-31 18:30 — The value behind an admin view is read from data, not judged from a screenshot
+Intent:     LPS9. Jason (C0ASMPYQLG3 1798737644.262129): encode what counts as the live value so Genie can pass it, with
+            no eyeball override.
+Problem:    The same screenshot read pass, gaps and unreadable in four runs on 31 Dec. Each failed run had a statement
+            carrying something a picture cannot show (a deploy run number, an evidence id) or a wrong claim.
+Fix:        A loop may carry `View Check` {view: drain_rules, program, expect}. check_media_evidence settles that value in
+            code from the automations rows the Drain rules tab draws from (server/src/viewCheck.ts): a value not sent or
+            older than 30 minutes is never a pass. The readers are told record ids and run numbers are checked on the
+            records, not in the file. Past person overrules on the loop come back as `prior_overrides`.
+Files:      server/src/viewCheck.ts, mediaCheck.ts, mcp/documentCheckTools.ts, test/view-check.test.cjs, ci.yml.
+Verified:   typecheck, build, test:view-check, test:media-check (12, database half run), test:drain-rules (11).
+
 ## 2026-12-31 18:30 — the closure check says which missing items are its own reading
 Intent:     Genie told Destiny at 11:24 UTC that PY34 still owed a live US STOP and START run. It ran on 29 Dec (EV-1798563253317-VFY3, accepted by Destiny) and the loop's Blocked By says so.
 Files:      server/src/loopClosure.ts, server/test/loop-closure.test.cjs, BUILD_LOG.md
