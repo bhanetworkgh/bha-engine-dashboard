@@ -1656,6 +1656,13 @@ it, gets one "P1 debrief missing" line on its decision_log. A partial Slack read
 check". The end of day report quotes the result. `run_p1_debrief_check` is the hand run (dry by default).
 `npm run test:p1-debrief`.
 
+**No P1 re-scope without its record** (31 Dec 2026, Destiny; Jason in C0B8JTE51PG 1797905032.141179; watch FQ01).
+`server/src/p1Claim.ts`, held in `mirror.upsert` / `patchFields` and asked in `writeGuards.planUpdate`. A write that changes
+`What`, `Done Definition`, `Closure Bar`, `Closure Bar Change` or `scope` on an open P1 loop, or takes its P1 mark off, is
+refused `p1_claim_change` unless `decision_log` holds, dated today or yesterday, a line by Jason or Destiny:
+`YYYY-MM-DD (Name): SPEC CHANGE: <why> | claim unchanged` or `| successor: LOOP-...` (a held loop, not itself).
+`npm run test:p1-claim`.
+
 **The daily P1 coverage sweep** (31 Dec 2026, Destiny with Ahad as architect; BKZY, watch EESN).
 `server/src/p1CoverageSweep.ts`: once per UTC day after 00:30 it reads `p1_coverage`; each uncovered marked loop gets
 one governance watch (`p1gov:<loop_id>`, assignee else Destiny) and one summary goes to #bha-coordination

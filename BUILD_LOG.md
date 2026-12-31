@@ -19538,6 +19538,18 @@ Verified:   npm run test:watch-supervisor, 19 passed. Not yet seen on a live pos
 
 ---
 
+## 2026-12-31 11:50 — No P1 re-scope without a spec-change record (watch DW-1798577849589-FQ01, LOOP-1798496735295-OH6X)
+Intent:     make Jason's claim-change doctrine (C0B8JTE51PG, 1797905032.141179) a machine rule
+Files:      server/src/p1Claim.ts (new), mirror.ts, writeGuards.ts, mcp/writeTools.ts, p1Guards.ts, buildRecordGates.ts,
+            server/test/p1-claim.test.cjs, package.json, ci.yml
+Fix:        a write that changes What, Done Definition, Closure Bar, Closure Bar Change or scope on an open P1 loop, or
+            takes its P1 mark off, is refused (p1_claim_change) unless decision_log holds a SPEC CHANGE line by Jason or
+            Destiny dated today or yesterday, ending "| claim unchanged" or "| successor: LOOP-..." (the loop must exist).
+Decision:   held in mirror so n8n and the page meet it too. Only a real refusal counts as a hit for the watch. Limit:
+            who wrote a line is what the line says.
+
+---
+
 ## 2026-12-30 — SH-1's rollback switch is removed (LOOP-1798309080887-OQEJ)
 
 Intent:    The switch was to stay until two clean scheduled days. No write has been held since 28 Dec 17:42 UTC;

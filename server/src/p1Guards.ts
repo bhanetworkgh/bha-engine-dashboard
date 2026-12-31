@@ -52,6 +52,19 @@ export const GUARDS: Guard[] = [
     limits: 'A word check. Loop notes and Slack are not guarded.',
     watch_id: 'DW-1798568140037-25R6',
   },
+  {
+    key: 'p1_claim_change',
+    name: 'P1 claim-change guard',
+    repo: 'bha-engine-dashboard',
+    pr: 242,
+    loop: 'LOOP-1798496735295-OH6X',
+    channel: 'C0B8JTE51PG',
+    thread: '1797905032.141179',
+    surfaces: { loop_write: 'every loop write (MCP, n8n and the page)' },
+    codes: ['p1_claim_change'],
+    limits: 'Who wrote a spec-change line is what the line says. It does not judge whether the new wording moves the claim.',
+    watch_id: 'DW-1798577849589-FQ01',
+  },
 ];
 
 const DESTINY = 'U0AEW3TBYH1';
