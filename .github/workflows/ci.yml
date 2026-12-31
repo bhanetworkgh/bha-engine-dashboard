@@ -305,6 +305,11 @@ jobs:
           if grep -q 'part 2 skipped' p1p2-doctrine-db.log; then echo "::error::test:p1p2-doctrine-db skipped its database half."; exit 1; fi
           grep -q 'is withdrawn by the engine' p1p2-doctrine-db.log || { echo "::error::test:p1p2-doctrine-db did not reach its last checks."; exit 1; }
       # 29 Dec 2026: the P1 guard rollout asks once, writes on Approve and closes its watch only on real hits.
+      - name: test:guard-watch (database half must run)
+        run: |
+          npm run test:guard-watch 2>&1 | tee guard-watch.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:guard-watch failed."; exit 1; }
+          grep -q 'checks passed (with database)' guard-watch.log || { echo "::error::test:guard-watch skipped its database half."; exit 1; }
       - name: test:p1-guards (database half must run)
         run: |
           npm run test:p1-guards 2>&1 | tee p1-guards.log

@@ -19707,3 +19707,7 @@ Fix:        Every 10 minutes, merged PRs of bha-engine-dashboard and genie since
             merge, is done. Otherwise one post in #bha-loop-updates and one watch with Destiny's proof gate, closed only
             by the watcher when those three and a non-test EV record naming the PR exist.
 Decision:   Records are read from Genie's own writes, never from anyone else's. No new table. No merge is blocked.
+            Jason, 20:49 UTC: the watcher may proceed with a safety impact path and tests that it does not spam or
+            misclassify. Path: a guard changed unrecorded leaves SOP and builders wrong about what a safety or P1 refusal
+            does. Tests: database half (one post per change, refused post retried, closes only on all four). Each event
+            carries his fields. The pre-merge CI hook he described is spec only, not built.

@@ -58,7 +58,12 @@ export function namesPr(text: string, repo: string, n: number): boolean {
   return [...text.matchAll(new RegExp(`\\bPRs?\\s*#?${n}(?!\\d)`, 'gi'))].some((m) => !/genie\s+$/i.test(text.slice(Math.max(0, m.index - 12), m.index)));
 }
 
-export interface Records { sop: Date | null; memory: Date | null; loop: Date | null; proof: string | null; loop_id: string | null }
+export interface Records { sop: Date | null; memory: Date | null; loop: Date | null; proof: string | null; loop_id: string | null; sop_id?: string | null; mem_id?: string | null }
+
+/** The fields Jason listed for each guard change (C0AFEAEHWR2 1798750189.860869). */
+export function changeFields(p: { repo: string; number: number }, r: Records, reviewed: boolean, without: boolean): Record<string, unknown> {
+  return { guard_id: `${p.repo}#${p.number}`, pr: p.number, loop_ids: r.loop_id ? [r.loop_id] : [], sop_ids: r.sop_id ? [r.sop_id] : [], mem_ids: r.mem_id ? [r.mem_id] : [], ev_ids: r.proof ? [r.proof] : [], proof_pack_status: r.proof ? 'done' : reviewed && !without ? 'not_required' : 'pending', genie_reviewed: reviewed, merged_without_genie: without };
+}
 
 /** Pure: what a pull request still owes. Through Genie first needs the three writes before the merge. */
 export function judge(r: Records, mergedAt: string): { first: boolean; missing: string[] } {
@@ -121,11 +126,16 @@ export async function records(p: Merged, deps: Deps = LIVE): Promise<Records | n
     if (out.sop && out.sop <= at) continue;
     const text = await deps.sopText(id);
     if (text === null) unread = true;
-    else if (namesPr(text, p.repo, p.number)) out.sop = at;
+    else if (namesPr(text, p.repo, p.number)) {
+      out.sop = at;
+      out.sop_id = id;
+    }
   }
   if (!out.sop && unread) return null;
-  const mem = await query<{ note: string; created_at: Date }>(`SELECT note, created_at FROM engine_shared_memory WHERE written_by = 'genie' AND removed_at IS NULL AND note LIKE $1 ORDER BY created_at`, [n]);
-  out.memory = mem.rows.find((m) => namesPr(m.note, p.repo, p.number))?.created_at ?? null;
+  const mem = await query<{ id: string; note: string; created_at: Date }>(`SELECT id, note, created_at FROM engine_shared_memory WHERE written_by = 'genie' AND removed_at IS NULL AND note LIKE $1 ORDER BY created_at`, [n]);
+  const note = mem.rows.find((m) => namesPr(m.note, p.repo, p.number));
+  out.memory = note?.created_at ?? null;
+  out.mem_id = note?.id ?? null;
   const ev = await query<{ evidence_id: string; text: string }>(`SELECT evidence_id, concat_ws(' ', name, title, proves, text) AS text FROM engine_evidence WHERE test = false AND concat_ws(' ', name, title, proves, text) LIKE $1 ORDER BY saved_at`, [n]);
   out.proof = ev.rows.find((e) => namesPr(e.text, p.repo, p.number))?.evidence_id ?? null;
   return out;
@@ -185,7 +195,7 @@ export async function run(deps: Deps = LIVE, now = new Date()): Promise<string[]
       const v = judge(r, p.merged_at);
       if (!flag) {
         if (v.first) {
-          await write(p, 'guard_change_encoded', 'done', { through: 'genie_first', loop_id: r.loop_id });
+          await write(p, 'guard_change_encoded', 'done', { through: 'genie_first', ...changeFields(p, r, true, false) });
           did.push(`${name} went through Genie first`);
           continue;
         }
@@ -217,7 +227,7 @@ export async function run(deps: Deps = LIVE, now = new Date()): Promise<string[]
           const g = await dw.update(watchId, DESTINY, {}, { proofGate: PROOF_GATE }, now);
           if (!g.ok) did.push(`${name}: ${watchId} has no proof gate: ${g.message}`);
         }
-        await write(p, 'guard_change_flagged', 'flagged', { title: p.title, merged_at: p.merged_at, created_at: p.created_at, files, missing: v.missing, watch_id: watchId, channel, ts: sent.ts });
+        await write(p, 'guard_change_flagged', 'flagged', { title: p.title, merged_at: p.merged_at, created_at: p.created_at, files, missing: v.missing, watch_id: watchId, channel, ts: sent.ts, ...changeFields(p, r, false, true) });
         flagged++;
         did.push(`${name} flagged${watchId ? `, watch ${watchId}` : `, no watch: ${w.ok ? '' : w.message}`}`);
         continue;
@@ -232,7 +242,7 @@ export async function run(deps: Deps = LIVE, now = new Date()): Promise<string[]
           continue;
         }
       }
-      await write(p, 'guard_change_encoded', 'done', { through: 'retrofit', loop_id: r.loop_id, proof: r.proof, watch_id: watchId });
+      await write(p, 'guard_change_encoded', 'done', { through: 'retrofit', watch_id: watchId, ...changeFields(p, r, true, true) });
       did.push(`${name} retrofitted${watchId ? `, ${watchId} closed` : ''}`);
     }
   }
