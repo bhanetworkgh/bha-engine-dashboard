@@ -173,7 +173,7 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         // 2026-12-06 (70X6): the read-only BEFG Honest Gate row guard.
         'check_befg_rows',
         // 2026-12-08 (SIT-SELF-001, DLT7): the Self-Improvement Twin's compliance guard on every draft proposal.
-        'check_sit_draft', 'save_run_state', 'read_run_state', 'read_p1_failures', 'ack_p1_failure',
+        'check_sit_draft', 'save_run_state', 'read_run_state', 'read_p1_failures', 'ack_p1_failure', 'read_past_due_misses',
         // 2026-12-20 (Genie Builder V1.5, Jason in C0ASMPYQLG3 1797785861.572699): the Self-Improvement Twin friction hook and the
         // Owner_Correction proposal.
         'read_friction_events', 'log_friction_event', 'propose_owner_correction',

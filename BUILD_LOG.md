@@ -19698,6 +19698,22 @@ Fix:        When the Docs read refuses, read_doc asks Drive what the file is; a 
             .xlsx is downloaded) and read with the existing extractXlsxText. edit_doc is unchanged: Docs only.
 Verified:   test:read-sheet (Google stood in), test:docx, build. The real sheet read is checked after deploy.
 
+## 2026-12-31 19:10 — The past-due miss path: a failed reminder is logged, carded and decided
+Intent:     Jason's build ticket (C0ASMPYQLG3 1798742938.680929, gate BG-1798742417959-4PAW). On 30 Dec a
+            CAB-02 reminder on MX6S was refused (audit 24807, time_in_the_past) and nothing recorded the miss.
+Files:      server/src/pastDueMiss.ts, server/src/mcp/pastDueMissTools.ts, server/src/mcp/reminderTools.ts,
+            server/src/mcp/tools.ts, server/src/mcp/index.ts, server/src/index.ts, server/src/migrations.ts (276),
+            server/test/past-due-miss.test.cjs, package.json, .github/workflows/ci.yml
+Decision:   A service path in the dashboard, not an n8n workflow: the reminders, loops, watches and the card
+            buttons already live here, so a second system would only add a hop that can fail. The buttons reuse
+            the approval card's action id, so n8n's front door is unchanged.
+            The recommended action is worked out in code from the records, not by a model.
+            The watch closes only on satisfied-late with the proof link on the loop, through the existing close,
+            so no close rule changes. Re-date records a new need-by and snoozes the watch; it does not move the
+            loop's Due Date.
+            Only a failed schedule_reminder is a trigger. A reminder never asked for, or one Slack accepted and
+            then dropped, is not seen.
+
 ## 2026-12-31 20:55 — read_slack can search months, not only a week
 Intent:     Genie answered Jason "Not on record" about Process Twin v0 (C0BEPRV5Q9E 1783176072.134289). It was built on 7-8 July and folded into Research Twin on 23 August. Genie's searches reached 7 days.
 Files:      server/src/mcp/northStarTools.ts, server/test/north-star-tools.test.cjs, CLAUDE.md
