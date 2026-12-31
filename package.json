@@ -120,6 +120,7 @@
     "test:p1-failure": "npm run build:server --silent && node server/test/p1-failure.test.cjs",
     "test:p1-nudge-rank": "npm run build:server --silent && node server/test/p1-nudge-rank.test.cjs",
     "test:p1-claim": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/p1-claim.test.cjs",
+    "test:guard-watch": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/guard-watch.test.cjs",
     "test:p1-guards": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/p1-guards.test.cjs",
     "test:self-improvement-v1": "npm run build:server --silent && node server/test/selfImprovement-v1.test.cjs",
     "test:genie-builder-v15": "npm run build:server --silent && node server/test/genie-builder-v15.test.cjs",
