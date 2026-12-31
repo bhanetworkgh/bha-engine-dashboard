@@ -112,6 +112,7 @@
     "test:codex-self-heal": "npm run build:server --silent && node server/test/codex-self-heal.test.cjs",
     "test:codex-run-fields": "npm run build:server --silent && node server/test/codex-run-fields.test.cjs",
     "test:codex-alerting": "npm run build:server --silent && node server/test/codex-alerting.test.cjs",
+    "test:p1-coverage-sweep": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/p1-coverage-sweep.test.cjs",
     "test:p1-debrief": "npm run build:server --silent && node server/test/p1-debrief.test.cjs",
     "test:p1-failure": "npm run build:server --silent && node server/test/p1-failure.test.cjs",
     "test:p1-nudge-rank": "npm run build:server --silent && node server/test/p1-nudge-rank.test.cjs",
