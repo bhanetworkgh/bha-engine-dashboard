@@ -19557,3 +19557,10 @@ Problem:   On one unchanged record, two reads of check_loop_closure an hour apar
            loop's gates. What the check returned to Genie itself is not stored, so that it listed the US run is inferred.
 Fix:       The check's instructions say the newest line on a point stands, a settled step is never listed, and it adds no
            requirement of its own.
+
+## 2026-12-31 — A date in the P1/P2 doctrine test expired
+
+Files:     server/test/p1p2-doctrine-db.test.cjs.
+Problem:   The database job went red on every branch on 31 Dec: "actual: 'no_logs', expected: 'clean_response'". The
+           test's blocker gave "new date 2026-12-30", which had passed, so it no longer counted as a clean answer.
+Fix:       The date is now ten days after the test's escalation time. 13 checks pass; loop-closure's 15 pass with a database.
