@@ -1665,7 +1665,8 @@ refused `p1_claim_change` unless `decision_log` holds, dated today or yesterday,
 
 **The CAB-02 fuse doctrine guard** (29 Dec 2026; Jason, DW-1798567678491-L9LT). `server/src/cab02Guard.ts`, every 2
 minutes: while MX6S holds no `cab02_f2_f3_fitted` (link or EV id), any reading or hardware event from a `cab02*`
-device not covered by `cab02_dry_bench` ("<Slack post link> until <ISO>") is flagged on QA64, MX6S and 940Q and in the
+device not covered by `cab02_dry_bench` ("<Slack post link> until <ISO>", and that post must carry a photo: Jason,
+30 Dec; a picture is required, what it shows is not checked; an unreadable post lifts nothing) is flagged on QA64, MX6S and 940Q and in the
 QA64 thread (`fuse_doctrine_violation`), and offline cards for those devices are kept planned. `POST
 /api/engine/cab02-guard-drill` judges both cases (off, and a forced on-rack report held in memory only) and records
 one test_forced event, with no post and no loop write. `npm run test:cab02-guard`.

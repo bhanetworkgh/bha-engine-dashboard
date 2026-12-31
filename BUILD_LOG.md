@@ -19564,6 +19564,20 @@ Problem:    p1p2-doctrine-db: "+ 'no_logs' - 'clean_response'". It fails on main
             "new date 2026-12-30", which had passed.
 Fix:        the test names a date 30 days from the run. No code changed. All 50 database tests pass locally.
 
+## 2026-12-31 — A CAB-02 dry-bench post needs a photo
+
+Intent:    Jason, 30 Dec (C0BN30RU3UK 1798648069.166589): CAB-02 power is allowed only with a prior bench post with a
+           photo showing the board off the rack. Genie logged the doctrine; the guard still took any post link.
+           On 30 Dec a text-only "dry bench" post was later withdrawn: the board had been on the rack.
+
+Files:     server/src/cab02Guard.ts, server/test/cab02-guard.test.cjs, CLAUDE.md.
+
+Decision:  benchSpan is unchanged; before it lifts a report, the guard reads the named post and requires an image
+           attached. No photo, post missing or unreadable: nothing is lifted and the alert says why. It checks that a
+           picture exists, not that it shows the board off the rack.
+
+Tests:     typecheck; test:cab02-guard (12) on a local Postgres. Not yet seen on a real bench post.
+
 ## 2026-12-31 — The finished-work check no longer brings back settled steps (PY34)
 
 Intent:    On 31 Dec Genie told Destiny PY34 still needed a live US STOP and START run, owed by Jason. The run passed on
