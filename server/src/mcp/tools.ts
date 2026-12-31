@@ -115,6 +115,7 @@ import { CODE_CHECK_READ_TOOLS, CODE_CHECK_WRITE_TOOLS } from './codeCheckTools'
 import { REVIEW_CARD_WRITE_TOOLS } from './reviewCardTools';
 import { PAY_NOTE_WRITE_TOOLS } from './payNoteTools';
 import { PAY_HOLD_WRITE_TOOLS } from './payHoldTools';
+import { POSTING_GUARD_READ_TOOLS } from './postingGuardTools';
 import { PAY_EXPENSE_WRITE_TOOLS } from './payExpenseTools';
 import { CODEX_GAP_WRITE_TOOLS } from './codexGapTools';
 import { ACCEPTANCE_CHECK_WRITE_TOOLS } from './acceptanceCheckTools';
@@ -1231,6 +1232,7 @@ export const TOOLS: ToolDefinition[] = [
   ...GENIE_BUILDER_READ_TOOLS,
   ...RUN_STATE_READ_TOOLS,
   ...P1_FAILURE_READ_TOOLS,
+  ...POSTING_GUARD_READ_TOOLS,
   ...PAST_DUE_READ_TOOLS,
   ...FRICTION_READ_TOOLS,
   ...BUILDER_HARNESS_READ_TOOLS,

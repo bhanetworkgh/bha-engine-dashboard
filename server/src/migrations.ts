@@ -7046,6 +7046,32 @@ A leak, a burning smell, sparks or anything that feels unsafe is urgent. Keep aw
     ],
   },
   {
+    // The engine-doctrine posting guard (Jason, C0C24D5PZQE 1798623819.582959): append-only, one row per message.
+    id: 274,
+    name: 'engine_posting_guard',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS engine_posting_events (
+         id         bigserial PRIMARY KEY,
+         channel    text NOT NULL,
+         message_ts text NOT NULL,
+         thread_ts  text NOT NULL,
+         author     text NOT NULL,
+         outcome    text NOT NULL CHECK (outcome IN ('ENGINE_POSTING_VIOLATION','REVIEW_NEEDED','NOT_FLAGGED')),
+         routing    text NOT NULL CHECK (routing IN ('wake','hold','silent')),
+         reason     text NOT NULL,
+         span       text NOT NULL,
+         permalink  text NOT NULL,
+         at         timestamptz NOT NULL DEFAULT now(),
+         UNIQUE (channel, message_ts)
+       )`,
+      `CREATE OR REPLACE FUNCTION engine_posting_events_frozen() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN RAISE EXCEPTION 'engine_posting_events is append-only'; END $$`,
+      `DROP TRIGGER IF EXISTS engine_posting_events_frozen ON engine_posting_events`,
+      `CREATE TRIGGER engine_posting_events_frozen BEFORE UPDATE OR DELETE ON engine_posting_events
+         FOR EACH ROW EXECUTE FUNCTION engine_posting_events_frozen()`,
+    ],
+  },
+  {
     // 31 Dec 2026: the past-due miss path (pastDueMiss.ts). One row per failed reminder, one steward card per row.
     id: 276,
     name: 'past_due_misses',
