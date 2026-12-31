@@ -19697,3 +19697,13 @@ Files:      server/src/google.ts, server/src/mcp/docTools.ts, server/test/read-s
 Fix:        When the Docs read refuses, read_doc asks Drive what the file is; a Sheet is exported as .xlsx (an uploaded
             .xlsx is downloaded) and read with the existing extractXlsxText. edit_doc is unchanged: Docs only.
 Verified:   test:read-sheet (Google stood in), test:docx, build. The real sheet read is checked after deploy.
+
+## 2026-12-31 20:50 — guard-change watcher (Jason, C0AFEAEHWR2 1798493864.365959)
+Intent:     Hold "Genie first for guard families" (SOP 82e1109d section 12) in the engine, not in a statement.
+Files:      server/src/guardWatch.ts, index.ts, engineEvents.ts, test/guard-watch.test.cjs, package.json, ci.yml, BUILD_LOG.md
+Problem:    On 31 Dec, PRs 237, 238, 240 and 242 changed guards and reached Genie only after merging, by hand.
+Fix:        Every 10 minutes, merged PRs of bha-engine-dashboard and genie since 19:30 UTC that day that change guard or
+            close-check code are judged: Genie's own SOP, shared memory and loop writes naming the PR, all before the
+            merge, is done. Otherwise one post in #bha-loop-updates and one watch with Destiny's proof gate, closed only
+            by the watcher when those three and a non-test EV record naming the PR exist.
+Decision:   Records are read from Genie's own writes, never from anyone else's. No new table. No merge is blocked.
