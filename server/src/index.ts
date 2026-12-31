@@ -147,6 +147,7 @@ import * as cab02Guard from './cab02Guard';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
 import * as payHold from './payHold';
+import * as pastDueMiss from './pastDueMiss';
 import * as proofWatch from './proofWatch';
 import * as loopClosure from './loopClosure';
 import * as p1Request from './p1Request';
@@ -2331,7 +2332,9 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       // A code check card (2 Nov 2026) has one button, Mark reviewed; its id starts CCR-.
       // A held pay release card (18 Nov 2026, D7): Release / Not yet; its id starts HPR-.
       // A proof type nudge on Jason's review card (5 Dec 2026, D6): its id starts PTN-.
-      const r = proofWatch.isNudgeId(approvalId)
+      const r = pastDueMiss.isCardId(approvalId)
+        ? await pastDueMiss.click({ id: approvalId, user_id: userId, why: typeof b.why === 'string' ? b.why : null, channel_id: typeof b.channel_id === 'string' ? b.channel_id.trim() : null })
+        : proofWatch.isNudgeId(approvalId)
         ? await proofWatch.decide({ id: approvalId, decision, user_id: userId, channel_id: typeof b.channel_id === 'string' ? b.channel_id.trim() : null })
         : heldPayWatch.isCardId(approvalId)
         ? await heldPayWatch.decide({ id: approvalId, decision, user_id: userId })
@@ -4632,6 +4635,7 @@ async function boot(): Promise<void> {
     approvals.startSweeping();
     typedApproval.startSweeping();
     vfarmGateAuto.startSweeping();
+    pastDueMiss.startSweeping();
     logstream.startSweeping();
     researchSignals.startSweeping();
     // Every lead held gets its VFARM_LEAD_CAPTURED event, once (ZX0W). Not awaited: the dedupe key makes a repeat a no-op.

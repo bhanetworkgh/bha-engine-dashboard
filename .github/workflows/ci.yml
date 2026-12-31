@@ -595,6 +595,12 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:vfarm-history failed."; exit 1; }
           grep -q 'checks passed' vfarm-history.log || { echo "::error::test:vfarm-history did not finish."; exit 1; }
       # The missed P1 debrief detector (30 Dec 2026, LRS9): a move with no debrief is one miss, a failed read writes none.
+      # The past-due miss path (31 Dec 2026): a failed reminder is logged, carded, decided with a why, and read back.
+      - name: test:past-due-miss (database)
+        run: |
+          npm run test:past-due-miss 2>&1 | tee past-due-miss.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:past-due-miss failed."; exit 1; }
+          grep -q 'past-due-miss: all' past-due-miss.log || { echo "::error::test:past-due-miss skipped its database half."; exit 1; }
       - name: test:p1-debrief (database)
         run: |
           npm run test:p1-debrief 2>&1 | tee p1-debrief.log

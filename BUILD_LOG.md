@@ -19659,3 +19659,19 @@ Fix:        A loop may carry `View Check` {view: drain_rules, program, expect}. 
             records, not in the file. Past person overrules on the loop come back as `prior_overrides`.
 Files:      server/src/viewCheck.ts, mediaCheck.ts, mcp/documentCheckTools.ts, test/view-check.test.cjs, ci.yml.
 Verified:   typecheck, build, test:view-check, test:media-check (12, database half run), test:drain-rules (11).
+
+## 2026-12-31 19:10 — The past-due miss path: a failed reminder is logged, carded and decided
+Intent:     Jason's build ticket (C0ASMPYQLG3 1798742938.680929, gate BG-1798742417959-4PAW). On 30 Dec a
+            CAB-02 reminder on MX6S was refused (audit 24807, time_in_the_past) and nothing recorded the miss.
+Files:      server/src/pastDueMiss.ts, server/src/mcp/pastDueMissTools.ts, server/src/mcp/reminderTools.ts,
+            server/src/mcp/tools.ts, server/src/mcp/index.ts, server/src/index.ts, server/src/migrations.ts (276),
+            server/test/past-due-miss.test.cjs, package.json, .github/workflows/ci.yml
+Decision:   A service path in the dashboard, not an n8n workflow: the reminders, loops, watches and the card
+            buttons already live here, so a second system would only add a hop that can fail. The buttons reuse
+            the approval card's action id, so n8n's front door is unchanged.
+            The recommended action is worked out in code from the records, not by a model.
+            The watch closes only on satisfied-late with the proof link on the loop, through the existing close,
+            so no close rule changes. Re-date records a new need-by and snoozes the watch; it does not move the
+            loop's Due Date.
+            Only a failed schedule_reminder is a trigger. A reminder never asked for, or one Slack accepted and
+            then dropped, is not seen.
