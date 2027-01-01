@@ -202,7 +202,7 @@ export function stepWaitMinutes(w: Pick<WatchRow, 'wait_minutes' | 'reminders_se
 const NEVER = new Date('9999-01-01T00:00:00Z');
 
 export function dueAt(w: Pick<WatchRow, 'quiet_since' | 'wait_minutes' | 'reminders_sent' | 'max_reminders'> & { snoozed_until?: Date | null; checkpoints?: cp.Checkpoint[] | null }): Date {
-  if (w.checkpoints) return cp.nextStep(w.checkpoints)?.at ?? NEVER;
+  if (cp.replacesReminders(w.checkpoints)) return cp.nextStep(w.checkpoints as cp.Checkpoint[])?.at ?? NEVER;
   return new Date(waitFrom(w).getTime() + stepWaitMinutes(w) * 60_000);
 }
 
@@ -1321,7 +1321,7 @@ export async function postQueue(now: Date): Promise<{ watch_id: string; owner_us
                 WHEN reminders_sent = 1 THEN GREATEST(wait_minutes, $3::int * 60)
                 ELSE GREATEST(wait_minutes, $4::int * 60) END) AS due_at
          FROM engine_decision_watches
-        WHERE status = 'watching' AND NOT fixture AND waits_on IS NULL AND checkpoints IS NULL AND (snoozed_until IS NULL OR snoozed_until <= $1::timestamptz)),
+        WHERE status = 'watching' AND NOT fixture AND waits_on IS NULL AND (checkpoints IS NULL OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(checkpoints) c WHERE c->>'keeps_reminders' IS DISTINCT FROM 'true')) AND (snoozed_until IS NULL OR snoozed_until <= $1::timestamptz)),
      due AS (SELECT * FROM d WHERE due_at <= $1::timestamptz),
      gap AS (SELECT DISTINCT owner_user_id FROM engine_decision_watches
               WHERE NOT fixture AND last_reminder_at > $1::timestamptz - make_interval(hours => $2::int)
@@ -1387,7 +1387,7 @@ export function digestItems(rows: WatchRow[], now: Date): DigestItem[] {
         record: w.record_id ? `${w.record_kind === 'loops' ? 'loop' : 'task'} ${w.record_id}` : null,
         owed: owedLine(w),
         waiting_minutes: Math.max(0, (now.getTime() - new Date(w.quiet_since).getTime()) / 60_000),
-        overdue: w.checkpoints
+        overdue: w.checkpoints && cp.replacesReminders(w.checkpoints)
           ? w.checkpoints.some((c) => c.outcome === 'missed' || (!c.judged_at && Date.parse(c.due_at) <= now.getTime()))
           : !snoozed && !w.waits_on && from.getTime() + w.wait_minutes * 60_000 <= now.getTime(),
         snoozed_until: snoozed ? new Date(w.snoozed_until as Date).toISOString().slice(0, 10) : null,
@@ -1703,14 +1703,14 @@ export async function sweep(now = new Date(), opts: { dry?: boolean; only?: stri
         }
       } else if (!opts.dry && !place) await note(w, { checked: now });
 
-      // 2b. Dated checkpoints (31 Dec 2026): they replace every wait-based post below.
+      // 2b. Dated checkpoints (31 Dec 2026): they replace every wait-based post below, unless an order added them.
       if (w.checkpoints) {
         if (opts.dry) {
           const next = cp.nextStep(w.checkpoints);
           const nowOwed = cp.owed(w.checkpoints, now);
           would(w, nowOwed.length ? nowOwed.map((o) => `checkpoint ${o.checkpoint.key}: ${o.kind === 'remind' ? 'reminder before it is due' : 'judge it, due time passed'}`).join('; ') : next ? `nothing: checkpoint ${next.checkpoint.key} next, ${next.at.toISOString()}` : 'nothing: every checkpoint is judged');
         } else await runCheckpoints(w, now, out);
-        continue;
+        if (cp.replacesReminders(w.checkpoints)) continue;
       }
 
       // 3. Snoozed: the thread was still read above, so a reply still counts, but nothing is posted.

@@ -110,7 +110,7 @@ export interface Deps {
   now?: () => number;
 }
 
-async function pages(method: string, args: Record<string, unknown>): Promise<{ ok: true; messages: Row[] } | { ok: false; error: string }> {
+export async function pages(method: string, args: Record<string, unknown>): Promise<{ ok: true; messages: Row[] } | { ok: false; error: string }> {
   const messages: Row[] = [];
   let cursor = '';
   for (let page = 0; page < RULE.max_pages; page++) {

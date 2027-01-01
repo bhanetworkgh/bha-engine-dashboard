@@ -64,6 +64,7 @@ import * as un9dTools from './mcp/un9dTools';
 import * as leadMoveTools from './mcp/leadMoveTools';
 import * as stripeReplayTools from './mcp/stripeReplayTools';
 import * as loopTools from './mcp/loopTools';
+import * as nudgeTools from './mcp/nudgeTools';
 import * as slackDeleteTools from './mcp/slackDeleteTools';
 import * as recovery from './recovery';
 import * as scorecard from './scorecard';
@@ -148,10 +149,12 @@ import * as cab02Guard from './cab02Guard';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
 import * as payHold from './payHold';
+import * as orderWatch from './orderWatch';
 import * as postingGuard from './postingGuard';
 import * as pastDueMiss from './pastDueMiss';
 import * as pastDueMissTools from './mcp/pastDueMissTools';
 import * as proofWatch from './proofWatch';
+import * as mediaCardMiss from './mediaCardMiss';
 import * as siCardClicks from './selfImprovement/cardClicks';
 import * as loopClosure from './loopClosure';
 import * as p1Request from './p1Request';
@@ -970,6 +973,14 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       const out = (await changeContext.run({ actor: who, run_id: changeContext.newRunId('mcp'), via: 'mcp:reassign_loops', handler: null }, () =>
         loopTools.reassignLoopsTool.handler(body as Record<string, unknown>, { access: 'write' } as never))) as { ok: boolean; moved?: number; found?: number; reason?: string; message?: string };
       await mirror.logWrite({ endpoint, kind: 'loops', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: typeof body.from_builder === 'string' ? body.from_builder : null, outcome: out.ok ? (out.moved ? 'updated' : 'read') : 'rejected', detail: String(out.message ?? out.reason ?? '').slice(0, 300), ms: Date.now() - t0 });
+      return send(res, 200, out);
+    }
+    // set_nudge_due (1 Jan 2027), the same handler, for when the connector's tool list has not picked it up.
+    if (p === '/api/engine/nudge-due') {
+      if (method !== 'POST') throw new HttpError(405, 'POST {nudge_id, due_date, source_id, requester_user_id, dry_run?}.');
+      const body = decodeBodyB64(await readJson(req, 16 * 1024));
+      const out = (await nudgeTools.setNudgeDue.handler(body as Record<string, unknown>, { access: 'write' } as never)) as { ok: boolean; dry_run?: boolean; reason?: string; message?: string };
+      await mirror.logWrite({ endpoint, kind: 'nudges', method, key_label: 'DASHBOARD_INBOUND_KEY', natural_id: typeof body.nudge_id === 'string' ? body.nudge_id : null, outcome: out.ok ? (out.dry_run ? 'read' : 'updated') : 'rejected', detail: String(out.message ?? out.reason ?? '').slice(0, 300), ms: Date.now() - t0 });
       return send(res, 200, out);
     }
     // A file's text, for Genie (21 Nov 2026, Destiny): Genie downloads a file attached in Slack with its own bot
@@ -4679,6 +4690,7 @@ async function boot(): Promise<void> {
     void draftEval.markInterrupted().then((n) => { if (n) console.log(`[draft-eval] ${n} run(s) left running by the last process marked interrupted`); }).catch((e) => console.error(`[draft-eval] interrupted runs not marked: ${(e as Error).message}`));
     draftEval.startSweeping();
     decisionWatch.startSweeping();
+    mediaCardMiss.startSweeping();
     watchLessons.startSweeping();
     patternCapture.startSweeping();
     codexGap.startSweeping();
@@ -4696,6 +4708,7 @@ async function boot(): Promise<void> {
   heldPayWatch.startSweeping();
     payHold.startSweeping();
     postingGuard.startSweeping();
+    orderWatch.startSweeping();
     intentHeal.startSweeping();
     incidentVerify.startSweeping();
     loopConvergence.startSweeping();
