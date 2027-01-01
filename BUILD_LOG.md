@@ -19803,3 +19803,12 @@ Problem:    Checkpoints replace a watch's wait reminders; the accepted spec keep
 Fix:        Checkpoints added by an order carry keeps_reminders and leave the normal reminders running.
 Decision:   Rules in code, no model. The real 31 Dec order (1798741115494149) is the replay test. Watched:
             #bha-coordination, Kavin's and Jegan's workflow logs, #bha-pay-reviews. Nothing before the deploy is read.
+
+## 2027-01-01 16:15 — Genie Builder's state read first in read_genie_builder
+Intent:     answer "what is Genie Builder today" from one read
+Files:      server/src/mcp/genieBuilderTools.ts, server/test/genie-builder.test.cjs
+Problem:    on 1 Jan (C0AESH975CY) Genie quoted "25 rows against 266 builds" as the logging and said the reuse
+            check does not block. 25 is the interaction record; it refuses "new" at a 70% match.
+Fix:        every list read of read_genie_builder now carries `state`: how it is called, what the reuse check
+            reads and blocks, that no outside feed is read, and the counts over every row.
+Decision:   no new tool; the facts go on the read Genie already makes.
