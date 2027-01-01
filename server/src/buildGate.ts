@@ -826,6 +826,22 @@ export function nudgeTo(g: { requester?: unknown; choice_by?: unknown }, former:
   return ok(g.requester) ?? ok(g.choice_by);
 }
 
+/** Jason asks and does not build: with no owned loop, a gate he asked for is the engine steward's (Destiny). */
+const ASKER_NOT_BUILDER = 'U0A9V97949F';
+const STEWARD = 'U0AEW3TBYH1';
+
+/**
+ * A gate's current owner (1 Jan 2027, Jason in C0ASMPYQLG3 1798835444.798259: every open BG gate has a named active
+ * owner, and no nudge goes out under "Bays"): the assignee of the loop it names; a gate Jason asked for with no such
+ * assignee is the steward's; otherwise nudgeTo. Pure.
+ */
+export function gateOwner(g: { requester?: unknown; choice_by?: unknown }, former: readonly string[], loopAssignee?: unknown): string | null {
+  const id = str(loopAssignee, 40);
+  if (/^U[A-Z0-9]{6,}$/.test(id) && !former.includes(id)) return id;
+  if (str(g.requester, 40) === ASKER_NOT_BUILDER) return STEWARD;
+  return nudgeTo(g, former);
+}
+
 export type UsedDeps = {
   /** True when the pull request is merged. Never throws for "not merged". */
   prMerged: (url: string) => Promise<boolean>;
@@ -876,7 +892,7 @@ export async function recordUsedInferences(deps: UsedDeps, db: Queryable = { que
  * (IECX, 2 Dec). Each one is claimed on its row before the DM, so two instances never send it twice, and is nudged
  * again after the same wait while it stays open. A DM Slack refuses gives the claim back.
  */
-export async function nudgeOpenGates(send: (user: string, text: string, blocks: unknown[]) => Promise<{ ok: boolean; detail: string }>, former: readonly string[], db: Queryable = { query } as Queryable, askOnLoop?: (loopId: string, gateId: string, to: string | null) => Promise<boolean>, answered?: (loopId: string) => Promise<boolean>): Promise<{ open: number; sent: string[]; failed: Array<{ gate_id: string; detail: string }>; asked_on_loop?: string[] }> {
+export async function nudgeOpenGates(send: (user: string, text: string, blocks: unknown[]) => Promise<{ ok: boolean; detail: string }>, former: readonly string[], db: Queryable = { query } as Queryable, askOnLoop?: (loopId: string, gateId: string, to: string | null) => Promise<boolean>, answered?: (loopId: string) => Promise<boolean>, assigneeOf?: (loopId: string) => Promise<string | null>): Promise<{ open: number; sent: string[]; failed: Array<{ gate_id: string; detail: string }>; asked_on_loop?: string[] }> {
   const asked: string[] = [];
   const r = await db.query<Row>(
     `SELECT gate_id, requester, choice_by, text, scope_why, build_ref, proposal_ref, chosen_at, nudged_at FROM engine_build_gates
@@ -890,7 +906,8 @@ export async function nudgeOpenGates(send: (user: string, text: string, blocks: 
   const failed: Array<{ gate_id: string; detail: string }> = [];
   for (const g of r.rows) {
     const gate_id = String(g.gate_id);
-    const to = nudgeTo(g, former);
+    const ownerLoop = used.loopOf(g);
+    const to = gateOwner(g, former, ownerLoop && assigneeOf ? await assigneeOf(ownerLoop).catch(() => null) : null);
     if (!to) { failed.push({ gate_id, detail: 'nobody to ask: the requester and the chooser are Genie or have left' }); continue; }
     if (answered && used.isP1Gate(g)) { const lid = used.loopOf(g); if (lid && (await answered(lid).catch(() => false))) continue; }
     const claim = await db.query<Row>(
