@@ -66,7 +66,7 @@ export const setNudgeDue: ToolDefinition = {
     const dry = args.dry_run === true;
     const audit = await auditOpen({ tool: 'set_nudge_due', args, access: deps.access, kind: 'nudges', requester, dry_run: dry });
     const r = await nudges.setNudgeDue({ nudge_id: id, due_date: String(args.due_date ?? ''), source_id: String(args.source_id ?? ''), dry_run: dry });
-    await auditClose(audit, { outcome: r.ok ? (dry ? 'dry_run' : 'updated') : 'refused', detail: r.ok ? `due ${r.before} -> ${r.after} from ${r.source_id}` : r.message, natural_id: id });
+    await auditClose(audit, { outcome: r.ok ? (dry ? 'dry_run' : 'updated') : 'refused', detail: r.ok ? `due ${r.before} -> ${r.after} from ${r.source_id}` : r.message, natural_id: id, ...(r.ok ? { before: { due_date: r.before, status: r.status_at_change }, after: { due_date: r.after, source_id: r.source_id } } : {}) });
     return { ...r, audit_id: audit };
   },
 };

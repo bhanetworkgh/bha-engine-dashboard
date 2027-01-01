@@ -19842,3 +19842,10 @@ Fix:        set_nudge_due: the need-by moves only to a day the nudge's loop or w
             ask; nothing sent; closed nudges refused; before and after audited; a later date restarts the
             reminders and drops the old huddle offer.
 Decision:   The governed write, not removing due_date from nudges: the flows count from it.
+
+## 2027-01-02 02:20 — a moved need-by shows its before, after and who
+Intent:     Jason (C0BN30RU3UK 1798834023196949): the stale-nudge gate stays DEFER until a change has full
+            before and after on record. Genie answered "no nudge audit yet" for Q0TZ (audit 26219).
+Files:      server/src/nudges.ts, server/src/mcp/nudgeTools.ts, server/test/nudges.test.cjs
+Problem:    before/after were only inside the audit detail string, and no read tool returned the audit line.
+Fix:        set_nudge_due writes the before and after columns; read_nudges returns due_changes per nudge.

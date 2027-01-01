@@ -128,10 +128,11 @@ ok('a nudge closes on a proof link, or Destiny or Jason with a reason; a Slack r
   ok('the summary counts silence apart from acted and not acted');
 
   const reads = [];
-  const rdb = { query: async (sql, vals) => { reads.push([sql, vals]); return { rows: [{ nudge_id: 'NUD-1-AB12', status: 'closed', matched: '1' }], rowCount: 1 }; } };
+  const rdb = { query: async (sql, vals) => { if (/engine_mcp_writes/.test(sql)) return { rows: [{ audit_id: 7, natural_id: 'NUD-1-AB12', detail: 'due a -> b' }] }; reads.push([sql, vals]); return { rows: [{ nudge_id: 'NUD-1-AB12', status: 'closed', matched: '1' }], rowCount: 1 }; } };
   assert.equal((await n.readNudges({}, rdb)).reason, 'bad_ask');
   assert.equal((await n.readNudges({ loop_id: 'PKU3' }, rdb)).reason, 'bad_ask');
   const byId = await n.readNudges({ nudge_ids: 'nud-1-ab12, NUD-2-CD34' }, rdb);
+  assert.equal(byId.nudges[0].due_changes[0].audit_id, 7);
   assert.deepEqual(byId.not_found, ['NUD-2-CD34']);
   assert.deepEqual(byId.nudges, [{ nudge_id: 'NUD-1-AB12', status: 'closed' }]);
   assert.ok(!/status <> 'closed'/.test(reads.pop()[0]));
