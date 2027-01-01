@@ -137,9 +137,17 @@ export function stepOf(n: Pick<FlowNudge, 'recipient_slack_id' | 'due_date' | 's
   return now >= from ? 'huddle' : null;
 }
 
+/** A reply longer than this is a status post: only the word "huddle" in it asks for one. */
+const SHORT_REPLY = 200;
+
 /** Whether a reply to the offer asks for the huddle, so a person is told rather than nobody. Pure. */
-export const wantsHuddle = (text: string): boolean =>
-  !/\b(no need|not needed|don'?t need|no huddle|without a huddle)\b/i.test(text) && (/\b(huddle|call|meet)\b/i.test(text) || /^\W*(?:<@\w+>\W*)*(yes|yep|yeah|sure|ok|okay)\b/i.test(text) || /\b\d{1,2}([:.]\d\d)?\s?(am|pm|utc|ist|wat)\b/i.test(text));
+export const wantsHuddle = (text: string): boolean => {
+  if (/\b(no need|not needed|don'?t need|no huddle|without a huddle)\b/i.test(text)) return false;
+  if (/\bhuddle\b/i.test(text)) return true;
+  // "Destiny's call" or a clock time inside a long post is not a yes (three wrong lines, 30 Dec to 1 Jan).
+  if (text.replace(/<[^>]*>/g, '').trim().length > SHORT_REPLY) return false;
+  return /\b(call|meet)\b/i.test(text) || /^\W*(?:<@\w+>\W*)*(yes|yep|yeah|sure|ok|okay)\b/i.test(text) || /\b\d{1,2}([:.]\d\d)?\s?(am|pm|utc|ist|wat)\b/i.test(text);
+};
 
 export interface AskRow { nudge_id: string; recipient_slack_id: string; loop_ids: string[]; due_date: string | Date; sent_at: string | Date; sent_by: string | null }
 
