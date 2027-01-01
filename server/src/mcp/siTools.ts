@@ -9,6 +9,7 @@
  */
 import * as store from '../selfImprovement/decisionStore';
 import * as card from '../selfImprovement/proposalCard';
+import { repaint } from '../selfImprovement/cardClicks';
 import * as slack from '../slack';
 import { auditClose, auditOpen } from './writeTools';
 import type { ToolDefinition } from './tools';
@@ -61,13 +62,14 @@ export const recordSiDecision: ToolDefinition = {
     }
     const r = await card.submitDecision(input, sv(args.gate_id, 40) || null, { category: sv(args.not_used_category, 20) || null, usefulness_rating: args.usefulness_rating == null ? null : Number(args.usefulness_rating) });
     await auditClose(audit, { outcome: r.ok ? (r.written ? 'created' : 'unchanged') : 'refused', detail: r.ok ? `${r.decision.action} ${r.decision.decision_id}` : r.reason, natural_id: r.ok ? r.decision.proposal_id : null });
-    return { ...r, audit_id: audit };
+    // The posted card stops offering its buttons (1 Jan 2027: a decision recorded here left them up).
+    return { ...r, ...(r.ok ? { card: await repaint(r.decision) } : {}), audit_id: audit };
   },
 };
 
 export const postSiProposalCard: ToolDefinition = {
   name: 'post_si_proposal_card',
-  description: 'Post the Self-Improvement proposal card (Accept, Reject, Modify) in the asker\'s own Slack thread. Destiny or Jason as requester. Proposals only: the card runs nothing. Until Slack\'s button presses are forwarded to the dashboard, the person\'s answer is recorded with record_si_decision. dry_run returns the card without posting.',
+  description: 'Post the Self-Improvement proposal card (Accept, Reject, Modify) in the asker\'s own Slack thread. Destiny or Jason as requester. Proposals only: the card runs nothing. A press on the card is recorded by itself (Reject and Modify open a why pop-up) and the card is rewritten as decided; record_si_decision is for an answer given in words. dry_run returns the card without posting.',
   inputSchema: {
     type: 'object',
     properties: {
