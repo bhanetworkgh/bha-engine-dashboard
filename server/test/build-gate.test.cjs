@@ -245,6 +245,12 @@ function memDb(board = []) {
   assert.equal(gate.nudgeTo({ requester: 'U0BKT6MAW2Y', choice_by: 'U0AEW3TBYH1' }, ['U0BKT6MAW2Y']), 'U0AEW3TBYH1');
   assert.equal(gate.nudgeTo({ requester: 'genie', choice_by: null }, []), null);
   ok('8d. an open gate is nudged to its builder, else whoever chose');
+  const jasons = { requester: 'U0A9V97949F', choice_by: 'U0A9V97949F' };
+  assert.equal(gate.gateOwner(jasons, [], 'U0AF011R821'), 'U0AF011R821', 'the loop assignee owns the gate');
+  assert.equal(gate.gateOwner(jasons, [], null), 'U0AEW3TBYH1', 'an ask of Jason with no loop is the steward\'s');
+  assert.equal(gate.gateOwner(jasons, ['U0BKT6MAW2Y'], 'U0BKT6MAW2Y'), 'U0AEW3TBYH1', 'someone who left owns nothing');
+  assert.equal(gate.gateOwner({ requester: 'U0AF011R821', choice_by: 'U0A9V97949F' }, [], null), 'U0AF011R821');
+  ok('8e. a gate goes to the assignee of its loop, never back to Jason as the asker');
 
   // The Approve card maps onto the gate
   const plan = { reuse: { matches: [{ id: 'LOOP-1-AAAA', score: 0.55 }, { id: 'BP-ENGINE-1', score: 0.82 }] } };

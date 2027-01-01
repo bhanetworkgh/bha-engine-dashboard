@@ -19843,6 +19843,13 @@ Fix:        set_nudge_due: the need-by moves only to a day the nudge's loop or w
             reminders and drops the old huddle offer.
 Decision:   The governed write, not removing due_date from nudges: the flows count from it.
 
+## 2027-01-01 22:20 — a build gate's nudge goes from Genie to the work's owner
+Intent:     Jason (C0ASMPYQLG3 1798835444.798259): no BG nudge under "Bays", and every open gate has a named active owner.
+Files:      server/src/buildGate.ts, index.ts, server/test/build-gate.test.cjs, CLAUDE.md
+Problem:    The hourly nudge was sent with the Bays bot, to whoever asked. Jason was the asker of gates whose loops are Destiny's.
+Fix:        gateOwner: the assignee of the loop the gate names; a gate Jason asked for with no such assignee is Destiny's; otherwise as before. The DM is Genie's, with no Bays fallback.
+Decision:   Worked out at send time from the loop, so no owner column and no backfill.
+
 ## 2027-01-02 02:20 — a moved need-by shows its before, after and who
 Intent:     Jason (C0BN30RU3UK 1798834023196949): the stale-nudge gate stays DEFER until a change has full
             before and after on record. Genie answered "no nudge audit yet" for Q0TZ (audit 26219).

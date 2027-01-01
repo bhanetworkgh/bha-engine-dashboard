@@ -124,6 +124,7 @@ import * as reuseCheck from './reuseCheck';
 import * as builderTrailBoot from './builderTrail';
 import * as buildGateUpkeep from './buildGate';
 import { FORMER_BUILDERS as GATE_FORMER } from './sources';
+import { postAsGenie } from './genieSlack';
 import * as gateTimers from './timers';
 import * as recordCheck from './recordCheck';
 import * as mediaRead from './mediaRead';
@@ -4430,14 +4431,15 @@ async function boot(): Promise<void> {
         patchCodex: async (rowId, naturalId, fields) => { await engineWriteMod.patchRecord('codex', rowId, fields, wctx, naturalId); },
       }).then((r) => { if (r.written.length) console.log(`  build gate: used inferred on ${r.written.map((w) => `${w.gate_id}->${w.loop_id}`).join(', ')}`); })
         .catch((e: unknown) => console.error(`  build gate: used inference failed: ${e instanceof Error ? e.message : String(e)}`));
-      void buildGateUpkeep.nudgeOpenGates((u, t, bl) => slack.dm(u, t, bl), GATE_FORMER, undefined, async (loopId, gateId, to) => {
+      // The DM is Genie's, never Bays' (Jason, 1 Jan 2027). A post Genie cannot make gives the claim back and is logged.
+      void buildGateUpkeep.nudgeOpenGates(async (u, t, bl) => { const p = await postAsGenie(u, t, bl ?? []); return p.ok ? { ok: true, detail: `genie ${p.ts}` } : { ok: false, detail: p.error }; }, GATE_FORMER, undefined, async (loopId, gateId, to) => {
         const row = (await query<{ id: string; fields: Record<string, unknown> }>(`SELECT id, fields FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1`, [loopId])).rows[0];
         if (!row) return false;
         const log = Array.isArray(row.fields.decision_log) ? (row.fields.decision_log as unknown[]) : row.fields.decision_log ? [row.fields.decision_log] : [];
         const line = buildUsedRule.loopLine({ date: new Date().toISOString().slice(0, 10), gate_id: gateId, lead: to ? `<@${to}>` : 'Lane lead', link: `https://dashboard.bhanetwork.org/genie?tab=builder&gate=${gateId}` });
         await engineWriteMod.patchRecord('loops', row.id, { decision_log: [...log, line] }, { endpoint: 'build-gate', method: 'PATCH', key_label: 'build gate used check', t0: Date.now() }, loopId);
         return true;
-      }, async (loopId) => { const r = await loopRow(loopId); const u = String(r?.fields.used_status ?? ''); return Boolean(u) && u !== 'UNKNOWN'; })
+      }, async (loopId) => { const r = await loopRow(loopId); const u = String(r?.fields.used_status ?? ''); return Boolean(u) && u !== 'UNKNOWN'; }, async (loopId) => { const r = await loopRow(loopId); return String(r?.fields['Assignee Slack User ID'] ?? '') || null; })
         .then((r) => { if (r.sent.length || r.failed.length) console.log(`  build gate: ${r.open} open past ${buildGateUpkeep.RULE.open_nudge_hours}h, nudged ${r.sent.join(', ') || 'none'}${r.failed.length ? `, not sent: ${r.failed.map((f) => `${f.gate_id} (${f.detail})`).join('; ')}` : ''}`); })
         .catch((e: unknown) => console.error(`  build gate: open nudge failed: ${e instanceof Error ? e.message : String(e)}`));
     };
