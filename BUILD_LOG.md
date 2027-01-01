@@ -19771,3 +19771,12 @@ Problem:    The card's "Likely proof" was Jason's doctrine message with a traili
 Fix:        Only a line the owner signed counts, and the link stops at thread_ts. No owner name, no proposal.
 Decision:   The real case was decided with the right link given explicitly (watch closed with it); the card
             text keeps the wrong suggestion as history.
+
+## 2027-01-01 12:00 — A long status post is not a yes to a huddle
+Intent:     Stop the nudge flow telling Destiny someone is up for a huddle when they are not.
+Files:      server/src/p1NudgeFlow.ts, server/test/p1-nudge-flow.test.cjs
+Problem:    All three p1_huddle_wanted events on record were wrong (615306, 626660, 640946): status posts
+            that held "call" or a clock time. The last told Destiny "they are up for the huddle" about
+            Jason's restatement of the state.
+Fix:        "huddle" counts anywhere. "call", "meet", a time or a leading yes count only in a reply of
+            200 characters or fewer.
