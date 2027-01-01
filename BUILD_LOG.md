@@ -19771,3 +19771,9 @@ Problem:    The card's "Likely proof" was Jason's doctrine message with a traili
 Fix:        Only a line the owner signed counts, and the link stops at thread_ts. No owner name, no proposal.
 Decision:   The real case was decided with the right link given explicitly (watch closed with it); the card
             text keeps the wrong suggestion as history.
+
+## 2027-01-01 11:20 — read_nudges: Genie can read a nudge back
+Intent:     Jason asked for NUD-1798739713474-H2E3 to be replaced and read back by Genie (C0BN30RU3UK 1798757679.216679).
+Files:      server/src/nudges.ts, server/src/mcp/nudgeTools.ts, server/src/mcp/index.ts, server/test/nudges.test.cjs
+Problem:    No agent tool returned a nudge row, so Genie said an already closed nudge was "conflicting" four times.
+Fix:        read_nudges (read only, Bays' and so Genie's scope): by NUD- id, or the open nudges on a loop.

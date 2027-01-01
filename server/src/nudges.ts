@@ -404,3 +404,48 @@ export async function outcomeSummary(o: { days?: number; limit?: number } = {}, 
     note: 'no_answer_yet is nudges nobody has stated an outcome for. It is not counted as acted or as not acted.',
   };
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Reading the rows (1 Jan 2027, Destiny; PKU3, C0BN30RU3UK 1798801277.670049): Genie was asked to read a nudge back,
+// had no tool that returned one, and answered "unverified" about a nudge already closed.
+// ---------------------------------------------------------------------------------------------------------------------
+
+const NUDGE_ID = /NUD-\d+-[A-Z0-9]+/gi;
+const LOOP_ID = /^LOOP-\d+-[A-Z0-9]{4}$/;
+
+/** Nudge rows by id or by loop, newest first. A loop read is what is still open unless include_closed. */
+export async function readNudges(
+  a: { nudge_ids?: unknown; loop_id?: unknown; include_closed?: unknown; limit?: unknown },
+  db: DbLike | null = null,
+): Promise<Record<string, unknown>> {
+  const q = db ? db.query.bind(db) : query;
+  const ids = [...new Set((String(a.nudge_ids ?? '').match(NUDGE_ID) ?? []).map((x) => x.toUpperCase()))].slice(0, 50);
+  const loop = String(a.loop_id ?? '').trim().toUpperCase();
+  const hasLoop = LOOP_ID.test(loop);
+  if (!ids.length && !hasLoop) return { ok: false, reason: 'bad_ask', message: 'Name nudge_ids (NUD-...) or a whole loop_id (LOOP-<digits>-<4>).' };
+  const limit = Math.min(Math.max(Number(a.limit) || 20, 1), 100);
+  const where: string[] = [];
+  const vals: unknown[] = [];
+  if (ids.length) { vals.push(ids); where.push(`upper(nudge_id) = ANY($${vals.length})`); }
+  if (hasLoop) {
+    vals.push(loop);
+    where.push(a.include_closed === true ? `$${vals.length} = ANY(loop_ids)` : `($${vals.length} = ANY(loop_ids) AND status <> 'closed')`);
+  }
+  vals.push(limit);
+  const r = await q(
+    `SELECT nudge_id, status, recipient_slack_id, owner, loop_ids, checklist, due_date, sent_at, sent_by, thread_link,
+            closed_at, closed_by, close_proof, snoozed_until, reminders_sent, outcome, count(*) OVER () AS matched
+       FROM engine_nudges WHERE ${where.join(' OR ')} ORDER BY sent_at DESC LIMIT $${vals.length}`,
+    vals,
+  );
+  const rows = r.rows as Record<string, unknown>[];
+  const found = new Set(rows.map((x) => String(x.nudge_id).toUpperCase()));
+  const matched = Number(rows[0]?.matched ?? 0);
+  return {
+    ok: true,
+    matched,
+    nudges: rows.map((x) => { const row = { ...x }; delete row.matched; return row; }),
+    not_found: ids.filter((i) => !found.has(i)),
+    note: matched > rows.length ? `${rows.length} of ${matched} shown, newest first; name ids or raise limit.` : null,
+  };
+}
