@@ -124,6 +124,7 @@
     "test:guard-watch": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/guard-watch.test.cjs",
     "test:p1-guards": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/p1-guards.test.cjs",
     "test:self-improvement-v1": "npm run build:server --silent && node server/test/selfImprovement-v1.test.cjs",
+    "test:media-card-miss": "npm run build:server --silent && node server/test/media-card-miss.test.cjs",
     "test:si-card-click": "npm run build:server --silent && node server/test/si-card-click.test.cjs",
     "test:genie-builder-v15": "npm run build:server --silent && node server/test/genie-builder-v15.test.cjs",
     "test:self-improvement-feedback": "npm run build:server --silent && node server/test/self-improvement-feedback.test.cjs",
