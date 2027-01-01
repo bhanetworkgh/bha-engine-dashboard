@@ -134,7 +134,7 @@ ok('a nudge closes on a proof link, or Destiny or Jason with a reason; a Slack r
   const byId = await n.readNudges({ nudge_ids: 'nud-1-ab12, NUD-2-CD34' }, rdb);
   assert.equal(byId.nudges[0].due_changes[0].audit_id, 7);
   assert.deepEqual(byId.not_found, ['NUD-2-CD34']);
-  assert.deepEqual(byId.nudges, [{ nudge_id: 'NUD-1-AB12', status: 'closed' }]);
+  assert.deepEqual(byId.nudges, [{ nudge_id: 'NUD-1-AB12', status: 'closed', due_changes: [{ audit_id: 7, detail: 'due a -> b' }] }]);
   assert.ok(!/status <> 'closed'/.test(reads.pop()[0]));
   await n.readNudges({ loop_id: 'LOOP-1798115749370-PKU3' }, rdb);
   assert.ok(/status <> 'closed'/.test(reads.pop()[0]));
