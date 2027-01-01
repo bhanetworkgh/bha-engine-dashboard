@@ -152,6 +152,7 @@ import * as postingGuard from './postingGuard';
 import * as pastDueMiss from './pastDueMiss';
 import * as pastDueMissTools from './mcp/pastDueMissTools';
 import * as proofWatch from './proofWatch';
+import * as siCardClicks from './selfImprovement/cardClicks';
 import * as loopClosure from './loopClosure';
 import * as p1Request from './p1Request';
 import * as safetyBarShadow from './safetyBarShadow';
@@ -2368,6 +2369,13 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
         detail: `${decision} by ${userId}: ${String(r.body.reason ?? (r.body.done === true ? 'done' : r.body.decision ?? ''))}${typeof r.body.message === 'string' ? ` — ${r.body.message.slice(0, 200)}` : ''}`,
         ms: Date.now() - t0,
       });
+      return send(res, r.status, r.body);
+    }
+    /** A Self-Improvement card press or its why pop-up, signature checked by n8n's Bays — Front Door. */
+    if (p === '/api/engine/si-decisions/slack') {
+      if (method !== 'POST') throw new HttpError(405, 'POST { action_id, value, user_id, channel_id, message_ts, trigger_id, view }.');
+      const r = await siCardClicks.click((await readJson(req, 64 * 1024)) as siCardClicks.Press);
+      await mirror.logWrite({ endpoint, kind: 'si_decisions', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: r.status !== 200 ? 'rejected' : r.body.raise === true ? 'error' : r.body.ok ? 'updated' : 'unchanged', detail: `${String(r.body.reason ?? '')}${typeof r.body.message === 'string' ? ` — ${r.body.message.slice(0, 200)}` : ''}`, ms: Date.now() - t0 });
       return send(res, r.status, r.body);
     }
     if (p === '/api/engine/retention/run') {

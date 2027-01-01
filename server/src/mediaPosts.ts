@@ -551,6 +551,17 @@ export function statusOf(p: Pick<MediaPost, 'platforms'>, superseded = false): s
   return 'partly_decided';
 }
 
+/**
+ * A pending platform whose Slack card is not on record is not in front of anybody (1 Jan 2027, CUYI): Slack
+ * refused the LinkedIn card and Genie answered "drafted and under review, nothing is missing" from `pending`.
+ * Cards are recorded per platform since 7 Nov 2026, so older drafts say nothing.
+ */
+export function noCardNote(post: Pick<MediaPost, 'status' | 'test' | 'created_at'>, draft: Pick<PlatformDraft, 'decision' | 'slack_ts' | 'posted_url'> | undefined): string | null {
+  if (!draft || draft.decision !== 'pending' || draft.posted_url || draft.slack_ts) return null;
+  if (post.test || post.status === 'superseded' || String(post.created_at) < '2026-11-07') return null;
+  return 'NO SLACK CARD ON RECORD: drafted, but it may not have reached the review channel. Check #bha-media-twin before calling it under review.';
+}
+
 const newId = (now = Date.now()) => `MTP-${now}-${Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X')}`;
 
 /**
@@ -1512,7 +1523,10 @@ export async function read(input: { post_id?: string | null; status?: string | n
       run_date: p.run_date,
       status: p.status,
       headline: String((p.card as Record<string, unknown> | null)?.headline ?? '').replace(/\*/g, ''),
-      platforms: Object.fromEntries(Object.entries(p.platforms ?? {}).map(([k2, v]) => [k2, v?.posted_url ? `live ${v.posted_url}` : `${v?.decision ?? 'none'}${v?.claim_check_status && v.claim_check_status !== 'clean' ? ` (${v.claim_check_status})` : ''}`])),
+      platforms: Object.fromEntries(Object.entries(p.platforms ?? {}).map(([k2, v]) => {
+        const gap = noCardNote(p, v);
+        return [k2, v?.posted_url ? `live ${v.posted_url}` : `${v?.decision ?? 'none'}${v?.claim_check_status && v.claim_check_status !== 'clean' ? ` (${v.claim_check_status})` : ''}${gap ? `; ${gap}` : ''}`];
+      })),
     })),
     counts: { drafts: Number(k.drafts ?? 0), waiting_on_decision: Number(k.waiting ?? 0), approved: Number(k.approved ?? 0), rejected: Number(k.rejected ?? 0), blocked: Number(k.blocked ?? 0), target: Number(k.target ?? 0), test_drafts: Number(k.tests ?? 0) },
     posts: posts.map((p) => ({
