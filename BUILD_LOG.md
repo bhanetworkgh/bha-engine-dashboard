@@ -19794,3 +19794,14 @@ Files:      server/src/mcp/findRecords.ts, server/test/latest-decisions.test.cjs
 Problem:    decision_log is oldest first, so a cut answer loses the newest entries.
 Fix:        A one-row find_records answer carries latest_decisions (five newest, newest first, 600
             characters each) ahead of fields. The stored list and its order are unchanged.
+
+## 2027-01-01 16:20 — a card that never reached Slack is not "under review"
+Intent:     Jason saw three CUYI cards; Genie said LinkedIn was drafted and under review and nothing was missing
+            (C0AFR4BH9UH 1798818124.458319).
+Files:      server/src/mediaPosts.ts, server/src/mcp/mediaPostsTools.ts, server/test/media-card-gap.test.cjs,
+            package.json, ci.yml
+Problem:    Slack refused the LinkedIn card (image download failed, n8n 194402); the read showed only "pending".
+Fix:        read_media_posts marks a pending platform with no slack_ts "NO SLACK CARD ON RECORD" and the tool
+            says it is not under review. In n8n, Media Twin — Approval Card now loads each image before posting and
+            links it if it will not load (c9870482, restore 23a07701); Card Redraw Runner can post a missing card
+            with {post_id, mode:'post', only} (67b8d171, restore 9566206d). LinkedIn card posted by run 194528.
