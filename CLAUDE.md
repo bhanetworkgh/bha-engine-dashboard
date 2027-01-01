@@ -1664,6 +1664,13 @@ DW id. A missing time, timezone, loop or owner gets one question and writes noth
 read. The checkpoint carries `keeps_reminders`, so the wait-based reminders still run; no penalty rule changed.
 `ORDER_WATCH=off` stops it. `npm run test:order-watch`, `test:order-watch-db`.
 
+**Status correction, first version** (1 Jan 2027, Destiny; Jason accepted the spec in C0ASMPYQLG3
+1798813236.724589; gate BG-1798755830789-YPI2). `server/src/statusCorrection.ts`, read on the order-to-watch pass. A
+line by Jason or Destiny starting "Correction:" (or bullets under it) that names a loop, record id or link is written
+on that one P1 loop (`p1NudgeFlow.scopeWhy`), added to its open watch, answered in the thread and logged as
+`status_corrected` with the earlier Genie claim linked. No proof or no single loop: one question, nothing written.
+Genie finding its own wrong answers is not built (due 22 Jan). `STATUS_CORRECTION=off` stops it.
+
 **A missed P1 debrief is written, not remembered** (30 Dec 2026, Destiny; SOP 0b2bb4c3 sections 6-7, LRS9, spec
 EV-1798532796200-2YVX). `server/src/p1Debrief.ts`: after 00:30 UTC it judges the day before. `WATCHED` is the loop list
 (changing it is a logged change). A watched loop whose owner or date ended the day different, with no person's message

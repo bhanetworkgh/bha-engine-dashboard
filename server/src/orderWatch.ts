@@ -15,6 +15,7 @@ import * as engineEvents from './engineEvents';
 import * as engineWrite from './engineWrite';
 import { postAsGenie } from './genieSlack';
 import { query } from './pg';
+import * as statusCorrection from './statusCorrection';
 import { GENIE_ID, ownWords, pages, permalink } from './postingGuard';
 import * as slack from './slack';
 import * as timers from './timers';
@@ -257,6 +258,9 @@ async function handle(deps: Deps, channel: string, m: Row, loops: Awaited<Return
   const ts = String(m.ts);
   const thread = String(m.thread_ts ?? m.ts);
   const now = new Date((deps.now ?? Date.now)());
+  // A correction (gate BG-1798755830789-YPI2) is read on the same pass.
+  const fixed = await statusCorrection.handle(deps, { channel, thread, ts, author, now }, String(m.text ?? ''));
+  out.failed.push(...fixed.failed);
   const orders = parseOrders(String(m.text ?? ''), author, new Date(Number(ts) * 1000), new Set(loops.keys()));
   if (!orders.length) return;
   const link = permalink(channel, ts, thread);

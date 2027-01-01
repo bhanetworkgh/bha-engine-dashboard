@@ -19833,3 +19833,11 @@ Files:      server/src/mediaCardMiss.ts (new), mediaPosts.ts, index.ts, server/t
 Problem:    Nothing recorded the CUYI LinkedIn card that Slack refused.
 Fix:        A 5-minute sweep writes platforms.<p>.miss on a draft whose card is not there 20 minutes on, tells the steward with the Accept / Reject / Modify card, and on accept opens one loop for the change to the approval card workflow, linked on the miss. CUYI is written once, already accepted.
 Decision:   Detected on the dashboard rather than in the workflow that failed, so any reason a card is missing is caught. No workflow is changed by itself.
+
+## 2027-01-01 20:30 — Status correction, first version
+Intent:     A correction from Jason or Destiny with its proof goes on the loop, into the thread and into an event
+            (gate BG-1798755830789-YPI2; first version due 8 Jan, full version 22 Jan).
+Files:      server/src/statusCorrection.ts, orderWatch.ts, engineEvents.ts, order-watch tests, CLAUDE.md
+Decision:   Only a line starting "Correction:" is read, so a wrong guess never writes a "correction". P1 loops only.
+            Genie finding its own wrong answers is not built. (Order-to-watch's own entry, 1 Jan, was dropped to
+            clear a BUILD_LOG clash on PR 262.)
