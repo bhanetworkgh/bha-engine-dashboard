@@ -1,6 +1,9 @@
 'use strict';
 const assert = require('node:assert');
-const { latestDecisions } = require('../dist/mcp/findRecords.js');
+const path = require('node:path');
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://x@localhost/x';
+const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
+const { latestDecisions } = require(path.join(DIST, 'server/src/mcp/findRecords.js'));
 
 assert.deepStrictEqual(latestDecisions(undefined), []);
 assert.deepStrictEqual(latestDecisions('text'), []);
