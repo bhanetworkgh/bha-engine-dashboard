@@ -19804,6 +19804,24 @@ Fix:        Checkpoints added by an order carry keeps_reminders and leave the no
 Decision:   Rules in code, no model. The real 31 Dec order (1798741115494149) is the replay test. Watched:
             #bha-coordination, Kavin's and Jegan's workflow logs, #bha-pay-reviews. Nothing before the deploy is read.
 
+
+## 2027-01-01 16:20 — a card that never reached Slack is not "under review"
+Intent:     Jason saw three CUYI cards; Genie said LinkedIn was drafted and under review and nothing was missing
+            (C0AFR4BH9UH 1798818124.458319).
+Files:      server/src/mediaPosts.ts, server/src/mcp/mediaPostsTools.ts, server/test/media-card-gap.test.cjs,
+            package.json, ci.yml
+Problem:    Slack refused the LinkedIn card (image download failed, n8n 194402); the read showed only "pending".
+Fix:        read_media_posts marks a pending platform with no slack_ts "NO SLACK CARD ON RECORD" and the tool
+            says it is not under review. In n8n, Media Twin — Approval Card now loads each image before posting and
+            links it if it will not load (c9870482, restore 23a07701); Card Redraw Runner can post a missing card
+            with {post_id, mode:'post', only} (67b8d171, restore 9566206d). LinkedIn card posted by run 194528.
+
+## 2027-01-01 17:50 — a press on the Self-Improvement card is recorded, and the card says so
+Intent:     Destiny pressed Accept on MEDIA-CARD-COMPLETENESS-001 and nothing happened; the card kept its buttons after the decision was recorded.
+Files:      server/src/selfImprovement/cardClicks.ts (new), proposalCard.ts, server/src/mcp/siTools.ts, server/src/index.ts, server/test/si-card-click.test.cjs, package.json, ci.yml
+Problem:    v1 posted the buttons but never forwarded them: Slack's press reached Bays — Front Door and was discarded as interaction chatter. record_si_decision wrote the row and never touched the card.
+Fix:        POST /api/engine/si-decisions/slack records a press (Accept at once, Reject and Modify through the why pop-up) and rewrites the card without its buttons; record_si_decision rewrites it too. n8n's Front Door and Approval Decision forward si_* (changed separately).
+Decision:   The proposal's decider, Destiny or Jason may decide, checked on the Slack id.
 ## 2027-01-01 16:15 — Genie Builder's state read first in read_genie_builder
 Intent:     answer "what is Genie Builder today" from one read
 Files:      server/src/mcp/genieBuilderTools.ts, server/test/genie-builder.test.cjs

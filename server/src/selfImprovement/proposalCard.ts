@@ -5,9 +5,7 @@
  * becomes one decision through `decisionFromView`, then `submitDecision` writes the si_decisions row and the
  * record_build_outcome answer. All builders are pure; `post` takes the Slack caller as an argument so no test touches Slack.
  *
- * NOT wired in v1: Slack's interactivity request reaches Bays — Front Door in n8n, which is not changed in this phase
- * (proposals only, no n8n execution). Until it forwards si_* actions here, a decision arrives through the write tool
- * `record_si_decision`, which runs the same `submitDecision`.
+ * Presses and the pop-up arrive through n8n's Bays — Front Door and are handled by cardClicks.ts (1 Jan 2027).
  */
 import * as store from './decisionStore';
 import * as outcome from './buildOutcome';
@@ -30,6 +28,8 @@ export interface Proposal {
 
 const clip = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
 
+const buttonValue = (p: Proposal) => (p.gate_id ? `${p.proposal_id}|${p.gate_id}` : p.proposal_id);
+
 /** Pure. The card's blocks: what is proposed, then Accept, Reject, Modify. Every button carries the proposal id. */
 export function buildCard(p: Proposal) {
   const text = `Self-Improvement proposal ${p.proposal_id}: ${clip(p.title, 150)}`;
@@ -40,9 +40,10 @@ export function buildCard(p: Proposal) {
       type: 'actions',
       block_id: `si:${p.proposal_id}`,
       elements: [
-        { type: 'button', action_id: ACTION_IDS.accept, style: 'primary', text: { type: 'plain_text', text: 'Accept' }, value: p.proposal_id },
-        { type: 'button', action_id: ACTION_IDS.reject, style: 'danger', text: { type: 'plain_text', text: 'Reject' }, value: p.proposal_id },
-        { type: 'button', action_id: ACTION_IDS.modify, text: { type: 'plain_text', text: 'Modify' }, value: p.proposal_id },
+        // The value carries the build gate, so a press answers it too.
+        { type: 'button', action_id: ACTION_IDS.accept, style: 'primary', text: { type: 'plain_text', text: 'Accept' }, value: buttonValue(p) },
+        { type: 'button', action_id: ACTION_IDS.reject, style: 'danger', text: { type: 'plain_text', text: 'Reject' }, value: buttonValue(p) },
+        { type: 'button', action_id: ACTION_IDS.modify, text: { type: 'plain_text', text: 'Modify' }, value: buttonValue(p) },
       ],
     },
     { type: 'context', elements: [{ type: 'mrkdwn', text: 'Reject and Modify ask for your why. Every answer is recorded for the Self-Improvement Twin. Proposal only: nothing runs.' }] },
