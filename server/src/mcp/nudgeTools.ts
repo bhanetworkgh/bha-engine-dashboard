@@ -2,6 +2,7 @@
  * The Nudge store's person-only tools (11 Dec 2026, Destiny; SOP 38e146fc, LOOP-1796928392188-BD8Y).
  * Write connection only, in no agent's scope, refused on any agent token, Destiny or Jason, audited kind `nudges`.
  *   close_nudge      closes on a proof link, or Destiny or Jason with a reason of 8+ characters. A Slack reply is never proof.
+ *   set_nudge_due    (not person-only) the need-by moved to what its loop or watch names. In Bays' and so Genie's scope, intent-checked.
  *   snooze_nudge     pauses the 24/72/168 cadence until a date (30 days at most), or clears the pause.
  *   run_nudge_sweep  one pass of the reminders and escalation. dry_run by default; not on any timer.
  *   record_nudge_outcome  (not person-only) what happened to a nudge, from the person's own message: acted with a debrief and proof,
@@ -49,6 +50,23 @@ export const closeNudge: ToolDefinition = {
     }
     const r = await nudges.closeNudge({ nudge_id: id, by: g.requester, proof, reason });
     await auditClose(audit, { outcome: r.ok ? 'updated' : 'refused', detail: r.ok ? `closed by ${g.requester}` : r.message, natural_id: id });
+    return { ...r, audit_id: audit };
+  },
+};
+
+export const setNudgeDue: ToolDefinition = {
+  name: 'set_nudge_due',
+  description: "Move an open nudge's stored need-by (NUD-...) to the date its loop or Decision Watch now holds, when the date moved after the nudge went out. due_date: a full timestamp with its zone. source_id: the LOOP- the nudge is about, or the DW- watch on it; that record must already name the day, so move the record first. requester_user_id: Destiny or Jason, whose ask it is. Nothing is sent to anyone. A later date restarts the reminders. A closed nudge is never re-dated. dry_run checks and writes nothing.",
+  inputSchema: { type: 'object', properties: { nudge_id: { type: 'string' }, due_date: { type: 'string' }, source_id: { type: 'string' }, requester_user_id: { type: 'string' }, dry_run: { type: 'boolean' } }, required: ['nudge_id', 'due_date', 'source_id', 'requester_user_id'], additionalProperties: false },
+  annotations: ANN("Move a nudge's need-by to its record's date", false),
+  handler: async (args, deps) => {
+    const requester = String(args.requester_user_id ?? '').trim().toUpperCase();
+    if (!ADMIN_IDS.includes(requester)) return { ok: false, reason: 'not_permitted', message: 'Only Destiny or Jason can move a nudge need-by.' };
+    const id = String(args.nudge_id ?? '').trim();
+    const dry = args.dry_run === true;
+    const audit = await auditOpen({ tool: 'set_nudge_due', args, access: deps.access, kind: 'nudges', requester, dry_run: dry });
+    const r = await nudges.setNudgeDue({ nudge_id: id, due_date: String(args.due_date ?? ''), source_id: String(args.source_id ?? ''), dry_run: dry });
+    await auditClose(audit, { outcome: r.ok ? (dry ? 'dry_run' : 'updated') : 'refused', detail: r.ok ? `due ${r.before} -> ${r.after} from ${r.source_id}` : r.message, natural_id: id });
     return { ...r, audit_id: audit };
   },
 };
@@ -221,5 +239,5 @@ export const forceNudgeRetry: ToolDefinition = {
   },
 };
 
-export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, snoozeNudge, runNudgeSweep, recordNudgeOutcome, runNudgeRetries, forceNudgeRetry];
+export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, setNudgeDue, snoozeNudge, runNudgeSweep, recordNudgeOutcome, runNudgeRetries, forceNudgeRetry];
 export const NUDGE_STORE_READ_TOOLS: ToolDefinition[] = [readNudgeRows, readNudgeOutcomes, readNudgeRetries, readP1NudgeFlow];

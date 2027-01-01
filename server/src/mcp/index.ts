@@ -205,7 +205,7 @@ const BAYS_TOOLS: ReadonlySet<string> = new Set([
         // 2026-12-04 (Destiny): a nudge on everything a person holds, the complete list built in code.
         'nudge_outstanding',
         // 2026-12-11 (Destiny; Jason on Genie Builder v1): what happened to a nudge, in the person's own words, and how nudges land.
-        'record_nudge_outcome', 'read_nudges', 'read_nudge_outcomes', 'read_nudge_retries',
+        'record_nudge_outcome', 'set_nudge_due', 'read_nudges', 'read_nudge_outcomes', 'read_nudge_retries',
         // 2026-12-12 (Destiny; Jason on RXRS, C0ASMPYQLG3 1797033067.209039): the Milestone model.
         'create_milestone', 'update_milestone', 'link_milestone', 'list_milestones', 'propose_milestone_dates',
         // 2026-12-30 (Jason, C0CMPB01EQN): governed approvals. The server reads the approver's own Slack message.

@@ -19826,3 +19826,12 @@ Problem:    on 1 Jan (C0AESH975CY) Genie quoted "25 rows against 266 builds" as 
 Fix:        every list read of read_genie_builder now carries `state`: how it is called, what the reuse check
             reads and blocks, that no outside feed is read, and the counts over every row.
 Decision:   no new tool; the facts go on the read Genie already makes.
+
+## 2027-01-01 19:10 — a nudge's need-by can follow its record
+Intent:     Jason (C0BN30RU3UK 1798824853.334029): Q0TZ still stored 1 Jan 12:00 IST after the date moved, and
+            Genie could not correct it. Gate BG-1798824894141-I0Y4.
+Files:      server/src/nudges.ts, mcp/nudgeTools.ts, mcp/index.ts, intentCheck.ts, server/test/nudges.test.cjs
+Fix:        set_nudge_due: the need-by moves only to a day the nudge's loop or watch names; Destiny's or Jason's
+            ask; nothing sent; closed nudges refused; before and after audited; a later date restarts the
+            reminders and drops the old huddle offer.
+Decision:   The governed write, not removing due_date from nudges: the flows count from it.
