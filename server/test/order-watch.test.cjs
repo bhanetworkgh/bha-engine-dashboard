@@ -56,4 +56,12 @@ ok('an order checkpoint is added to the normal reminders, not in place of them',
   assert.equal(cp.replacesReminders(p.checkpoints), false);
   assert.equal(cp.replacesReminders([{ ...p.checkpoints[0], keeps_reminders: undefined }]), true);
 });
+const sc = require(path.join(DIST, 'server/src/statusCorrection.js'));
+ok('a correction is a line that starts with Correction, or the bullets under one', () => {
+  assert.deepEqual(sc.parse('*One correction:* F2 and F3 are not fitted yet. This is on QA64.'), ['F2 and F3 are not fitted yet. This is on QA64.']);
+  assert.equal(sc.parse('Two corrections to the state above:\n• XWUH is now due Mon 4 Jan.\n• No huddle is needed.\n\nThanks').length, 2);
+  for (const t of ['&gt; Correction: quoted', 'A correction with no proof is refused.', 'Refused: a correction with no proof.']) assert.deepEqual(sc.parse(t), [], t);
+  assert.deepEqual(sc.loopCodes('see https://x.co/QA64 and 0P1N', known), ['0P1N']);
+  assert.deepEqual(sc.proofIn('per EV-1798721158653-X2LS and https://github.com/a/b/pull/1'), ['EV-1798721158653-X2LS', 'https://github.com/a/b/pull/1']);
+});
 console.log(`${n} of ${n} passed`);
