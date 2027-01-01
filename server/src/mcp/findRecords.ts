@@ -83,6 +83,20 @@ function clipValue(v: unknown, n: number): unknown {
   }
   return v;
 }
+/**
+ * The newest decision lines of a loop, newest first, set ahead of `fields` on a one-row answer
+ * (1 Jan 2027, Destiny). `decision_log` is oldest first and long (PKU3: 100,000 characters), so a
+ * reader that keeps the head of an answer loses exactly what was decided last: Genie answered that
+ * Jason's 31 Dec decision was not there. Five lines, 600 characters each. Pure.
+ */
+export function latestDecisions(log: unknown): string[] {
+  if (!Array.isArray(log)) return [];
+  return log.slice(-5).reverse().map((e) => {
+    const s = typeof e === 'string' ? e : JSON.stringify(e);
+    return s.length > 600 ? `${s.slice(0, 600)}… [cut: ${s.length - 600} more chars]` : s;
+  });
+}
+
 const LIMIT_MAX = 100;
 /** Top-level columns a filter may name directly; each only where that kind's table has it. */
 const COLUMNS = ['id', 'natural_id', 'builder_id', 'lane_id', 'table_id'] as const;
@@ -384,6 +398,7 @@ export async function findRecords(input: Record<string, unknown>): Promise<Recor
     created_time: row.created_time,
     updated_at: row.updated_at,
     ...(row.match_score !== undefined ? { match_score: row.match_score, matched_terms: row.matched_terms } : {}),
+    ...(pageCount <= 1 && latestDecisions(row.fields.decision_log).length ? { latest_decisions: latestDecisions(row.fields.decision_log) } : {}),
     fields: shapeFields(row.fields),
   }));
 

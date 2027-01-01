@@ -19786,3 +19786,11 @@ Intent:     Jason asked for NUD-1798739713474-H2E3 to be replaced and read back 
 Files:      server/src/nudges.ts, server/src/mcp/nudgeTools.ts, server/src/mcp/index.ts, server/test/nudges.test.cjs
 Problem:    No agent tool returned a nudge row, so Genie said an already closed nudge was "conflicting" four times.
 Fix:        read_nudges (read only, Bays' and so Genie's scope): by NUD- id, or the open nudges on a loop.
+
+## 2027-01-01 13:35 — a one-loop read leads with its newest decisions
+Intent:     Genie read PKU3 back and said the 31 Dec decision was not there ("decision log cut at 3,750 of
+            40,239 characters; 31 Dec entry unseen"). The decision was on the loop.
+Files:      server/src/mcp/findRecords.ts, server/test/latest-decisions.test.cjs, package.json, ci.yml
+Problem:    decision_log is oldest first, so a cut answer loses the newest entries.
+Fix:        A one-row find_records answer carries latest_decisions (five newest, newest first, 600
+            characters each) ahead of fields. The stored list and its order are unchanged.

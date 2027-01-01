@@ -141,6 +141,7 @@ jobs:
       - run: npm run test:genie-approval-close
       - run: npm run test:genie-note-only
       - run: npm run test:nudges
+      - run: npm run test:latest-decisions
       - run: npm run test:closed-loop-followups
       - run: npm run test:loop-closure
       - run: npm run test:finishable
