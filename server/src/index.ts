@@ -148,6 +148,7 @@ import * as cab02Guard from './cab02Guard';
 import * as eodReport from './eodReport';
 import * as heldPayWatch from './heldPayWatch';
 import * as payHold from './payHold';
+import * as orderWatch from './orderWatch';
 import * as postingGuard from './postingGuard';
 import * as pastDueMiss from './pastDueMiss';
 import * as pastDueMissTools from './mcp/pastDueMissTools';
@@ -4696,6 +4697,7 @@ async function boot(): Promise<void> {
   heldPayWatch.startSweeping();
     payHold.startSweeping();
     postingGuard.startSweeping();
+    orderWatch.startSweeping();
     intentHeal.startSweeping();
     incidentVerify.startSweeping();
     loopConvergence.startSweeping();

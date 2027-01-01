@@ -1656,6 +1656,14 @@ The classifier is rules in code. Waking Genie is off until `POSTING_GUARD_WAKE=o
 first). Audit: Engine health, Posting guard tab, and `read_posting_violations`. Nothing before the deploy is judged.
 `npm run test:posting-guard`.
 
+**Order-to-watch** (1 Jan 2027, Destiny; Jason accepted the spec in C0ASMPYQLG3 1798813236.724589; gate
+BG-1798752631764-PSNS). `server/src/orderWatch.ts`, every 2 minutes. A new post by Jason or Destiny whose line tags one
+person and carries "by <date>" (line starts with the tag, says DECISION or sits under "Orders") or "New date" adds a
+dated checkpoint to that person's open watch on the loop, or opens one, sets the loop In Progress and answers with the
+DW id. A missing time, timezone, loop or owner gets one question and writes nothing. Quotes and older posts are never
+read. The checkpoint carries `keeps_reminders`, so the wait-based reminders still run; no penalty rule changed.
+`ORDER_WATCH=off` stops it. `npm run test:order-watch`, `test:order-watch-db`.
+
 **A missed P1 debrief is written, not remembered** (30 Dec 2026, Destiny; SOP 0b2bb4c3 sections 6-7, LRS9, spec
 EV-1798532796200-2YVX). `server/src/p1Debrief.ts`: after 00:30 UTC it judges the day before. `WATCHED` is the loop list
 (changing it is a logged change). A watched loop whose owner or date ended the day different, with no person's message

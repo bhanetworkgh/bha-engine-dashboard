@@ -173,6 +173,8 @@
     "test:us-mains-labels": "npm run build:server --silent && node server/test/us-mains-labels.test.cjs",
     "test:cooler-sweep": "npm run build:server --silent && node server/test/cooler-sweep.test.cjs",
     "test:build-record-gates": "npm run build:server --silent && node server/test/build-record-gates.test.cjs",
+    "test:order-watch": "npm run build:server --silent && node server/test/order-watch.test.cjs",
+    "test:order-watch-db": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/order-watch.db.test.cjs",
     "test:decision-watch-proof": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-proof.test.cjs",
     "test:decision-watch": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch.test.cjs",
     "test:decision-watch-unlink": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/decision-watch-unlink.test.cjs",
