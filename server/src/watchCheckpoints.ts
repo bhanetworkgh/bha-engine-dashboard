@@ -28,6 +28,8 @@ export interface Checkpoint {
   outcome?: 'met' | 'missed' | null;
   /** What shows it: a proof link for a met one, or where a miss was already surfaced by hand. */
   note?: string | null;
+  /** Set by order-to-watch (1 Jan 2027): the checkpoint is added to the wait-based reminders, not in place of them. */
+  keeps_reminders?: boolean;
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -73,10 +75,14 @@ export function parse(input: unknown, held: Checkpoint[] | null): { ok: true; ch
       judged_at: old?.judged_at ?? (already ? new Date().toISOString() : null),
       outcome: old?.outcome ?? (already ? 'missed' : null),
       note: old?.note ?? (already || null),
+      ...(c.keeps_reminders === true ? { keeps_reminders: true } : {}),
     });
   }
   return { ok: true, checkpoints: out.sort((a, b) => a.due_at.localeCompare(b.due_at)) };
 }
+
+/** Whether these checkpoints stand in for the wait-based reminders. */
+export const replacesReminders = (cps: Checkpoint[] | null | undefined): boolean => Boolean(cps?.some((c) => !c.keeps_reminders));
 
 /** Whether the check is met on the linked loop's fields, and if not, what is missing. */
 export function judge(check: Check, fields: Record<string, unknown> | null): { met: boolean; missing: string } {
@@ -137,6 +143,7 @@ export function missLine(day: string, watchId: string, c: Checkpoint, missing: s
 
 /** The sentence `how_it_moves` adds for a watch with checkpoints. */
 export function words(cps: Checkpoint[]): string {
+  if (!replacesReminders(cps)) return `It also carries the dated order: ${cps.map((x) => `${when(x.due_at)}${x.judged_at ? ` (${x.outcome})` : ''}`).join('; ')}. The normal reminders still run, and a missed order is posted once, after its time.`;
   const state = (c: Checkpoint) => (c.judged_at ? `${c.outcome}` : c.remind_before_h ? `reminder ${c.remind_before_h} h before` : 'no reminder before');
   return `It runs on dated checkpoints, not on the wait: ${cps.map((c) => `${c.key} ${when(c.due_at)} (${state(c)})`).join('; ')}. A reply does not move a checkpoint, no other reminder or escalation is sent, and a missed one is posted once, after its time, as its own failure code.`;
 }

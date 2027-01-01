@@ -19794,3 +19794,12 @@ Files:      server/src/mcp/findRecords.ts, server/test/latest-decisions.test.cjs
 Problem:    decision_log is oldest first, so a cut answer loses the newest entries.
 Fix:        A one-row find_records answer carries latest_decisions (five newest, newest first, 600
             characters each) ahead of fields. The stored list and its order are unchanged.
+
+## 2027-01-01 17:45 — Order-to-watch
+Intent:     A dated order from Jason or Destiny becomes a watch with its date, with no separate step (gate
+            BG-1798752631764-PSNS; due 15 Jan).
+Files:      server/src/orderWatch.ts, watchCheckpoints.ts, decisionWatch.ts, postingGuard.ts, index.ts, tests, ci.yml
+Problem:    Checkpoints replace a watch's wait reminders; the accepted spec keeps both.
+Fix:        Checkpoints added by an order carry keeps_reminders and leave the normal reminders running.
+Decision:   Rules in code, no model. The real 31 Dec order (1798741115494149) is the replay test. Watched:
+            #bha-coordination, Kavin's and Jegan's workflow logs, #bha-pay-reviews. Nothing before the deploy is read.

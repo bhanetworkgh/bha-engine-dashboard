@@ -60,6 +60,7 @@ jobs:
       - run: npm run test:read-sheet
       - run: npm run test:form2-send-notice
       - run: npm run test:posting-guard
+      - run: npm run test:order-watch
       - run: npm run test:befg-row-guard
       - run: npm run test:stripe-replay
       - run: npm run test:vfarm-device-name
@@ -451,6 +452,12 @@ jobs:
           grep -q 'read_buyer_flow carries the lane choice' buyer-flow.log || { echo "::error::test:buyer-flow did not reach its lane check."; exit 1; }
           grep -q 'the produce split are fields on the lead' buyer-flow.log || { echo "::error::test:buyer-flow did not reach its produce split check."; exit 1; }
       # The whole file must run (LOOP-1795976254387-Z5PW): its last check is printed only after every one before it passed.
+      - name: test:order-watch-db (database)
+        run: |
+          npm run test:order-watch-db 2>&1 | tee order-watch.log
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "::error::test:order-watch-db failed."; exit 1; }
+          grep -q 'test:order-watch-db: all checks passed' order-watch.log || { echo "::error::test:order-watch-db did not finish."; exit 1; }
+
       - name: test:decision-watch (database)
         run: |
           npm run test:decision-watch 2>&1 | tee decision-watch.log
