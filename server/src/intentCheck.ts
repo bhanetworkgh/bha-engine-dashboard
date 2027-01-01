@@ -319,6 +319,8 @@ export async function describe(tool: string, args: Args): Promise<string | null>
       const w = await watchRow(str(args.watch_id));
       return `${args.clear === true ? 'End the snooze on' : `Snooze until ${str(args.until) || '(no date)'}`} Decision Watch ${str(args.watch_id)}${watchLine(w)}. Reason: "${clip(args.reason, 400)}".`;
     }
+    case 'set_nudge_due':
+      return `Move the stored need-by of nudge ${str(args.nudge_id)} to ${str(args.due_date)}, the date ${str(args.source_id)} holds. Nothing is sent to anyone.`;
     case 'set_watch_upstream': {
       const w = await watchRow(str(args.watch_id));
       return `${args.clear === true ? 'Take the upstream wait off' : `Make wait on ${str(args.upstream_id) || '(nothing named)'}`} Decision Watch ${str(args.watch_id)}${watchLine(w)}: no reminder goes while it is open. Reason: "${clip(args.reason, 400)}".`;
@@ -403,7 +405,7 @@ export const CHECKED: ReadonlyArray<string> = [
   // 31 Dec 2026: an agent never answers a build recommendation for a person (ownAnswerRefusal).
   'record_build_outcome',
   'update_record', 'update_records', 'create_record', 'archive_record', 'move_loop',
-  'open_decision_watch', 'update_decision_watch', 'close_decision_watch', 'snooze_decision_watch', 'set_watch_upstream',
+  'open_decision_watch', 'update_decision_watch', 'close_decision_watch', 'snooze_decision_watch', 'set_watch_upstream', 'set_nudge_due',
   // 20 Dec 2026 (Destiny): send_nudge is NOT here. A nudge is a plain private DM saying "go and look at this", so it is
   // never put through the model's intent check or the P1 loop-id rule (IC-1797792445990-F664, INC-BAYS.AGENT-349).
   // Its delivery is still audited on engine_mcp_writes and a failed send is still reported.
