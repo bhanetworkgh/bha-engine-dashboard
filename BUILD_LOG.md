@@ -19849,3 +19849,11 @@ Files:      server/src/buildGate.ts, index.ts, server/test/build-gate.test.cjs, 
 Problem:    The hourly nudge was sent with the Bays bot, to whoever asked. Jason was the asker of gates whose loops are Destiny's.
 Fix:        gateOwner: the assignee of the loop the gate names; a gate Jason asked for with no such assignee is Destiny's; otherwise as before. The DM is Genie's, with no Bays fallback.
 Decision:   Worked out at send time from the loop, so no owner column and no backfill.
+
+## 2027-01-01 22:05 — A write answer leads with its audit id
+Intent:     stop Genie quoting an audit id it never read
+Files:      server/src/mcp/writeAnswer.ts, server/src/mcp/index.ts, server/test/write-answer.test.cjs, ci.yml
+Problem:    update_record on MX6S answered about 106,000 characters with audit_id last. Genie reads 40,000, quoted
+            26345 (the intent check's dry run) for the write (26346) and said the note lacked text it held.
+Fix:        every write answer puts audit_id first; on an agent key an answer over 30,000 characters shows only the
+            changed fields, the last 3 entries of a long log.

@@ -71,6 +71,7 @@
  * any other write tool no matter what it asks for, because the transport
  * never registers them for that connection.
  */
+import { writeAnswer } from './writeAnswer';
 import * as changeContext from '../changeContext';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
@@ -820,7 +821,7 @@ async function handleRpc(req: RpcRequest, deps: ToolDeps): Promise<Record<string
           const note = await copyNote(name).catch(() => null);
           if (note) value = { ...(value as Record<string, unknown>), copy_of: note };
         }
-        const text = JSON.stringify(stampRead(tool.annotations?.readOnlyHint === true, value), null, 2);
+        const text = JSON.stringify(writeAnswer(stampRead(tool.annotations?.readOnlyHint === true, value), deps.agent), null, 2);
         logCall(mcpAccess(deps.access), name, args, 'ok', Date.now() - t0, Buffer.byteLength(text));
         return result(req.id, { content: [{ type: 'text', text }], isError: false });
       } catch (e) {
