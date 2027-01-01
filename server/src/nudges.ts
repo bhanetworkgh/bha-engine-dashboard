@@ -259,6 +259,60 @@ export async function closeNudge(
   return { ok: true, nudge_id: id, status: 'closed' };
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** Whether a record's own words name this calendar day: "2027-01-04", "4 Jan 2027" or "4 January". Pure. */
+export function namesDay(text: string, ymd: string): boolean {
+  const [y, m, d] = ymd.split('-').map(Number);
+  if (text.includes(ymd)) return true;
+  return new RegExp(`\\b0?${d}\\s+${MONTHS[m! - 1]}[a-z]*\\.?(?!\\s+(?!${y})\\d{4})`, 'i').test(text);
+}
+
+/**
+ * Moves an open nudge's need-by to the date its own loop or watch holds (1 Jan 2027, Jason in C0BN30RU3UK
+ * 1798824853.334029: Q0TZ still stored 1 Jan after the date moved). The source is a loop the nudge is about, or a watch
+ * on one of them, and it must name the day, so a nudge never carries a date no record holds. Nothing is sent. A later
+ * date restarts the reminders and drops a huddle offer made for the old one.
+ */
+export async function setNudgeDue(
+  a: { nudge_id: string; due_date: string; source_id: string; dry_run?: boolean },
+  db: DbLike | null = null,
+): Promise<{ ok: true; nudge_id: string; before: string | null; after: string; source_id: string; dry_run?: boolean } | { ok: false; reason: string; message: string }> {
+  const q = db ? db.query.bind(db) : query;
+  const no = (reason: string, message: string) => ({ ok: false as const, reason, message });
+  const id = a.nudge_id.trim().toUpperCase();
+  const src = a.source_id.trim().toUpperCase();
+  const raw = a.due_date.trim();
+  const t = Date.parse(raw);
+  if (!/^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:?\d{2})$/i.test(raw) || Number.isNaN(t)) return no('bad_date', 'due_date is a full timestamp with its zone, e.g. 2027-01-04T12:00:00+05:30.');
+  const cur = (await q<{ status: string; due_date: string | Date | null; loop_ids: string[] }>(`SELECT status, due_date, loop_ids FROM engine_nudges WHERE upper(nudge_id) = $1`, [id])).rows[0];
+  if (!cur) return no('not_found', `No nudge ${id}.`);
+  if (cur.status === 'closed') return no('already_closed', `${id} is closed; a closed nudge is not re-dated.`);
+  let text = '';
+  if (LOOP_ID.test(src)) {
+    if (!cur.loop_ids.includes(src)) return no('source_not_linked', `${id} is not about ${src}.`);
+    const l = (await q<{ d: string | null }>(`SELECT concat_ws(' ', fields->>'Due Date', fields->>'Next Action Date') AS d FROM engine_loops WHERE natural_id = $1 ORDER BY updated_at DESC LIMIT 1`, [src])).rows[0];
+    text = l?.d ?? '';
+  } else {
+    const w = (await q<{ record_id: string | null; d: string }>(`SELECT record_id, concat_ws(' ', decision, next_step) AS d FROM engine_decision_watches WHERE watch_id = $1`, [src])).rows[0];
+    if (!w) return no('source_not_found', 'source_id is a LOOP- the nudge is about, or a DW- watch on one of them.');
+    if (!w.record_id || !cur.loop_ids.includes(w.record_id)) return no('source_not_linked', `${src} does not watch a loop ${id} is about.`);
+    text = w.d;
+  }
+  if (!namesDay(text, raw.slice(0, 10))) return no('source_does_not_name_it', `${src} does not name ${raw.slice(0, 10)}. Move the date on the record first.`);
+  const before = cur.due_date ? new Date(cur.due_date).toISOString() : null;
+  const after = new Date(t).toISOString();
+  if (a.dry_run) return { ok: true, nudge_id: id, before, after, source_id: src, dry_run: true };
+  const later = !before || t > Date.parse(before);
+  const r = await q(
+    `UPDATE engine_nudges SET due_date = $2${later ? ', reminders_sent = 0, huddle_at = NULL, huddle_channel = NULL, huddle_root = NULL, huddle_link = NULL, escalated_at = NULL' : ''}
+      WHERE upper(nudge_id) = $1 AND status <> 'closed'`,
+    [id, after],
+  );
+  if (!r.rowCount) return no('already_closed', `${id} was closed a moment ago.`);
+  return { ok: true, nudge_id: id, before, after, source_id: src };
+}
+
 /** Pauses the cadence until a date (at most 30 days ahead), or ends the pause. */
 export async function snoozeNudge(
   a: { nudge_id: string; until?: string | null; clear?: boolean },

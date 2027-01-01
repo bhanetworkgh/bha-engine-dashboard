@@ -140,5 +140,28 @@ ok('a nudge closes on a proof link, or Destiny or Jason with a reason; a Slack r
   await n.readNudges({ loop_id: 'LOOP-1798115749370-PKU3', include_closed: true }, rdb);
   assert.ok(!/status <> 'closed'/.test(reads.pop()[0]));
   ok('a nudge is read back by id whatever its status, a loop read is the open ones, and a missing id is named');
+  // set_nudge_due: the record names the day, or nothing moves.
+  assert.equal(n.namesDay('by Mon 4 Jan 2027, 12:00 PM IST', '2027-01-04'), true); c++;
+  assert.equal(n.namesDay('2027-01-04', '2027-01-04'), true); c++;
+  assert.equal(n.namesDay('by 14 Jan 2027', '2027-01-04'), false); c++;
+  assert.equal(n.namesDay('by 4 Jan 2028', '2027-01-04'), false); c++;
+  const loopId = 'LOOP-1798115749370-PKU3';
+  let wrote = null;
+  const fake = (row, src) => ({ query: async (sql, vals) => {
+    if (sql.startsWith('SELECT status')) return { rows: row ? [row] : [] };
+    if (sql.startsWith('SELECT')) return { rows: src ? [src] : [] };
+    wrote = { sql, vals }; return { rows: [], rowCount: 1 };
+  } });
+  const opened = { status: 'sent', due_date: '2027-01-01T06:30:00Z', loop_ids: [loopId] };
+  const ask = { nudge_id: 'NUD-1-AAAA', due_date: '2027-01-04T12:00:00+05:30', source_id: 'DW-1-BBBB' };
+  const moved = await n.setNudgeDue(ask, fake(opened, { record_id: loopId, d: 'by Mon 4 Jan 2027' }));
+  assert.equal(moved.ok, true); assert.equal(moved.after, '2027-01-04T06:30:00.000Z'); assert.match(wrote.sql, /huddle_at = NULL/); c += 3;
+  wrote = null;
+  assert.equal((await n.setNudgeDue(ask, fake(opened, { record_id: loopId, d: 'by 2 Jan 2027' }))).reason, 'source_does_not_name_it'); c++;
+  assert.equal((await n.setNudgeDue(ask, fake(opened, { record_id: 'LOOP-1-ZZZZ', d: '4 Jan' }))).reason, 'source_not_linked'); c++;
+  assert.equal((await n.setNudgeDue(ask, fake({ ...opened, status: 'closed' }, null))).reason, 'already_closed'); c++;
+  assert.equal((await n.setNudgeDue({ ...ask, due_date: '2027-01-04' }, fake(opened, null))).reason, 'bad_date'); c++;
+  assert.equal(wrote, null); c++;
+
   console.log(`\n${c} checks passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
