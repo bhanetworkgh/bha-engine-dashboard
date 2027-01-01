@@ -19826,3 +19826,10 @@ Problem:    on 1 Jan (C0AESH975CY) Genie quoted "25 rows against 266 builds" as 
 Fix:        every list read of read_genie_builder now carries `state`: how it is called, what the reuse check
             reads and blocks, that no outside feed is read, and the counts over every row.
 Decision:   no new tool; the facts go on the read Genie already makes.
+
+## 2027-01-01 19:20 — a card that never reached review is a structured MISS
+Intent:     Jason approved MEDIA-CARD-COMPLETENESS-001 and asked Destiny for the MISS field, steward adapter and feedback link (C0AFR4BH9UH 1798826028.413829, gate BG-1798820935775-0PPT).
+Files:      server/src/mediaCardMiss.ts (new), mediaPosts.ts, index.ts, server/test/media-card-miss.test.cjs, package.json, ci.yml
+Problem:    Nothing recorded the CUYI LinkedIn card that Slack refused.
+Fix:        A 5-minute sweep writes platforms.<p>.miss on a draft whose card is not there 20 minutes on, tells the steward with the Accept / Reject / Modify card, and on accept opens one loop for the change to the approval card workflow, linked on the miss. CUYI is written once, already accepted.
+Decision:   Detected on the dashboard rather than in the workflow that failed, so any reason a card is missing is caught. No workflow is changed by itself.

@@ -152,6 +152,7 @@ import * as postingGuard from './postingGuard';
 import * as pastDueMiss from './pastDueMiss';
 import * as pastDueMissTools from './mcp/pastDueMissTools';
 import * as proofWatch from './proofWatch';
+import * as mediaCardMiss from './mediaCardMiss';
 import * as siCardClicks from './selfImprovement/cardClicks';
 import * as loopClosure from './loopClosure';
 import * as p1Request from './p1Request';
@@ -4679,6 +4680,7 @@ async function boot(): Promise<void> {
     void draftEval.markInterrupted().then((n) => { if (n) console.log(`[draft-eval] ${n} run(s) left running by the last process marked interrupted`); }).catch((e) => console.error(`[draft-eval] interrupted runs not marked: ${(e as Error).message}`));
     draftEval.startSweeping();
     decisionWatch.startSweeping();
+    mediaCardMiss.startSweeping();
     watchLessons.startSweeping();
     patternCapture.startSweeping();
     codexGap.startSweeping();

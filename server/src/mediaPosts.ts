@@ -401,6 +401,8 @@ export async function settleClaims(findings: ClaimFinding[]): Promise<{ status: 
 /* ----------------------------------------------------------------- shapes */
 
 export interface PlatformDraft {
+  /** A card that never reached review, recorded by mediaCardMiss.ts. */
+  miss?: { id: string; state: string; loop_id?: string | null } | null;
   text: string;
   thread: string[];
   publish_at: string | null;
@@ -1525,7 +1527,7 @@ export async function read(input: { post_id?: string | null; status?: string | n
       headline: String((p.card as Record<string, unknown> | null)?.headline ?? '').replace(/\*/g, ''),
       platforms: Object.fromEntries(Object.entries(p.platforms ?? {}).map(([k2, v]) => {
         const gap = noCardNote(p, v);
-        return [k2, v?.posted_url ? `live ${v.posted_url}` : `${v?.decision ?? 'none'}${v?.claim_check_status && v.claim_check_status !== 'clean' ? ` (${v.claim_check_status})` : ''}${gap ? `; ${gap}` : ''}`];
+        return [k2, v?.posted_url ? `live ${v.posted_url}` : `${v?.decision ?? 'none'}${v?.claim_check_status && v.claim_check_status !== 'clean' ? ` (${v.claim_check_status})` : ''}${gap ? `; ${gap}` : ''}${v?.miss ? `; MISS ${v.miss.state}${v.miss.loop_id ? ` (${v.miss.loop_id})` : ''}` : ''}`];
       })),
     })),
     counts: { drafts: Number(k.drafts ?? 0), waiting_on_decision: Number(k.waiting ?? 0), approved: Number(k.approved ?? 0), rejected: Number(k.rejected ?? 0), blocked: Number(k.blocked ?? 0), target: Number(k.target ?? 0), test_drafts: Number(k.tests ?? 0) },
