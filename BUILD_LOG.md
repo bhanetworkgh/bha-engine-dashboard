@@ -19794,3 +19794,12 @@ Files:      server/src/mcp/findRecords.ts, server/test/latest-decisions.test.cjs
 Problem:    decision_log is oldest first, so a cut answer loses the newest entries.
 Fix:        A one-row find_records answer carries latest_decisions (five newest, newest first, 600
             characters each) ahead of fields. The stored list and its order are unchanged.
+
+## 2027-01-01 16:15 — Genie Builder's state read first in read_genie_builder
+Intent:     answer "what is Genie Builder today" from one read
+Files:      server/src/mcp/genieBuilderTools.ts, server/test/genie-builder.test.cjs
+Problem:    on 1 Jan (C0AESH975CY) Genie quoted "25 rows against 266 builds" as the logging and said the reuse
+            check does not block. 25 is the interaction record; it refuses "new" at a 70% match.
+Fix:        every list read of read_genie_builder now carries `state`: how it is called, what the reuse check
+            reads and blocks, that no outside feed is read, and the counts over every row.
+Decision:   no new tool; the facts go on the read Genie already makes.
