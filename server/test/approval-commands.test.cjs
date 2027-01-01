@@ -111,6 +111,22 @@ async function main() {
   assert.equal((await loop()).fields['Architecture Status'], 'APPROVED_NOT_IMPLEMENTED');
   ok('the engine write door refuses the field and leaves it through other edits');
 
+  // The other two commands' passing paths. The loop goes back to PROPOSAL through the database, which no door allows.
+  await query(`UPDATE engine_loops SET fields = fields - 'Architecture Status' WHERE natural_id = $1`, [LOOP]);
+  const other = (command, f, ts) => async () => ({ ok: true, messages: [{ ts, user: JASON, text: `${command}\n${Object.entries({ ...f, constraints: 'test only', gates: 'test only', why: 'passing path of this command' }).map(([k, v]) => `${k}: ${v}`).join('\n')}` }] });
+  const linkAt = (ts) => `https://x.slack.com/archives/C0CMPB01EQN/p${ts.replace('.', '')}?thread_ts=1798639736.557759`;
+  const arch = await ac.apply({ link: linkAt('1798700000.000200') }, other('APPROVE_ARCHITECTURE', { loop_id: LOOP, expected_status: 'PROPOSAL', new_status: 'APPROVED_NOT_IMPLEMENTED' }, '1798700000.000200'));
+  assert.equal(arch.ok, true, arch.message);
+  assert.equal((await loop()).fields['Architecture Status'], 'APPROVED_NOT_IMPLEMENTED');
+  ok('APPROVE_ARCHITECTURE moves the loop');
+
+  await query(`DELETE FROM engine_gleanings`);
+  const set = await ac.apply({ link: linkAt('1798700000.000300') }, other('SET_DOCTRINE_STATUS', { gleaning_id: RG, loop_id: LOOP, expected_status: 'PROPOSAL', new_status: 'APPROVED_NOT_IMPLEMENTED' }, '1798700000.000300'));
+  assert.equal(set.ok, true, set.message);
+  assert.deepEqual(set.written.map((c) => c.target), ['gleaning_id']);
+  assert.equal((await ac.state(RG)).gleanings[0].doctrine_status, 'APPROVED_NOT_IMPLEMENTED');
+  ok('SET_DOCTRINE_STATUS moves the gleaning only');
+
   console.log(`\n${n} checks passed`);
   await getPool().end();
 }

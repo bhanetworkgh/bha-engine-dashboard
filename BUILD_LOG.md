@@ -19795,6 +19795,12 @@ Problem:    decision_log is oldest first, so a cut answer loses the newest entri
 Fix:        A one-row find_records answer carries latest_decisions (five newest, newest first, 600
             characters each) ahead of fields. The stored list and its order are unchanged.
 
+## 2027-01-01 — Passing-path tests for APPROVE_ARCHITECTURE and SET_DOCTRINE_STATUS
+
+Jason, C0CMPB01EQN 1798816980.233939. Only APPROVE_MILESTONE_PATH had a passing-path test. Added one for each of the other
+two in `server/test/approval-commands.test.cjs`. Test only, no server change. 11 checks pass against a local Postgres.
+
+
 ## 2027-01-01 16:20 — a card that never reached Slack is not "under review"
 Intent:     Jason saw three CUYI cards; Genie said LinkedIn was drafted and under review and nothing was missing
             (C0AFR4BH9UH 1798818124.458319).
