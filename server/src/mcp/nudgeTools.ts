@@ -6,6 +6,7 @@
  *   run_nudge_sweep  one pass of the reminders and escalation. dry_run by default; not on any timer.
  *   record_nudge_outcome  (not person-only) what happened to a nudge, from the person's own message: acted with a debrief and proof,
  *                    or not_acted with a category and why. In Bays' and so Genie's scope, intent-checked.
+ *   read_nudges      (read) the rows themselves, by id or by loop. In Bays' and so Genie's scope.
  *   read_nudge_outcomes   (read) used / not used by category, for refining the pattern.
  */
 import * as nudges from '../nudges';
@@ -137,6 +138,14 @@ export const recordNudgeOutcome: ToolDefinition = {
   },
 };
 
+export const readNudgeRows: ToolDefinition = {
+  name: 'read_nudges',
+  description: 'Read tracked nudge rows (NUD-...): status (closed or still open), who it went to, what it asked (checklist), loops, need-by, and how it was closed. Name nudge_ids, or a loop_id for every nudge still open on that loop (include_closed: true for all). Use it to confirm a nudge was closed or replaced; find_records and record history do not cover nudges. Read only.',
+  inputSchema: { type: 'object', properties: { nudge_ids: { type: 'string', description: 'One or more NUD- ids, separated by spaces or commas.' }, loop_id: { type: 'string' }, include_closed: { type: 'boolean' }, limit: { type: 'number' } }, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Read nudges' },
+  handler: async (args) => nudges.readNudges(args),
+};
+
 export const readNudgeOutcomes: ToolDefinition = {
   name: 'read_nudge_outcomes',
   description: 'How nudges are landing, for refining the nudge pattern: in the last days (30 by default, 365 at most), how many were acted on, not acted on (by category), and not answered yet, with the most recent reasons. Silence is counted as no_answer_yet, never as acted or not acted. Read only.',
@@ -213,4 +222,4 @@ export const forceNudgeRetry: ToolDefinition = {
 };
 
 export const NUDGE_STORE_WRITE_TOOLS: ToolDefinition[] = [closeNudge, snoozeNudge, runNudgeSweep, recordNudgeOutcome, runNudgeRetries, forceNudgeRetry];
-export const NUDGE_STORE_READ_TOOLS: ToolDefinition[] = [readNudgeOutcomes, readNudgeRetries, readP1NudgeFlow];
+export const NUDGE_STORE_READ_TOOLS: ToolDefinition[] = [readNudgeRows, readNudgeOutcomes, readNudgeRetries, readP1NudgeFlow];

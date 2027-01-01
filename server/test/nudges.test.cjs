@@ -126,5 +126,19 @@ ok('a nudge closes on a proof link, or Destiny or Jason with a reason; a Slack r
   assert.equal(sum.no_answer_yet, 5);
   assert.deepEqual(sum.not_acted_by_category, { unclear_ask: 2 });
   ok('the summary counts silence apart from acted and not acted');
+
+  const reads = [];
+  const rdb = { query: async (sql, vals) => { reads.push([sql, vals]); return { rows: [{ nudge_id: 'NUD-1-AB12', status: 'closed', matched: '1' }], rowCount: 1 }; } };
+  assert.equal((await n.readNudges({}, rdb)).reason, 'bad_ask');
+  assert.equal((await n.readNudges({ loop_id: 'PKU3' }, rdb)).reason, 'bad_ask');
+  const byId = await n.readNudges({ nudge_ids: 'nud-1-ab12, NUD-2-CD34' }, rdb);
+  assert.deepEqual(byId.not_found, ['NUD-2-CD34']);
+  assert.deepEqual(byId.nudges, [{ nudge_id: 'NUD-1-AB12', status: 'closed' }]);
+  assert.ok(!/status <> 'closed'/.test(reads.pop()[0]));
+  await n.readNudges({ loop_id: 'LOOP-1798115749370-PKU3' }, rdb);
+  assert.ok(/status <> 'closed'/.test(reads.pop()[0]));
+  await n.readNudges({ loop_id: 'LOOP-1798115749370-PKU3', include_closed: true }, rdb);
+  assert.ok(!/status <> 'closed'/.test(reads.pop()[0]));
+  ok('a nudge is read back by id whatever its status, a loop read is the open ones, and a missing id is named');
   console.log(`\n${c} checks passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

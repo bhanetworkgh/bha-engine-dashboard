@@ -19780,3 +19780,9 @@ Problem:    All three p1_huddle_wanted events on record were wrong (615306, 6266
             Jason's restatement of the state.
 Fix:        "huddle" counts anywhere. "call", "meet", a time or a leading yes count only in a reply of
             200 characters or fewer.
+
+## 2027-01-01 11:20 — read_nudges: Genie can read a nudge back
+Intent:     Jason asked for NUD-1798739713474-H2E3 to be replaced and read back by Genie (C0BN30RU3UK 1798757679.216679).
+Files:      server/src/nudges.ts, server/src/mcp/nudgeTools.ts, server/src/mcp/index.ts, server/test/nudges.test.cjs
+Problem:    No agent tool returned a nudge row, so Genie said an already closed nudge was "conflicting" four times.
+Fix:        read_nudges (read only, Bays' and so Genie's scope): by NUD- id, or the open nudges on a loop.
