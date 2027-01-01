@@ -277,7 +277,7 @@ export function namesDay(text: string, ymd: string): boolean {
 export async function setNudgeDue(
   a: { nudge_id: string; due_date: string; source_id: string; dry_run?: boolean },
   db: DbLike | null = null,
-): Promise<{ ok: true; nudge_id: string; before: string | null; after: string; source_id: string; dry_run?: boolean } | { ok: false; reason: string; message: string }> {
+): Promise<{ ok: true; nudge_id: string; before: string | null; after: string; source_id: string; status_at_change: string; dry_run?: boolean } | { ok: false; reason: string; message: string }> {
   const q = db ? db.query.bind(db) : query;
   const no = (reason: string, message: string) => ({ ok: false as const, reason, message });
   const id = a.nudge_id.trim().toUpperCase();
@@ -302,7 +302,7 @@ export async function setNudgeDue(
   if (!namesDay(text, raw.slice(0, 10))) return no('source_does_not_name_it', `${src} does not name ${raw.slice(0, 10)}. Move the date on the record first.`);
   const before = cur.due_date ? new Date(cur.due_date).toISOString() : null;
   const after = new Date(t).toISOString();
-  if (a.dry_run) return { ok: true, nudge_id: id, before, after, source_id: src, dry_run: true };
+  if (a.dry_run) return { ok: true, nudge_id: id, before, after, source_id: src, status_at_change: cur.status, dry_run: true };
   const later = !before || t > Date.parse(before);
   const r = await q(
     `UPDATE engine_nudges SET due_date = $2${later ? ', reminders_sent = 0, huddle_at = NULL, huddle_channel = NULL, huddle_root = NULL, huddle_link = NULL, escalated_at = NULL' : ''}
@@ -310,7 +310,7 @@ export async function setNudgeDue(
     [id, after],
   );
   if (!r.rowCount) return no('already_closed', `${id} was closed a moment ago.`);
-  return { ok: true, nudge_id: id, before, after, source_id: src };
+  return { ok: true, nudge_id: id, before, after, source_id: src, status_at_change: cur.status };
 }
 
 /** Pauses the cadence until a date (at most 30 days ahead), or ends the pause. */
@@ -495,10 +495,19 @@ export async function readNudges(
   const rows = r.rows as Record<string, unknown>[];
   const found = new Set(rows.map((x) => String(x.nudge_id).toUpperCase()));
   const matched = Number(rows[0]?.matched ?? 0);
+  // Who moved a need-by, from what to what (2 Jan 2027, Jason on the stale-nudge gate): the audit lines, so a
+  // reader can check a change without the audit table.
+  const moves = rows.length
+    ? (await q(
+        `SELECT id AS audit_id, at, natural_id, requester_user_id, detail, before, after FROM engine_mcp_writes
+          WHERE tool = 'set_nudge_due' AND outcome = 'updated' AND upper(natural_id) = ANY($1) ORDER BY id`,
+        [[...found]],
+      )).rows as Record<string, unknown>[]
+    : [];
   return {
     ok: true,
     matched,
-    nudges: rows.map((x) => { const row = { ...x }; delete row.matched; return row; }),
+    nudges: rows.map((x) => { const row: Record<string, unknown> = { ...x, due_changes: moves.filter((m) => String(m.natural_id).toUpperCase() === String(x.nudge_id).toUpperCase()).map((m) => { const c = { ...m }; delete c.natural_id; return c; }) }; delete row.matched; return row; }),
     not_found: ids.filter((i) => !found.has(i)),
     note: matched > rows.length ? `${rows.length} of ${matched} shown, newest first; name ids or raise limit.` : null,
   };

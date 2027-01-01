@@ -19849,3 +19849,10 @@ Files:      server/src/buildGate.ts, index.ts, server/test/build-gate.test.cjs, 
 Problem:    The hourly nudge was sent with the Bays bot, to whoever asked. Jason was the asker of gates whose loops are Destiny's.
 Fix:        gateOwner: the assignee of the loop the gate names; a gate Jason asked for with no such assignee is Destiny's; otherwise as before. The DM is Genie's, with no Bays fallback.
 Decision:   Worked out at send time from the loop, so no owner column and no backfill.
+
+## 2027-01-02 02:20 — a moved need-by shows its before, after and who
+Intent:     Jason (C0BN30RU3UK 1798834023196949): the stale-nudge gate stays DEFER until a change has full
+            before and after on record. Genie answered "no nudge audit yet" for Q0TZ (audit 26219).
+Files:      server/src/nudges.ts, server/src/mcp/nudgeTools.ts, server/test/nudges.test.cjs
+Problem:    before/after were only inside the audit detail string, and no read tool returned the audit line.
+Fix:        set_nudge_due writes the before and after columns; read_nudges returns due_changes per nudge.
