@@ -54,6 +54,9 @@ ok('need-by, then one offer, then Jason a day later; any movement by the owner s
 
 for (const t of ['yes', '<@U0ADAEB9JTH> sure, 3pm works', 'can we huddle at 10:30 UTC']) assert.ok(m.wantsHuddle(t), t);
 for (const t of ['PR 45 is merged now', 'no huddle needed, blocked on the board']) assert.equal(m.wantsHuddle(t), false, t);
+const pad = 'The rack state stands as read and both loops stay open with their watches and dates. '.repeat(3);
+for (const t of [`<@U0ADAEB9JTH> ${pad} QA64 is due Fri 1 Jan 12:00 PM IST and the call is Destiny's.`, `Follow-up to my 4:51 PM post. ${pad} Tank sensor back at 4:43 PM IST.`]) assert.equal(m.wantsHuddle(t), false, t);
+assert.ok(m.wantsHuddle(`${pad} Yes, let us huddle on this.`));
 assert.equal(m.idle('off', T('2027-01-07T12:00:00Z')), 'P1_NUDGE_FLOW=off');
 assert.equal(m.idle('on', T('2027-01-09T12:00:00Z')), 'weekend');
 assert.ok(m.idle('on', T('2027-01-07T03:00:00Z')));
