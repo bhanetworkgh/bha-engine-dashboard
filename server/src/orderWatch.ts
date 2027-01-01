@@ -35,7 +35,7 @@ const off = (): boolean => process.env.ORDER_WATCH?.trim().toLowerCase() === 'of
 /* ------------------------------------------------------------------ reading an order (pure) */
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const LEAD = '(new (?:test |need-by )?date(?: is)?:?|new need-by(?: is)?:?|by)';
+const LEAD = '(new (?:test |need-by )?date(?: is)?:?|new need-by(?: is)?:?|now due(?: by| on)?|by)';
 const DAY = '(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,?\\s+)?';
 const DATE = `${DAY}(\\d{1,2})\\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(?:\\s+(20\\d\\d))?`;
 const TIME = '(\\d{1,2}(?:[:.]\\d\\d(?:\\s*[AP]M)?|\\s*[AP]M))';
@@ -48,7 +48,7 @@ interface Phrase { index: number; end: number; isNew: boolean; day: number; mont
 function phrases(line: string): Phrase[] {
   const out: Phrase[] = [];
   const add = (m: RegExpMatchArray, day: string, month: string, year: string | undefined, time: string | undefined, zone: string | undefined) =>
-    out.push({ index: m.index as number, end: (m.index as number) + m[0].length, isNew: m[1].toLowerCase() !== 'by', day: Number(day), month: MONTHS.indexOf(month.slice(0, 3).toLowerCase()), year: year ? Number(year) : null, time: time ?? null, zone: zone ?? null });
+    out.push({ index: m.index as number, end: (m.index as number) + m[0].length, isNew: /^new\b/i.test(m[1]), day: Number(day), month: MONTHS.indexOf(month.slice(0, 3).toLowerCase()), year: year ? Number(year) : null, time: time ?? null, zone: zone ?? null });
   for (const m of line.matchAll(DATE_THEN_TIME)) add(m, m[2], m[3], m[4], m[5], m[6]);
   for (const m of line.matchAll(TIME_THEN_DATE)) add(m, m[4], m[5], m[6], m[2], m[3]);
   out.sort((a, b) => a.index - b.index);
@@ -85,6 +85,12 @@ export interface Order {
   text: string;
 }
 
+/** The sentence of a line that holds the character at `at`. */
+function sentenceAt(line: string, at: number): string {
+  const ends = [...line.matchAll(/[.!?](?=\s)/g)].map((m) => (m.index as number) + 1);
+  return line.slice([...ends].reverse().find((e) => e <= at) ?? 0, ends.find((e) => e > at) ?? line.length);
+}
+
 const REF = /\bLOOP-\d{10,}-[A-Z0-9]{4}\b|\b[A-Z0-9]{4}\b/g;
 const refsIn = (s: string, known: Set<string>): string[] =>
   [...new Set((s.match(REF) ?? []).map((r) => (r.startsWith('LOOP-') ? r.slice(-4) : r)).filter((r) => known.has(r)))];
@@ -114,6 +120,11 @@ export function parseOrders(text: string, author: string, posted: Date, known: S
     for (const [i, p] of found.entries()) {
       let refs = lineRefs.length ? lineRefs : inMessage;
       if (found.length > 1 && lineRefs.length === found.length) refs = refsIn(line.slice(from, i === found.length - 1 ? undefined : p.end), known);
+      // One line naming several loops: the sentence holding the date says which (first real order, 1 Jan).
+      if (refs.length > 1) {
+        const said = refsIn(sentenceAt(line, p.index), known);
+        if (said.length) refs = said;
+      }
       from = p.end;
       const due = dueIso(p, posted);
       const missing = [
@@ -122,7 +133,7 @@ export function parseOrders(text: string, author: string, posted: Date, known: S
         ...(p.time ? [] : ['the time']),
         ...(p.zone ? [] : ['the timezone']),
       ];
-      const said = line.slice(p.index, p.end).replace(/^(by|new[^0-9A-Z]*)\s*/i, '').trim();
+      const said = line.slice(p.index, p.end).replace(/^(by|now due(?: by| on)?|new[^0-9A-Z]*)\s*/i, '').trim();
       out.push({ owners, refs, due_at: due, said, missing, text: line.replace(/^[\s•\-–]+/, '').trim().slice(0, 1200) });
     }
   }

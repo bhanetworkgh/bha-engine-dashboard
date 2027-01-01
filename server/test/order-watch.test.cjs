@@ -57,6 +57,11 @@ ok('an order checkpoint is added to the normal reminders, not in place of them',
   assert.equal(cp.replacesReminders([{ ...p.checkpoints[0], keeps_reminders: undefined }]), true);
 });
 const sc = require(path.join(DIST, 'server/src/statusCorrection.js'));
+ok('a line naming two loops takes the one in the sentence with the date', () => {
+  const got = read(`<@${KAVIN}> your meter is now due _Sat 2 Jan, 6:00 PM IST_. The PKU3 line is not yours. For CAB-02, answer the question on LOOP-1798138947922-QA64 by Sat 2 Jan, 12:00 PM IST.`, '2027-01-01T19:41:00Z');
+  const q = got.find((x) => x.due_at === '2027-01-02T06:30:00.000Z');
+  assert.deepEqual([q.refs, q.owners, q.missing], [['QA64'], [KAVIN], []]);
+});
 ok('a correction is a line that starts with Correction, or the bullets under one', () => {
   assert.deepEqual(sc.parse('*One correction:* F2 and F3 are not fitted yet. This is on QA64.'), ['F2 and F3 are not fitted yet. This is on QA64.']);
   assert.equal(sc.parse('Two corrections to the state above:\n• XWUH is now due Mon 4 Jan.\n• No huddle is needed.\n\nThanks').length, 2);
