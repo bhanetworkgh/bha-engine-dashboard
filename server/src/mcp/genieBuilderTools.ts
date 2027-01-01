@@ -16,6 +16,30 @@ import * as debrief from '../debrief';
 import { EvidenceError } from '../evidence';
 import { FeedError } from '../systemFeeds';
 
+/**
+ * 1 Jan 2027 (C0AESH975CY): asked for Genie Builder's state, Genie quoted the 25-row interaction record as "the
+ * logging" and said the reuse check does not block. The few facts such a read needs, in one place, first in the answer.
+ */
+export function builderState(r: { build_gates?: unknown; build_trail?: unknown; held?: unknown }) {
+  const gates = (r.build_gates as { summary?: Record<string, unknown> } | undefined)?.summary ?? {};
+  return {
+    how_it_is_called: 'There is no Slack command or mode called Genie Builder. A build starts at a build gate (BG-...): Genie opens one on a change request in Slack or the chat app, a Codex submit logs one, and Claude Code opens one with start_build.',
+    reuse_check: `Runs first, over patterns, pattern candidates, loops, backlog, Codex logs, SOPs, n8n workflow names and past builds. It does block: at a match of ${Math.round(buildGate.RULE.strong * 100)}% or more, "new" is refused unless the build extends or forks a match with a reason, or Destiny or Jason exempt it in writing.`,
+    outside_sources: 'The reuse check reads no outside feed (RSS, LinkedIn, web docs). The outside digest is a separate read (read_outside_digest), and which feed influenced a build is not recorded.',
+    counts: {
+      build_gates: gates.gates ?? null,
+      gates_awaiting_choice: gates.awaiting_choice ?? null,
+      gates_by_choice: gates.by_choice ?? null,
+      gates_used: gates.used ?? null,
+      gates_not_used: gates.not_used ?? null,
+      went_against_the_counter_proposal: gates.ns_overridden ?? null,
+      approval_card_builds: (r.build_trail as { builds?: unknown } | undefined)?.builds ?? null,
+      interaction_records: r.held ?? null,
+    },
+    counts_mean: 'build_gates is the log of builds asked for. approval_card_builds are the changes Genie made behind an Approve card. interaction_records is a separate, narrower record and is never the measure of how much is logged. These counts are over every row, so a paged or timed-out list does not make them partial.',
+  };
+}
+
 export const readGenieBuilder: ToolDefinition = {
   name: 'read_genie_builder',
   description:
@@ -98,21 +122,22 @@ export const readGenieBuilder: ToolDefinition = {
       const rec = (await buildGate.record(500)) as Record<string, unknown>;
       const { rows: gates, ...gp } = buildGate.pageList((rec.gates as unknown[]) ?? [], args.offset, args.limit, 10, 50);
       const next_call = gp.next_offset === null ? null : `read_genie_builder ${JSON.stringify({ part: 'build_gates', offset: gp.next_offset, limit: gp.returned || 10 })}`;
-      return { ok: true, part, build_gates: { ...rec, gates }, gates_page: { ...gp, next_call }, parts: partsIndex, held: r.held };
+      return { ok: true, part, state: builderState(r), build_gates: { ...rec, gates }, gates_page: { ...gp, next_call }, parts: partsIndex, held: r.held };
     }
     if (part) {
       const body = part === 'interactions' ? { interactions, interactions_page: { ...page, next_call: nextCall } } : { [part]: (r as Record<string, unknown>)[part] };
-      return { ok: true, part, ...body, parts: partsIndex, held: r.held };
+      return { ok: true, part, state: builderState(r), ...body, parts: partsIndex, held: r.held };
     }
     return {
       ok: true,
+      state: builderState(r),
       ...r,
       interactions,
       returned: page.returned,
       interactions_page: { ...page, next_call: nextCall },
       parts: partsIndex,
       paging: 'Too large to read whole? Ask one part at a time (part: build_trail, reuse_check, builder_trail, build_gates, summary or interactions); interactions is paged with offset and limit, and next_call names the next page.',
-      how_to_answer: 'To say how many builds Genie has done, quote build_trail.builds and its ratings. To say whether the reuse check runs, quote reuse_check. interactions and summary are the separate Genie Builder record; an empty or filtered read of them never means no builds.',
+      how_to_answer: 'For the state of Genie Builder (surface, whether the reuse check blocks, what is logged, outside sources), quote state. To say how many builds Genie has done, quote build_trail.builds and its ratings. To say whether the reuse check runs, quote reuse_check. interactions and summary are the separate Genie Builder record; an empty or filtered read of them never means no builds.',
     };
   },
 };

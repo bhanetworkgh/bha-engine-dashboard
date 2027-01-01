@@ -119,4 +119,12 @@ assert.deepEqual(ga.ratingFromReview('rejected', 4), { rating: 'not_useful', rea
   refuses(() => parse([...mk({}), { area: 'bogus', result: 'satisfied' }]), /not one of/, 'an unknown area is refused');
 }
 
+{
+  const { builderState } = require(path.join(DIST, 'server/src/mcp/genieBuilderTools'));
+  const st = builderState({ build_gates: { summary: { gates: 311, used: 5 } }, build_trail: { builds: 266 }, held: 25 });
+  assert.equal(st.counts.build_gates, 311); assert.equal(st.counts.approval_card_builds, 266); assert.equal(st.counts.interaction_records, 25);
+  assert.match(st.reuse_check, /does block: at a match of 70% or more/); assert.match(st.outside_sources, /reads no outside feed/);
+  ok('the state read names the gate count, the block at 70% and that no outside feed is read');
+}
+
 console.log(`\n${n} passed`);
