@@ -112,6 +112,7 @@
     "test:media-card-gap": "npm run build:server --silent && node server/test/media-card-gap.test.cjs",
     "test:media-read": "npm run build:server --silent && node server/test/media-read.test.cjs",
     "test:sit-self-001": "npm run build:server --silent && node server/test/sit-self-001.test.cjs",
+    "test:sit-self-003": "npm run build:server --silent && node server/test/sit-self-003.test.cjs",
     "test:sit-self-004": "npm run build:server --silent && node server/test/sit-self-004.test.cjs",
     "test:codex-self-heal": "npm run build:server --silent && node server/test/codex-self-heal.test.cjs",
     "test:codex-run-fields": "npm run build:server --silent && node server/test/codex-run-fields.test.cjs",

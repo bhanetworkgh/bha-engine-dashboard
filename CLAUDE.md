@@ -6114,3 +6114,5 @@ via the Drive connector.
 **A P1 chase goes by the newest date** (29 Dec 2026, Destiny). In `p1NudgeFlow.ts`, per loop on a nudge: a person's
 newer nudge to the same recipient with a later need-by replaces it, and a Due Date moved later after the nudge went
 out holds it until then. A huddle offer lists each ask under its own need-by and names another owner's loop as theirs.
+
+**A Self-Improvement proposal is checked before its build gate** (2 Jan 2027, Destiny; LOOP-1796547660588-094C, SOP cfa87020). `server/src/sitGate.ts`: a `start_build` with a SIT-SELF `proposal_ref` needs a `proposal` whose evidence ids all resolve, whose done test is a command or a path under test/, tests/ or fixtures/, whose target record exists and whose executor is not the lane owner unless `executor_note` says why. A failure names the items and creates no gate. `npm run test:sit-self-003`.
