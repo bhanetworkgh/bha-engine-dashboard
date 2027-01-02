@@ -60,6 +60,7 @@ import * as mirror from './mirror';
 import * as monitoringCst from './monitoringCst';
 import * as monitoringNotify from './monitoringNotify';
 import * as timers from './timers';
+import * as farmHealthLedger from './farmHealthLedger';
 import { evidenceBlock } from './evidenceRules';
 import * as windows from './monitoringWindows';
 import * as thresholds from './monitoringThresholds';
@@ -1154,7 +1155,11 @@ export async function afterSnapshot() {
     const range_doubt = await rangeDoubt.sweep();
     // After the ledger, so an alert names the ledger id (V9JB).
     const alerts = await monitoringNotify.pass();
-    return { ...judged, ledger, recurring, range_doubt, alerts };
+    const farm_health = await farmHealthLedger.write().catch((e: Error) => {
+      console.error(`[monitoring-twin] Farm Health ledger write failed: ${e.message}`);
+      return null;
+    });
+    return { ...judged, ledger, recurring, range_doubt, alerts, farm_health };
   } catch (e) {
     console.error(`[monitoring-twin] evaluation after a snapshot failed: ${(e as Error).message}`);
     return null;
@@ -1172,6 +1177,7 @@ export function startWatching() {
       .then(() => recurrence.sweep())
       .then(() => rangeDoubt.sweep())
       .then(() => monitoringNotify.pass())
+      .then(() => farmHealthLedger.write())
       .catch((e) => console.error(`[monitoring-twin] minute check failed: ${(e as Error).message}`))
       .finally(() => {
         running = false;
@@ -1528,6 +1534,8 @@ export async function monitoringData(db: Queryable = { query }) {
     roverOf.set(f.farm_id, inputs ? vfarmHistory.roverSignals(inputs) : null);
   }
   const healerOf = new Map(healer.rows.map((r) => [r.ledger_id, r]));
+  // The Farm Health ledger entry each farm stands on (F1V5): the same row Genie reads.
+  const farmHealthOf = await farmHealthLedger.latest().catch(() => null);
   const withRetry = <T extends { closed_at: string | null; close_reason: string | null; opened_at: string; ledger_id: string | null }>(i: T) => ({
     ...i,
     canonical_id: i.ledger_id,
@@ -1580,6 +1588,7 @@ export async function monitoringData(db: Queryable = { query }) {
       // is not silent, it simply stopped carrying this farm, and nothing about it is current.
       listed: !f.unlisted_at,
       unlisted_since: f.unlisted_at,
+      farm_health: farmHealthOf?.get(f.farm_id) ?? null,
       feed: { last_snapshot_at: f.snapshot_at, age_s: feedAge, silent: !f.unlisted_at && feedAge > THRESHOLDS.feed_silent_s },
       cycle: cyc
         ? {

@@ -187,6 +187,7 @@ export const readEngineEvents: ToolDefinition = {
       catalog: { type: 'string', enum: ['vfarm_customers'], description: 'Return the vFarm customer catalog (leads, buyers, subscribers) in place of raw events. Over all time, not a window.' },
       subscriber_id: { type: 'string', description: 'With catalog: only this subscriber.' },
       campaign: { type: 'string', description: 'With catalog: only this source_campaign, e.g. vfarm_flagship_1031.' },
+      hours: { type: 'number', description: 'The same as since_hours.' },
       since_hours: { type: 'number', description: `How far back to read. Default ${EVENT_HOURS}, at most ${EVENT_HOURS_MAX}.` },
       limit: { type: 'number', description: `How many events to return, newest first. Default ${EVENT_LIMIT}, at most ${EVENT_LIMIT_MAX}.` },
       max_chars: { type: 'number', description: `Size budget for the answer. Default ${DEFAULT_CHARS}, at most ${MAX_CHARS}.` },
@@ -209,7 +210,9 @@ export const readEngineEvents: ToolDefinition = {
       await mirror.logWrite({ endpoint: 'mcp:read_engine_events', kind: 'engine_events', method: 'MCP', key_label: deps.access === 'write' ? 'MCP_WRITE_TOKEN' : 'MCP_SECRET', outcome: 'read', detail: `catalog vfarm_customers → ${cat.leads.total} leads, ${cat.buyers.total} buyers, ${cat.subscribers.total} subscribers, ${out.result_chars} chars`, ms: Date.now() - t0 });
       return out;
     }
-    const hours = Math.max(1, Math.min(EVENT_HOURS_MAX, Number(args.since_hours) || EVENT_HOURS));
+    // Genie sends `hours`; read as since_hours it was silently dropped and every ask read the default window (46Q0).
+    const askedHours = Number(args.since_hours) || Number(args.hours) || 0;
+    const hours = Math.max(1, Math.min(EVENT_HOURS_MAX, askedHours || EVENT_HOURS));
     const limit = Math.max(1, Math.min(EVENT_LIMIT_MAX, Math.floor(Number(args.limit)) || EVENT_LIMIT));
     const types = (Array.isArray(args.event_type) ? args.event_type : args.event_type == null ? [] : [args.event_type])
       .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
@@ -219,7 +222,7 @@ export const readEngineEvents: ToolDefinition = {
     const since = new Date(Date.now() - hours * 3_600_000).toISOString();
     if (types.includes(lockRefusals.ALIAS)) {
       // The alias reads the whole 30 days unless a window is named: a refusal is rare and is looked up later.
-      const h = Number(args.since_hours) ? hours : EVENT_HOURS_MAX;
+      const h = askedHours ? hours : EVENT_HOURS_MAX;
       const from = new Date(Date.now() - h * 3_600_000).toISOString();
       const loopId = typeof args.loop_id === 'string' && args.loop_id.trim() ? args.loop_id.trim() : null;
       const got = await lockRefusals.read(from, loopId);

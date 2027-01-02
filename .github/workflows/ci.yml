@@ -134,6 +134,8 @@ jobs:
       # 4 Dec 2026 (KZTN): a device dark inside a planned maintenance window is never posted, never an outage. Pure.
       - run: npm run test:monitoring-windows
       - run: npm run test:monitoring-threshold
+      # 2 Jan 2027 (F1V5): when a farm health reading becomes a ledger entry. Pure.
+      - run: npm run test:farm-health
       # 27 Dec 2026: a relay left on reaches a person (the pure half here; the database half needs a _test DATABASE_URL).
       - run: npm run test:monitoring-relay
       # 5 Dec 2026 (7J09): the simulate_conversation card's parameters become exactly the calls approved. Pure.

@@ -19863,6 +19863,21 @@ Files:      server/src/index.ts
 Fix:        GET /api/engine/monitoring-windows answers the windows still running or to come, same key as rover-state.
 Decision:   A lean route of its own rather than CST reading the whole twin every five minutes.
 
+## 2027-01-02 10:10 — Farm Health goes to the ledger (F1V5)
+Intent:     Jason's 19 Dec ask: farm health as a ledger signal Genie can read, not only a visual on the Twin.
+Files:      server/src/farmHealthLedger.ts (new), monitoringTwin.ts, engineEvents.ts, mcp/tools.ts,
+            mcp/logstreamTools.ts, src/screens/MonitoringTwin.tsx, src/data/types.ts, package.json,
+            .github/workflows/ci.yml, server/test/farm-health-ledger.test.cjs (new)
+Problem:    vFarm's farm health (neutral, healthy, warning, critical) reached the farm row here and stopped.
+            Also: Genie sends read_engine_events `hours`, which this server ignored, so every ask read 7 days.
+Fix:        Each change of a real farm's health is one `farm_health_signal` engine event (lane GENIE), written
+            after the snapshot that carries it. read_monitoring_twin and the Monitoring Twin page show the same
+            entry with its id and time. `hours` is now read as since_hours.
+Decision:   "The Genie ledger" is read as the engine event ledger Genie reads from the dashboard, because the
+            loop's pass bar says Genie reads it back from the dashboard without Slack. A change of status is
+            written at once; a change of counts alone at most once an hour. Simulated, unlisted and empty farms
+            are never written. Only the dashboard can write this event type.
+
 ## 2027-01-02 12:00 — SIT-SELF-003: the start_build gate for Self-Improvement proposals
 Intent:     LOOP-1796547660588-094C (SOP cfa87020). Genie recorded the rule first (MEM-1798883760201-X9K4), as Jason asks for any gate change.
 Files:      server/src/sitGate.ts, server/src/buildGate.ts, server/src/mcp/genieBuilderTools.ts, server/test/sit-self-003.test.cjs, ci.yml, package.json, CLAUDE.md.
