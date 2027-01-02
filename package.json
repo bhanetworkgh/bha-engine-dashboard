@@ -174,6 +174,7 @@
     "test:dropped-by-ruling": "npm run build:server --silent && node server/test/dropped-by-ruling.test.cjs",
     "test:us-mains-guard": "npm run build:server --silent && node server/test/us-mains-guard.test.cjs",
     "test:us-mains-labels": "npm run build:server --silent && node server/test/us-mains-labels.test.cjs",
+    "test:stage1-digest": "npm run build:server --silent && node --no-warnings=ExperimentalWarning server/test/stage1-digest.test.cjs",
     "test:cooler-sweep": "npm run build:server --silent && node server/test/cooler-sweep.test.cjs",
     "test:build-record-gates": "npm run build:server --silent && node server/test/build-record-gates.test.cjs",
     "test:order-watch": "npm run build:server --silent && node server/test/order-watch.test.cjs",

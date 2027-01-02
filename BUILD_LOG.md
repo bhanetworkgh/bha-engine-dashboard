@@ -19889,3 +19889,9 @@ Decision:   The done test follows the loop's words (command or fixture path); th
 Intent:     Production check of the start gate (LOOP-1796547660588-094C).
 Problem:    A client whose tool list predated `proposal` sent it as a JSON string; all three dry runs answered "No evidence id was given" (audits 26522 to 26524).
 Fix:        sitGate reads JSON text as the proposal. Nothing was written by those runs.
+
+## 2027-01-02 12:55 — R2: the daily Stage 1 evidence digest (FOE6)
+Intent:     LOOP-1798531545987-FOE6, Jason's definition of 26 Dec with the four corrections.
+Files:      server/src/stage1Digest.ts, index.ts, timers.ts, engineEvents.ts, mcp/vfarmGateTools.ts, server/test/stage1-digest.test.cjs, package.json, ci.yml, CLAUDE.md.
+Fix:        Once a day from day 0 Genie posts the digest in #bha-vfarm-monitoring-twin; get_vfarm_gates carries it as stage1_digest.
+Decision:   Day 0 is the India date the PKU3 record moved to in_progress (there is no start field). The day is the India day, posted from 6 AM the next morning. Nothing is posted while the record is planned. The channel was not named anywhere; STAGE1_DIGEST_CHANNEL changes it.
