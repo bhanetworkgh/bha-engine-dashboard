@@ -118,6 +118,7 @@ import * as logPrecheck from './logPrecheck';
 import * as intentCheck from './intentCheck';
 import * as loopConvergence from './loopConvergence';
 import * as coolerSweep from './coolerSweep';
+import * as stage1Digest from './stage1Digest';
 import * as closedEvidence from './closedEvidence';
 import * as patternTrust from './patternTrust';
 import * as reuseCheck from './reuseCheck';
@@ -4722,6 +4723,7 @@ async function boot(): Promise<void> {
     incidentVerify.startSweeping();
     loopConvergence.startSweeping();
     coolerSweep.startSweeping();
+    stage1Digest.startSweeping();
     loopClosure.startSweeping();
     p1Request.startSweeping();
     safetyBarShadow.startSweeping();

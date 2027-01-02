@@ -135,6 +135,7 @@ jobs:
       - run: npm run test:monitoring-windows
       - run: npm run test:monitoring-threshold
       # 2 Jan 2027 (F1V5): when a farm health reading becomes a ledger entry. Pure.
+      - run: npm run test:stage1-digest
       - run: npm run test:farm-health
       # 27 Dec 2026: a relay left on reaches a person (the pure half here; the database half needs a _test DATABASE_URL).
       - run: npm run test:monitoring-relay
@@ -212,6 +213,8 @@ jobs:
       # EDVU and WRY3 on create_record / update_record (5 Dec 2026, Destiny, 7UTG).
       - run: npm run test:build-record-gates
       - run: npm run test:cooler-sweep
+      # R2, the daily Stage 1 digest (2 Jan 2027, FOE6). Pure half.
+      - run: npm run test:stage1-digest
       - run: npm run test:sop-rules
       - run: npm run test:dropped-by-ruling
       - run: npm run test:incident-verify

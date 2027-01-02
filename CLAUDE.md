@@ -6116,3 +6116,10 @@ newer nudge to the same recipient with a later need-by replaces it, and a Due Da
 out holds it until then. A huddle offer lists each ask under its own need-by and names another owner's loop as theirs.
 
 **A Self-Improvement proposal is checked before its build gate** (2 Jan 2027, Destiny; LOOP-1796547660588-094C, SOP cfa87020). `server/src/sitGate.ts`: a `start_build` with a SIT-SELF `proposal_ref` needs a `proposal` whose evidence ids all resolve, whose done test is a command or a path under test/, tests/ or fixtures/, whose target record exists and whose executor is not the lane owner unless `executor_note` says why. A failure names the items and creates no gate. `npm run test:sit-self-003`.
+
+**The daily Stage 1 evidence digest (R2)** (2 Jan 2027, Destiny; LOOP-1798531545987-FOE6; Jason's definition of 26 Dec).
+`server/src/stage1Digest.ts`, every 30 minutes. While the PKU3 Stage 1 record is `in_progress`, Genie posts once per
+India day (from 06:00 the next morning), days 0 to 28, in #bha-vfarm-monitoring-twin (`STAGE1_DIGEST_CHANNEL`): canopy
+and root zone from the readings, airflow and disease from the people's checks, CO2 not measured, and the blind list.
+Day 0 is the date of the move to `in_progress`. It passes nothing. `get_vfarm_gates` carries it as `stage1_digest`.
+`STAGE1_DIGEST=off` stops it. `npm run test:stage1-digest`.

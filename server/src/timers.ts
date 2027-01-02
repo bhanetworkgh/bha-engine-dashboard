@@ -20,6 +20,7 @@ export interface TimerInfo {
 }
 
 const KNOWN: Array<{ name: string; what: string; every: string }> = [
+  { name: 'stage 1 digest', what: 'Once a day from day 0 of the Stage 1 run, Genie posts what the rack readings and the people\'s checks say about the day just ended. Off until the record is in progress', every: '30 minutes' },
   { name: 'posting guard', what: 'Reads the watched channels for engine instructions posted without @Genie first, logs each, and posts one reminder in the thread', every: '2 minutes' },
   { name: 'cab02 guard', what: 'While CAB-02\'s fuses are not logged fitted, flags any reading or hardware event from it as a safety violation on QA64 and in its thread, and keeps its offline cards as planned', every: '2 minutes' },
   { name: 'executions poll', what: 'Reads new n8n executions and checks the execution quota', every: '45 seconds' },
