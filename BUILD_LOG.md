@@ -19877,3 +19877,10 @@ Decision:   "The Genie ledger" is read as the engine event ledger Genie reads fr
             loop's pass bar says Genie reads it back from the dashboard without Slack. A change of status is
             written at once; a change of counts alone at most once an hour. Simulated, unlisted and empty farms
             are never written. Only the dashboard can write this event type.
+
+## 2027-01-02 12:00 — SIT-SELF-003: the start_build gate for Self-Improvement proposals
+Intent:     LOOP-1796547660588-094C (SOP cfa87020). Genie recorded the rule first (MEM-1798883760201-X9K4), as Jason asks for any gate change.
+Files:      server/src/sitGate.ts, server/src/buildGate.ts, server/src/mcp/genieBuilderTools.ts, server/test/sit-self-003.test.cjs, ci.yml, package.json, CLAUDE.md.
+Problem:    A SIT-SELF proposal could open a build gate with evidence that does not exist, a prose done test, no target or the lane owner as executor.
+Fix:        start() checks the four before anything is stored; a failure names each item, writes one sit_gate_refused event and creates no gate. start_build takes a `proposal` object. Gates without a SIT-SELF proposal_ref are unchanged.
+Decision:   The done test follows the loop's words (command or fixture path); the SOP's wider "record check" is not accepted.

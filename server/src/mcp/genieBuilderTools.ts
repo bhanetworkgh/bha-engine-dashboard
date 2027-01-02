@@ -224,6 +224,18 @@ export const startBuild: ToolDefinition = {
       lane: { type: 'string', description: 'The lane the build serves, e.g. SELF_IMPROVEMENT. A SIT-SELF proposal_ref sets it to SELF_IMPROVEMENT.' },
       proposal_ref: { type: 'string', description: 'The proposal this build answers, "<proposal id>:<loop id>", e.g. SIT-SELF-003:LOOP-1796547660588-094C. The loop must be held. Its used / not used answer is the feedback read_genie_builder shows by lane and proposal_ref.' },
       route: { type: 'string', description: 'The debrief route: the n8n workflow, tool or code path this build uses or proposes (e.g. "n8n workflow lON0a0xdXze2GaxK", "dashboard tool update_record", "bha_cst PR on engine/src/...").' },
+      proposal: {
+        type: 'object',
+        description: 'Required with a SIT-SELF proposal_ref: the proposal as it is checked before a gate is opened. A failed check names the items and creates nothing.',
+        properties: {
+          target_record_id: { type: 'string', description: 'The record the proposal changes. The loop in proposal_ref when left out.' },
+          evidence_ids: { type: 'array', items: { type: 'string' }, description: 'Every one must resolve on the dashboard.' },
+          done_test: { type: 'string', description: 'A command (npm, node, pytest, ...) or a path under test/, tests/ or fixtures/.' },
+          executor: { type: 'string', description: 'Who builds it: Slack id or name. Not the lane owner unless executor_note says why.' },
+          executor_note: { type: 'string' },
+        },
+        additionalProperties: false,
+      },
       outside_sources: { type: 'array', items: { type: 'string' }, description: 'The debrief\'s outside sources: each outside or public source read for this build (an outside digest item, a web page, a vendor doc, an RSS feed). An empty list says none was read.' },
       dry_run: { type: 'boolean' },
     },
@@ -234,7 +246,7 @@ export const startBuild: ToolDefinition = {
   handler: async (args, deps) => {
     const requester = sv(args.requester_user_id, 40) || null;
     const dry = args.dry_run === true;
-    return gateCall('start_build', args, deps, requester, dry, () => buildGate.start({ surface: sv(args.surface, 20) || 'claude_code', requester: requester ?? '', text: sv(args.text, 6000), build_ref: sv(args.build_ref, 200) || null, lane: sv(args.lane, 40) || null, proposal_ref: sv(args.proposal_ref, 80) || null, route: sv(args.route, 600) || null, outside_sources: args.outside_sources, dry_run: dry }));
+    return gateCall('start_build', args, deps, requester, dry, () => buildGate.start({ surface: sv(args.surface, 20) || 'claude_code', requester: requester ?? '', text: sv(args.text, 6000), build_ref: sv(args.build_ref, 200) || null, lane: sv(args.lane, 40) || null, proposal_ref: sv(args.proposal_ref, 80) || null, route: sv(args.route, 600) || null, outside_sources: args.outside_sources, proposal: (args.proposal ?? null) as never, dry_run: dry }));
   },
 };
 

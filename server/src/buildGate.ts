@@ -37,6 +37,7 @@
  */
 import { query, type Queryable } from './pg';
 import * as p1Debrief from './debrief';
+import * as sitGate from './sitGate';
 import * as reuseCheck from './reuseCheck';
 import * as trust from './patternTrust';
 import * as engineEvents from './engineEvents';
@@ -415,7 +416,7 @@ async function event(type: string, gate: string, actor: string, detail: Row): Pr
   }
 }
 
-export interface StartInput { lane?: string | null; proposal_ref?: string | null; surface?: string; requester?: string; text?: string; build_ref?: string | null; source_ref?: string | null; thread?: string | null; exclude_submission_id?: string | null; ask_key?: string | null; route?: string | null; outside_sources?: unknown; dry_run?: boolean }
+export interface StartInput { lane?: string | null; proposal_ref?: string | null; surface?: string; requester?: string; text?: string; build_ref?: string | null; source_ref?: string | null; thread?: string | null; exclude_submission_id?: string | null; ask_key?: string | null; route?: string | null; outside_sources?: unknown; proposal?: sitGate.Proposal | null; dry_run?: boolean }
 
 /**
  * The debrief (Genie Builder Phase 1 item 7, 6 Dec 2026; Jason 1 Dec: "here is the pattern I recommend and why, which
@@ -505,6 +506,14 @@ export async function start(b: StartInput, db: Queryable = { query } as Queryabl
   if (tags.loop_id) {
     const held = await db.query(`SELECT 1 FROM engine_loops WHERE natural_id = $1 LIMIT 1`, [tags.loop_id]);
     if (!held.rows.length) throw new GateError(404, 'loop_not_found', `${tags.loop_id} (in proposal_ref) is not a loop the dashboard holds.`);
+  }
+  // SIT-SELF-003 (LOOP-1796547660588-094C): a Self-Improvement proposal is checked before any gate exists.
+  if (tags.proposal_ref?.startsWith('SIT-SELF-') && tags.loop_id) {
+    const failures = await sitGate.check(b.proposal, tags.loop_id, async (ids) => new Set((await recordCheck.check(ids)).records.filter((r) => r.on_record === true).map((r) => r.id)));
+    if (failures.length) {
+      if (!b.dry_run) await event('sit_gate_refused', tags.proposal_ref, requester, { failures });
+      throw new GateError(422, 'sit_proposal_not_ready', sitGate.message(failures));
+    }
   }
   // One ask is one gate (3 Dec 2026): Genie raises a card per tool call, so one ask of Jason's made three gates in 40
   // seconds (RW7E, OJ01, 06QV). A start for the same ask inside the window answers with the gate already open.
