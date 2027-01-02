@@ -69,6 +69,7 @@ jobs:
       - run: npm run test:us-mains-guard
       - run: npm run test:us-mains-labels
       - run: npm run test:build-record-gates
+      - run: npm run test:sit-self-003
       - run: npm run test:sit-self-004
       - run: npm run test:first-buyer
       - run: npm run test:ci-status

@@ -19862,3 +19862,10 @@ Intent:     APA3 Fix 2 (loop LOOP-1796227558529-APA3): CST's device watch posts 
 Files:      server/src/index.ts
 Fix:        GET /api/engine/monitoring-windows answers the windows still running or to come, same key as rover-state.
 Decision:   A lean route of its own rather than CST reading the whole twin every five minutes.
+
+## 2027-01-02 12:00 — SIT-SELF-003: the start_build gate for Self-Improvement proposals
+Intent:     LOOP-1796547660588-094C (SOP cfa87020). Genie recorded the rule first (MEM-1798883760201-X9K4), as Jason asks for any gate change.
+Files:      server/src/sitGate.ts, server/src/buildGate.ts, server/src/mcp/genieBuilderTools.ts, server/test/sit-self-003.test.cjs, ci.yml, package.json, CLAUDE.md.
+Problem:    A SIT-SELF proposal could open a build gate with evidence that does not exist, a prose done test, no target or the lane owner as executor.
+Fix:        start() checks the four before anything is stored; a failure names each item, writes one sit_gate_refused event and creates no gate. start_build takes a `proposal` object. Gates without a SIT-SELF proposal_ref are unchanged.
+Decision:   The done test follows the loop's words (command or fixture path); the SOP's wider "record check" is not accepted.
