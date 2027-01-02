@@ -19877,3 +19877,10 @@ Decision:   "The Genie ledger" is read as the engine event ledger Genie reads fr
             loop's pass bar says Genie reads it back from the dashboard without Slack. A change of status is
             written at once; a change of counts alone at most once an hour. Simulated, unlisted and empty farms
             are never written. Only the dashboard can write this event type.
+
+## 2027-01-02 11:56 — EX0F: the cooler sweep runs on all three triggers
+Intent:     close bar item (b) of LOOP-1798573312776-EX0F. Genie deferred it: only the 15-minute timer existed.
+Files:      server/src/coolerSweep.ts, server/src/decisionWatch.ts, server/src/engineEvents.ts, server/test/cooler-sweep.test.cjs, CLAUDE.md
+Problem:    the loop asks for a sweep after deploys touching the gate, on cooler-run approvals and on watch reminders.
+Fix:        the sweep also runs 60 s after boot (every deploy), on a loop write that carries a new cooler approval line or violation (the change bus), and when a reminder about the cooler is posted. Each such run records one cooler_sweep_triggered event. Sweeps are serialised. What it marks and refuses is unchanged.
+Decision:   a deploy trigger covers every deploy, not only ones touching the gate, which is simpler and a superset. Bar item (d) still needs a real out-of-spec run and is not met by this.

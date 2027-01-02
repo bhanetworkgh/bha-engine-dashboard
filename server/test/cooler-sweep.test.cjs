@@ -4,7 +4,8 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const DIST = process.env.SERVER_DIST || path.join(__dirname, '../../server-dist');
-const { approvesCoolerRun, violationsOf } = require(path.join(DIST, 'server/src/coolerSweep.js'));
+const { approvesCoolerRun, violationsOf, newCoolerSigns, wire, RULE } = require(path.join(DIST, 'server/src/coolerSweep.js'));
+const events = require(path.join(DIST, 'server/src/events.js'));
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log(`  ok  ${name}`); };
@@ -32,4 +33,28 @@ ok('a loop made after the gate without the conditions is found, an older or clos
   assert.equal(violationsOf(L, f, '2026-12-28T00:00:00Z').length, 0);
   assert.equal(violationsOf(L, { ...f, Status: 'Closed' }, after).length, 0);
 });
-console.log(`${n} cooler-sweep checks passed.`);
+ok('a new approval line or violation is a sign once, an old one or a plain write is not', () => {
+  const seen = new Set();
+  const f = { What: 'Fit the cooler', Status: 'In Progress', ...four, decision_log: ['2026-12-30: approved 24-hour cooler run.'] };
+  assert.equal(newCoolerSigns(L, f, after, seen).length, 1);
+  assert.equal(newCoolerSigns(L, f, after, seen).length, 0);
+  assert.equal(newCoolerSigns(L, { What: 'Fit the cooler', decision_log: ['2026-12-30: board fitted.'] }, after, seen).length, 0);
+});
+
+(async () => {
+  const ran = [];
+  const off = wire((why) => ran.push(why), async () => ({ natural_id: L, fields: { What: 'Fit the cooler', ...four, decision_log: ['2026-12-31: approved the 24-hour cooler run.'] }, created_time: after }));
+  events.changed('codex', 1);
+  events.changed('loops', 1);
+  events.changed('loops', 1);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(ran, ['cooler_approval']);
+  off();
+  n++;
+  console.log('  ok  a loop write carrying a cooler approval asks for a sweep, once');
+  assert.ok(RULE.watch);
+  console.log(`${n} cooler-sweep checks passed.`);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

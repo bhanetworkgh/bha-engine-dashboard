@@ -5,6 +5,10 @@
  * marks a violation on FKFO and 8QO8 and the watch, and tells Jason and Destiny in the cooler thread, once per case.
  * It refuses and changes nothing else. COOLER_SWEEP=off stops it. It reads words, so it can miss a run described
  * without "cooler" and "24-hour" or "direct mains".
+ *
+ * EX0F (2 Jan 2027, closure bar item b): beside the timer it runs when the dashboard starts (every deploy, so every
+ * deploy touching the gate), when a loop write carries a new cooler-run approval line or a violation, and when a
+ * Decision Watch reminder about the cooler is posted. Each of those runs records one `cooler_sweep_triggered` event.
  */
 import { createHash } from 'crypto';
 import { query } from './pg';
@@ -14,6 +18,7 @@ import * as engineEvents from './engineEvents';
 import * as decisionWatch from './decisionWatch';
 import { postAsGenie } from './genieSlack';
 import * as timers from './timers';
+import { onChange } from './events';
 
 type Row = Record<string, unknown>;
 export const RULE = {
@@ -119,13 +124,81 @@ export async function sweep(): Promise<Row> {
   return { ok: !errors.length, loops_read: rows.length, violations: found.length, marked, errors };
 }
 
+export type Trigger = 'deploy' | 'cooler_approval' | 'watch_reminder';
+
+const failed = (e: unknown) => console.error(`[cooler-sweep] ${e instanceof Error ? e.message : String(e)}`);
+
+// One sweep at a time: two at once could each rewrite FKFO's decision_log and lose the other's line.
+let chain: Promise<unknown> = Promise.resolve();
+function serial(): Promise<Row> {
+  const next = chain.then(sweep);
+  chain = next.catch(() => undefined);
+  return next;
+}
+
+async function runTriggered(why: Trigger): Promise<void> {
+  const r = await serial();
+  const at = new Date().toISOString();
+  await engineEvents.record({ event_type: 'cooler_sweep_triggered', subject_id: RULE.rule_loop, lane: 'VFARM_HARDWARE', actor: 'cooler-sweep', source_ref: 'coolerSweep', dedupe_key: `cooler_trigger:${why}:${at.slice(0, 16)}`, detail: { trigger: why, ok: r.ok, violations: r.violations, marked: r.marked, errors: r.errors } });
+}
+
+const waiting = new Map<Trigger, NodeJS.Timeout>();
+/** Asks for one sweep shortly; several asks of one kind in that time are one sweep. */
+export function trigger(why: Trigger, delayMs = 5_000): void {
+  if (process.env.COOLER_SWEEP === 'off' || waiting.has(why)) return;
+  const t = setTimeout(() => {
+    waiting.delete(why);
+    runTriggered(why).catch(failed);
+  }, delayMs);
+  t.unref?.();
+  waiting.set(why, t);
+}
+
+/** Pure: the cooler-run approval lines and violations on one loop that `seen` does not hold yet. Adds them to it. */
+export function newCoolerSigns(loop: string, fields: Row, created: string, seen: Set<string>): string[] {
+  const raw = fields.decision_log;
+  const lines = (Array.isArray(raw) ? raw : raw ? [raw] : []).map(String);
+  const signs = [
+    ...lines.filter((l) => (/^\s*(\d{4}-\d{2}-\d{2})/.exec(l)?.[1] ?? '') >= RULE.since.slice(0, 10) && !l.includes('SAFETY VIOLATION') && approvesCoolerRun(l)).map((l) => `${loop}|${l}`),
+    ...violationsOf(loop, fields, created).map((v) => `${loop}|${v.key}`),
+  ].filter((k) => !seen.has(k));
+  for (const k of signs) seen.add(k);
+  return signs;
+}
+
+type LoopRead = (rowId: number | string) => Promise<{ natural_id: string; fields: Row; created_time: unknown } | undefined>;
+const readLoop: LoopRead = async (id) =>
+  (await query<{ natural_id: string; fields: Row; created_time: unknown }>(`SELECT natural_id, fields, created_time FROM engine_loops WHERE id = $1`, [id])).rows[0];
+
+/** Connects the two triggers that come from the engine's own writes. Returns the unsubscribe. */
+export function wire(run: (why: Trigger) => void = trigger, read: LoopRead = readLoop): () => void {
+  const seen = new Set<string>();
+  const offLoops = onChange((e) => {
+    if (e.kind !== 'loops' || e.id === null) return;
+    read(e.id).then((r) => {
+      if (!r?.natural_id) return;
+      const created = r.created_time instanceof Date ? r.created_time.toISOString() : String(r.created_time ?? '');
+      if (newCoolerSigns(r.natural_id, r.fields, created, seen).length) run('cooler_approval');
+    }).catch(failed);
+  });
+  const offWatch = decisionWatch.onReminder((w) => {
+    if (w.watch_id === RULE.watch || /\bcooler\b/i.test(w.decision)) run('watch_reminder');
+  });
+  return () => {
+    offLoops();
+    offWatch();
+  };
+}
+
 let timer: NodeJS.Timeout | null = null;
 export function startSweeping(): void {
   if (timer || process.env.COOLER_SWEEP === 'off') return;
   const tick = () => {
     timers.beat('cooler run sweep');
-    sweep().catch((e) => console.error(`[cooler-sweep] ${e instanceof Error ? e.message : String(e)}`));
+    serial().catch(failed);
   };
   timer = timers.every(tick, RULE.every_minutes * 60_000);
   timer.unref?.();
+  wire();
+  trigger('deploy', 60_000);
 }
