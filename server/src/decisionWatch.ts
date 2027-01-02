@@ -1234,6 +1234,16 @@ export function reminderText(w: WatchRow, n: number, now: Date, penaltyWarning: 
   return lines.join('\n');
 }
 
+type ReminderHook = (w: WatchRow) => void;
+const reminderHooks = new Set<ReminderHook>();
+/** Told of every reminder this engine posts (the cooler sweep runs on its own, EX0F). Returns the unsubscribe. */
+export function onReminder(fn: ReminderHook): () => void {
+  reminderHooks.add(fn);
+  return () => {
+    reminderHooks.delete(fn);
+  };
+}
+
 export function escalationText(w: WatchRow, penaltyWarning: string | null = null): string {
   const where = w.thread_link ? '' : w.record_id ? ` (${w.record_kind === 'loops' ? 'loop' : 'backlog task'} \`${w.record_id}\`)` : '';
   return [
@@ -1819,6 +1829,7 @@ export async function sweep(now = new Date(), opts: { dry?: boolean; only?: stri
       );
       await fallbackEvent(w, `reminder ${n}`, p, now);
       await event('decision_watch_reminded', w, `dw:${w.watch_id}:reminder:${n}`, { reminder: n, of: w.max_reminders, link: permalink(p.channel, p.ts), posted_as: p.as });
+      for (const hook of reminderHooks) hook(w);
       remindedOwners.set(w.owner_user_id, { watch_id: w.watch_id, at: now });
       posted++;
       out.reminded.push(w.watch_id);

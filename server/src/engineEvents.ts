@@ -76,6 +76,7 @@ export const IN_PROCESS_ONLY: Readonly<Record<string, string>> = Object.freeze({
   loop_close_proposed: "a yes to it closes a loop (loopClosure.ts, JQBA), so it is written only by the dashboard's own check",
   p1_safety_bar_checked: "it says a loop's closure was read against the P1 safety bar, so it is written only by the dashboard's own check (safetyBarShadow.ts)",
   document_claims_checked: "an agent's close is refused while the newest one on the loop is not a pass (documentCheck.ts, mediaCheck.ts, ERC2), so it is written only by check_document_evidence and check_media_evidence inside the dashboard",
+  cooler_sweep_triggered: 'it says the cooler sweep ran on a deploy, an approval or a watch reminder, which closes EX0F, so it is written only by the sweep itself',
   cooler_run_violation: 'it says a cooler run broke the safety rule and holds back a repeat alert (coolerSweep.ts), so it is written only by the dashboard\'s own sweep',
   builder_harness_run: "it is the daily Genie Builder check's own result (builderHarness.ts, 2DRC), so it is written only by the dashboard's own run",
   gb_checks_run: "it is evidence toward Genie's autonomy ladder (gbChecks.ts), so it is written only by the dashboard's own run",
@@ -113,6 +114,15 @@ const str = (v: unknown, max: number): string | null => {
  * Pass `db` to write it inside a transaction, so the event and the change it
  * describes land together or not at all.
  */
+const listeners = new Set<(type: string) => void>();
+/** Told the type of every event this process records (the cooler sweep runs when an approval is decided, EX0F). */
+export function onRecorded(fn: (type: string) => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
 export async function record(e: EngineEvent, db?: Queryable): Promise<{ recorded: boolean; id: number | null }> {
   const type = str(e.event_type, 64);
   if (!type || !TYPE.test(type)) throw new EventError('event_type is required: letters, digits and underscores, 3 to 64 characters, starting with a letter.');
@@ -134,7 +144,9 @@ export async function record(e: EngineEvent, db?: Queryable): Promise<{ recorded
      RETURNING id`,
     [type, at, subject, str(e.lane, 80), str(e.actor, 200), str(e.source_ref, 1000), JSON.stringify(e.detail ?? {}), str(e.dedupe_key, 300)],
   );
-  return r.rows.length ? { recorded: true, id: Number(r.rows[0].id) } : { recorded: false, id: null };
+  if (!r.rows.length) return { recorded: false, id: null };
+  for (const fn of listeners) fn(type);
+  return { recorded: true, id: Number(r.rows[0].id) };
 }
 
 /**
