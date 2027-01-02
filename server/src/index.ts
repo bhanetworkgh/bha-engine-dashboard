@@ -193,6 +193,7 @@ import { toolByName as mcpToolByName } from './mcp/tools';
 import { callerStore } from './mcp/caller';
 import * as dataGovernance from './dataGovernance';
 import * as monitoringTwin from './monitoringTwin';
+import * as monitoringWindows from './monitoringWindows';
 import * as heroBay from './heroBay';
 import * as qualityAlert from './qualityAlert';
 import * as logstream from './logstream';
@@ -1949,6 +1950,12 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, internal
       const r = await monitoringTwin.cabinetFarms();
       await mirror.logWrite({ endpoint, kind: 'monitoring_twin', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: 'read', detail: `cabinet ids for ${r.farms.length} farm(s): ${r.farms.filter((f) => f.envelope.cabinet_id).length} carry one`, ms: Date.now() - t0 });
       return send(res, 200, { ok: true, ...r });
+    }
+    // The planned maintenance windows still running or to come, lean, for CST's device watch (2 Jan 2027, APA3).
+    if (p === '/api/engine/monitoring-windows' && method === 'GET') {
+      const list = await monitoringWindows.current();
+      await mirror.logWrite({ endpoint, kind: 'monitoring_twin', method, key_label: 'DASHBOARD_INBOUND_KEY', outcome: 'read', detail: `${list.length} planned window(s) running or to come`, ms: Date.now() - t0 });
+      return send(res, 200, { ok: true, windows: list });
     }
     // Each rover's rover_state verdict on one farm, for CST's topology (3 Dec 2026, APA3).
     if (p === '/api/engine/rover-state' && method === 'GET') {
