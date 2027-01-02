@@ -4365,6 +4365,8 @@ export interface MonitoringFarm {
     before_start: boolean;
     after_end: boolean;
   } | null;
+  /** vFarm's farm health as last written to the ledger (F1V5). Optional: an older server does not send it. */
+  farm_health?: { event_id: number; at: string; status: string; previous_status: string | null; device_count: number | null; online_count: number | null; offline_count: number | null; unhealthy_count: number | null } | null;
   uptime: { window_h: number; observed_s: number; offline_s: number; pct: number | null; devices?: number; covered?: number; never_reported?: number; partial?: boolean; covers?: string; excluded?: { rovers: Array<{ device_id: string; state: string | null }>; gone: string[] }; note: string };
   /** The twin envelope (3FP4). Optional: an older server does not send it. */
   envelope?: {
