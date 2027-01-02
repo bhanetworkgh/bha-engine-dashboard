@@ -19856,3 +19856,9 @@ Intent:     Jason (C0BN30RU3UK 1798834023196949): the stale-nudge gate stays DEF
 Files:      server/src/nudges.ts, server/src/mcp/nudgeTools.ts, server/test/nudges.test.cjs
 Problem:    before/after were only inside the audit detail string, and no read tool returned the audit line.
 Fix:        set_nudge_due writes the before and after columns; read_nudges returns due_changes per nudge.
+
+## 2027-01-02 09:45 — CST can read the planned maintenance windows
+Intent:     APA3 Fix 2 (loop LOOP-1796227558529-APA3): CST's device watch posts no alert for a device a running window names. Destiny approved building it (2 Jan).
+Files:      server/src/index.ts
+Fix:        GET /api/engine/monitoring-windows answers the windows still running or to come, same key as rover-state.
+Decision:   A lean route of its own rather than CST reading the whole twin every five minutes.
