@@ -39,5 +39,8 @@ const ok = (m) => { n += 1; console.log('  ok  ' + m); };
   ok('the lane owner as executor fails without a note, and passes with one');
   assert.deepEqual((await one(null)).map((f) => f[0]), ['evidence', 'done_test', 'executor']);
   ok('a SIT-SELF gate with no proposal names everything missing');
+  assert.deepEqual(await one(JSON.stringify(good(done))), []);
+  assert.deepEqual((await one('not json')).map((f) => f[0]), ['evidence', 'done_test', 'executor']);
+  ok('a proposal sent as JSON text is read, and text that is not JSON still names what is missing');
   console.log(`${n} checks passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

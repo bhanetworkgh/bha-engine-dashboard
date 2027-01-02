@@ -19884,3 +19884,8 @@ Files:      server/src/sitGate.ts, server/src/buildGate.ts, server/src/mcp/genie
 Problem:    A SIT-SELF proposal could open a build gate with evidence that does not exist, a prose done test, no target or the lane owner as executor.
 Fix:        start() checks the four before anything is stored; a failure names each item, writes one sit_gate_refused event and creates no gate. start_build takes a `proposal` object. Gates without a SIT-SELF proposal_ref are unchanged.
 Decision:   The done test follows the loop's words (command or fixture path); the SOP's wider "record check" is not accepted.
+
+## 2027-01-02 12:05 — SIT-SELF-003: a proposal sent as JSON text was read as empty
+Intent:     Production check of the start gate (LOOP-1796547660588-094C).
+Problem:    A client whose tool list predated `proposal` sent it as a JSON string; all three dry runs answered "No evidence id was given" (audits 26522 to 26524).
+Fix:        sitGate reads JSON text as the proposal. Nothing was written by those runs.
