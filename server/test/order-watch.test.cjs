@@ -62,6 +62,9 @@ ok('a line naming two loops takes the one in the sentence with the date', () => 
   const q = got.find((x) => x.due_at === '2027-01-02T06:30:00.000Z');
   assert.deepEqual([q.refs, q.owners, q.missing], [['QA64'], [KAVIN], []]);
 });
+ok('a correction keeps the underscores inside a name', () => {
+  assert.deepEqual(sc.parse('_One correction:_ STAGE1_PASSED and *CHARGE_GATE_OPEN* stay false.'), ['STAGE1_PASSED and CHARGE_GATE_OPEN stay false.']);
+});
 ok('a correction is a line that starts with Correction, or the bullets under one', () => {
   assert.deepEqual(sc.parse('*One correction:* F2 and F3 are not fitted yet. This is on QA64.'), ['F2 and F3 are not fitted yet. This is on QA64.']);
   assert.equal(sc.parse('Two corrections to the state above:\n• XWUH is now due Mon 4 Jan.\n• No huddle is needed.\n\nThanks').length, 2);

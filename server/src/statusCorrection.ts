@@ -25,7 +25,8 @@ const off = (): boolean => process.env.STATUS_CORRECTION?.trim().toLowerCase() =
 
 const HEAD = /^(?:(?:one|two|three|a|status)\s+)?corrections?\b[^:\n]{0,60}:(.*)$/i;
 const BULLET = /^\s*(?:[•\-–]|\d+[.)])\s+/;
-const unmark = (l: string): string => l.replace(/[*_]/g, '').trim();
+// Slack's bold and italic marks only: STAGE1_PASSED keeps its underscore.
+const unmark = (l: string): string => l.replace(/\*|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, '').trim();
 
 /** Each correction in one message: the rest of a "Correction:" line, or each bullet under an empty one. */
 export function parse(text: string): string[] {
