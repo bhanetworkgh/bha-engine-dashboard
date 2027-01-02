@@ -182,6 +182,11 @@ function FarmCard({ f }: { f: MonitoringFarm }) {
         </span>
       </div>
       {f.envelope && <EnvelopeLine e={f.envelope} />}
+      {f.farm_health && (
+        <p className="text-[12px] text-dim">
+          Farm health <span className={f.farm_health.status === 'healthy' || f.farm_health.status === 'neutral' ? 'text-ink' : 'text-degraded'}>{f.farm_health.status}</span>: {f.farm_health.offline_count ?? '—'} offline and {f.farm_health.unhealthy_count ?? '—'} unhealthy of {f.farm_health.device_count ?? '—'} devices, on the ledger {when(f.farm_health.at)} UTC (entry {f.farm_health.event_id}){f.farm_health.previous_status && f.farm_health.previous_status !== f.farm_health.status ? `, was ${f.farm_health.previous_status}` : ''}
+        </p>
+      )}
       {c?.first_flower_milestone && <FirstFlower farmId={f.farm_id} cycle={c} />}
       <StatStrip cols={5} flush>
         <FigureCell label="Devices live" value={live} caption={`of ${judged} listed`} note="A reading at most 90 s old when vFarm last looked." />
