@@ -7,8 +7,8 @@
  * without "cooler" and "24-hour" or "direct mains".
  *
  * EX0F (2 Jan 2027, closure bar item b): beside the timer it runs when the dashboard starts (every deploy, so every
- * deploy touching the gate), when a loop write carries a new cooler-run approval line or a violation, and when a
- * Decision Watch reminder about the cooler is posted. Each of those runs records one `cooler_sweep_triggered` event.
+ * deploy touching the gate), when a loop write carries a new cooler-run approval line or a violation, when an approval
+ * card is decided, and when a Decision Watch reminder about the cooler is posted. Each of those runs records one `cooler_sweep_triggered` event.
  */
 import { createHash } from 'crypto';
 import { query } from './pg';
@@ -170,7 +170,7 @@ type LoopRead = (rowId: number | string) => Promise<{ natural_id: string; fields
 const readLoop: LoopRead = async (id) =>
   (await query<{ natural_id: string; fields: Row; created_time: unknown }>(`SELECT natural_id, fields, created_time FROM engine_loops WHERE id = $1`, [id])).rows[0];
 
-/** Connects the two triggers that come from the engine's own writes. Returns the unsubscribe. */
+/** Connects the triggers that come from the engine's own writes. Returns the unsubscribe. */
 export function wire(run: (why: Trigger) => void = trigger, read: LoopRead = readLoop): () => void {
   const seen = new Set<string>();
   const offLoops = onChange((e) => {
@@ -184,9 +184,14 @@ export function wire(run: (why: Trigger) => void = trigger, read: LoopRead = rea
   const offWatch = decisionWatch.onReminder((w) => {
     if (w.watch_id === RULE.watch || /\bcooler\b/i.test(w.decision)) run('watch_reminder');
   });
+  // Every approval card decided, Genie's and the engine's own: both record `approval_decided`.
+  const offApproval = engineEvents.onRecorded((type) => {
+    if (type === 'approval_decided') run('cooler_approval');
+  });
   return () => {
     offLoops();
     offWatch();
+    offApproval();
   };
 }
 

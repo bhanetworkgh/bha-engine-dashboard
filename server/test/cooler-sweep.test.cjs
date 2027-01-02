@@ -50,6 +50,7 @@ ok('a new approval line or violation is a sign once, an old one or a plain write
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(ran, ['cooler_approval']);
   off();
+  assert.equal(typeof require(path.join(DIST, 'server/src/engineEvents.js')).onRecorded, 'function');
   n++;
   console.log('  ok  a loop write carrying a cooler approval asks for a sweep, once');
   assert.ok(RULE.watch);

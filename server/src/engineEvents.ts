@@ -114,6 +114,15 @@ const str = (v: unknown, max: number): string | null => {
  * Pass `db` to write it inside a transaction, so the event and the change it
  * describes land together or not at all.
  */
+const listeners = new Set<(type: string) => void>();
+/** Told the type of every event this process records (the cooler sweep runs when an approval is decided, EX0F). */
+export function onRecorded(fn: (type: string) => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
 export async function record(e: EngineEvent, db?: Queryable): Promise<{ recorded: boolean; id: number | null }> {
   const type = str(e.event_type, 64);
   if (!type || !TYPE.test(type)) throw new EventError('event_type is required: letters, digits and underscores, 3 to 64 characters, starting with a letter.');
@@ -135,7 +144,9 @@ export async function record(e: EngineEvent, db?: Queryable): Promise<{ recorded
      RETURNING id`,
     [type, at, subject, str(e.lane, 80), str(e.actor, 200), str(e.source_ref, 1000), JSON.stringify(e.detail ?? {}), str(e.dedupe_key, 300)],
   );
-  return r.rows.length ? { recorded: true, id: Number(r.rows[0].id) } : { recorded: false, id: null };
+  if (!r.rows.length) return { recorded: false, id: null };
+  for (const fn of listeners) fn(type);
+  return { recorded: true, id: Number(r.rows[0].id) };
 }
 
 /**
