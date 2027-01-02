@@ -50,8 +50,18 @@ export function judge(p: Proposal | null | undefined, target: string, held: Set<
   return out;
 }
 
+/** A caller whose tool list predates `proposal` sends it as JSON text. Read it, never drop it. */
+export function asProposal(p: unknown): Proposal | null {
+  let v = p;
+  if (typeof v === 'string') {
+    try { v = JSON.parse(v); } catch { return null; }
+  }
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Proposal) : null;
+}
+
 /** The failures for one proposal, reading the ids it names. `loopId` is the loop in its proposal_ref. */
-export async function check(p: Proposal | null | undefined, loopId: string, lookup: Lookup): Promise<Failure[]> {
+export async function check(raw: unknown, loopId: string, lookup: Lookup): Promise<Failure[]> {
+  const p = asProposal(raw);
   const target = s(p?.target_record_id, 80) || loopId;
   const held = await lookup([...evidenceIds(p?.evidence_ids), target]);
   return judge(p, target, held);
